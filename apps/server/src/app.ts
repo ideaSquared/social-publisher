@@ -24,6 +24,8 @@ export interface AppDeps extends HealthDeps {
   readonly db: Database;
   readonly loginLimiter: AttemptLimiter;
   readonly storage: MediaStorage;
+  /** Asks the worker to publish a variant straight away. */
+  readonly enqueuePublish: (variantId: string) => Promise<void>;
   /** Directory served at /media when images are stored locally. */
   readonly localMediaDir?: string | undefined;
   /** Origin that images are served from when they are not on this server, for the CSP. */
@@ -65,7 +67,14 @@ export function createApp(deps: AppDeps): Express {
   api.use(workspaceRouter(deps.db));
   api.use(accountRouter(deps.db));
   api.use(mediaRouter(deps.db, deps.storage));
-  api.use(postRouter(deps.db, deps.storage));
+  api.use(
+    postRouter({
+      db: deps.db,
+      storage: deps.storage,
+      logger: deps.logger,
+      enqueuePublish: deps.enqueuePublish,
+    }),
+  );
   api.use(calendarRouter(deps.db, deps.storage));
   api.use((_req, res) => {
     const body: ErrorBody = { error: { code: 'not_found', message: 'No such API route.' } };

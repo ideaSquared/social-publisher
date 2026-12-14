@@ -1,0 +1,95 @@
+import type { Platform } from '@sp/contracts';
+import type {
+  PublishOutcome,
+  PublishRequest,
+  RecoveryOutcome,
+  SocialProvider,
+} from './provider.js';
+
+/** What the mock should do on its next call for a variant. */
+export type MockStep =
+  | PublishOutcome
+  /** Publishes on the "platform", then throws before reporting back. */
+  | { readonly kind: 'crash_after_publishing' }
+  /** Throws before anything is published. */
+  | { readonly kind: 'crash_before_publishing' };
+
+export interface MockProvider extends SocialProvider {
+  /** Queues outcomes for a variant's next calls. Unscripted calls publish successfully. */
+  script(variantId: string, steps: readonly MockStep[]): void;
+  /** Every post the mock "platform" holds, by variant. A variant appearing twice is a duplicate. */
+  readonly published: ReadonlyArray<{
+    readonly variantId: string;
+    readonly externalPostId: string;
+  }>;
+  /** How many times publish was called for a variant. */
+  callCount(variantId: string): number;
+}
+
+/**
+ * A stand-in for a social platform, for tests and for trying the app without real
+ * accounts. It keeps what it "published" in memory.
+ *
+ * Outside tests, a caption can steer it: a caption containing [reject], [retry] or
+ * [uncertain] gets that outcome instead of being published.
+ */
+export function createMockProvider(platform: Platform = 'instagram'): MockProvider {
+  const published: Array<{ variantId: string; externalPostId: string }> = [];
+  const scripts = new Map<string, MockStep[]>();
+  const calls = new Map<string, number>();
+  let counter = 0;
+
+  const doPublish = (variantId: string): string => {
+    counter += 1;
+    const externalPostId = `mock_${counter}_${variantId.slice(0, 8)}`;
+    published.push({ variantId, externalPostId });
+    return externalPostId;
+  };
+
+  const fromCaption = (caption: string): PublishOutcome | undefined => {
+    if (caption.includes('[reject]')) {
+      return { kind: 'rejected', message: 'The mock platform rejected this post.' };
+    }
+    if (caption.includes('[retry]')) {
+      return { kind: 'retry', message: 'The mock platform is temporarily unavailable.' };
+    }
+    if (caption.includes('[uncertain]')) {
+      return { kind: 'uncertain', message: 'Contact with the mock platform was lost.' };
+    }
+    return undefined;
+  };
+
+  return {
+    platform,
+    published,
+    script(variantId, steps) {
+      scripts.set(variantId, [...steps]);
+    },
+    callCount: (variantId) => calls.get(variantId) ?? 0,
+
+    async publish(request: PublishRequest): Promise<PublishOutcome> {
+      calls.set(request.variantId, (calls.get(request.variantId) ?? 0) + 1);
+      const step = scripts.get(request.variantId)?.shift();
+      if (step?.kind === 'crash_before_publishing') {
+        throw new Error('Mock crash before publishing');
+      }
+      if (step?.kind === 'crash_after_publishing') {
+        await request.saveCheckpoint({ stage: 'sending' });
+        doPublish(request.variantId);
+        throw new Error('Mock crash after publishing');
+      }
+      const outcome = step ?? fromCaption(request.caption);
+      if (outcome !== undefined && outcome.kind !== 'published') return outcome;
+      await request.saveCheckpoint({ stage: 'sending' });
+      return { kind: 'published', externalPostId: doPublish(request.variantId) };
+    },
+
+    async recover(request): Promise<RecoveryOutcome> {
+      const found = published.find((post) => post.variantId === request.variantId);
+      if (found !== undefined) return { kind: 'published', externalPostId: found.externalPostId };
+      // No checkpoint means the attempt never reached the point of sending.
+      if (request.checkpoint === null) return { kind: 'not_published' };
+      return { kind: 'uncertain', message: 'The mock platform cannot tell whether it arrived.' };
+    },
+  };
+}

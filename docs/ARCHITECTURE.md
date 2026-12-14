@@ -87,6 +87,58 @@ That arrives with the Internal MVP.
   workspace's time zone. The browser's own time zone is never used.
 - Weeks start on Monday.
 
+## Publishing
+
+The engine is in `packages/publishing`. The worker runs it; the server only changes state.
+
+```
+scheduled --claim--> publishing --> published
+                          |-------> scheduled   temporary error: wait, then try again
+                          |-------> failed      see "Why a variant failed"
+```
+
+**The database decides, not the queue.** Every 15 seconds the worker's tick asks PostgreSQL
+which variants are due and adds a publish job for each. Redis holds no state that matters: if
+every queued job is lost, publishing is delayed by one tick.
+
+**No duplicates.** The first thing a publish job does is the claim: one `UPDATE` that moves the
+variant from `scheduled` to `publishing` only if it is still scheduled and due. Whichever worker's
+statement changes the row owns the attempt. Any other worker, a repeated job or a restart finds
+nothing to claim and does nothing.
+
+**An unknown result is never retried.** A platform adapter must say whether a post definitely
+went out, definitely did not, or might have. Only "definitely did not, temporary" is retried
+automatically. If contact is lost partway through, the variant fails as `uncertain` and waits for a
+person, because sending again could publish it twice.
+
+**Interrupted attempts.** A variant still `publishing` after 10 minutes was interrupted by a crash
+or restart. The adapter is asked what happened, using what it recorded before the interruption.
+It answers published, not published (try again) or cannot tell (`uncertain`).
+
+**Retries.** After a temporary error the waits are 1, 5, 15 and 60 minutes. After the fifth
+failed attempt the variant fails as `gave_up`.
+
+**Missed times.** A variant found more than 6 hours after its time, never having been tried, fails
+as `missed` instead of being published late. This happens if the app was switched off.
+
+### Why a variant failed
+
+| Kind            | Was it published? | What to do                                            |
+| --------------- | ----------------- | ----------------------------------------------------- |
+| `rejected`      | No                | Fix what the platform objected to, then try again.    |
+| `not_connected` | No                | Connect the account.                                  |
+| `gave_up`       | No                | Try again later.                                      |
+| `missed`        | No                | Choose a new time or publish now.                     |
+| `uncertain`     | Possibly          | Check the account. Only try again if it is not there. |
+
+Trying again after `uncertain` needs an explicit confirmation that the account was checked.
+
+### Platform adapters
+
+Each platform implements `SocialProvider` (`packages/publishing/src/provider.ts`): `publish` and
+`recover`. There is no real adapter yet, so a due variant fails as `not_connected`. With
+`MOCK_PUBLISHING=true` the worker uses a stand-in that keeps posts in memory.
+
 ## Social accounts
 
 An account is added to a brand by its handle and starts as "not connected". Posts can be drafted
@@ -109,4 +161,4 @@ and the web app. Every error has the shape `{ "error": { "code", "message", "fie
 
 ## Not built yet
 
-The publishing queue and the Instagram adapter. Each arrives in its own milestone. See the README.
+The Instagram adapter. Each arrives in its own milestone. See the README.

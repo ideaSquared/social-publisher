@@ -1,6 +1,7 @@
 import {
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -142,6 +143,14 @@ export const variantStatus = pgEnum('variant_status', [
   'cancelled',
 ]);
 
+export const failureKind = pgEnum('failure_kind', [
+  'rejected',
+  'not_connected',
+  'gave_up',
+  'missed',
+  'uncertain',
+]);
+
 /**
  * A social media identity that belongs to a brand. It can be added by handle before it is
  * connected, so posts can be drafted for it; publishing needs it connected.
@@ -235,6 +244,18 @@ export const publicationVariants = pgTable(
     /** The platform's own ID for the published post. */
     externalPostId: text('external_post_id'),
     failureReason: text('failure_reason'),
+    failureKind: failureKind('failure_kind'),
+    /** How many times publishing has been started since the variant was last scheduled. */
+    attemptCount: integer('attempt_count').notNull().default(0),
+    /** Set after a temporary error: the variant is not tried again before this time. */
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+    /** When the current attempt began. Only meaningful while the status is "publishing". */
+    publishStartedAt: timestamp('publish_started_at', { withTimezone: true }),
+    /**
+     * What the platform adapter has done so far in the current attempt, such as the ID of
+     * an upload it created. Lets an interrupted attempt be checked instead of repeated.
+     */
+    providerCheckpoint: jsonb('provider_checkpoint').$type<Record<string, string>>(),
     ...timestamps,
   },
   (table) => [

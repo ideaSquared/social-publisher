@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { getPublishingSummary } from '../api/client.js';
 import { fetchSystemStatus } from '../api/system.js';
 import type { CheckStatus, SystemStatus } from '../api/system.js';
-import { useDocumentTitle } from '../hooks.js';
+import { useDocumentTitle, useResource } from '../hooks.js';
 
 const ROWS: ReadonlyArray<{ key: keyof SystemStatus; label: string }> = [
   { key: 'api', label: 'API' },
@@ -46,6 +47,47 @@ export function SystemPage() {
           ))}
         </tbody>
       </table>
+      <PublishingSummary />
     </>
+  );
+}
+
+const SUMMARY_ROWS = [
+  { key: 'scheduled', label: 'Scheduled' },
+  { key: 'publishing', label: 'Publishing now' },
+  { key: 'published', label: 'Published' },
+  { key: 'failed', label: 'Failed' },
+] as const;
+
+function PublishingSummary() {
+  const { state } = useResource(
+    useCallback((signal: AbortSignal) => getPublishingSummary(signal), []),
+  );
+  return (
+    <section aria-labelledby="publishing-summary-heading">
+      <h2 id="publishing-summary-heading">Publishing</h2>
+      {state.status === 'loading' && <p role="status">Loading publishing summary.</p>}
+      {state.status === 'error' && (
+        <p className="form-error" role="alert">
+          <span className="error-prefix">Error: </span>
+          {state.error.message}
+        </p>
+      )}
+      {state.status === 'ready' && (
+        <>
+          <dl className="details">
+            {SUMMARY_ROWS.map(({ key, label }) => (
+              <div key={key} className="detail-row">
+                <dt>{label}</dt>
+                <dd>{state.data[key]}</dd>
+              </div>
+            ))}
+          </dl>
+          {state.data.failed > 0 && (
+            <p>Open a workspace&apos;s Posts page to see what failed and why.</p>
+          )}
+        </>
+      )}
+    </section>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
   InvalidLocalTimeError,
@@ -16,6 +16,7 @@ import type {
   MediaAssetDto,
   Platform,
   PostDto,
+  PublishNowRequest,
   SavePostRequest,
   SocialAccountDto,
   VariantDto,
@@ -23,9 +24,12 @@ import type {
 } from '@sp/contracts';
 import {
   ApiError,
+  cancelVariant,
   createPost,
   deletePost,
   getPost,
+  publishVariantNow,
+  toApiError,
   updatePost,
   uploadMedia,
 } from '../api/client.js';
@@ -37,14 +41,22 @@ import {
   TextField,
   useFocusFirstError,
 } from '../components/fields.js';
+import { PublishingBlock } from '../components/PublishingBlock.js';
+import type { PublishOutcome } from '../components/PublishingBlock.js';
 import { useWorkspace } from '../components/WorkspaceLayout.js';
-import { VARIANT_STATUS_LABELS, formatInZone } from '../format.js';
+import { VARIANT_STATUS_LABELS } from '../format.js';
 import { FORM_KEY, describeIssue, useFormState } from '../forms.js';
 import type { FieldErrors } from '../forms.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { ImageConversionError, toJpeg } from '../media/toJpeg.js';
+import { isAwaitingResult, isDirty } from '../publishing.js';
+import type { FormSnapshot } from '../publishing.js';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
+
+/** While the worker should be acting on a variant, ask for the post this often, up to this many times. */
+const POLL_INTERVAL_MS = 3000;
+const POLL_LIMIT = 20;
 
 interface VariantState {
   readonly accountId: string;
@@ -67,8 +79,10 @@ function variantFromDto(variant: VariantDto, timeZone: string): VariantState {
     platform: variant.platform,
     handle: variant.handle,
     caption: variant.caption,
+    // Only a variant that is still scheduled keeps its time in the form. A failed or
+    // cancelled one had its time in the past, which could not be saved again as it is.
     schedule:
-      variant.scheduledAt === null || isLocked(variant)
+      variant.scheduledAt === null || variant.status !== 'scheduled'
         ? ''
         : utcToZonedInput(variant.scheduledAt, timeZone),
     locked: isLocked(variant) ? variant : undefined,
@@ -83,6 +97,25 @@ function variantFromAccount(account: SocialAccountDto): VariantState {
     caption: '',
     schedule: '',
     locked: undefined,
+  };
+}
+
+/** What the form holds that the server stores. Locked variants count as what the server holds. */
+function snapshotOf(
+  brandId: string,
+  title: string,
+  media: MediaAssetDto | null,
+  variants: readonly VariantState[],
+): FormSnapshot {
+  return {
+    brandId,
+    title,
+    mediaId: media?.id ?? null,
+    variants: variants.map((variant) => ({
+      accountId: variant.accountId,
+      caption: variant.locked?.caption ?? variant.caption,
+      schedule: variant.locked === undefined ? variant.schedule : '',
+    })),
   };
 }
 
@@ -200,6 +233,21 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   const [variants, setVariants] = useState<readonly VariantState[]>(
     () => post?.variants.map((variant) => variantFromDto(variant, timeZone)) ?? [],
   );
+  const [serverPost, setServerPost] = useState<PostDto | undefined>(post);
+  const [baseline, setBaseline] = useState<FormSnapshot>(() =>
+    snapshotOf(
+      post?.brandId ?? brands[0]?.id ?? '',
+      post?.title ?? '',
+      post?.media ?? null,
+      post?.variants.map((variant) => variantFromDto(variant, timeZone)) ?? [],
+    ),
+  );
+  const [busyVariant, setBusyVariant] = useState<string | undefined>(undefined);
+  const [outcome, setOutcome] = useState<PublishOutcome | undefined>(undefined);
+  /** Variants the user has just sent for publishing, which are watched until they resolve. */
+  const [watching, setWatching] = useState<readonly string[]>([]);
+  const [pollRun, setPollRun] = useState(0);
+  const [gaveUp, setGaveUp] = useState(false);
   const [saved, setSaved] = useState(wasJustCreated(location.state));
   const [mediaBusy, setMediaBusy] = useState<string | undefined>(undefined);
   const [mediaError, setMediaError] = useState<string | undefined>(undefined);
@@ -246,10 +294,150 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   }
 
   function applySaved(updated: PostDto) {
+    const nextVariants = updated.variants.map((variant) => variantFromDto(variant, timeZone));
     setBrandId(updated.brandId);
     setTitle(updated.title);
     setMedia(updated.media);
-    setVariants(updated.variants.map((variant) => variantFromDto(variant, timeZone)));
+    setVariants(nextVariants);
+    setServerPost(updated);
+    setBaseline(snapshotOf(updated.brandId, updated.title, updated.media, nextVariants));
+  }
+
+  const dirty = isDirty(snapshotOf(brandId, title, media, variants), baseline);
+  const latest = useRef({ dirty, applySaved, timeZone });
+  useEffect(() => {
+    latest.current = { dirty, applySaved, timeZone };
+  });
+
+  /** A result from checking the server. It never replaces what the user has typed. */
+  const receivePolled = useCallback((updated: PostDto) => {
+    if (!latest.current.dirty) {
+      latest.current.applySaved(updated);
+      return;
+    }
+    setServerPost(updated);
+    // A variant that has started publishing can no longer be edited, so show it as the server has it.
+    setVariants((current) =>
+      current.map((variant) => {
+        const fresh = updated.variants.find((item) => item.socialAccountId === variant.accountId);
+        if (fresh === undefined) return variant;
+        return { ...variant, locked: isLocked(fresh) ? fresh : undefined };
+      }),
+    );
+  }, []);
+
+  const awaiting =
+    serverPost?.variants.some(
+      (variant) =>
+        isAwaitingResult(variant, new Date()) ||
+        (watching.includes(variant.id) &&
+          (variant.status === 'scheduled' || variant.status === 'publishing')),
+    ) ?? false;
+  const postId = serverPost?.id;
+
+  useEffect(() => {
+    if (!awaiting || postId === undefined) return undefined;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    const schedule = () => {
+      timer = setTimeout(() => {
+        attempts += 1;
+        void getPost(postId, controller.signal).then(
+          (updated) => {
+            if (controller.signal.aborted) return;
+            receivePolled(updated);
+            if (attempts >= POLL_LIMIT) setGaveUp(true);
+            else schedule();
+          },
+          () => {
+            if (controller.signal.aborted) return;
+            if (attempts >= POLL_LIMIT) setGaveUp(true);
+            else schedule();
+          },
+        );
+      }, POLL_INTERVAL_MS);
+    };
+    schedule();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [awaiting, postId, pollRun, receivePolled]);
+
+  async function runVariantAction(
+    variantId: string,
+    send: () => Promise<PostDto>,
+    notice: string,
+    startsPolling: boolean,
+  ): Promise<void> {
+    setBusyVariant(variantId);
+    setOutcome(undefined);
+    try {
+      const updated = await send();
+      applySaved(updated);
+      setSaved(false);
+      setOutcome({ variantId, kind: 'notice', messages: [notice] });
+      if (startsPolling) {
+        setWatching((current) => [...current, variantId]);
+        setGaveUp(false);
+        setPollRun((run) => run + 1);
+      }
+    } catch (error) {
+      const failure = toApiError(error);
+      setOutcome(
+        failure.code === 'cannot_schedule' && failure.fields.length > 0
+          ? {
+              variantId,
+              kind: 'error',
+              lead: 'This post cannot be published to this account:',
+              messages: failure.fields.map((field) => field.message),
+            }
+          : { variantId, kind: 'error', messages: [failure.message] },
+      );
+    } finally {
+      setBusyVariant(undefined);
+    }
+  }
+
+  function publishNow(variantId: string, body: PublishNowRequest): Promise<void> {
+    return runVariantAction(
+      variantId,
+      () => publishVariantNow(variantId, body),
+      'Publishing started.',
+      true,
+    );
+  }
+
+  function cancelScheduled(variantId: string): Promise<void> {
+    return runVariantAction(
+      variantId,
+      () => cancelVariant(variantId),
+      'Scheduled post cancelled.',
+      false,
+    );
+  }
+
+  /** The saved copy of a variant, for the ones that exist on the server. */
+  function savedVariant(accountId: string): VariantDto | undefined {
+    return serverPost?.variants.find((variant) => variant.socialAccountId === accountId);
+  }
+
+  function publishingBlock(accountId: string): ReactNode {
+    const variant = savedVariant(accountId);
+    if (variant === undefined) return null;
+    return (
+      <PublishingBlock
+        variant={variant}
+        timeZone={timeZone}
+        canManage={workspace.canManage}
+        dirty={dirty}
+        busy={busyVariant !== undefined}
+        outcome={outcome?.variantId === variant.id ? outcome : undefined}
+        onPublish={(body) => publishNow(variant.id, body)}
+        onCancel={() => cancelScheduled(variant.id)}
+      />
+    );
   }
 
   function buildRequest(): { data: SavePostRequest } | { errors: FieldErrors } {
@@ -348,6 +536,15 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   return (
     <>
       <h2>{post === undefined ? 'New post' : 'Edit post'}</h2>
+      {post !== undefined && (
+        <p className="meta" aria-live="polite">
+          {awaiting
+            ? gaveUp
+              ? 'Still waiting. Reload the page to check again.'
+              : 'Checking for the result'
+            : ''}
+        </p>
+      )}
       <form
         noValidate
         ref={formRef}
@@ -474,7 +671,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
               key={variant.accountId}
               variant={variant}
               locked={variant.locked}
-              timeZone={timeZone}
+              publishing={publishingBlock(variant.accountId)}
             />
           ) : (
             <VariantFieldset
@@ -484,6 +681,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
               workspace={workspace}
               media={media}
               errors={form.errors}
+              publishing={publishingBlock(variant.accountId)}
               onChange={(patch) => changeVariant(index, patch)}
             />
           ),
@@ -528,6 +726,7 @@ interface VariantFieldsetProps {
   readonly workspace: WorkspaceDto;
   readonly media: MediaAssetDto | null;
   readonly errors: FieldErrors;
+  readonly publishing: ReactNode;
   readonly onChange: (patch: Partial<Pick<VariantState, 'caption' | 'schedule'>>) => void;
 }
 
@@ -537,6 +736,7 @@ function VariantFieldset({
   workspace,
   media,
   errors,
+  publishing,
   onChange,
 }: VariantFieldsetProps) {
   const id = useId();
@@ -552,6 +752,7 @@ function VariantFieldset({
       <legend>
         {rules.label} @{variant.handle}
       </legend>
+      {publishing}
       {reasons !== undefined && (
         <div className="field-error" role="alert">
           <p>
@@ -611,11 +812,11 @@ function VariantFieldset({
 function LockedVariant({
   variant,
   locked,
-  timeZone,
+  publishing,
 }: {
   readonly variant: VariantState;
   readonly locked: VariantDto;
-  readonly timeZone: string;
+  readonly publishing: ReactNode;
 }) {
   return (
     <fieldset className="variant">
@@ -623,21 +824,8 @@ function LockedVariant({
         {PLATFORM_RULES[variant.platform].label} @{variant.handle}
       </legend>
       <p>This account cannot be changed because it is publishing or has been published.</p>
+      {publishing}
       <dl className="details">
-        <dt>Status</dt>
-        <dd>{VARIANT_STATUS_LABELS[locked.status]}</dd>
-        {locked.scheduledAt !== null && (
-          <>
-            <dt>Scheduled for</dt>
-            <dd>{formatInZone(locked.scheduledAt, timeZone)}</dd>
-          </>
-        )}
-        {locked.publishedAt !== null && (
-          <>
-            <dt>Published at</dt>
-            <dd>{formatInZone(locked.publishedAt, timeZone)}</dd>
-          </>
-        )}
         <dt>Caption</dt>
         <dd className="caption-text">{locked.caption === '' ? 'No caption.' : locked.caption}</dd>
       </dl>

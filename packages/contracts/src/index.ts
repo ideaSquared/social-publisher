@@ -166,6 +166,7 @@ export const ERROR_CODES = [
   'conflict',
   'bad_origin',
   'cannot_schedule',
+  'confirmation_required',
   'payload_too_large',
   'unsupported_media',
   'worker_unavailable',
@@ -320,6 +321,49 @@ export const savePostRequestSchema = z
   });
 export type SavePostRequest = z.infer<typeof savePostRequestSchema>;
 
+/**
+ * Why a variant failed, which decides what is safe to do next.
+ *
+ * - `rejected`: the platform refused it. It was not published. Fix it and try again.
+ * - `not_connected`: the account cannot be published to yet. It was not published.
+ * - `gave_up`: temporary errors continued through every automatic retry. It was not published.
+ * - `missed`: the time passed while the app was not running. It was not published.
+ * - `uncertain`: contact with the platform was lost partway through. It may have been
+ *   published. Check the account before trying again, or the post may go out twice.
+ */
+export const FAILURE_KINDS = [
+  'rejected',
+  'not_connected',
+  'gave_up',
+  'missed',
+  'uncertain',
+] as const;
+export type FailureKind = (typeof FAILURE_KINDS)[number];
+
+/** Statuses from which a variant can be sent for publishing straight away. */
+export const PUBLISHABLE_NOW_STATUSES: readonly VariantStatus[] = [
+  'draft',
+  'scheduled',
+  'failed',
+  'cancelled',
+];
+
+export const publishNowRequestSchema = z.object({
+  /**
+   * Must be true to publish a variant whose last failure was `uncertain`. It states that
+   * the person has checked the account and the post is not already there.
+   */
+  confirmNotPublished: z.boolean().optional(),
+});
+export type PublishNowRequest = z.infer<typeof publishNowRequestSchema>;
+
+export interface PublishingSummaryDto {
+  readonly scheduled: number;
+  readonly publishing: number;
+  readonly published: number;
+  readonly failed: number;
+}
+
 export interface VariantDto {
   readonly id: string;
   readonly socialAccountId: string;
@@ -332,6 +376,7 @@ export interface VariantDto {
   readonly publishedAt: string | null;
   readonly externalPostId: string | null;
   readonly failureReason: string | null;
+  readonly failureKind: FailureKind | null;
 }
 
 export interface PostDto {

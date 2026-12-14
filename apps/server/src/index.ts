@@ -1,6 +1,13 @@
 import { createLogger, loadServerEnv, r2ConfigFrom } from '@sp/config';
 import { createDatabase } from '@sp/database';
-import { PING_JOB, createRedis, createSystemQueue, createSystemQueueEvents } from '@sp/queue';
+import {
+  PING_JOB,
+  createPublishingQueue,
+  createRedis,
+  createSystemQueue,
+  createSystemQueueEvents,
+  enqueuePublish,
+} from '@sp/queue';
 import { createApp } from './app.js';
 import { createAttemptLimiter } from './auth/rate-limit.js';
 import { createLocalStorage, createR2Storage } from './media/storage.js';
@@ -21,6 +28,11 @@ function main(): void {
   const eventsConnection = createRedis(env.REDIS_URL);
   const systemQueue = createSystemQueue(queueConnection);
   const systemEvents = createSystemQueueEvents(eventsConnection);
+  const publishingConnection = createRedis(env.REDIS_URL);
+  const publishingQueue = createPublishingQueue(publishingConnection);
+  publishingQueue.on('error', (error) =>
+    logger.error('Redis error', { source: 'publishing queue', error }),
+  );
   systemQueue.on('error', (error) => logger.error('Redis error', { source: 'queue', error }));
   systemEvents.on('error', (error) =>
     logger.error('Redis error', { source: 'queue events', error }),
@@ -36,6 +48,7 @@ function main(): void {
         : env.SESSION_COOKIE_SECURE === 'true',
     trustProxyHops: env.TRUST_PROXY_HOPS,
     storage,
+    enqueuePublish: (variantId) => enqueuePublish(publishingQueue, variantId),
     localMediaDir: r2 === undefined ? env.MEDIA_DIR : undefined,
     mediaOrigin: r2 === undefined ? undefined : new URL(r2.publicBaseUrl).origin,
     webDistDir: env.WEB_DIST_DIR,
@@ -67,8 +80,19 @@ function main(): void {
     stopping = true;
     logger.info('Shutting down', { signal });
     server.close(() => {
-      Promise.all([systemQueue.close(), systemEvents.close(), database.close()])
-        .then(() => Promise.all([queueConnection.quit(), eventsConnection.quit()]))
+      Promise.all([
+        systemQueue.close(),
+        systemEvents.close(),
+        publishingQueue.close(),
+        database.close(),
+      ])
+        .then(() =>
+          Promise.all([
+            queueConnection.quit(),
+            eventsConnection.quit(),
+            publishingConnection.quit(),
+          ]),
+        )
         .then(() => logger.info('Stopped'))
         .catch((error: unknown) => {
           logger.error('Shutdown failed', { error });

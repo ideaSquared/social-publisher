@@ -136,6 +136,49 @@ export const brands = sqliteTable(
 );
 
 /**
+ * One completed Meta login. The token is encrypted (AES-GCM) and is never returned by the API.
+ * One login can cover many Instagram accounts, so accounts point here instead of holding
+ * their own copy. `discovered` holds the accounts the login offered until the user has
+ * chosen which belong to the workspace, and is cleared after that.
+ */
+export const metaConnections = sqliteTable(
+  'meta_connections',
+  {
+    id: id(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    tokenCiphertext: text('token_ciphertext').notNull(),
+    /** When Meta said the token stops working. Null when Meta did not say. */
+    expiresAt: time('expires_at'),
+    discovered: text('discovered', { mode: 'json' }).$type<
+      Array<{ instagramUserId: string; username: string }>
+    >(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('meta_connections_workspace_id_idx').on(table.workspaceId)],
+);
+
+/** A pending Meta login. Only the hash of the state is stored. Single use, 10 minutes. */
+export const metaOauthStates = sqliteTable(
+  'meta_oauth_states',
+  {
+    /** SHA-256 of the state value sent to Meta. */
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    expiresAt: time('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('meta_oauth_states_expires_at_idx').on(table.expiresAt)],
+);
+
+/**
  * A social media identity that belongs to a brand. It can be added by handle before it is
  * connected, so posts can be drafted for it; publishing needs it connected.
  */
@@ -157,9 +200,15 @@ export const socialAccounts = sqliteTable(
     connectionStatus: text('connection_status', { enum: CONNECTION_STATUSES })
       .notNull()
       .default('not_connected'),
+    /** Instagram's own ID for the account, once it has been linked through a Meta login. */
+    instagramUserId: text('instagram_user_id'),
+    metaConnectionId: text('meta_connection_id').references(() => metaConnections.id, {
+      onDelete: 'set null',
+    }),
     ...timestamps,
   },
   (table) => [
+    unique('social_accounts_instagram_user_id_unique').on(table.instagramUserId),
     // One handle on one platform is one real account, so it belongs to one brand only.
     unique('social_accounts_platform_handle_unique').on(table.platform, table.handle),
     index('social_accounts_workspace_id_idx').on(table.workspaceId),
@@ -229,6 +278,8 @@ export const publicationVariants = sqliteTable(
     publishedAt: time('published_at'),
     /** The platform's own ID for the published post. */
     externalPostId: text('external_post_id'),
+    /** The post's public address on the platform, when the platform gave one. */
+    externalUrl: text('external_url'),
     failureReason: text('failure_reason'),
     failureKind: text('failure_kind', { enum: FAILURE_KINDS }),
     /** How many times publishing has been started since the variant was last scheduled. */
@@ -258,6 +309,7 @@ export type Organisation = typeof organisations.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Workspace = typeof workspaces.$inferSelect;
 export type Brand = typeof brands.$inferSelect;
+export type MetaConnection = typeof metaConnections.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;
 export type MediaAsset = typeof mediaAssets.$inferSelect;
 export type Post = typeof posts.$inferSelect;

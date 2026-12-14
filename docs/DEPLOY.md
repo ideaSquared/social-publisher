@@ -1,7 +1,8 @@
 # Deploying to Cloudflare
 
 The app deploys by itself: every merge to `main` runs the checks and then deploys. This needs three
-repository secrets, set once. Until they exist, the deploy step is skipped.
+repository secrets, set once, and a fourth to connect Instagram. Until the first three exist, the
+deploy step is skipped.
 
 A first deploy has not happened yet. These steps are written from Cloudflare's documentation and
 the project's configuration, and have not been run against the real account.
@@ -32,6 +33,16 @@ In GitHub, open the repository's **Settings > Secrets and variables > Actions** 
 | `CLOUDFLARE_API_TOKEN`  | The token from step 1.                                                                      |
 | `CLOUDFLARE_ACCOUNT_ID` | Your account ID. It is on the right of the Workers overview page.                           |
 | `SETUP_TOKEN`           | A long random value you make up, at least 24 characters. Keep a copy: you use it in step 4. |
+| `META_APP_SECRET`       | Optional until you connect Instagram. The Meta app secret: see below.                       |
+
+`META_APP_SECRET` is the app secret from the Meta app's **App settings > Basic**, not the
+"Instagram app secret". If the secret is set, the deploy stores it as a Worker secret, the same way
+as `SETUP_TOKEN`. If it is not set, that step is skipped without an error, and the app shows "Meta
+app secret is not configured" when you try to connect Instagram. The app ID and the configuration ID
+are public and are already in `apps/api/wrangler.jsonc`. See [Set up the Meta app](setup/meta-app.md).
+
+The secret also derives the key that encrypts stored Instagram tokens. If you ever change it, every
+connected account shows "Reconnect needed" and has to be connected again.
 
 ## 3. Deploy
 
@@ -39,7 +50,7 @@ Merge a pull request into `main`, or re-run the latest CI run on `main`. The `de
 
 1. creates the image bucket `social-publisher-media` if it does not exist;
 2. builds the web app and uploads the Worker;
-3. stores `SETUP_TOKEN` as a secret of the Worker.
+3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET` as secrets of the Worker.
 
 The bucket stays private. The app serves the images itself.
 
@@ -79,7 +90,7 @@ In the Cloudflare dashboard, open **Zero Trust > Access > Applications**. The la
 2. Add a second self-hosted application for `social.ideasquared.co.uk/media/*`. Instagram fetches
    images from here and cannot sign in.
 3. Add a third for `social.ideasquared.co.uk/api/v1/oauth/*`. Meta sends you back here after you
-   connect an account. This arrives with the Instagram adapter.
+   connect an account. The two routes there check the app's own sign-in, so the bypass is safe.
 
 **The two extra applications (steps 2 and 3) must each have a policy with the action "Bypass" and
 "Everyone" included.** A policy with the action "Allow" is not enough: it still sends visitors to a

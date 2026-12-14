@@ -47,6 +47,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
+      META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
     steps:
       - name: Check the Cloudflare secrets are set
         id: secrets
@@ -82,3 +83,6 @@ jobs:
       - name: Store the set-up token, if one is given
         if: steps.secrets.outputs.ready == 'true' && env.SETUP_TOKEN != ''
         run: printf '%s' "$SETUP_TOKEN" | pnpm --filter @sp/api exec wrangler secret put SETUP_TOKEN
+      - name: Store the Meta app secret, if one is given
+        if: steps.secrets.outputs.ready == 'true' && env.META_APP_SECRET != ''
+        run: printf '%s' "$META_APP_SECRET" | pnpm --filter @sp/api exec wrangler secret put META_APP_SECRET

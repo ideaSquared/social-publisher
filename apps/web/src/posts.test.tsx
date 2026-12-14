@@ -98,7 +98,7 @@ describe('social accounts', () => {
 
     expect(await screen.findByText('Instagram @wellyboot')).toBeInTheDocument();
     expect(screen.getByText('Wellyboot Games')).toBeInTheDocument();
-    expect(screen.getByText('Status: Not connected')).toBeInTheDocument();
+    expect(screen.getByText('Not connected')).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       platform: 'instagram',
       handle: 'wellyboot',

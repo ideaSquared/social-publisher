@@ -1,7 +1,8 @@
 /* Shared pieces: status chips, lists, detail lists, tables, thumbnails. */
 
 /* Status chips. The word always carries the meaning. The marker's shape also differs:
-   ring for draft, diamond for failed, square for cancelled, disc for the rest. */
+   ring for draft, half disc for ready to post, diamond for failed, square for cancelled,
+   disc for the rest. */
 
 .status-chip {
   display: inline-flex;
@@ -34,6 +35,10 @@
   --chip-fg: var(--st-scheduled-fg);
   --chip-bg: var(--st-scheduled-bg);
 }
+.status-ready_to_post {
+  --chip-fg: var(--st-ready-fg);
+  --chip-bg: var(--st-ready-bg);
+}
 .status-publishing {
   --chip-fg: var(--st-publishing-fg);
   --chip-bg: var(--st-publishing-bg);
@@ -53,6 +58,11 @@
 
 .status-draft .status-dot {
   background: transparent;
+  border: 2px solid currentColor;
+}
+
+.status-ready_to_post .status-dot {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
   border: 2px solid currentColor;
 }
 
@@ -418,5 +428,50 @@ td {
   .status-dot,
   .badge::before {
     forced-color-adjust: none;
+  }
+}
+
+/* Ready to post: one card per post waiting to be made by hand. */
+
+.ready-card .ready-image {
+  display: block;
+  width: 100%;
+  max-width: 14rem;
+  max-height: 18rem;
+  object-fit: contain;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ready-card .ready-caption {
+  margin: var(--space-2) 0;
+  white-space: pre-wrap;
+}
+
+.ready-card .ready-posted {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.nav-count {
+  display: inline-block;
+  min-width: 1.4rem;
+  margin-left: var(--space-2);
+  padding: 0 0.4rem;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--st-ready-fg);
+  background: var(--st-ready-bg);
+  border: 1px solid var(--st-ready-fg);
+  border-radius: 999px;
+}
+
+@media (max-width: 40rem) {
+  .ready-card .ready-image {
+    max-width: 100%;
   }
 }

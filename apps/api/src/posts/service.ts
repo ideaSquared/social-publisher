@@ -1,17 +1,26 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import {
   LOCKED_VARIANT_STATUSES,
+  MANUAL_PLATFORMS,
   PUBLISHABLE_NOW_STATUSES,
+  isManualPlatform,
   schedulingProblems,
 } from '@sp/contracts';
-import type { ErrorBody, PostDto, SavePostRequest, VariantDto } from '@sp/contracts';
+import type {
+  ErrorBody,
+  Platform,
+  PostDto,
+  ReadyToPostItemDto,
+  SavePostRequest,
+  VariantDto,
+} from '@sp/contracts';
 import type { Database, MediaAsset, Post, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid } from '../http/errors.js';
 import { toMediaDto } from '../media/routes.js';
 import type { MediaStorage } from '../media/storage.js';
 
-const { posts, publicationVariants, socialAccounts, brands, mediaAssets } = schema;
+const { posts, publicationVariants, socialAccounts, brands, mediaAssets, workspaces } = schema;
 
 type Fields = NonNullable<ErrorBody['error']['fields']>;
 type FieldList = Array<Fields[number]>;
@@ -76,6 +85,7 @@ function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]):
       scheduledAt: variant.scheduledAt?.toISOString() ?? null,
       publishedAt: variant.publishedAt?.toISOString() ?? null,
       externalPostId: variant.externalPostId,
+      externalUrl: variant.externalUrl,
       failureReason: variant.failureReason,
       failureKind: variant.failureKind,
     });
@@ -237,6 +247,8 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
       readonly caption: string;
       readonly scheduledAt: Date | null;
       readonly currentId: string | undefined;
+      /** Saved again with the same time: it stays ready to post instead of waiting a turn. */
+      readonly keepReady: boolean;
     }> = [];
 
     body.variants.forEach((variant, index) => {
@@ -257,7 +269,8 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
       if (scheduledAt !== null) {
         // A variant already scheduled for a time that has just passed is left alone;
         // any newly chosen time must be ahead.
-        const unchangedSchedule = before?.status === 'scheduled' && sameTime;
+        const unchangedSchedule =
+          (before?.status === 'scheduled' || before?.status === 'ready_to_post') && sameTime;
         if (!unchangedSchedule && scheduledAt.getTime() <= now.getTime()) {
           problems.push({ path: `variants.${index}`, message: 'The time is in the past.' });
         }
@@ -270,6 +283,7 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
         caption: variant.caption,
         scheduledAt,
         currentId: before?.id,
+        keepReady: before?.status === 'ready_to_post' && sameTime && scheduledAt !== null,
       });
     });
     if (problems.length > 0) {
@@ -316,7 +330,11 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
       const values = {
         caption: write.caption,
         scheduledAt: write.scheduledAt,
-        status: write.scheduledAt === null ? ('draft' as const) : ('scheduled' as const),
+        status: write.keepReady
+          ? ('ready_to_post' as const)
+          : write.scheduledAt === null
+            ? ('draft' as const)
+            : ('scheduled' as const),
         // Saving again clears an earlier failure: the variant is a fresh draft or schedule.
         ...FRESH_ATTEMPT,
         updatedAt: now,
@@ -396,7 +414,9 @@ export function publishNow(
       throw conflict(
         variant.status === 'published'
           ? 'This has already been published.'
-          : 'This is being published now.',
+          : variant.status === 'ready_to_post'
+            ? 'This is ready to be posted by hand.'
+            : 'This is being published now.',
       );
     }
     if (variant.failureKind === 'uncertain' && !options.confirmNotPublished) {
@@ -422,15 +442,155 @@ export function publishNow(
   });
 }
 
-/** Stops a scheduled variant from being published. Only works while it has not started. */
+/**
+ * Stops a scheduled variant from being published, or takes a post that was to be made by
+ * hand off the ready list. Only works while it has not started.
+ */
 export function cancelVariant(db: Database, variantId: string, now = new Date()): void {
   const cancelled = db
     .update(publicationVariants)
     .set({ status: 'cancelled', nextAttemptAt: null, updatedAt: now })
-    .where(and(eq(publicationVariants.id, variantId), eq(publicationVariants.status, 'scheduled')))
+    .where(
+      and(
+        eq(publicationVariants.id, variantId),
+        inArray(publicationVariants.status, ['scheduled', 'ready_to_post']),
+      ),
+    )
     .returning({ id: publicationVariants.id })
     .all();
   if (cancelled.length === 0) {
     throw conflict('Only a scheduled post can be cancelled. This one is no longer scheduled.');
   }
+}
+
+// ---------- Posts made by hand ----------
+
+/** The platform of a variant's account, or a 404 if the variant is gone. */
+function platformOf(db: Database, variantId: string): Platform {
+  const row = db
+    .select({ platform: socialAccounts.platform })
+    .from(publicationVariants)
+    .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+    .where(eq(publicationVariants.id, variantId))
+    .get();
+  if (row === undefined) throw new HttpError(404, 'not_found', 'Post not found.');
+  return row.platform;
+}
+
+/**
+ * Records that a person has posted a ready-to-post variant on the platform by hand. The
+ * address of the post is optional. One guarded update, so a second click changes nothing.
+ */
+export function markPosted(
+  db: Database,
+  variantId: string,
+  options: { readonly postUrl: string | null; readonly now?: Date },
+): void {
+  const now = options.now ?? new Date();
+  if (!isManualPlatform(platformOf(db, variantId))) {
+    throw conflict('This account is published to by the app, not by hand.');
+  }
+  const changed = db
+    .update(publicationVariants)
+    .set({
+      status: 'published',
+      publishedAt: now,
+      externalUrl: options.postUrl,
+      externalPostId: null,
+      failureKind: null,
+      failureReason: null,
+      updatedAt: now,
+    })
+    .where(
+      and(eq(publicationVariants.id, variantId), eq(publicationVariants.status, 'ready_to_post')),
+    )
+    .returning({ id: publicationVariants.id })
+    .all();
+  if (changed.length === 0) {
+    throw conflict('This is not waiting to be posted. It may already be marked as posted.');
+  }
+}
+
+/** Puts a variant marked as posted by mistake back on the ready-to-post list. */
+export function undoPosted(db: Database, variantId: string, now = new Date()): void {
+  if (!isManualPlatform(platformOf(db, variantId))) {
+    throw conflict('This account is published to by the app, not by hand.');
+  }
+  const changed = db
+    .update(publicationVariants)
+    .set({
+      status: 'ready_to_post',
+      publishedAt: null,
+      externalUrl: null,
+      externalPostId: null,
+      updatedAt: now,
+    })
+    .where(and(eq(publicationVariants.id, variantId), eq(publicationVariants.status, 'published')))
+    .returning({ id: publicationVariants.id })
+    .all();
+  if (changed.length === 0) throw conflict('This has not been marked as posted.');
+}
+
+/** What is waiting to be posted by hand in the given workspaces, oldest first. */
+export function listReadyToPost(
+  db: Database,
+  storage: MediaStorage,
+  workspaceIds: readonly string[],
+): ReadyToPostItemDto[] {
+  if (workspaceIds.length === 0) return [];
+  return db
+    .select({
+      variantId: publicationVariants.id,
+      postId: posts.id,
+      workspaceId: publicationVariants.workspaceId,
+      workspaceName: workspaces.name,
+      workspaceTimezone: workspaces.timezone,
+      brandId: brands.id,
+      brandName: brands.name,
+      platform: socialAccounts.platform,
+      handle: socialAccounts.handle,
+      title: posts.title,
+      caption: publicationVariants.caption,
+      scheduledAt: publicationVariants.scheduledAt,
+      media: mediaAssets,
+    })
+    .from(publicationVariants)
+    .innerJoin(posts, eq(posts.id, publicationVariants.postId))
+    .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+    .innerJoin(brands, eq(brands.id, posts.brandId))
+    .innerJoin(workspaces, eq(workspaces.id, publicationVariants.workspaceId))
+    .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
+    .where(
+      and(
+        inArray(publicationVariants.workspaceId, [...workspaceIds]),
+        eq(publicationVariants.status, 'ready_to_post'),
+        inArray(socialAccounts.platform, [...MANUAL_PLATFORMS]),
+      ),
+    )
+    .orderBy(asc(publicationVariants.scheduledAt), asc(publicationVariants.id))
+    .all()
+    .map((row) => ({
+      variantId: row.variantId,
+      postId: row.postId,
+      workspaceId: row.workspaceId,
+      workspaceName: row.workspaceName,
+      workspaceTimezone: row.workspaceTimezone,
+      brandId: row.brandId,
+      brandName: row.brandName,
+      platform: row.platform,
+      handle: row.handle,
+      title: row.title,
+      caption: row.caption,
+      // A variant only becomes ready from a scheduled time, so this is always set.
+      scheduledAt: (row.scheduledAt ?? new Date(0)).toISOString(),
+      image:
+        row.media === null
+          ? null
+          : {
+              url: storage.publicUrl(row.media.storageKey),
+              filename: row.media.filename,
+              width: row.media.width,
+              height: row.media.height,
+            },
+    }));
 }

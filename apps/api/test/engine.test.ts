@@ -138,6 +138,18 @@ describe('publishing a due variant', () => {
     expect(postsFor(id)).toHaveLength(1);
   });
 
+  it('records the post address when the platform gives one', async () => {
+    const id = await variant();
+    mock.script(id, [
+      { kind: 'published', externalPostId: 'x1', permalink: 'https://example.test/p/x1' },
+    ]);
+    await run((deps) => publishVariant(deps, id));
+    expect(await read(id)).toMatchObject({
+      externalPostId: 'x1',
+      externalUrl: 'https://example.test/p/x1',
+    });
+  });
+
   it('gives the adapter the caption, the account and the image address', async () => {
     const id = await variant({ caption: 'Hello' });
     const row = await read(id);

@@ -4,6 +4,7 @@ import type { VariantStatus } from '@sp/contracts';
 export const VARIANT_STATUS_LABELS: Readonly<Record<VariantStatus, string>> = {
   draft: 'Draft',
   scheduled: 'Scheduled',
+  ready_to_post: 'Ready to post',
   publishing: 'Publishing',
   published: 'Published',
   failed: 'Failed',
@@ -19,4 +20,10 @@ export function formatInZone(instant: string, timeZone: string): string {
   const [year = '', month = '', day = ''] = date.split('-');
   const monthName = MONTHS[Number(month) - 1] ?? month;
   return `${Number(day)} ${monthName} ${year}, ${time} (${timeZone})`;
+}
+
+/** "15 Jan 2027": a UTC instant as a calendar date in UTC. Used where no workspace time zone applies. */
+export function formatUtcDate(instant: string): string {
+  const date = new Date(instant);
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()] ?? ''} ${date.getUTCFullYear()}`;
 }

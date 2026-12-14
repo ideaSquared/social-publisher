@@ -34,7 +34,12 @@ export interface PublishRequest {
  * definitely went out, definitely did not, or might have.
  */
 export type PublishOutcome =
-  | { readonly kind: 'published'; readonly externalPostId: string }
+  | {
+      readonly kind: 'published';
+      readonly externalPostId: string;
+      /** The post's public address, when the platform gave one. */
+      readonly permalink?: string | undefined;
+    }
   /** Definitely not published, and worth trying again later (a temporary error). */
   | { readonly kind: 'retry'; readonly message: string }
   /** Definitely not published, and trying again unchanged would fail the same way. */
@@ -46,7 +51,11 @@ export type PublishOutcome =
 
 /** What an adapter can tell about an attempt that was interrupted before it reported back. */
 export type RecoveryOutcome =
-  | { readonly kind: 'published'; readonly externalPostId: string }
+  | {
+      readonly kind: 'published';
+      readonly externalPostId: string;
+      readonly permalink?: string | undefined;
+    }
   | { readonly kind: 'not_published' }
   | { readonly kind: 'uncertain'; readonly message: string };
 

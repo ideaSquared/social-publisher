@@ -13,8 +13,9 @@ const EXPLANATIONS: Readonly<Record<FailureKind, FailureExplanation>> = {
     nextStep: 'Fix the problem, then try again.',
   },
   not_connected: {
-    summary: 'It was not published. This account is not connected yet.',
-    nextStep: 'Connect the account, then try again.',
+    summary:
+      'It was not published. This account is not connected, or its connection no longer works.',
+    nextStep: 'Connect the account again from its workspace page, then try again.',
   },
   gave_up: {
     summary: 'It was not published. The platform kept returning temporary errors.',

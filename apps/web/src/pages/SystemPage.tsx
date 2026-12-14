@@ -4,7 +4,7 @@ import { fetchSystemStatus } from '../api/system.js';
 import type { CheckStatus, SystemStatus } from '../api/system.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 
-const ROWS: ReadonlyArray<{ key: keyof SystemStatus; label: string }> = [
+const ROWS: ReadonlyArray<{ key: 'api' | 'database' | 'scheduler'; label: string }> = [
   { key: 'api', label: 'API' },
   { key: 'database', label: 'Database' },
   { key: 'scheduler', label: 'Scheduler' },
@@ -44,6 +44,18 @@ export function SystemPage() {
               </td>
             </tr>
           ))}
+          <tr>
+            <th scope="row">Instagram connection</th>
+            <td>
+              {status === undefined ? (
+                <span className="badge badge-pending">Checking</span>
+              ) : status.metaConfigured ? (
+                <span className="badge badge-ok">Configured</span>
+              ) : (
+                <span className="badge badge-failed">Not configured</span>
+              )}
+            </td>
+          </tr>
         </tbody>
       </table>
       <PublishingSummary />
@@ -53,6 +65,7 @@ export function SystemPage() {
 
 const SUMMARY_ROWS = [
   { key: 'scheduled', label: 'Scheduled' },
+  { key: 'readyToPost', label: 'Ready to post by hand' },
   { key: 'publishing', label: 'Publishing now' },
   { key: 'published', label: 'Published' },
   { key: 'failed', label: 'Failed' },

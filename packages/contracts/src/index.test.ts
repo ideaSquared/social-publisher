@@ -119,3 +119,94 @@ describe('posts', () => {
     ).toEqual([]);
   });
 });
+
+describe('X (posted by hand)', () => {
+  it('is a manual platform, and Instagram is automatic', async () => {
+    const { AUTOMATIC_PLATFORMS, MANUAL_PLATFORMS, PLATFORMS, PLATFORM_RULES, isManualPlatform } =
+      await import('./index.js');
+    expect(PLATFORMS).toContain('x');
+    expect(PLATFORM_RULES.x.label).toBe('X');
+    expect(isManualPlatform('x')).toBe(true);
+    expect(isManualPlatform('instagram')).toBe(false);
+    expect(MANUAL_PLATFORMS).toEqual(['x']);
+    expect(AUTOMATIC_PLATFORMS).toEqual(['instagram']);
+  });
+
+  it('has a ready_to_post status', async () => {
+    const { VARIANT_STATUSES, LOCKED_VARIANT_STATUSES } = await import('./index.js');
+    expect(VARIANT_STATUSES).toContain('ready_to_post');
+    expect(LOCKED_VARIANT_STATUSES).not.toContain('ready_to_post');
+  });
+
+  it('accepts X handles up to 15 letters, digits and underscores, and rejects others', async () => {
+    const { createSocialAccountRequestSchema } = await import('./index.js');
+    const parse = (handle: string) =>
+      createSocialAccountRequestSchema.safeParse({ platform: 'x', handle });
+    expect(parse('@Some_Name1').success).toBe(true);
+    expect(parse('a'.repeat(15)).success).toBe(true);
+    expect(parse('a'.repeat(16)).success).toBe(false);
+    expect(parse('has.dot').success).toBe(false);
+    expect(parse('has space').success).toBe(false);
+  });
+
+  it('allows 280 characters, counting an emoji as one, and needs no image', async () => {
+    const { schedulingProblems } = await import('./index.js');
+    expect(schedulingProblems('x', { caption: 'x'.repeat(280) }, null)).toEqual([]);
+    expect(schedulingProblems('x', { caption: '🐶'.repeat(280) }, null)).toEqual([]);
+    const over = schedulingProblems('x', { caption: 'x'.repeat(281) }, null);
+    expect(over).toEqual(['The caption is 281 characters. X allows 280.']);
+  });
+
+  it('sets no hashtag or image shape limit, but still accepts an image', async () => {
+    const { schedulingProblems } = await import('./index.js');
+    const tags = Array.from({ length: 40 }, (_, i) => `#t${i}`).join(' ');
+    expect(schedulingProblems('x', { caption: tags }, { width: 1080, height: 1920 })).toEqual([]);
+    expect(schedulingProblems('x', { caption: 'ok' }, { width: 3000, height: 100 })).toEqual([]);
+  });
+
+  it('recognises only https addresses on x.com or twitter.com as post addresses', async () => {
+    const { isXPostUrl } = await import('./index.js');
+    for (const good of [
+      'https://x.com/a/status/1',
+      'https://twitter.com/a/status/1',
+      'https://www.x.com/a/status/1',
+      'https://mobile.twitter.com/a/status/1',
+      'https://X.com/a/status/1',
+    ]) {
+      expect(isXPostUrl(good), good).toBe(true);
+    }
+    for (const bad of [
+      'http://x.com/a/status/1',
+      'https://example.com/a',
+      'https://x.com.evil.test/a',
+      'https://evilx.com/a',
+      'https://user@x.com/a',
+      'https://user:pw@twitter.com/a',
+      'ftp://x.com/a',
+      'x.com/a',
+      '',
+    ]) {
+      expect(isXPostUrl(bad), bad).toBe(false);
+    }
+  });
+
+  it('validates the mark-as-posted request: optional, trimmed, empty means none', async () => {
+    const { markPostedRequestSchema } = await import('./index.js');
+    expect(markPostedRequestSchema.parse({}).postUrl).toBeUndefined();
+    expect(markPostedRequestSchema.parse({ postUrl: '  ' }).postUrl).toBeNull();
+    expect(markPostedRequestSchema.parse({ postUrl: null }).postUrl).toBeNull();
+    expect(markPostedRequestSchema.parse({ postUrl: ' https://x.com/a/status/1 ' }).postUrl).toBe(
+      'https://x.com/a/status/1',
+    );
+    expect(markPostedRequestSchema.safeParse({ postUrl: 'https://example.com/a' }).success).toBe(
+      false,
+    );
+  });
+
+  it('builds the X composer address with the caption encoded', async () => {
+    const { xIntentUrl } = await import('./index.js');
+    expect(xIntentUrl('Hello & goodbye #tag\nNew line')).toBe(
+      'https://x.com/intent/post?text=Hello%20%26%20goodbye%20%23tag%0ANew%20line',
+    );
+  });
+});

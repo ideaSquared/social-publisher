@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { updateWorkspaceRequestSchema } from '@sp/contracts';
 import { updateWorkspace } from '../api/client.js';
+import { MetaConnectSection } from '../components/MetaConnectSection.js';
 import { BrandsSection } from '../components/BrandsSection.js';
 import { STATUS_LABELS, WORKSPACE_LABELS, WorkspaceForm } from '../components/WorkspaceForm.js';
 import { useWorkspace } from '../components/WorkspaceLayout.js';
@@ -47,6 +48,15 @@ export function WorkspaceDetailPage() {
             }}
           />
         </section>
+      )}
+
+      {workspace.canManage && (
+        <MetaConnectSection
+          workspaceId={workspace.id}
+          brands={brands}
+          accounts={accounts}
+          onAccountsChange={(next) => update((previous) => ({ ...previous, accounts: next }))}
+        />
       )}
 
       <BrandsSection

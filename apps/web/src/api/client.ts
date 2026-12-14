@@ -7,11 +7,15 @@ import type {
   CreateWorkspaceRequest,
   CreateSocialAccountRequest,
   ErrorCode,
+  LinkMetaAccountsRequest,
   LoginRequest,
+  MarkPostedRequest,
   MediaAssetDto,
+  MetaPendingConnectionDto,
   PostDto,
   PublishNowRequest,
   PublishingSummaryDto,
+  ReadyToPostDto,
   SavePostRequest,
   SessionDto,
   SocialAccountDto,
@@ -312,6 +316,44 @@ export async function deleteAccount(accountId: string): Promise<void> {
   await request('DELETE', `/accounts/${id(accountId)}`);
 }
 
+// ---------- Instagram connection ----------
+
+/** Where the browser goes to start a Meta login. It is a page load, not a request from the app. */
+export function metaStartUrl(workspaceId: string): string {
+  return `${API_BASE}/oauth/meta/start?workspaceId=${id(workspaceId)}`;
+}
+
+/** Completed Meta logins whose accounts have not been assigned to the workspace yet. */
+export async function listMetaPending(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<readonly MetaPendingConnectionDto[]> {
+  return pick(
+    await request('GET', `/workspaces/${id(workspaceId)}/meta/pending`, { signal }),
+    'connections',
+  );
+}
+
+/** Assigns discovered Instagram accounts to the workspace. Returns the workspace's accounts. */
+export async function linkMetaAccounts(
+  workspaceId: string,
+  body: LinkMetaAccountsRequest,
+): Promise<readonly SocialAccountDto[]> {
+  const result = await request('POST', `/workspaces/${id(workspaceId)}/meta/link`, { body });
+  return pick(result, 'accounts');
+}
+
+export async function cancelMetaPending(workspaceId: string, connectionId: string): Promise<void> {
+  await request('DELETE', `/workspaces/${id(workspaceId)}/meta/pending/${id(connectionId)}`);
+}
+
+export async function disconnectAccount(accountId: string): Promise<SocialAccountDto> {
+  return pick(
+    await request('POST', `/accounts/${id(accountId)}/disconnect`, { body: {} }),
+    'account',
+  );
+}
+
 // ---------- Media ----------
 
 /** Uploads JPEG bytes. The file name is sent encoded in the `X-Filename` header. */
@@ -368,6 +410,28 @@ export async function publishVariantNow(
 /** Cancels a scheduled variant. */
 export async function cancelVariant(variantId: string): Promise<PostDto> {
   return pick(await request('POST', `/variants/${id(variantId)}/cancel`), 'post');
+}
+
+/** Posts to be made by hand whose time has come, oldest first. */
+export async function getReadyToPost(signal?: AbortSignal): Promise<ReadyToPostDto> {
+  const body = await request('GET', '/ready-to-post', { signal });
+  return { items: pick(body, 'items'), count: pick(body, 'count') };
+}
+
+/** Records that a ready-to-post variant has been posted by hand. */
+export async function markVariantPosted(
+  variantId: string,
+  body: MarkPostedRequest,
+): Promise<PostDto> {
+  return pick(await request('POST', `/variants/${id(variantId)}/mark-posted`, { body }), 'post');
+}
+
+/** Puts a variant marked as posted by mistake back on the ready-to-post list. */
+export async function undoVariantPosted(variantId: string): Promise<PostDto> {
+  return pick(
+    await request('POST', `/variants/${id(variantId)}/undo-posted`, { body: {} }),
+    'post',
+  );
 }
 
 /** Counts of variants by publishing state, across every workspace the user can see. */

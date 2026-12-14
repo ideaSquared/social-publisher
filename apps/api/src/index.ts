@@ -12,6 +12,9 @@ import { createLogger } from './logger.js';
 import { cleanUpMedia } from './media/cleanup.js';
 import { serveMedia } from './media/serve.js';
 import { MEDIA_ROUTE, createR2Storage } from './media/storage.js';
+import { createGraphClient } from './meta/graph.js';
+import type { FetchLike } from './meta/graph.js';
+import { createInstagramProvider } from './publishing/instagram-provider.js';
 import { createMockProvider } from './publishing/mock-provider.js';
 import type { MockProvider } from './publishing/mock-provider.js';
 import type { SocialProvider } from './publishing/provider.js';
@@ -31,6 +34,12 @@ export interface Env {
    * without real accounts. Never set where real posts are expected.
    */
   MOCK_PUBLISHING?: string;
+  /** Public. The Meta app's ID. */
+  META_APP_ID?: string;
+  /** Public. The ID of the Meta login configuration. */
+  META_CONFIG_ID?: string;
+  /** Secret. Also the source of the key that encrypts stored Meta tokens. */
+  META_APP_SECRET?: string;
 }
 
 /** The one Durable Object every request goes to. Its name never changes. */
@@ -48,6 +57,8 @@ export class AppObject extends DurableObject<Env> {
   readonly scheduler: Scheduler;
   /** The stand-in platform, when MOCK_PUBLISHING is on. Public so tests can script it. */
   readonly mockProvider: MockProvider | undefined;
+  /** What calls Meta. Public so tests can put a fake Meta in its place. */
+  metaFetch: FetchLike = (input, init) => fetch(input, init);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -57,11 +68,17 @@ export class AppObject extends DurableObject<Env> {
       migrate(this.db, migrations);
     });
     const logger = createLogger('api');
+    const graph = createGraphClient({ fetch: (input, init) => this.metaFetch(input, init) });
     const providers = new Map<Platform, SocialProvider>();
     if (env.MOCK_PUBLISHING === 'true') {
       this.mockProvider = createMockProvider('instagram');
       providers.set('instagram', this.mockProvider);
       logger.warn('MOCK_PUBLISHING is on. Posts go to a stand-in platform, not to real accounts.');
+    } else {
+      providers.set(
+        'instagram',
+        createInstagramProvider({ db: this.db, appSecret: env.META_APP_SECRET, graph, logger }),
+      );
     }
     const storage = createR2Storage(env.MEDIA);
     this.scheduler = createScheduler({
@@ -91,6 +108,14 @@ export class AppObject extends DurableObject<Env> {
       // Kept in memory: a restart clearing the counts is acceptable.
       loginLimiter: createAttemptLimiter({ maxFailures: 10, windowMs: 15 * 60 * 1000 }),
       setupToken: env.SETUP_TOKEN,
+      meta: {
+        config: {
+          appId: env.META_APP_ID,
+          configId: env.META_CONFIG_ID,
+          appSecret: env.META_APP_SECRET,
+        },
+        graph,
+      },
       storage,
       onScheduleChanged: () => this.scheduler.plan(),
       hasPendingWake: async () => (await ctx.storage.getAlarm()) !== null,

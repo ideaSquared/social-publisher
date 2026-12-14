@@ -803,6 +803,7 @@ describe('posts', () => {
         'failed',
         'published',
         'publishing',
+        'readyToPost',
         'scheduled',
       ]);
       // Alice's failure is not counted for Dave, who is in another organisation.

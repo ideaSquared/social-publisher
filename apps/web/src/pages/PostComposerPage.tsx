@@ -25,6 +25,7 @@ import type {
 import {
   ApiError,
   cancelVariant,
+  undoVariantPosted,
   createPost,
   deletePost,
   getPost,
@@ -81,10 +82,12 @@ function variantFromDto(variant: VariantDto, timeZone: string): VariantState {
     platform: variant.platform,
     handle: variant.handle,
     caption: variant.caption,
-    // Only a variant that is still scheduled keeps its time in the form. A failed or
-    // cancelled one had its time in the past, which could not be saved again as it is.
+    // Only a variant that is still scheduled, or ready to be posted by hand, keeps its time in
+    // the form. A failed or cancelled one had its time in the past, which could not be saved
+    // again as it is.
     schedule:
-      variant.scheduledAt === null || variant.status !== 'scheduled'
+      variant.scheduledAt === null ||
+      (variant.status !== 'scheduled' && variant.status !== 'ready_to_post')
         ? ''
         : utcToZonedInput(variant.scheduledAt, timeZone),
     locked: isLocked(variant) ? variant : undefined,
@@ -438,6 +441,15 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     );
   }
 
+  function undoPosted(variantId: string): Promise<void> {
+    return runVariantAction(
+      variantId,
+      () => undoVariantPosted(variantId),
+      'Put back on the ready to post list.',
+      false,
+    );
+  }
+
   /** The saved copy of a variant, for the ones that exist on the server. */
   function savedVariant(accountId: string): VariantDto | undefined {
     return serverPost?.variants.find((variant) => variant.socialAccountId === accountId);
@@ -456,6 +468,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
         outcome={outcome?.variantId === variant.id ? outcome : undefined}
         onPublish={(body) => publishNow(variant.id, body)}
         onCancel={() => cancelScheduled(variant.id)}
+        onUndoPosted={() => undoPosted(variant.id)}
       />
     );
   }
@@ -733,6 +746,7 @@ function counterText(caption: string, platform: Platform): string {
   const lengthText = `${NUMBER.format(length)} of ${NUMBER.format(rules.captionMaxLength)} characters${
     length > rules.captionMaxLength ? ' (over the limit)' : ''
   }`;
+  if (rules.maxHashtags === null) return lengthText;
   const hashtagText = `${hashtags} of ${rules.maxHashtags} hashtags${
     hashtags > rules.maxHashtags ? ' (over the limit)' : ''
   }`;
@@ -801,7 +815,11 @@ function VariantFieldset({
       </p>
       <TextField
         label={`Schedule for (${workspace.timezone} time)`}
-        hint="Leave empty to keep this as a draft."
+        hint={
+          rules.publishMode === 'manual'
+            ? `Leave empty to keep this as a draft. At this time the post becomes ready to post. The app does not post it to ${rules.label} for you.`
+            : 'Leave empty to keep this as a draft.'
+        }
         type="datetime-local"
         value={variant.schedule}
         onChange={(schedule) => onChange({ schedule })}

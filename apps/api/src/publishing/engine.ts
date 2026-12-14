@@ -1,5 +1,6 @@
-import { and, eq, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Logger } from '../logger.js';
+import { AUTOMATIC_PLATFORMS, MANUAL_PLATFORMS } from '@sp/contracts';
 import type { FailureKind } from '@sp/contracts';
 import type { Database, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
@@ -17,6 +18,13 @@ const { publicationVariants, socialAccounts, posts, mediaAssets } = schema;
  *                             |-------> failed      (rejected, not connected, gave up, uncertain)
  *
  * The one thing the engine never does is retry an attempt whose result is unknown.
+ *
+ * Platforms with the `manual` publish mode (X) never reach a provider. When one is due, it
+ * simply becomes "ready to post" and waits for a person to post it by hand and tick it off:
+ *
+ *   scheduled --due--> ready_to_post --marked posted--> published
+ *
+ * It is never retried, never fails and never counts as missed, however late it is.
  */
 
 /** Total attempts before giving up on temporary errors. */
@@ -27,6 +35,28 @@ export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000] as
 export const MISSED_AFTER_MS = 6 * 60 * 60 * 1000;
 /** An attempt still "publishing" after this long is taken to have been interrupted. */
 export const STALE_ATTEMPT_MS = 10 * 60 * 1000;
+
+/** Variants whose account is on a platform the engine publishes to itself. */
+function forAutomaticPlatforms(db: Database) {
+  return inArray(
+    publicationVariants.socialAccountId,
+    db
+      .select({ id: socialAccounts.id })
+      .from(socialAccounts)
+      .where(inArray(socialAccounts.platform, [...AUTOMATIC_PLATFORMS])),
+  );
+}
+
+/** Variants whose account is on a platform that is posted to by hand. */
+function forManualPlatforms(db: Database) {
+  return inArray(
+    publicationVariants.socialAccountId,
+    db
+      .select({ id: socialAccounts.id })
+      .from(socialAccounts)
+      .where(inArray(socialAccounts.platform, [...MANUAL_PLATFORMS])),
+  );
+}
 
 export interface EngineDeps {
   readonly db: Database;
@@ -49,7 +79,10 @@ export type PublishResult =
   | { readonly kind: 'retry_scheduled'; readonly nextAttemptAt: Date }
   | { readonly kind: 'failed'; readonly failureKind: FailureKind };
 
-/** Variants whose time has come and which are not waiting out a retry delay. */
+/**
+ * Variants the engine should publish: their time has come and they are not waiting out a
+ * retry delay. Platforms posted to by hand are left out, see `markManualVariantsReady`.
+ */
 export function findDueVariantIds(db: Database, now: Date, limit = 100): string[] {
   return db
     .select({ id: publicationVariants.id })
@@ -59,6 +92,7 @@ export function findDueVariantIds(db: Database, now: Date, limit = 100): string[
         eq(publicationVariants.status, 'scheduled'),
         lte(publicationVariants.scheduledAt, now),
         or(isNull(publicationVariants.nextAttemptAt), lte(publicationVariants.nextAttemptAt, now)),
+        forAutomaticPlatforms(db),
       ),
     )
     .orderBy(publicationVariants.scheduledAt)
@@ -88,12 +122,43 @@ export function failMissedVariants(deps: EngineDeps): number {
         eq(publicationVariants.status, 'scheduled'),
         eq(publicationVariants.attemptCount, 0),
         lt(publicationVariants.scheduledAt, new Date(now.getTime() - MISSED_AFTER_MS)),
+        // A post made by hand is never missed: it waits as "ready to post" however late.
+        forAutomaticPlatforms(deps.db),
       ),
     )
     .returning({ id: publicationVariants.id })
     .all();
   for (const { id } of missed) deps.logger.warn('Variant missed its time', { variantId: id });
   return missed.length;
+}
+
+/**
+ * Moves due variants of manual platforms from "scheduled" to "ready to post". Nothing is
+ * sent anywhere. One guarded update, so a repeated run finds nothing left to change.
+ */
+export function markManualVariantsReady(deps: EngineDeps): number {
+  const now = clock(deps);
+  const ready = deps.db
+    .update(publicationVariants)
+    .set({
+      status: 'ready_to_post',
+      failureKind: null,
+      failureReason: null,
+      nextAttemptAt: null,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(publicationVariants.status, 'scheduled'),
+        lte(publicationVariants.scheduledAt, now),
+        forManualPlatforms(deps.db),
+      ),
+    )
+    .returning({ id: publicationVariants.id })
+    .all();
+  for (const { id } of ready)
+    deps.logger.info('Variant is ready to post by hand', { variantId: id });
+  return ready.length;
 }
 
 /** Everything about a variant that an adapter needs. */
@@ -148,6 +213,7 @@ function settle(
         status: 'published',
         publishedAt: now,
         externalPostId: outcome.externalPostId,
+        externalUrl: outcome.permalink ?? null,
         failureKind: null,
         failureReason: null,
         nextAttemptAt: null,
@@ -226,6 +292,8 @@ export async function publishVariant(deps: EngineDeps, variantId: string): Promi
         eq(publicationVariants.status, 'scheduled'),
         lte(publicationVariants.scheduledAt, now),
         or(isNull(publicationVariants.nextAttemptAt), lte(publicationVariants.nextAttemptAt, now)),
+        // Never claim a post that is made by hand: no provider is ever called for it.
+        forAutomaticPlatforms(deps.db),
       ),
     )
     .returning()
@@ -361,20 +429,24 @@ export function nextWakeTime(db: Database): Date | null {
 
 export interface TickResult {
   readonly recovered: number;
+  /** Posts to be made by hand that became ready to post. */
+  readonly ready: number;
   readonly missed: number;
   readonly results: readonly PublishResult[];
 }
 
 /**
- * One pass of the scheduler: deal with interrupted attempts and missed times, then publish
- * everything that is due, one variant after another.
+ * One pass of the scheduler: deal with interrupted attempts and missed times, mark due posts
+ * that are made by hand as ready, then publish everything else that is due, one variant after
+ * another.
  */
 export async function runTick(deps: EngineDeps): Promise<TickResult> {
   const recovered = await recoverInterruptedVariants(deps);
   const missed = failMissedVariants(deps);
+  const ready = markManualVariantsReady(deps);
   const results: PublishResult[] = [];
   for (const variantId of findDueVariantIds(deps.db, clock(deps))) {
     results.push(await publishVariant(deps, variantId));
   }
-  return { recovered, missed, results };
+  return { recovered, ready, missed, results };
 }

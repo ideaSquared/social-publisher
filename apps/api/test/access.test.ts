@@ -390,6 +390,8 @@ describe('workspaces and brands', () => {
     expect(response.body).toEqual({
       status: 'ok',
       checks: { database: 'ok', scheduler: 'ok' },
+      // A boolean only: the test environment has the app ID, configuration ID and a secret.
+      meta: { configured: true },
     });
   });
 

@@ -65,6 +65,8 @@ The other workspace roles (editor, publisher, approver, viewer) are stored but n
 - A variant with no time is a **draft** and may break the platform's rules. A variant with a time
   is **scheduled**, and is only accepted if it could be published: see `schedulingProblems` in
   `packages/contracts`.
+- A variant for an X account is never published by the app. It has the status `ready_to_post` once
+  its time has come, and is published when the owner ticks it off: see "Posts made by hand".
 - A variant that is publishing or published is locked. It cannot be changed or removed, its post
   cannot be deleted, and the post's image cannot be changed.
 - Times are stored in UTC. The web app shows and reads them in the workspace's time zone
@@ -113,6 +115,42 @@ as `missed` instead of being published late.
 
 **If a wake-up itself fails,** the error is logged and the alarm is set for one minute later.
 
+### Posts made by hand (X)
+
+Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram) or `manual` (X). The
+engine treats the two as separate concepts, and nothing in the Instagram path knows about X.
+
+```
+scheduled --due--> ready_to_post --"Mark as posted"--> published
+                        ^                                  |
+                        '-------------- undo --------------'
+```
+
+- Every pass of the scheduler first runs `markManualVariantsReady`: one guarded `UPDATE` that moves
+  due variants of manual platforms from `scheduled` to `ready_to_post`. It calls no provider, and a
+  repeated run changes nothing. There is no provider for X.
+- The queries that find, claim and fail variants (`findDueVariantIds`, `publishVariant`,
+  `failMissedVariants`) only see accounts of automatic platforms, so a manual variant cannot be
+  claimed, retried, failed or counted as missed. A ready item stays ready until it is ticked off,
+  however late. It is not touched by the 6 hour "missed" rule.
+- `POST /api/v1/variants/:id/mark-posted` moves `ready_to_post` to `published`, sets the published
+  time to now and stores the optional post address (an https address on x.com or twitter.com) as
+  `externalUrl`. `POST /api/v1/variants/:id/undo-posted` moves `published` back to `ready_to_post`
+  and clears the time and address. Both need a manager of the workspace and only work on manual
+  platforms. A ready item can also be cancelled, like a scheduled one.
+- Saving a ready item again with the same time keeps it ready. Choosing a new time schedules it
+  again.
+- A ready item keeps its post's image in storage, because the image is only removed once every
+  variant is published or cancelled. After 30 days from the last publish the image is removed, and
+  an undo after that brings the post back without its image.
+- `GET /api/v1/ready-to-post` lists ready items, oldest first, for every workspace the user can
+  see. The publishing summary has a `readyToPost` count, which the menu shows.
+
+X's own rules are approximate here. The 280 character limit is a plain count of characters, with an
+emoji counting as one. X counts every link as a fixed length and counts some emoji and non-Latin
+characters as two, so a caption close to the limit may be accepted or refused by X differently.
+X has no hashtag limit and no image shape limit in the app, and an image is optional.
+
 ### Why a variant failed
 
 | Kind            | Was it published? | What to do                                            |
@@ -128,13 +166,80 @@ Trying again after `uncertain` needs an explicit confirmation that the account w
 ### Platform adapters
 
 Each platform implements `SocialProvider` (`apps/api/src/publishing/provider.ts`): `publish` and
-`recover`. There is no real adapter yet, so a due variant fails as `not_connected`. With
-`MOCK_PUBLISHING` set to `true` the app uses a stand-in that keeps posts in memory.
+`recover`. With `MOCK_PUBLISHING` set to `true` the app uses a stand-in that keeps posts in memory.
+Otherwise Instagram uses the real adapter, `publishing/instagram-provider.ts`.
+
+The Instagram adapter publishes in four calls and records a checkpoint before each risky one:
+
+1. check `content_publishing_limit` (a full allowance is a temporary error with a plain message);
+2. checkpoint `creating`, then `POST /<id>/media` with the image address and caption;
+3. checkpoint `container`, then poll `GET /<container>?fields=status_code` until `FINISHED`;
+4. checkpoint `publishing`, then `POST /<id>/media_publish`, then read the post's `permalink`.
+
+Before step 4 nothing is public, so every failure is safe to try again. If step 4 ends unclearly (a
+timeout, a network failure, a server error), the adapter asks Instagram about the container and
+never sends again blindly. `recover` does the same from the checkpoint, and answers `uncertain`
+only when Instagram cannot be asked.
+
+| Meta's answer                                                   | Outcome                                                   |
+| --------------------------------------------------------------- | --------------------------------------------------------- |
+| Code 190 or 102 (token invalid, expired, revoked)               | `not_connected`, and the account shows "Reconnect needed" |
+| Codes 10 and 200 to 299 (permission missing)                    | `not_connected`, and the account shows "Reconnect needed" |
+| Codes 4, 17, 32, 613, 80001 to 80014 (rate limits), HTTP 429    | Temporary: try again later                                |
+| Code 1 or 2, `is_transient`, HTTP 5xx, timeout, network failure | Temporary: try again later                                |
+| Any other API error (bad image, caption, format, policy)        | `rejected`, with Meta's own message shown                 |
+
+All Graph calls go through one client (`meta/graph.ts`) with a 15 second timeout per call and an
+injectable `fetch`, so tests use a fake Meta.
 
 ## Social accounts
 
 An account is added to a brand by its handle and starts as "not connected". Posts can be drafted
-and scheduled for it. Publishing needs it connected, which arrives with the Instagram adapter.
+and scheduled for it. Publishing needs it connected to Instagram.
+
+An X account is added the same way, with a handle of up to 15 letters, digits and underscores. It
+never has a connection: the app shows it as "Posted by hand" instead of "Not connected", and
+scheduling does not look at connections for any platform, so it is never blocked. Its stored
+connection status stays `not_connected` and means nothing.
+
+## Instagram connection
+
+Instagram is connected with Meta's Unified login (a Facebook Login for Business configuration).
+Code is in `apps/api/src/meta`.
+
+1. **Start.** `GET /api/v1/oauth/meta/start?workspaceId=...` needs a signed-in user who can manage
+   the workspace. It stores a random single-use `state` (only its SHA-256 hash, bound to the user
+   and workspace, valid for 10 minutes) and redirects to Meta's login dialog with the configuration
+   ID. The redirect address is built from the request's own origin.
+2. **Callback.** `GET /api/v1/oauth/meta/callback` is a top-level navigation, so it carries the
+   `SameSite=Lax` session cookie. It checks the session, uses up the state (another user's state is
+   refused and not used up), then exchanges the code, upgrades a short-lived token to a long-lived
+   one, lists the Instagram accounts the login granted, stores the encrypted token with that list,
+   and redirects to the workspace page with `?meta=<result>`. The result is one of a fixed list of
+   words (`META_RESULTS` in `packages/contracts`); nothing from Meta is put in the address.
+3. **Choose.** The workspace page shows the discovered accounts. For each one the user links it to
+   an existing Instagram account of the workspace (the one with the same handle is preselected),
+   adds it to a brand as a new account, or skips it. One request saves the whole choice in one
+   transaction, then the unchosen accounts are forgotten. A login nobody chose from is deleted
+   after 24 hours.
+
+Cloudflare Access is bypassed for `/api/v1/oauth/*`, so these two routes check the session
+themselves, answer only with redirects, and say nothing to someone who is not signed in.
+
+**Token storage.** `meta_connections` holds one row per login, shared by all the accounts chosen
+from it. The token is encrypted with AES-GCM using a key derived with HKDF from `META_APP_SECRET`,
+with the row's ID as additional data. No API returns a token and none is logged. Changing the app
+secret makes stored tokens unreadable: the affected accounts show "Reconnect needed" and have to be
+connected again. `social_accounts.instagram_user_id` is unique, so one Instagram account belongs to
+one account row.
+
+**State of an account.** "Connected", "Not connected", or "Reconnect needed" (stored as
+`needs_attention`). A connection past its expiry shows as "Reconnect needed" without anything having
+to change it. Disconnecting clears the link and deletes the token if no other account uses it.
+
+**Without the secret.** If `META_APP_SECRET` is missing, connecting shows "Meta app secret is not
+configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready` reports
+`meta.configured`, a boolean only. It does not affect the readiness status. The System page shows it.
 
 ## Images
 
@@ -154,11 +259,16 @@ and scheduled for it. Publishing needs it connected, which arrives with the Inst
 
 Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 
-| Route                      | Answers                                                    |
-| -------------------------- | ---------------------------------------------------------- |
-| `GET /api/v1/health`       | The app is up.                                             |
-| `GET /api/v1/health/ready` | The database answers and a wake-up is pending. 503 if not. |
+| Route                                   | Answers                                                    |
+| --------------------------------------- | ---------------------------------------------------------- |
+| `GET /api/v1/health`                    | The app is up.                                             |
+| `GET /api/v1/health/ready`              | The database answers and a wake-up is pending. 503 if not. |
+| `GET /api/v1/oauth/meta/start`          | Starts the Instagram login. Redirects.                     |
+| `GET /api/v1/oauth/meta/callback`       | Ends the Instagram login. Redirects.                       |
+| `GET /api/v1/ready-to-post`             | Posts waiting to be made by hand, oldest first.            |
+| `POST /api/v1/variants/:id/mark-posted` | Marks a ready post as posted by hand.                      |
+| `POST /api/v1/variants/:id/undo-posted` | Puts a post marked as posted back on the ready list.       |
 
 ## Not built yet
 
-The Instagram adapter, and posting to X by hand (planned in the app, published by you).
+Refreshing Instagram connections automatically: when one expires, the account shows "Reconnect needed" and the user connects again.

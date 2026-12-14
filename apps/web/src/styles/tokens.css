@@ -60,6 +60,8 @@
   --st-draft-bg: light-dark(#e8eaf0, #272b36);
   --st-scheduled-fg: light-dark(#075985, #7fc6f0);
   --st-scheduled-bg: light-dark(#e0f0fa, #12293a);
+  --st-ready-fg: light-dark(#6b21a8, #d8b4fe);
+  --st-ready-bg: light-dark(#f3e8fd, #2b1a3d);
   --st-publishing-fg: light-dark(#8a4b00, #f3b955);
   --st-publishing-bg: light-dark(#fdf0d5, #33260d);
   --st-published-fg: light-dark(#166534, #73d68f);

@@ -185,17 +185,31 @@ export interface ErrorBody {
 
 // ---------- Platforms ----------
 
-export const PLATFORMS = ['instagram'] as const;
+export const PLATFORMS = ['instagram', 'x'] as const;
 export type Platform = (typeof PLATFORMS)[number];
+
+/**
+ * How a platform's posts go out.
+ *
+ * - `automatic`: the app publishes them itself when they are due, through the platform's API.
+ * - `manual`: the app only reminds. When a post is due it becomes "ready to post", and a
+ *   person posts it on the platform and then ticks it off in the app.
+ */
+export type PublishMode = 'automatic' | 'manual';
 
 export interface PlatformRules {
   readonly label: string;
+  readonly publishMode: PublishMode;
   readonly captionMaxLength: number;
-  readonly maxHashtags: number;
+  /** Null when the platform sets no limit. */
+  readonly maxHashtags: number | null;
   readonly imageRequired: boolean;
-  /** Width divided by height. Images outside this range are rejected by the platform. */
-  readonly minAspectRatio: number;
-  readonly maxAspectRatio: number;
+  /**
+   * Width divided by height. Images outside this range are rejected by the platform.
+   * Null when the platform accepts any shape.
+   */
+  readonly minAspectRatio: number | null;
+  readonly maxAspectRatio: number | null;
   /** Allowed characters and length of an account handle, without the leading @. */
   readonly handlePattern: RegExp;
 }
@@ -207,6 +221,7 @@ export interface PlatformRules {
 export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   instagram: {
     label: 'Instagram',
+    publishMode: 'automatic',
     captionMaxLength: 2200,
     maxHashtags: 30,
     imageRequired: true,
@@ -214,7 +229,46 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: 1.91,
     handlePattern: /^[A-Za-z0-9._]{1,30}$/,
   },
+  x: {
+    label: 'X',
+    publishMode: 'manual',
+    // A plain count of characters. X counts links as a fixed length and some emoji and
+    // non-Latin characters as two, so this is approximate.
+    captionMaxLength: 280,
+    maxHashtags: null,
+    // The post model keeps one optional image for every account, so X does not insist on one.
+    imageRequired: false,
+    minAspectRatio: null,
+    maxAspectRatio: null,
+    handlePattern: /^[A-Za-z0-9_]{1,15}$/,
+  },
 };
+
+export function isManualPlatform(platform: Platform): boolean {
+  return PLATFORM_RULES[platform].publishMode === 'manual';
+}
+
+/** Platforms the app posts to by hand: it reminds, a person posts. */
+export const MANUAL_PLATFORMS: readonly Platform[] = PLATFORMS.filter(isManualPlatform);
+/** Platforms the engine publishes to itself. */
+export const AUTOMATIC_PLATFORMS: readonly Platform[] = PLATFORMS.filter(
+  (platform) => !isManualPlatform(platform),
+);
+
+const xPostUrlSchema = z
+  .url({ protocol: /^https$/, hostname: /^(?:www\.|mobile\.)?(?:x|twitter)\.com$/i })
+  // Reject sign-in details in the address, such as https://name@x.com/.
+  .refine((value) => !/^https:\/\/[^/?#]*@/i.test(value));
+
+/** True for an https address on x.com or twitter.com, with no sign-in details in it. */
+export function isXPostUrl(value: string): boolean {
+  return xPostUrlSchema.safeParse(value).success;
+}
+
+/** The address that opens X's composer with the text filled in. */
+export function xIntentUrl(caption: string): string {
+  return `https://x.com/intent/post?text=${encodeURIComponent(caption)}`;
+}
 
 // ---------- Social accounts ----------
 
@@ -254,7 +308,64 @@ export interface SocialAccountDto {
   readonly displayName: string;
   /** Posts can be drafted and scheduled for any account, but only published to a connected one. */
   readonly connectionStatus: ConnectionStatus;
+  /** When the platform login stops working, if the platform said. Null when unknown or not connected. */
+  readonly connectionExpiresAt: string | null;
 }
+
+// ---------- Instagram connection (Meta login) ----------
+
+/**
+ * How a Meta login ended. The server redirects to the app with one of these as `?meta=`, so
+ * the app can show a fixed message and nothing else from Meta ever reaches the address bar.
+ */
+export const META_RESULTS = [
+  'connected',
+  'denied',
+  'state_invalid',
+  'not_configured',
+  'exchange_failed',
+  'no_accounts',
+] as const;
+export type MetaResult = (typeof META_RESULTS)[number];
+
+export function isMetaResult(value: string | null | undefined): value is MetaResult {
+  return (
+    value !== null && value !== undefined && (META_RESULTS as readonly string[]).includes(value)
+  );
+}
+
+/** An Instagram account the Meta login granted access to. */
+export interface MetaDiscoveredAccountDto {
+  /** Instagram's own ID for the account. Digits only. */
+  readonly instagramUserId: string;
+  readonly username: string;
+  /** The account in this workspace that is already linked to this Instagram account, if any. */
+  readonly linkedAccountId: string | null;
+  /** An unlinked account in this workspace with the same handle, if any. */
+  readonly matchingAccountId: string | null;
+}
+
+/** A completed Meta login whose accounts have not been assigned to this workspace yet. */
+export interface MetaPendingConnectionDto {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly expiresAt: string | null;
+  readonly accounts: readonly MetaDiscoveredAccountDto[];
+}
+
+const instagramUserIdSchema = z.string().regex(/^\d{1,32}$/, 'Not a valid Instagram ID.');
+
+/** Links one discovered Instagram account to an existing account, or adds it to a brand. */
+export const metaLinkSchema = z.union([
+  z.object({ instagramUserId: instagramUserIdSchema, accountId: z.uuid() }).strict(),
+  z.object({ instagramUserId: instagramUserIdSchema, brandId: z.uuid() }).strict(),
+]);
+
+export const linkMetaAccountsRequestSchema = z.object({
+  connectionId: z.uuid(),
+  links: z.array(metaLinkSchema).min(1).max(50),
+});
+export type LinkMetaAccountsRequest = z.infer<typeof linkMetaAccountsRequestSchema>;
 
 // ---------- Media ----------
 
@@ -278,6 +389,7 @@ export interface MediaAssetDto {
 export const VARIANT_STATUSES = [
   'draft',
   'scheduled',
+  'ready_to_post',
   'publishing',
   'published',
   'failed',
@@ -358,8 +470,27 @@ export const publishNowRequestSchema = z.object({
 });
 export type PublishNowRequest = z.infer<typeof publishNowRequestSchema>;
 
+/**
+ * Marks a ready-to-post variant as posted. The person has posted it on the platform by hand.
+ * The address of the post is optional and, when given, must be an https x.com or twitter.com one.
+ */
+export const markPostedRequestSchema = z.object({
+  postUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((value) => value === '' || isXPostUrl(value), {
+      message: 'Enter an https address on x.com or twitter.com, or leave this empty.',
+    })
+    .transform((value) => (value === '' ? null : value))
+    .nullish(),
+});
+export type MarkPostedRequest = z.input<typeof markPostedRequestSchema>;
+
 export interface PublishingSummaryDto {
   readonly scheduled: number;
+  /** Posts to be made by hand whose time has come. */
+  readonly readyToPost: number;
   readonly publishing: number;
   readonly published: number;
   readonly failed: number;
@@ -376,6 +507,8 @@ export interface VariantDto {
   readonly scheduledAt: string | null;
   readonly publishedAt: string | null;
   readonly externalPostId: string | null;
+  /** The post's public address on the platform, when the platform gave one. */
+  readonly externalUrl: string | null;
   readonly failureReason: string | null;
   readonly failureKind: FailureKind | null;
 }
@@ -415,14 +548,14 @@ export function schedulingProblems(
     );
   }
   const hashtags = countHashtags(variant.caption);
-  if (hashtags > rules.maxHashtags) {
+  if (rules.maxHashtags !== null && hashtags > rules.maxHashtags) {
     problems.push(
       `The caption has ${hashtags} hashtags. ${rules.label} allows ${rules.maxHashtags}.`,
     );
   }
   if (media === null) {
     if (rules.imageRequired) problems.push(`${rules.label} posts need an image.`);
-  } else {
+  } else if (rules.minAspectRatio !== null && rules.maxAspectRatio !== null) {
     const ratio = media.width / media.height;
     // A small tolerance, because 1080 x 566 (the usual "1.91:1") is 1.908.
     if (ratio < rules.minAspectRatio - 0.005 || ratio > rules.maxAspectRatio + 0.005) {
@@ -432,6 +565,38 @@ export function schedulingProblems(
     }
   }
   return problems;
+}
+
+/** A post waiting to be made by hand. */
+export interface ReadyToPostItemDto {
+  readonly variantId: string;
+  readonly postId: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  /** The zone the workspace shows times in. */
+  readonly workspaceTimezone: string;
+  readonly brandId: string;
+  readonly brandName: string;
+  readonly platform: Platform;
+  readonly handle: string;
+  /** The post's internal title. May be empty. */
+  readonly title: string;
+  readonly caption: string;
+  /** When it was due, as a UTC instant. */
+  readonly scheduledAt: string;
+  /** Null when the post has no image. */
+  readonly image: {
+    readonly url: string;
+    readonly filename: string;
+    readonly width: number;
+    readonly height: number;
+  } | null;
+}
+
+export interface ReadyToPostDto {
+  /** Oldest first. */
+  readonly items: readonly ReadyToPostItemDto[];
+  readonly count: number;
 }
 
 // ---------- Calendar ----------

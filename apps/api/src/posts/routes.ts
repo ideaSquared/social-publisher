@@ -1,7 +1,11 @@
 import { inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { publishNowRequestSchema, savePostRequestSchema } from '@sp/contracts';
-import type { PublishingSummaryDto } from '@sp/contracts';
+import {
+  markPostedRequestSchema,
+  publishNowRequestSchema,
+  savePostRequestSchema,
+} from '@sp/contracts';
+import type { PublishingSummaryDto, ReadyToPostDto } from '@sp/contracts';
 import { currentUser } from '../auth/middleware.js';
 import type { AppContext, AppEnv } from '../auth/middleware.js';
 import type { Database, Post } from '../db/index.js';
@@ -18,8 +22,11 @@ import {
   findVariant,
   getPostDto,
   listPosts,
+  listReadyToPost,
+  markPosted,
   publishNow,
   savePost,
+  undoPosted,
 } from './service.js';
 
 const { publicationVariants } = schema;
@@ -37,7 +44,7 @@ export function summarisePublishing(
   db: Database,
   workspaceIds: readonly string[],
 ): PublishingSummaryDto {
-  const summary = { scheduled: 0, publishing: 0, published: 0, failed: 0 };
+  const summary = { scheduled: 0, readyToPost: 0, publishing: 0, published: 0, failed: 0 };
   if (workspaceIds.length === 0) return summary;
   const rows = db
     .select({ status: publicationVariants.status, count: sql<number>`count(*)` })
@@ -46,7 +53,8 @@ export function summarisePublishing(
     .groupBy(publicationVariants.status)
     .all();
   for (const row of rows) {
-    if (row.status in summary) summary[row.status as keyof typeof summary] = row.count;
+    if (row.status === 'ready_to_post') summary.readyToPost = row.count;
+    else if (row.status in summary) summary[row.status as keyof typeof summary] = row.count;
   }
   return summary;
 }
@@ -161,6 +169,36 @@ export function postRoutes({
     cancelVariant(db, variant.id);
     await scheduleChanged();
     return c.json({ post: getPostDto(db, storage, post) });
+  });
+
+  router.post('/variants/:variantId/mark-posted', async (c) => {
+    const { variant, post, access } = variantAccess(c);
+    if (!access.canManage) throw forbidden('You cannot mark this post as posted.');
+    const body = await parseBody(markPostedRequestSchema, c);
+    markPosted(db, variant.id, { postUrl: body.postUrl ?? null });
+    await scheduleChanged();
+    return c.json({ post: getPostDto(db, storage, post) });
+  });
+
+  router.post('/variants/:variantId/undo-posted', async (c) => {
+    const { variant, post, access } = variantAccess(c);
+    if (!access.canManage) throw forbidden('You cannot change this post.');
+    undoPosted(db, variant.id);
+    await scheduleChanged();
+    return c.json({ post: getPostDto(db, storage, post) });
+  });
+
+  /** Posts waiting to be made by hand, oldest first, in every workspace the user can see. */
+  router.get('/ready-to-post', (c) => {
+    const accessible = listAccessibleWorkspaces(db, currentUser(c).id);
+    const items = listReadyToPost(
+      db,
+      storage,
+      accessible.map(({ workspace }) => workspace.id),
+    );
+    const body: ReadyToPostDto = { items, count: items.length };
+    c.header('Cache-Control', 'no-store');
+    return c.json(body);
   });
 
   router.get('/publishing/summary', (c) => {

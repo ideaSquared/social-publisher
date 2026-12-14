@@ -39,8 +39,8 @@ export function BrandsSection({
       </h2>
       {brands.length > 0 && (
         <p className="hint">
-          Posts can be drafted and scheduled for an account that is not connected yet, and
-          connecting accounts comes in a later version.
+          Posts can be drafted and scheduled for an account that is not connected yet. Publishing
+          needs the account to be connected to Instagram.
         </p>
       )}
       {brands.length === 0 ? (

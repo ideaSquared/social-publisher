@@ -389,8 +389,24 @@ No credible study exists. The rows below are a convention chosen for this app, n
 
 ## How the app uses these defaults
 
-TO BE WRITTEN
+- The tables under "Proposed defaults" are the constant `DEFAULT_POSTING_TIMES` in `packages/contracts/src/schedule.ts`. A workspace uses them until it saves its own posting times on the Schedule tab. A test checks that the constant is valid; nothing checks it against this document, so change both together.
+- A workspace whose schedule settings were saved before posting times existed does not get these defaults. Its earlier "first time of day" for each platform becomes one window on every day, at the strongest preference, and its earlier gap becomes the minimum gap. The Schedule tab has a button for each platform that fills in the defaults from this document; nothing is saved until the owner saves.
+- The windows are wall-clock times in the workspace's time zone (Europe/London by default), in winter and in summer.
+- The preference (1 to 3) decides which window is tried first on a day, and which of several nearby days is chosen. It is the "weight" in the tables above.
+- The limits per day and per week and the minimum gap are applied per account, across every post on that account, in every campaign and outside campaigns.
+- One post goes out on the same day on all its accounts where it can, each platform in its own window. This follows the vendor convention of staggering by some hours on one day [25]. There is no data behind it.
+- The three pacings of a campaign (even, front-loaded, and teaser, launch, sustain, last call) are conventions. The shares used for the phases (25%, 15%, 45% and 15% of the days; 20%, 30%, 30% and 20% of the posts) were chosen for this app. No source supports them.
+- Every recommended time carries its reason in words, and a time is only ever a proposal: the owner accepts it, changes it or types another. See "Recommended times" in `docs/ARCHITECTURE.md`.
 
 ## Learning from the owner's own results (design)
 
-TO BE WRITTEN
+Not built. The app does not collect engagement data yet. This is how the defaults could later give way to the owner's own results.
+
+1. **Collect.** For each published post on a platform whose API allows it, read the post's metrics at fixed ages (for example 24 hours and 7 days after publishing) and store them per variant: impressions or reach, and engagements (reactions, comments, shares, clicks). Platforms differ in what they return, and some accounts are posted by hand and return nothing. Those need figures typed in, or stay out.
+2. **Compare like with like.** Raw numbers mostly measure the size of the account and the content. Score each post against the same account's recent median (for example the last 20 posts on that account), which is the method Iconosquare and vidIQ describe [12][13][16]. Compare only within one account, or within one platform of one brand.
+3. **Aggregate by weekday and two-hour block**, per platform group and brand, in the workspace's time zone. Keep the number of posts in each block next to its score.
+4. **Do not act on small samples.** Show a block's result only with a stated minimum of posts in it (for example 8) and say how many posts it rests on. With about one post a day per account, a year gives few posts per block, so most blocks will say "not enough posts yet" for a long time. The app must say that plainly and not fill the gap with a guess.
+5. **Propose, never apply.** When a block is clearly above or below the account's median, the Schedule tab proposes a change to that platform's windows ("Tuesday 17:00 to 19:00 has done better than your usual post on Instagram, from 14 posts: add it as a window with preference 3?"). The owner accepts or dismisses it. This matches the rule that no time changes without the owner seeing it first.
+6. **Limits to state in the interface.** The app only posts in the windows it already has, so it learns little about times it never uses. A proposal to try a new time is an experiment, and should be labelled as one. Results also depend on the content and on platform changes; a pattern from last quarter may not hold.
+
+The storage this needs: a table of metric readings per variant (variant, age at reading, metric name, value), and nothing else. The recommendation function would not change: learning only changes the windows and preferences it is given.

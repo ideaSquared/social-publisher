@@ -376,15 +376,20 @@ platform implements both, and can be told a post was deleted elsewhere.
 - `POST /variants/:id/mark-deleted` asks the platform where it can (`api` and `check_only`). If
   the post exists it answers 409 `still_on_platform`: "This post is still on <platform>. Delete it
   there first." If it cannot be asked, the owner's word is taken. `by_hand` is never asked.
-- `POST /posts/:id/delete-from-all` ("Delete from all accounts") does the per-account work for
-  every published variant in one call and **keeps the post**. Each account is handled on its own,
-  so one failing never stops the others. It answers one result per account that was published,
-  being published or already deleted: `removed` (deleted on the platform), `already_gone` (the
-  platform no longer had it, or it was already deleted; marked deleted), `must_delete_yourself`
-  (the app cannot delete it, or could not tell it is gone; left published, with the post's address
-  when known), `still_on_platform` (left published), `failed` (with the reason) or `skipped` (being
-  published). It never takes the owner's word: marking a by-hand account is a separate step. It is
-  safe to repeat.
+- `POST /posts/:id/delete-from-accounts` ("Delete from accounts…") does the per-account work for
+  the accounts named, or for every published account, in one call, and **keeps the post**. The
+  optional body `{ "variantIds": [...] }` names variants of this post (1 to 50 UUIDs). Each must
+  belong to the post and be published, being published or already deleted; otherwise the request
+  is refused with 400 `validation_failed` before any platform is asked. A named account that is
+  already deleted is reported as `already_gone`, so sending the same request again is safe.
+  Without `variantIds` (or with no body) it acts on every account that is published, being
+  published or already deleted. Each account is handled on its own, so one failing never stops the
+  others. It answers one result per account asked about: `removed` (deleted on the platform),
+  `already_gone` (the platform no longer had it, or it was already deleted; marked deleted),
+  `must_delete_yourself` (the app cannot delete it, or could not tell it is gone; left published,
+  with the post's address when known), `still_on_platform` (left published), `failed` (with the
+  reason) or `skipped` (being published). It never takes the owner's word: marking a by-hand
+  account is a separate step. It is safe to repeat.
 - `DELETE /posts/:id` works for posts with published variants:
   1. refuse while any variant is `publishing`;
   2. ask each `check_only` post whether it is still there, and refuse with `still_on_platform`
@@ -401,6 +406,26 @@ platform implements both, and can be told a post was deleted elsewhere.
   the post, save, and add the account again. The calendar, the post list and the counts show it as
   "Deleted". The publishing summary has a `deleted` count.
 - All of it needs a manager of the workspace, like other changes to a post.
+
+**The three delete actions on the post page** are separate, with different names and helper text:
+
+1. Per account, in that account's section: "Delete from <platform>" or "Mark as deleted".
+2. "Delete from accounts…" (its own panel). It is shown only when **two or more** accounts are
+   published (status `published`; deleted, cancelled and unpublished accounts do not count). With
+   one published account it is not shown: that account's own button and "Delete post" cover it.
+   The panel after a run still shows its result. It lists every published account with a tick box
+   (all ticked at first, "Select all" and "Select none"), what will happen to each, and a button
+   "Delete from N accounts" that is disabled when none is ticked. It sends one request with the
+   ticked variant IDs. The post stays.
+3. "Delete post", alone in a "Danger area" below the other two. It deletes every account where the
+   app can, then removes the post, its captions and its schedule from the app. It cannot be undone.
+   The confirmation lists what happens to each published, publishing or already deleted account.
+   **Typed confirmation rule:** if any account is `published`, `publishing` or `deleted`, the
+   person must type `DELETE` (exact, case-sensitive) in a labelled field before "Delete post and
+   everything on it" is enabled. A post with only drafts, scheduled, ready, failed or cancelled
+   accounts keeps the plain "Confirm delete". Focus goes to Cancel when the confirmation opens. The
+   post page is the only place the whole post is deleted; the posts list has no delete action.
+   The server rules above are unchanged.
 
 #### The Discord adapter
 
@@ -482,7 +507,7 @@ other, which would look like a deleted one. So the external ID of a Discord mess
 call Discord only when that webhook ID is the one now stored for the account. For a message from an
 earlier webhook, from an unknown one (an ID with no webhook part), or with a malformed ID, nothing
 is sent: `exists` answers `unknown` and `remove` answers `delete_by_hand`. Those never mark a post
-deleted. The per-account delete refuses with the message, "Delete from all accounts" lists the
+deleted. The per-account delete refuses with the message, "Delete from accounts…" lists the
 account as `must_delete_yourself` with the post's link, and "Delete post" refuses until the owner
 has deleted it in Discord and used "Mark as deleted". The post's address is built from the message
 ID alone. See decision 109.
@@ -672,30 +697,30 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
 
 Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 
-| Route                                                                | Answers                                                                         |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `GET /api/v1/health`                                                 | The app is up.                                                                  |
-| `GET /api/v1/health/ready`                                           | The database answers and a wake-up is pending. 503 if not.                      |
-| `GET /api/v1/oauth/meta/start`                                       | Starts the organisation's Meta login. Redirects.                                |
-| `GET /api/v1/oauth/meta/callback`                                    | Ends the Meta login. Redirects.                                                 |
-| `GET /api/v1/organisations/:id/instagram`                            | The login's state, every Instagram account and Facebook Page, with assignments. |
-| `PUT /api/v1/organisations/:id/instagram/accounts/:id/assignment`    | Assigns an Instagram account to a workspace and brand.                          |
-| `DELETE /api/v1/organisations/:id/instagram/accounts/:id/assignment` | Stops using an Instagram account.                                               |
-| `PUT /api/v1/organisations/:id/facebook/pages/:id/assignment`        | Assigns a Facebook Page to a workspace and brand.                               |
-| `DELETE /api/v1/organisations/:id/facebook/pages/:id/assignment`     | Stops using a Facebook Page.                                                    |
-| `POST /api/v1/organisations/:id/instagram/refresh`                   | Reads the accounts and Pages from Meta again.                                   |
-| `DELETE /api/v1/organisations/:id/instagram/connection`              | Deletes the stored login. Assignments are kept.                                 |
-| `PATCH /api/v1/accounts/:id`                                         | Changes an account's profile address.                                           |
-| `PUT /api/v1/accounts/:id/discord-webhook`                           | Checks, encrypts and stores a Discord account's webhook. Managers only.         |
-| `DELETE /api/v1/accounts/:id/discord-webhook`                        | Removes it: the account is posted by hand again. Refused while posts wait.      |
-| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                                 |
-| `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                                           |
-| `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                            |
-| `POST /api/v1/variants/:id/check`                                    | Asks the platform whether a published post is still there. Changes nothing.     |
-| `POST /api/v1/variants/:id/delete-from-platform`                     | Deletes a published post on its platform, then marks it deleted.                |
-| `POST /api/v1/variants/:id/mark-deleted`                             | Marks a published post as deleted, after asking the platform where it can.      |
-| `POST /api/v1/posts/:id/delete-from-all`                             | Deletes every published account's post from its platform. The post stays.       |
-| `DELETE /api/v1/posts/:id`                                           | Deletes a post, from the platforms first where the app can.                     |
+| Route                                                                | Answers                                                                                  |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /api/v1/health`                                                 | The app is up.                                                                           |
+| `GET /api/v1/health/ready`                                           | The database answers and a wake-up is pending. 503 if not.                               |
+| `GET /api/v1/oauth/meta/start`                                       | Starts the organisation's Meta login. Redirects.                                         |
+| `GET /api/v1/oauth/meta/callback`                                    | Ends the Meta login. Redirects.                                                          |
+| `GET /api/v1/organisations/:id/instagram`                            | The login's state, every Instagram account and Facebook Page, with assignments.          |
+| `PUT /api/v1/organisations/:id/instagram/accounts/:id/assignment`    | Assigns an Instagram account to a workspace and brand.                                   |
+| `DELETE /api/v1/organisations/:id/instagram/accounts/:id/assignment` | Stops using an Instagram account.                                                        |
+| `PUT /api/v1/organisations/:id/facebook/pages/:id/assignment`        | Assigns a Facebook Page to a workspace and brand.                                        |
+| `DELETE /api/v1/organisations/:id/facebook/pages/:id/assignment`     | Stops using a Facebook Page.                                                             |
+| `POST /api/v1/organisations/:id/instagram/refresh`                   | Reads the accounts and Pages from Meta again.                                            |
+| `DELETE /api/v1/organisations/:id/instagram/connection`              | Deletes the stored login. Assignments are kept.                                          |
+| `PATCH /api/v1/accounts/:id`                                         | Changes an account's profile address.                                                    |
+| `PUT /api/v1/accounts/:id/discord-webhook`                           | Checks, encrypts and stores a Discord account's webhook. Managers only.                  |
+| `DELETE /api/v1/accounts/:id/discord-webhook`                        | Removes it: the account is posted by hand again. Refused while posts wait.               |
+| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                                          |
+| `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                                                    |
+| `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                                     |
+| `POST /api/v1/variants/:id/check`                                    | Asks the platform whether a published post is still there. Changes nothing.              |
+| `POST /api/v1/variants/:id/delete-from-platform`                     | Deletes a published post on its platform, then marks it deleted.                         |
+| `POST /api/v1/variants/:id/mark-deleted`                             | Marks a published post as deleted, after asking the platform where it can.               |
+| `POST /api/v1/posts/:id/delete-from-accounts`                        | Deletes the named (or every) published account's post from its platform. The post stays. |
+| `DELETE /api/v1/posts/:id`                                           | Deletes a post, from the platforms first where the app can.                              |
 
 ## Not built yet
 

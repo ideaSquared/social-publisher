@@ -59,7 +59,7 @@ Only workspace managers can set, replace or remove a webhook.
 ## Deleting a message
 
 For an account with a webhook, a post that the app published can be deleted from Discord from the
-post page ("Delete from Discord"), with "Delete from all accounts", or by deleting the whole post.
+post page ("Delete from Discord"), with "Delete from accounts…", or by deleting the whole post.
 The app calls `DELETE /webhooks/{id}/{token}/messages/{message_id}`:
 
 | Discord's answer                        | What the app does                                            |

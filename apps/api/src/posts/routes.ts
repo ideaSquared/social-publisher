@@ -1,6 +1,7 @@
 import { inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
+  deleteFromAccountsRequestSchema,
   markPostedRequestSchema,
   publishNowRequestSchema,
   publishPostNowRequestSchema,
@@ -8,7 +9,7 @@ import {
 } from '@sp/contracts';
 import type {
   CheckPresenceResponse,
-  DeleteFromAllResponse,
+  DeleteFromAccountsResponse,
   DeleteFromPlatformResponse,
   MarkDeletedResponse,
   PublishPostNowResponse,
@@ -19,7 +20,7 @@ import { currentUser } from '../auth/middleware.js';
 import type { AppContext, AppEnv } from '../auth/middleware.js';
 import type { Database, Post } from '../db/index.js';
 import { schema } from '../db/index.js';
-import { forbidden, notFound, parseBody, uuidParam } from '../http/errors.js';
+import { HttpError, forbidden, notFound, parse, parseBody, uuidParam } from '../http/errors.js';
 import type { Logger } from '../logger.js';
 import type { MediaStorage } from '../media/storage.js';
 import type { ProviderRegistry } from '../publishing/provider.js';
@@ -40,7 +41,7 @@ import {
 } from './service.js';
 import {
   checkPresence,
-  deleteFromAllAccounts,
+  deleteFromAccounts,
   deleteFromPlatform,
   deletePostEverywhere,
   markDeleted,
@@ -227,11 +228,26 @@ export function postRoutes({
     return c.json({ post: getPostDto(db, storage, post) });
   });
 
-  router.post('/posts/:postId/delete-from-all', async (c) => {
+  router.post('/posts/:postId/delete-from-accounts', async (c) => {
     const { post, access } = postAccess(c);
     if (!access.canManage) throw forbidden('You cannot delete posts from their platforms.');
-    const results = await deleteFromAllAccounts({ db, providers, logger }, post.id);
-    const body: DeleteFromAllResponse = { post: getPostDto(db, storage, post), results };
+    // The body is optional: no body means every published account.
+    const raw = (await c.req.text()).trim();
+    let json: unknown = {};
+    if (raw !== '') {
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        throw new HttpError(400, 'validation_failed', 'The request body could not be read.');
+      }
+    }
+    const request = parse(deleteFromAccountsRequestSchema, json);
+    const results = await deleteFromAccounts(
+      { db, providers, logger },
+      post.id,
+      request.variantIds,
+    );
+    const body: DeleteFromAccountsResponse = { post: getPostDto(db, storage, post), results };
     return c.json(body);
   });
 

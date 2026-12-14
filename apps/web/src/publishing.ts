@@ -6,7 +6,7 @@ import {
 } from '@sp/contracts';
 import type {
   AccountPublishMode,
-  DeleteFromAllAccountDto,
+  DeleteFromAccountsAccountDto,
   FailureKind,
   Platform,
   PublishPostNowAccountDto,
@@ -292,7 +292,9 @@ export function planDeletePost(variants: readonly VariantDto[]): DeletePostPlan 
   for (const variant of variants) {
     const label = PLATFORM_RULES[variant.platform].label;
     const name = `${names.get(variant.socialAccountId) ?? variant.handle} (${label})`;
-    if (variant.status === 'publishing') {
+    if (variant.status === 'deleted') {
+      lines.push(`${name} was already deleted on ${label}. Nothing more will be done there.`);
+    } else if (variant.status === 'publishing') {
       lines.push(`${name} is being published now. Wait for that to finish.`);
     } else if (variant.status === 'published') {
       if (variant.removal === 'api') lines.push(`${name} will be deleted from ${label}.`);
@@ -310,8 +312,52 @@ export function planDeletePost(variants: readonly VariantDto[]): DeletePostPlan 
   return { lines, publishing: variants.some((variant) => variant.status === 'publishing') };
 }
 
-/** What "Delete from all accounts" will do for each published account. The post itself stays. */
-export function planDeleteFromAll(variants: readonly VariantDto[]): readonly string[] {
+/** A published account, and what "Delete from accounts" will do for it. */
+export interface DeleteFromAccountsRow {
+  readonly variantId: string;
+  /** For example "@alpha_ig (Instagram)". */
+  readonly name: string;
+  /** What will happen to this account, in one or two sentences. */
+  readonly text: string;
+  /** The post's address on the platform, when the app has it. */
+  readonly url: string | null;
+}
+
+/** The accounts "Delete from accounts" can act on: those whose post is published. */
+export const isPublishedVariant = (variant: VariantDto): boolean => variant.status === 'published';
+
+/**
+ * "Delete from accounts" is only offered when there is a choice to make: two or more accounts
+ * are published. With one, the account's own button and "Delete post" cover it.
+ */
+export function offersDeleteFromAccounts(variants: readonly VariantDto[]): boolean {
+  return variants.filter(isPublishedVariant).length >= 2;
+}
+
+/**
+ * Whether deleting the whole post needs the word DELETE typed. It does when anything has been
+ * published, is being published, was published and deleted from its platform, or has an attempt
+ * whose result is unknown. A post that only has drafts, scheduled, ready, otherwise failed or
+ * cancelled accounts gets the lighter question.
+ */
+export function needsTypedDeleteConfirmation(variants: readonly VariantDto[]): boolean {
+  return variants.some(
+    (variant) =>
+      variant.status === 'published' ||
+      variant.status === 'publishing' ||
+      variant.status === 'deleted' ||
+      // An attempt with an unknown result may be live on the platform.
+      (variant.status === 'failed' && variant.failureKind === 'uncertain'),
+  );
+}
+
+/** The word to type before the whole post can be deleted. Exact, case-sensitive. */
+export const DELETE_CONFIRMATION_WORD = 'DELETE';
+
+/** What "Delete from accounts" will do for each published account. The post itself stays. */
+export function planDeleteFromAccounts(
+  variants: readonly VariantDto[],
+): readonly DeleteFromAccountsRow[] {
   const names = distinctAccountNames(
     variants.map((variant) => ({
       accountId: variant.socialAccountId,
@@ -319,31 +365,29 @@ export function planDeleteFromAll(variants: readonly VariantDto[]): readonly str
       handle: variant.handle,
     })),
   );
-  const lines: string[] = [];
-  for (const variant of variants) {
+  const rows: DeleteFromAccountsRow[] = [];
+  for (const variant of variants.filter(isPublishedVariant)) {
     const label = PLATFORM_RULES[variant.platform].label;
     const name = `${names.get(variant.socialAccountId) ?? variant.handle} (${label})`;
-    if (variant.status === 'publishing') {
-      lines.push(`${name} is being published now, so it will be left as it is.`);
-    } else if (variant.status === 'published') {
-      if (variant.removal === 'api') lines.push(`${name} will be deleted from ${label}.`);
-      else if (variant.removal === 'check_only') {
-        lines.push(
-          `${name}: this app cannot delete it on ${label}. Delete it there yourself. The app checks, and marks it as deleted only if it is gone.`,
-        );
-      } else {
-        lines.push(
-          `${name}: this app cannot delete it on ${label}. Delete it there yourself, then use Mark as deleted for this account.`,
-        );
-      }
-    }
+    const text =
+      variant.removal === 'api'
+        ? `Will be deleted on ${label}.`
+        : variant.removal === 'check_only'
+          ? `You must delete it on ${label} yourself. The app then checks that it is gone.`
+          : `Posted by hand. This app cannot delete it on ${label}: delete it there yourself, then use Mark as deleted.`;
+    rows.push({
+      variantId: variant.id,
+      name,
+      text,
+      url: variant.removal === 'api' ? null : variant.externalUrl,
+    });
   }
-  return lines;
+  return rows;
 }
 
-/** One sentence for each account in the answer to "Delete from all accounts". */
-export function describeDeleteFromAll(
-  result: DeleteFromAllAccountDto,
+/** One sentence for each account in the answer to "Delete from accounts". */
+export function describeDeleteFromAccounts(
+  result: DeleteFromAccountsAccountDto,
   name: string,
 ): { readonly text: string; readonly url: string | null } {
   const label = PLATFORM_RULES[result.platform].label;

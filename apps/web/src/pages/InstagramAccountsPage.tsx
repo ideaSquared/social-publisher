@@ -117,6 +117,15 @@ function LoginPanel({
       setConfirming(false);
     } catch (failure) {
       setError(toApiError(failure).message);
+      if (kind === 'refresh') {
+        // A refused refresh can change what the server records, such as marking the login as
+        // needing to be made again. Read the page again so it does not show the old state.
+        try {
+          onChange(await getInstagramOverview(organisationId));
+        } catch {
+          // Keep the error above. The page is read again on the next visit.
+        }
+      }
     } finally {
       setPending(undefined);
     }

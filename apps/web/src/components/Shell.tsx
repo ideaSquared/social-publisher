@@ -30,6 +30,7 @@ export function Shell() {
           Social Publisher
         </Link>
         <nav aria-label="Main">
+          <NavLink to="/calendar">Calendar</NavLink>
           <NavLink to="/workspaces">Workspaces</NavLink>
           <NavLink to="/system">System</NavLink>
         </nav>

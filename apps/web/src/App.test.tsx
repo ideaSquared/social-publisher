@@ -238,13 +238,15 @@ describe('other routes', () => {
     );
   });
 
-  it('redirects / to the workspaces list', async () => {
+  it('redirects / to the calendar', async () => {
     mockApi({
       'GET /auth/session': { status: 200, body: sessionDto() },
       'GET /workspaces': { status: 200, body: { workspaces: [] } },
+      'GET /calendar': { status: 200, body: { entries: [] } },
     });
     renderApp('/');
-    expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Calendar' })).toBeInTheDocument();
+    expect(document.title).toBe('Calendar - Social Publisher');
   });
 
   it('signs out and returns to the login page', async () => {

@@ -90,6 +90,7 @@ function WorkspaceFrame({ workspaceId }: { readonly workspaceId: string }) {
         <NavLink to={base} end>
           Overview
         </NavLink>
+        <NavLink to={`${base}/calendar`}>Calendar</NavLink>
         <NavLink to={`${base}/posts`}>Posts</NavLink>
       </nav>
       <Outlet context={context} />

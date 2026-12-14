@@ -77,6 +77,16 @@ That arrives with the Internal MVP.
 - Times are stored in UTC. The web app shows and reads them in the workspace's time zone
   (`packages/contracts/src/time.ts`), including across clock changes.
 
+## Calendar
+
+- `GET /api/v1/calendar` returns one entry per variant in a time range, from every workspace the
+  user can see, or one workspace or brand.
+- An entry sits at the time it was published, or the time it is scheduled if it has not gone out.
+  Drafts with no time are not on the calendar.
+- The organisation calendar is shown in Europe/London. A workspace calendar is shown in that
+  workspace's time zone. The browser's own time zone is never used.
+- Weeks start on Monday.
+
 ## Social accounts
 
 An account is added to a brand by its handle and starts as "not connected". Posts can be drafted
@@ -99,4 +109,4 @@ and the web app. Every error has the shape `{ "error": { "code", "message", "fie
 
 ## Not built yet
 
-The calendar, the publishing queue and the Instagram adapter. Each arrives in its own milestone. See the README.
+The publishing queue and the Instagram adapter. Each arrives in its own milestone. See the README.

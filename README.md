@@ -6,17 +6,17 @@ platform (Instagram).
 
 ## Status
 
-Milestones 0 to 2 are built. You can sign in, manage workspaces, brands and social accounts, upload
-an image, and write posts with a caption and time for each account. There is no calendar or
-publishing yet: scheduled posts are stored but not sent.
+Milestones 0 to 3 are built. You can sign in, manage workspaces, brands and social accounts, upload
+an image, write posts with a caption and time for each account, and see them on month and week
+calendars. There is no publishing yet: scheduled posts are stored but not sent.
 
 | #   | Milestone                                               | State   |
 | --- | ------------------------------------------------------- | ------- |
 | 0   | Foundation: monorepo, Docker Compose, CI, migrations    | Built   |
 | 1   | Sign-in, organisation, workspaces and brands            | Built   |
 | 2   | Composer: posts, per-account captions, one image        | Built   |
-| 3   | Calendar: month and week views                          | Next    |
-| 4   | Publishing engine against a mock platform               | Planned |
+| 3   | Calendar: month and week views                          | Built   |
+| 4   | Publishing engine against a mock platform               | Next    |
 | 5   | Instagram adapter                                       | Planned |
 | 6   | Deploy to the home server and start the four-week trial | Planned |
 

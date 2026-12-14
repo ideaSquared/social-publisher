@@ -3,11 +3,13 @@
 Last checked: 2026-12-14 (Meta's pages), code written the same day
 
 This guide sets up a Meta developer app that can publish to your own Instagram accounts, using
-Meta's Unified login. The app in this repository now uses it: the workspace page has a **Connect
-Instagram** button, and the Instagram adapter publishes through Meta's Graph API.
+Meta's Unified login. The app in this repository now uses it: the **Instagram accounts** page has a
+**Connect Instagram** button, and the Instagram adapter publishes through Meta's Graph API. The
+connection is for the whole organisation: you log in once, and then assign each Instagram account to
+a workspace and brand.
 
-**Status of the code.** The login, the account choice and publishing are built and tested against a
-fake Meta. They have not been run against a real Meta app or a real Instagram account. Every point
+**Status of the code.** The login, the account assignment and publishing are built and tested against
+a fake Meta. They have not been run against a real Meta app or a real Instagram account. Every point
 below marked "unverified" is an assumption taken from Meta's documentation, or a guess where the
 documentation was silent. The first real connection will confirm or correct them.
 
@@ -81,18 +83,39 @@ ticket or a document, and never commit it.
 The secret also derives the key that encrypts stored tokens. If you change the app secret, every
 connected account shows "Reconnect needed" and has to be connected again.
 
-## 4. Connect an account
+## 4. Connect and assign accounts
 
-1. In the app, open a workspace and press **Connect Instagram**.
+Only an organisation owner or admin can do this. The page is **Instagram accounts** in the menu.
+
+1. Open **Instagram accounts** and press **Connect Instagram**.
 2. Meta's login opens. Sign in, choose the business portfolio and the Instagram accounts to share,
-   and approve the permissions.
-3. Meta sends you back to the workspace page. Choose, for each shared account, whether to link it to
-   an account already in the workspace (the one with the same handle is preselected), add it to a
-   brand, or skip it. Press **Save accounts**.
-4. The account shows **Connected**, with an expiry date if Meta gave one.
+   and approve the permissions. You do this once for the whole organisation.
+3. Meta sends you back to the Instagram accounts page, which lists every account Meta shared, and
+   shows the login as **Connected**, with an expiry date if Meta gave one.
+4. For each account you want to publish to, choose a workspace and then a brand, and press **Save**.
+   - If the workspace already has an Instagram account with the same handle (added by hand), it is
+     linked to the Meta account. No second copy is made.
+   - Choosing another workspace or brand later moves the account.
+   - **Do not use** stops a workspace using the account. It stays listed and can be assigned again.
+   - An account with scheduled or publishing posts cannot be moved or stopped: the page says how
+     many posts, and you cancel them or wait for them to be published first. An account that drafts
+     or past posts still use cannot be moved to another brand either, because posts may only target
+     accounts of their own brand.
+5. The workspace page shows each assigned account as **Connected**, with the expiry date if Meta
+   gave one.
 
-If the sign-in is refused or cancelled, or the secret is missing, the workspace page shows what
-happened. Use **Disconnect** on an account to remove its link and the stored token.
+Other actions on the page:
+
+- **Refresh accounts** reads the list from Meta again with the stored login. Accounts you shared
+  since appear. An account Meta no longer returns is marked **No longer available from Meta**, and
+  the account assigned to it shows **Reconnect needed**. Nothing is deleted.
+- **Reconnect Instagram** logs in again. It updates the same connection and keeps every
+  assignment, matching accounts by Instagram's own ID. Share the new accounts in the login if you
+  want them listed.
+- **Disconnect** deletes the stored login. It stops publishing for every account on it. The list of
+  accounts and their assignments are kept, and connecting again restores them.
+
+If the sign-in is refused or cancelled, or the secret is missing, the page shows what happened.
 
 ### While the app is in development mode
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { ReadyCountProvider, useReadyCount } from '../readyCount.js';
-import { useSession } from '../session.js';
+import { useManagedOrganisations, useSession } from '../session.js';
 
 /** The "Ready to post" link, with how many posts are waiting when there are any. */
 function ReadyToPostLink() {
@@ -45,6 +45,7 @@ function ShellLayout() {
     mainRef.current?.focus();
   }, [location.pathname]);
 
+  const managesOrganisation = useManagedOrganisations().length > 0;
   const userName = state.status === 'signed-in' ? state.session.user.name : '';
 
   return (
@@ -61,6 +62,7 @@ function ShellLayout() {
             <NavLink to="/calendar">Calendar</NavLink>
             <ReadyToPostLink />
             <NavLink to="/workspaces">Workspaces</NavLink>
+            {managesOrganisation && <NavLink to="/instagram-accounts">Instagram accounts</NavLink>}
             <NavLink to="/system">System</NavLink>
           </nav>
           <div className="account">

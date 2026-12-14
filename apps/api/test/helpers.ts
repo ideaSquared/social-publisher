@@ -44,7 +44,13 @@ export class Client {
   async request(
     method: string,
     path: string,
-    options: { body?: unknown; headers?: Record<string, string>; raw?: BodyInit } = {},
+    options: {
+      body?: unknown;
+      headers?: Record<string, string>;
+      raw?: BodyInit;
+      /** Redirects are followed unless this says otherwise. */
+      redirect?: 'follow' | 'manual';
+    } = {},
   ): Promise<TestResponse> {
     const headers = new Headers(options.headers);
     if (this.cookie !== undefined) headers.set('Cookie', this.cookie);
@@ -54,7 +60,12 @@ export class Client {
       body = JSON.stringify(options.body);
     }
     const response = await exports.default.fetch(
-      new Request(`${ORIGIN}${path}`, { method, headers, ...(body === undefined ? {} : { body }) }),
+      new Request(`${ORIGIN}${path}`, {
+        method,
+        headers,
+        redirect: options.redirect ?? 'follow',
+        ...(body === undefined ? {} : { body }),
+      }),
     );
     const setCookie = response.headers.get('set-cookie');
     if (setCookie !== null) {
@@ -72,6 +83,8 @@ export class Client {
 
   get = (path: string, headers?: Record<string, string>) =>
     this.request('GET', path, headers === undefined ? {} : { headers });
+  /** A GET that stops at a redirect, so a test can read where it points. */
+  getRedirect = (path: string) => this.request('GET', path, { redirect: 'manual' });
   post = (path: string, body: unknown = {}, headers?: Record<string, string>) =>
     this.request('POST', path, { body, ...(headers === undefined ? {} : { headers }) });
   put = (path: string, body: unknown = {}) => this.request('PUT', path, { body });

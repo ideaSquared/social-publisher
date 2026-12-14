@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { createWorkspace, listWorkspaces } from '../api/client.js';
 import { SelectField } from '../components/fields.js';
-import { MetaResultNotice } from '../components/MetaConnectSection.js';
+import { MetaResultNotice } from '../components/MetaResultNotice.js';
 import {
   DEFAULT_TIME_ZONE,
   STATUS_LABELS,

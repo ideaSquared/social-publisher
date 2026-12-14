@@ -6,6 +6,7 @@ export type {
   Brand,
   MediaAsset,
   MetaConnection,
+  MetaInstagramAccount,
   Organisation,
   Post,
   PublicationVariant,

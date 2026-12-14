@@ -13,8 +13,10 @@ X posts are planned and scheduled in the same composer and calendar, but never s
 an X post's time arrives it shows under "Ready to post". You post it on X yourself, then mark it as
 posted in the app. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
 
-Instagram accounts are connected through Meta's Unified login and published to through Meta's
-Graph API. This has been tested only against a fake Meta, not a real account: see
+Instagram is connected once for the whole organisation through Meta's Unified login. An owner or
+admin then assigns each Instagram account to a workspace and brand on the "Instagram accounts"
+page, and the app publishes to them through Meta's Graph API. This has been tested only against a
+fake Meta, not a real account: see
 [Set up the Meta app](docs/setup/meta-app.md). The stand-in platform can be turned on with
 `MOCK_PUBLISHING` to try the app without real accounts.
 

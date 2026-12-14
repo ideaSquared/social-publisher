@@ -15,7 +15,6 @@ import {
   parseBody,
   uuidParam,
 } from '../http/errors.js';
-import { removeConnectionIfUnused } from '../meta/connections.js';
 import { getBrandAccess, getWorkspaceAccess } from '../workspaces/access.js';
 
 const { socialAccounts, brands, metaConnections } = schema;
@@ -146,7 +145,6 @@ export function accountRoutes(db: Database): Hono<AppEnv> {
       }
       throw error;
     }
-    if (account.metaConnectionId !== null) removeConnectionIfUnused(db, account.metaConnectionId);
     return c.body(null, 204);
   });
 

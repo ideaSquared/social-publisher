@@ -7,19 +7,21 @@ import type { AppEnv } from '../auth/middleware.js';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { Logger } from '../logger.js';
-import { getWorkspaceAccess } from '../workspaces/access.js';
+import { canManageOrganisation, listManagedOrganisationIds } from '../workspaces/access.js';
 import { META_CALLBACK_PATH, configuredMeta } from './config.js';
 import type { MetaConfig } from './config.js';
-import { removeStalePendingConnections } from './connections.js';
+import { applyDiscovery, getOrganisationConnection } from './connections.js';
 import { discoverAccounts, exchangeCode } from './discovery.js';
 import type { GraphClient } from './graph.js';
 import { encryptToken } from './token-crypto.js';
 
 const { metaOauthStates, metaConnections } = schema;
 
+/** Where every login ends: the page that shows the result. */
+export const INSTAGRAM_PAGE_PATH = '/instagram-accounts';
+
 export const STATE_LIFETIME_MS = 10 * 60 * 1000;
 const LOGIN_DIALOG = 'https://www.facebook.com/dialog/oauth';
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface MetaOAuthDeps {
   readonly db: Database;
@@ -33,9 +35,8 @@ function hashState(state: string): string {
   return createHash('sha256').update(state).digest('hex');
 }
 
-function resultPath(result: MetaResult, workspaceId: string | undefined): string {
-  const base = workspaceId === undefined ? '/workspaces' : `/workspaces/${workspaceId}`;
-  return `${base}?meta=${result}`;
+function resultPath(result: MetaResult): string {
+  return `${INSTAGRAM_PAGE_PATH}?meta=${result}`;
 }
 
 /**
@@ -57,15 +58,20 @@ export function metaOAuthRoutes(deps: MetaOAuthDeps): Hono<AppEnv> {
   router.get('/oauth/meta/start', (c) => {
     const user = c.get('user');
     if (user === undefined) return go(c, '/login');
-    const requested = c.req.query('workspaceId') ?? '';
-    const access = UUID_PATTERN.test(requested)
-      ? getWorkspaceAccess(db, user.id, requested.toLowerCase())
-      : undefined;
-    if (access === undefined || !access.canManage) return go(c, '/workspaces');
-    const workspaceId = access.workspace.id;
+    // Only an organisation owner or admin may connect. Anyone else is sent to the workspaces
+    // without being told why.
+    const managed = listManagedOrganisationIds(db, user.id);
+    const requested = (c.req.query('organisationId') ?? '').toLowerCase();
+    const organisationId =
+      requested === ''
+        ? managed.length === 1
+          ? managed[0]
+          : undefined
+        : managed.find((id) => id === requested);
+    if (organisationId === undefined) return go(c, '/workspaces');
 
     const meta = configuredMeta(deps.config);
-    if (meta === undefined) return go(c, resultPath('not_configured', workspaceId));
+    if (meta === undefined) return go(c, resultPath('not_configured'));
 
     const issuedAt = now();
     db.delete(metaOauthStates).where(lt(metaOauthStates.expiresAt, issuedAt)).run();
@@ -74,7 +80,7 @@ export function metaOAuthRoutes(deps: MetaOAuthDeps): Hono<AppEnv> {
       .values({
         id: hashState(state),
         userId: user.id,
-        workspaceId,
+        organisationId,
         expiresAt: new Date(issuedAt.getTime() + STATE_LIFETIME_MS),
       })
       .run();
@@ -95,12 +101,12 @@ export function metaOAuthRoutes(deps: MetaOAuthDeps): Hono<AppEnv> {
 
     // Validate and use up the state first. Every later outcome depends on it.
     const state = c.req.query('state') ?? '';
-    if (state === '' || state.length > 200) return go(c, resultPath('state_invalid', undefined));
+    if (state === '' || state.length > 200) return go(c, resultPath('state_invalid'));
     const stateId = hashState(state);
     const row = db.select().from(metaOauthStates).where(eq(metaOauthStates.id, stateId)).get();
     // Another user's state is not consumed, so that it cannot be used up by someone else.
     if (row === undefined || row.userId !== user.id) {
-      return go(c, resultPath('state_invalid', undefined));
+      return go(c, resultPath('state_invalid'));
     }
     const consumed = db
       .delete(metaOauthStates)
@@ -108,50 +114,71 @@ export function metaOAuthRoutes(deps: MetaOAuthDeps): Hono<AppEnv> {
       .returning({ id: metaOauthStates.id })
       .get();
     if (consumed === undefined || row.expiresAt.getTime() <= now().getTime()) {
-      return go(c, resultPath('state_invalid', undefined));
+      return go(c, resultPath('state_invalid'));
     }
 
-    const workspaceId = row.workspaceId;
-    const access = getWorkspaceAccess(db, user.id, workspaceId);
-    if (access === undefined || !access.canManage) {
-      return go(c, resultPath('state_invalid', undefined));
+    const organisationId = row.organisationId;
+    if (!canManageOrganisation(db, user.id, organisationId)) {
+      return go(c, resultPath('state_invalid'));
     }
 
     const code = c.req.query('code');
     if (c.req.query('error') !== undefined || code === undefined || code === '') {
-      return go(c, resultPath('denied', workspaceId));
+      return go(c, resultPath('denied'));
     }
     const meta = configuredMeta(deps.config);
-    if (meta === undefined) return go(c, resultPath('not_configured', workspaceId));
+    if (meta === undefined) return go(c, resultPath('not_configured'));
 
     try {
       const redirectUri = new URL(META_CALLBACK_PATH, c.req.url).href;
       const token = await exchangeCode(deps.graph, meta, code, redirectUri, now());
       const accounts = await discoverAccounts(deps.graph, token.accessToken);
-      if (accounts.length === 0) return go(c, resultPath('no_accounts', workspaceId));
+      if (accounts.length === 0) return go(c, resultPath('no_accounts'));
 
-      const connectionId = crypto.randomUUID();
+      // Logging in again updates the organisation's existing connection, so assignments stay.
+      const existing = getOrganisationConnection(db, organisationId);
+      const connectionId = existing?.id ?? crypto.randomUUID();
       const tokenCiphertext = await encryptToken(token.accessToken, meta.appSecret, connectionId);
+      const savedAt = now();
       db.transaction((tx) => {
-        removeStalePendingConnections(tx, now());
-        tx.insert(metaConnections)
-          .values({
-            id: connectionId,
-            workspaceId,
-            createdBy: user.id,
-            tokenCiphertext,
-            expiresAt: token.expiresAt,
-            discovered: accounts,
-            createdAt: now(),
-          })
-          .run();
+        const current = getOrganisationConnection(tx, organisationId);
+        if ((current?.id ?? connectionId) !== connectionId) {
+          throw new Error('The connection changed while the login was being saved.');
+        }
+        if (current === undefined) {
+          tx.insert(metaConnections)
+            .values({
+              id: connectionId,
+              organisationId,
+              createdBy: user.id,
+              tokenCiphertext,
+              expiresAt: token.expiresAt,
+              status: 'connected',
+              refreshedAt: savedAt,
+              createdAt: savedAt,
+              updatedAt: savedAt,
+            })
+            .run();
+        } else {
+          tx.update(metaConnections)
+            .set({
+              tokenCiphertext,
+              expiresAt: token.expiresAt,
+              status: 'connected',
+              refreshedAt: savedAt,
+              updatedAt: savedAt,
+            })
+            .where(eq(metaConnections.id, connectionId))
+            .run();
+        }
+        applyDiscovery(tx, { id: connectionId }, accounts, savedAt);
       });
-      logger.info('Meta login completed', { workspaceId, accounts: accounts.length });
-      return go(c, resultPath('connected', workspaceId));
+      logger.info('Meta login completed', { organisationId, accounts: accounts.length });
+      return go(c, resultPath('connected'));
     } catch (error) {
       // The error carries Meta's message, which never contains the token or the code.
-      logger.error('Meta login failed', { workspaceId, error });
-      return go(c, resultPath('exchange_failed', workspaceId));
+      logger.error('Meta login failed', { organisationId, error });
+      return go(c, resultPath('exchange_failed'));
     }
   });
 

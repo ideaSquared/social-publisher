@@ -136,28 +136,62 @@ export const brands = sqliteTable(
 );
 
 /**
- * One completed Meta login. The token is encrypted (AES-GCM) and is never returned by the API.
- * One login can cover many Instagram accounts, so accounts point here instead of holding
- * their own copy. `discovered` holds the accounts the login offered until the user has
- * chosen which belong to the workspace, and is cleared after that.
+ * An organisation's Meta login. The token is encrypted (AES-GCM) and is never returned by the
+ * API. One login covers many Instagram accounts, so social accounts point here instead of
+ * holding their own copy. The app uses one login per organisation for now, but nothing in
+ * the schema stops an organisation having more.
+ *
+ * Disconnecting deletes the token and sets the status to `not_connected`. The row, its list of
+ * accounts and the assignments are kept, so connecting again restores them.
  */
 export const metaConnections = sqliteTable(
   'meta_connections',
   {
     id: id(),
-    workspaceId: text('workspace_id')
+    organisationId: text('organisation_id')
       .notNull()
-      .references(() => workspaces.id, { onDelete: 'cascade' }),
+      .references(() => organisations.id, { onDelete: 'cascade' }),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
-    tokenCiphertext: text('token_ciphertext').notNull(),
+    /** Null after the login was disconnected. */
+    tokenCiphertext: text('token_ciphertext'),
     /** When Meta said the token stops working. Null when Meta did not say. */
     expiresAt: time('expires_at'),
-    discovered: text('discovered', { mode: 'json' }).$type<
-      Array<{ instagramUserId: string; username: string }>
-    >(),
-    createdAt: createdAt(),
+    status: text('status', { enum: CONNECTION_STATUSES }).notNull().default('connected'),
+    /** When the list of Instagram accounts was last read from Meta. */
+    refreshedAt: time('refreshed_at'),
+    ...timestamps,
   },
-  (table) => [index('meta_connections_workspace_id_idx').on(table.workspaceId)],
+  (table) => [index('meta_connections_organisation_id_idx').on(table.organisationId)],
+);
+
+/**
+ * An Instagram account that Meta returned for a login. Rows are never deleted when Meta stops
+ * returning an account: `unavailableSince` is set instead, so assignments and history stay.
+ * Which workspace and brand an account is used by is the `social_accounts` row with the same
+ * `instagram_user_id`.
+ */
+export const metaInstagramAccounts = sqliteTable(
+  'meta_instagram_accounts',
+  {
+    id: id(),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => metaConnections.id, { onDelete: 'cascade' }),
+    /** Instagram's own ID. Digits only. */
+    instagramUserId: text('instagram_user_id').notNull(),
+    /** Lowercase, without the leading @. */
+    username: text('username').notNull(),
+    firstSeenAt: createdAt(),
+    lastSeenAt: time('last_seen_at').notNull(),
+    /** Set when Meta stopped returning the account. Null while it is available. */
+    unavailableSince: time('unavailable_since'),
+  },
+  (table) => [
+    unique('meta_instagram_accounts_connection_user_unique').on(
+      table.connectionId,
+      table.instagramUserId,
+    ),
+  ],
 );
 
 /** A pending Meta login. Only the hash of the state is stored. Single use, 10 minutes. */
@@ -169,9 +203,9 @@ export const metaOauthStates = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    workspaceId: text('workspace_id')
+    organisationId: text('organisation_id')
       .notNull()
-      .references(() => workspaces.id, { onDelete: 'cascade' }),
+      .references(() => organisations.id, { onDelete: 'cascade' }),
     expiresAt: time('expires_at').notNull(),
     createdAt: createdAt(),
   },
@@ -310,6 +344,7 @@ export type User = typeof users.$inferSelect;
 export type Workspace = typeof workspaces.$inferSelect;
 export type Brand = typeof brands.$inferSelect;
 export type MetaConnection = typeof metaConnections.$inferSelect;
+export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;
 export type MediaAsset = typeof mediaAssets.$inferSelect;
 export type Post = typeof posts.$inferSelect;

@@ -10,10 +10,10 @@ import type { MediaStorage } from './media/storage.js';
 import { authRoutes } from './auth/routes.js';
 import type { Database } from './db/index.js';
 import { toErrorResponse } from './http/errors.js';
-import { metaAccountRoutes } from './meta/account-routes.js';
 import { configuredMeta } from './meta/config.js';
 import type { MetaConfig } from './meta/config.js';
 import type { GraphClient } from './meta/graph.js';
+import { instagramRoutes } from './meta/instagram-routes.js';
 import { metaOAuthRoutes } from './meta/oauth-routes.js';
 import type { Logger } from './logger.js';
 import { setupRoutes } from './setup-routes.js';
@@ -84,7 +84,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.use(requireUser);
   api.route('/', workspaceRoutes(deps.db));
   api.route('/', contentRoutes(deps));
-  api.route('/', metaAccountRoutes(deps.db));
+  api.route(
+    '/',
+    instagramRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      appSecret: deps.meta.config.appSecret,
+      graph: deps.meta.graph,
+    }),
+  );
 
   const notFoundBody: ErrorBody = { error: { code: 'not_found', message: 'No such API route.' } };
   api.all('*', (c) => c.json(notFoundBody, 404));

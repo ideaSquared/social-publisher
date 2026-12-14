@@ -60,6 +60,27 @@ gets 403, and a user outside the organisation gets 404.
 
 The other workspace roles (editor, publisher, approver, viewer) are stored but not yet told apart.
 
+## Adding accounts from a list
+
+`POST /api/v1/accounts/bulk` takes rows pasted from a spreadsheet (Brand, Platform, Handle, then
+optionally Profile URL and Account status). The web app splits the text with `parseAccountRows`
+(`packages/contracts/src/bulkAccounts.ts`); the server does the checking in
+`apps/api/src/accounts/bulk.ts`.
+
+- With `dryRun: true` it only reports what each row would do: will be added, already exists (and
+  where), skipped (status not Created, or Instagram), needs a brand, or a specific problem.
+- With `dryRun: false` it creates every row that will be added in one transaction, with
+  `insertSocialAccount`, the same insert as adding one account. The request carries
+  `expectedIndexes`, the rows the preview promised. If any of them can no longer be added, nothing
+  is created and the response holds a fresh preview and the reason.
+- Names and profile addresses are checked by `createSocialAccountRequestSchema`, the single-account
+  schema. Nothing about platform rules is repeated.
+- The Brand cell is matched ignoring case, spaces and punctuation: brand names first, then
+  workspace names (a workspace with one brand is that brand). Otherwise the person picks a brand
+  once for each value (`brandChoices`).
+- Access is checked for every row with the workspace rules: a row for a workspace the user cannot
+  manage is a problem, and a workspace the user cannot see is treated as not existing.
+
 ## Posts
 
 - A **post** belongs to one brand and holds an internal title and at most one image.

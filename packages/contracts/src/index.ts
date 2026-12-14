@@ -19,6 +19,7 @@ export {
   zonedDateRange,
   zonedInputToUtc,
 } from './time.js';
+export * from './bulkAccounts.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;

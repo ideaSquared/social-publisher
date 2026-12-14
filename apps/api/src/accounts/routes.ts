@@ -5,7 +5,7 @@ import {
   platformUrlProblem,
   updateSocialAccountRequestSchema,
 } from '@sp/contracts';
-import type { SocialAccountDto } from '@sp/contracts';
+import type { CreateSocialAccountRequest, SocialAccountDto } from '@sp/contracts';
 import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
 import type { Database, SocialAccount } from '../db/index.js';
@@ -91,6 +91,30 @@ export function listAccountDtos(db: Database, workspaceId: string): SocialAccoun
     .map((row) => toAccountDto(row.account, row.brandName, row.expiresAt));
 }
 
+/**
+ * Adds one account to a brand. The workspace comes from the brand, never from the request.
+ * Throws a unique violation when the platform and name are already taken, in any brand.
+ */
+export function insertSocialAccount(
+  db: Pick<Database, 'insert'>,
+  brand: { readonly id: string; readonly workspaceId: string },
+  body: CreateSocialAccountRequest,
+): SocialAccount {
+  return db
+    .insert(socialAccounts)
+    .values({
+      workspaceId: brand.workspaceId,
+      brandId: brand.id,
+      platform: body.platform,
+      // Already tidied by the schema: lower case for handles, as written for display names.
+      handle: body.handle,
+      profileUrl: body.profileUrl ?? null,
+      displayName: body.displayName ?? '',
+    })
+    .returning()
+    .get();
+}
+
 /** Mounted behind `requireUser`. */
 export function accountRoutes(db: Database): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
@@ -107,20 +131,7 @@ export function accountRoutes(db: Database): Hono<AppEnv> {
     if (!access.canManage) throw forbidden('You cannot add accounts to this brand.');
     const body = await parseBody(createSocialAccountRequestSchema, c);
     try {
-      const account = db
-        .insert(socialAccounts)
-        .values({
-          // Both IDs come from the access check, never from the request body.
-          workspaceId: access.workspace.id,
-          brandId: access.brand.id,
-          platform: body.platform,
-          // Already tidied by the schema: lower case for handles, as written for display names.
-          handle: body.handle,
-          profileUrl: body.profileUrl ?? null,
-          displayName: body.displayName ?? '',
-        })
-        .returning()
-        .get();
+      const account = insertSocialAccount(db, access.brand, body);
       return c.json({ account: toAccountDto(account, access.brand.name) }, 201);
     } catch (error) {
       if (isUniqueViolation(error)) {

@@ -1,6 +1,8 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
   AssignMetaAccountRequest,
+  BulkAccountsRequest,
+  BulkAccountsResponse,
   BrandDto,
   CalendarEntryDto,
   CalendarQuery,
@@ -315,6 +317,11 @@ export async function createAccount(
 ): Promise<SocialAccountDto> {
   const result = await request('POST', `/brands/${id(brandId)}/accounts`, { body });
   return pick(result, 'account');
+}
+
+/** Checks pasted rows (dry run) or adds them all in one go. */
+export async function bulkAccounts(body: BulkAccountsRequest): Promise<BulkAccountsResponse> {
+  return (await request('POST', '/accounts/bulk', { body })) as BulkAccountsResponse;
 }
 
 /** Changes an account's profile address. An empty address clears it. */

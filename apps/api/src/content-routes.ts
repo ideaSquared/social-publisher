@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bulkAccountRoutes } from './accounts/bulk.js';
 import { accountRoutes } from './accounts/routes.js';
 import type { AppEnv } from './auth/middleware.js';
 import { calendarRoutes } from './calendar/routes.js';
@@ -22,6 +23,7 @@ export interface ContentDeps {
  */
 export function contentRoutes(deps: ContentDeps): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
+  router.route('/', bulkAccountRoutes(deps.db));
   router.route('/', accountRoutes(deps.db));
   router.route('/', mediaRoutes(deps.db, deps.storage));
   router.route('/', postRoutes(deps));

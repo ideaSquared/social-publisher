@@ -250,6 +250,12 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
       readonly currentId: string | undefined;
       /** Saved again with the same time: it stays ready to post instead of waiting a turn. */
       readonly keepReady: boolean;
+      /**
+       * The last attempt may have reached the platform. A save must not turn that into a fresh
+       * schedule, which would publish again without anyone checking. Only the caption is saved;
+       * the way forward is "Try again" with its confirmation.
+       */
+      readonly keepUncertain: boolean;
     }> = [];
 
     body.variants.forEach((variant, index) => {
@@ -264,6 +270,19 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
         if (variant.caption !== before.caption || !sameTime) {
           throw conflict('A variant that is publishing or published cannot be changed.');
         }
+        return;
+      }
+
+      const keepUncertain = before?.status === 'failed' && before.failureKind === 'uncertain';
+      if (keepUncertain) {
+        writes.push({
+          socialAccountId: variant.socialAccountId,
+          caption: variant.caption,
+          scheduledAt: before.scheduledAt,
+          currentId: before.id,
+          keepReady: false,
+          keepUncertain: true,
+        });
         return;
       }
 
@@ -285,6 +304,7 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
         scheduledAt,
         currentId: before?.id,
         keepReady: before?.status === 'ready_to_post' && sameTime && scheduledAt !== null,
+        keepUncertain: false,
       });
     });
     if (problems.length > 0) {
@@ -328,6 +348,13 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
     }
 
     for (const write of writes) {
+      if (write.keepUncertain && write.currentId !== undefined) {
+        tx.update(publicationVariants)
+          .set({ caption: write.caption, updatedAt: now })
+          .where(eq(publicationVariants.id, write.currentId))
+          .run();
+        continue;
+      }
       const values = {
         caption: write.caption,
         scheduledAt: write.scheduledAt,

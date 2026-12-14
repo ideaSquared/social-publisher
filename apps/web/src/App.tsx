@@ -6,6 +6,7 @@ import { AddAccountsFromListPage } from './pages/AddAccountsFromListPage.js';
 import { CalendarPage, WorkspaceCalendarPage } from './pages/CalendarPages.js';
 import { CampaignPage } from './pages/CampaignPage.js';
 import { CampaignsPage } from './pages/CampaignsPage.js';
+import { ImportKeysPage } from './pages/ImportKeysPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { MetaAccountsPage } from './pages/MetaAccountsPage.js';
 import { NeedsApprovalPage } from './pages/NeedsApprovalPage.js';
@@ -52,6 +53,7 @@ export function App() {
             <Route path="instagram-accounts" element={<RedirectToMetaAccounts />} />
             <Route path="add-accounts" element={<AddAccountsFromListPage />} />
             <Route path="system" element={<SystemPage />} />
+            <Route path="system/import-keys" element={<ImportKeysPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

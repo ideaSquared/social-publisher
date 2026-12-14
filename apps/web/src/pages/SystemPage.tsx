@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { getPublishingSummary } from '../api/client.js';
 import { fetchSystemStatus } from '../api/system.js';
 import type { CheckStatus, SystemStatus } from '../api/system.js';
@@ -59,6 +60,10 @@ export function SystemPage() {
         </tbody>
       </table>
       <PublishingSummary />
+      <p>
+        <Link to="/system/import-keys">Import keys</Link> let the post generator send posts to this
+        app.
+      </p>
     </>
   );
 }

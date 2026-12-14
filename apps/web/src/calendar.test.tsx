@@ -392,7 +392,7 @@ describe('month view', () => {
     const link = await screen.findByRole('link', { name: /Spring sale/ });
     expect(link).toHaveAttribute('href', `/workspaces/${W2}/posts/p9`);
     expect(link).toHaveAccessibleName(
-      '09:30 Spring sale Failed, @alpha_ig, Alpha, Second workspace',
+      '09:30 Spring sale Failed, @alpha_ig (Instagram), Alpha, Second workspace',
     );
   });
 
@@ -424,7 +424,7 @@ describe('month view', () => {
     );
     renderApp(`/workspaces/${W1}/calendar?date=2026-12-14`);
     const link = await screen.findByRole('link', { name: /Launch post/ });
-    expect(link).toHaveTextContent('Scheduled, @alpha_ig, Alpha');
+    expect(link).toHaveTextContent('Scheduled, @alpha_ig (Instagram), Alpha');
     expect(link).not.toHaveTextContent('Main workspace');
   });
 });

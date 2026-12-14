@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { PLATFORM_RULES, countHashtags } from '@sp/contracts';
+import { PLATFORM_RULES, countHashtags, formatAccountName } from '@sp/contracts';
 import type { MediaAssetDto, Platform } from '@sp/contracts';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
@@ -39,7 +39,9 @@ export function PostPreview({
                 : `${rules.label} account, shown as one square image with the caption below.`}
             </p>
             <div className="preview-post">
-              <p className="preview-handle">@{variant.handle}</p>
+              <p className="preview-handle">
+                {formatAccountName(variant.platform, variant.handle)}
+              </p>
               <PreviewImage key={media?.url ?? 'none'} media={media} />
               {variant.caption === '' ? (
                 <p className="preview-caption preview-empty">No caption yet.</p>

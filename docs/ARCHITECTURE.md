@@ -70,7 +70,8 @@ The other workspace roles (editor, publisher, approver, viewer) are stored but n
 - A variant with no time is a **draft** and may break the platform's rules. A variant with a time
   is **scheduled**, and is only accepted if it could be published: see `schedulingProblems` in
   `packages/contracts`.
-- A variant for an X account is never published by the app. It has the status `ready_to_post` once
+- A variant for an account on a manual platform (everything except Instagram today) is never
+  published by the app. It has the status `ready_to_post` once
   its time has come, and is published when the owner ticks it off: see "Posts made by hand".
 - A variant that is publishing or published is locked. It cannot be changed or removed, its post
   cannot be deleted, and the post's image cannot be changed.
@@ -136,10 +137,14 @@ manager of the workspace and does everything in one transaction (`publishPostNow
 - The response holds the post and one entry per account: `publishing`, `ready_to_post` or
   `skipped` with plain reasons. A second call changes nothing.
 
-### Posts made by hand (X)
+### Posts made by hand (X, Facebook, LinkedIn, TikTok, YouTube, Discord)
 
-Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram) or `manual` (X). The
-engine treats the two as separate concepts, and nothing in the Instagram path knows about X.
+Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram) or `manual` (X,
+Facebook, LinkedIn, TikTok, YouTube and Discord). That one field is the whole distinction: the
+engine, the API and the web app read it through `isManualPlatform`, `MANUAL_PLATFORMS` and
+`AUTOMATIC_PLATFORMS`, and nothing names a platform. To make a platform automatic later, change its
+`publishMode` and register a provider for it. The engine treats the two modes as separate concepts,
+and nothing in the Instagram path knows about the manual platforms.
 
 ```
 scheduled --due--> ready_to_post --"Mark as posted"--> published
@@ -149,14 +154,15 @@ scheduled --due--> ready_to_post --"Mark as posted"--> published
 
 - Every pass of the scheduler first runs `markManualVariantsReady`: one guarded `UPDATE` that moves
   due variants of manual platforms from `scheduled` to `ready_to_post`. It calls no provider, and a
-  repeated run changes nothing. There is no provider for X.
+  repeated run changes nothing. There is no provider for a manual platform.
 - The queries that find, claim and fail variants (`findDueVariantIds`, `publishVariant`,
   `failMissedVariants`) only see accounts of automatic platforms, so a manual variant cannot be
   claimed, retried, failed or counted as missed. A ready item stays ready until it is ticked off,
   however late. It is not touched by the 6 hour "missed" rule.
 - `POST /api/v1/variants/:id/mark-posted` moves `ready_to_post` to `published`, sets the published
-  time to now and stores the optional post address (an https address on x.com or twitter.com) as
-  `externalUrl`. `POST /api/v1/variants/:id/undo-posted` moves `published` back to `ready_to_post`
+  time to now and stores the optional post address as `externalUrl`. The address must be an https
+  address on the variant's platform's own domains (`PLATFORM_RULES[platform].hosts`, with `www.`,
+  `m.` or `mobile.` allowed); anything else is a 400 on `postUrl` that names the allowed sites. `POST /api/v1/variants/:id/undo-posted` moves `published` back to `ready_to_post`
   and clears the time and address. Both need a manager of the workspace and only work on manual
   platforms. A ready item can also be cancelled, like a scheduled one.
 - Saving a ready item again with the same time keeps it ready. Choosing a new time schedules it
@@ -167,10 +173,29 @@ scheduled --due--> ready_to_post --"Mark as posted"--> published
 - `GET /api/v1/ready-to-post` lists ready items, oldest first, for every workspace the user can
   see. The publishing summary has a `readyToPost` count, which the menu shows.
 
-X's own rules are approximate here. The 280 character limit is a plain count of characters, with an
-emoji counting as one. X counts every link as a fixed length and counts some emoji and non-Latin
-characters as two, so a caption close to the limit may be accepted or refused by X differently.
-X has no hashtag limit and no image shape limit in the app, and an image is optional.
+Every platform's rules are approximate here. A caption limit is a plain count of characters, with
+an emoji counting as one. Platforms count some characters differently (X counts every link as a
+fixed length and some emoji and non-Latin characters as two), so a caption close to a limit may be
+accepted or refused by the platform differently.
+
+| Platform  | Caption limit | Account name                                                        |
+| --------- | ------------- | ------------------------------------------------------------------- |
+| Instagram | 2200          | Handle: 1 to 30 letters, numbers, full stops, underscores.          |
+| X         | 280           | Handle: 1 to 15 letters, numbers, underscores.                      |
+| Facebook  | 63206         | Page name: 1 to 100 characters, spaces and capitals kept.           |
+| LinkedIn  | 3000          | Handle: 3 to 100 letters, numbers, hyphens (the page address).      |
+| TikTok    | 2200          | Handle: 2 to 24 letters, numbers, full stops, underscores.          |
+| YouTube   | 5000          | Handle: 3 to 30 letters, numbers, full stops, hyphens, underscores. |
+| Discord   | 2000          | Server name: 1 to 100 characters, spaces and capitals kept.         |
+
+Only Instagram has a hashtag limit (30) and image shape limit, and only Instagram needs an image.
+The post model keeps one optional JPEG for every account, so TikTok and YouTube cards on the Ready
+to post page say that the app stores images only and the video is added on the platform by hand.
+
+"Open <platform>" on a Ready to post card goes where `platformOpenUrl` says: X opens its composer
+with the caption filled in (`captionUrl` in the rule data). Every other platform opens the account's
+profile address if it has one, and otherwise the platform's `homeUrl`. The page is grouped by a
+platform filter (shown when more than one platform is waiting), and every card names its platform.
 
 ### Why a variant failed
 
@@ -219,10 +244,25 @@ An account is added to a brand by its handle and starts as "not connected". Post
 and scheduled for it. Publishing needs it connected to Instagram, which is done for the whole
 organisation on the Instagram accounts page: see "Instagram connection".
 
-An X account is added the same way, with a handle of up to 15 letters, digits and underscores. It
-never has a connection: the app shows it as "Posted by hand" instead of "Not connected", and
-scheduling does not look at connections for any platform, so it is never blocked. Its stored
-connection status stays `not_connected` and means nothing.
+An account on a manual platform is added the same way. It never has a connection: the app shows it
+as "Posted by hand" instead of "Not connected", and scheduling does not look at connections for any
+platform, so it is never blocked. Its stored connection status stays `not_connected` and means
+nothing.
+
+**Names.** `social_accounts.handle` holds the account's name on its platform, for every platform.
+`PLATFORM_RULES[platform].nameKind` says what kind it is. A `handle` platform (Instagram, X,
+LinkedIn, TikTok, YouTube) stores it without the @ and in lower case, and shows it as `@name`. A
+`display_name` platform (Facebook Pages, Discord servers) stores the name as written, with spaces
+and capitals, and shows it with no @. Every place that shows an account (web and API messages)
+goes through `formatAccountName`, `formatPlatformAccount` or `formatAccountWithPlatform` in
+`packages/contracts`. An account is unique per platform, ignoring case: the old unique constraint
+still holds for exact matches and a unique index on `(platform, lower(handle))` covers the rest.
+Lists name the platform next to the account, so `wellybootgames` on four platforms is four
+distinguishable entries.
+
+**Profile address.** Each account has an optional `profile_url`, an https address on the platform's
+own domains. It is set when the account is added or changed with
+`PATCH /api/v1/accounts/:id` (managers only), and an empty value clears it.
 
 ## Instagram connection
 
@@ -354,6 +394,7 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `DELETE /api/v1/organisations/:id/instagram/accounts/:id/assignment` | Stops using an Instagram account.                                   |
 | `POST /api/v1/organisations/:id/instagram/refresh`                   | Reads the accounts from Meta again.                                 |
 | `DELETE /api/v1/organisations/:id/instagram/connection`              | Deletes the stored login. Assignments are kept.                     |
+| `PATCH /api/v1/accounts/:id`                                         | Changes an account's profile address.                               |
 | `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                     |
 | `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                               |
 | `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                |

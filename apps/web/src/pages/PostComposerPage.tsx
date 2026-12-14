@@ -6,6 +6,9 @@ import {
   LOCKED_VARIANT_STATUSES,
   PLATFORM_RULES,
   countHashtags,
+  formatAccountName,
+  formatAccountWithPlatform,
+  formatPlatformAccount,
   savePostRequestSchema,
   schedulingProblems,
   utcToZonedInput,
@@ -59,7 +62,8 @@ import {
   isAwaitingResult,
   isDirty,
   isPostNowResults,
-  joinHandles,
+  distinctAccountNames,
+  joinNames,
   planPostNow,
   postNowQuestion,
 } from '../publishing.js';
@@ -615,7 +619,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
         variants.length === 0
           ? 'There is nothing to post. Choose at least one account.'
           : `Nothing can be posted now. ${plan.skipped
-              .map((item) => `@${item.handle}: ${item.reasons.join(' ')}`)
+              .map((item) => `${item.name}: ${item.reasons.join(' ')}`)
               .join(' ')}`,
       );
       return;
@@ -803,7 +807,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
                       onChange={(event) => toggleAccount(account, event.target.checked)}
                     />
                     <span>
-                      @{account.handle} ({PLATFORM_RULES[account.platform].label})
+                      {formatAccountWithPlatform(account.platform, account.handle)}
                       {variant?.locked !== undefined &&
                         `, ${VARIANT_STATUS_LABELS[variant.locked.status]}, cannot be removed`}
                     </span>
@@ -877,8 +881,8 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
                   <p className="meta">Not posted:</p>
                   <ul>
                     {confirmingNow.skipped.map((item) => (
-                      <li key={item.handle}>
-                        @{item.handle}: {item.reasons.join(' ')}
+                      <li key={item.name}>
+                        {item.name}: {item.reasons.join(' ')}
                       </li>
                     ))}
                   </ul>
@@ -909,6 +913,15 @@ function PostNowResult({
   const publishing = results?.filter((item) => item.outcome === 'publishing') ?? [];
   const byHand = results?.filter((item) => item.outcome === 'ready_to_post') ?? [];
   const skipped = results?.filter((item) => item.outcome === 'skipped') ?? [];
+  const names = distinctAccountNames(
+    (results ?? []).map((item) => ({
+      accountId: item.socialAccountId,
+      platform: item.platform,
+      handle: item.handle,
+    })),
+  );
+  const nameOf = (item: PublishPostNowAccountDto): string =>
+    names.get(item.socialAccountId) ?? formatAccountName(item.platform, item.handle);
   return (
     <section className="panel" aria-label="Result of save and post now">
       {problem !== undefined && (
@@ -923,15 +936,14 @@ function PostNowResult({
           {results.length === 0 && <p>This post has no accounts, so nothing was posted.</p>}
           {publishing.length > 0 && (
             <p>
-              Publishing now: {joinHandles(publishing.map((item) => item.handle))}. The status of
-              each account below updates by itself.
+              Publishing now: {joinNames(publishing.map(nameOf))}. The status of each account below
+              updates by itself.
             </p>
           )}
           {byHand.length > 0 && (
             <p>
-              Ready to post by hand: {joinHandles(byHand.map((item) => item.handle))}. Post it
-              yourself, then mark it as posted on the <Link to="/ready-to-post">Ready to post</Link>{' '}
-              page.
+              Ready to post by hand: {joinNames(byHand.map(nameOf))}. Post it yourself, then mark it
+              as posted on the <Link to="/ready-to-post">Ready to post</Link> page.
             </p>
           )}
           {skipped.length > 0 && (
@@ -940,7 +952,7 @@ function PostNowResult({
               <ul>
                 {skipped.map((item) => (
                   <li key={item.variantId}>
-                    @{item.handle}: {item.reasons.join(' ')}
+                    {nameOf(item)}: {item.reasons.join(' ')}
                   </li>
                 ))}
               </ul>
@@ -998,9 +1010,7 @@ function VariantFieldset({
 
   return (
     <fieldset className="variant" onFocus={onActivate}>
-      <legend>
-        {rules.label} @{variant.handle}
-      </legend>
+      <legend>{formatPlatformAccount(variant.platform, variant.handle)}</legend>
       {publishing}
       {reasons !== undefined && (
         <div className="field-error" role="alert">
@@ -1075,9 +1085,7 @@ function LockedVariant({
 }) {
   return (
     <fieldset className="variant variant-locked" onFocus={onActivate}>
-      <legend>
-        {PLATFORM_RULES[variant.platform].label} @{variant.handle}
-      </legend>
+      <legend>{formatPlatformAccount(variant.platform, variant.handle)}</legend>
       <p>This account cannot be changed because it is publishing or has been published.</p>
       {publishing}
       <dl className="details">

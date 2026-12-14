@@ -22,6 +22,13 @@
       "when": 1797270694361,
       "tag": "0002_organisation_wide_meta_connection",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797274190969,
+      "tag": "0003_add_account_profile_url_and_nocase_name",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
-import { index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import {
   CONNECTION_STATUSES,
   FAILURE_KINDS,
@@ -228,8 +229,14 @@ export const socialAccounts = sqliteTable(
       .notNull()
       .references(() => brands.id, { onDelete: 'restrict' }),
     platform: text('platform', { enum: PLATFORMS }).notNull(),
-    /** Without the leading @, stored lowercase. */
+    /**
+     * The account's name on the platform. For a handle platform: without the leading @, stored
+     * lowercase. For a display-name platform (Facebook, Discord): as written, with spaces and
+     * capitals. Unique per platform, ignoring case.
+     */
     handle: text('handle').notNull(),
+    /** The address of the account's page on the platform. Checked against the platform's domains. */
+    profileUrl: text('profile_url'),
     displayName: text('display_name').notNull().default(''),
     connectionStatus: text('connection_status', { enum: CONNECTION_STATUSES })
       .notNull()
@@ -245,6 +252,11 @@ export const socialAccounts = sqliteTable(
     unique('social_accounts_instagram_user_id_unique').on(table.instagramUserId),
     // One handle on one platform is one real account, so it belongs to one brand only.
     unique('social_accounts_platform_handle_unique').on(table.platform, table.handle),
+    // Names that differ only in capitals are the same account ("Adopt Dont Shop", "adopt dont shop").
+    uniqueIndex('social_accounts_platform_handle_nocase_unique').on(
+      table.platform,
+      sql`lower(${table.handle})`,
+    ),
     index('social_accounts_workspace_id_idx').on(table.workspaceId),
     index('social_accounts_brand_id_idx').on(table.brandId),
   ],

@@ -1,11 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MANUAL_PLATFORMS,
+  PLATFORM_RULES,
+  createSocialAccountRequestSchema,
   createWorkspaceRequestSchema,
+  formatAccountName,
+  formatAccountWithPlatform,
+  formatPlatformAccount,
+  isPlatformUrl,
   loginRequestSchema,
+  platformOpenUrl,
+  platformUrlProblem,
+  schedulingProblems,
   slugSchema,
   slugify,
   updateBrandRequestSchema,
 } from './index.js';
+import type { Platform } from './index.js';
 
 describe('slugify', () => {
   it.each([
@@ -128,7 +139,7 @@ describe('X (posted by hand)', () => {
     expect(PLATFORM_RULES.x.label).toBe('X');
     expect(isManualPlatform('x')).toBe(true);
     expect(isManualPlatform('instagram')).toBe(false);
-    expect(MANUAL_PLATFORMS).toEqual(['x']);
+    expect(MANUAL_PLATFORMS).toEqual(['x', 'facebook', 'linkedin', 'tiktok', 'youtube', 'discord']);
     expect(AUTOMATIC_PLATFORMS).toEqual(['instagram']);
   });
 
@@ -165,7 +176,7 @@ describe('X (posted by hand)', () => {
   });
 
   it('recognises only https addresses on x.com or twitter.com as post addresses', async () => {
-    const { isXPostUrl } = await import('./index.js');
+    const { isPlatformUrl } = await import('./index.js');
     for (const good of [
       'https://x.com/a/status/1',
       'https://twitter.com/a/status/1',
@@ -173,7 +184,7 @@ describe('X (posted by hand)', () => {
       'https://mobile.twitter.com/a/status/1',
       'https://X.com/a/status/1',
     ]) {
-      expect(isXPostUrl(good), good).toBe(true);
+      expect(isPlatformUrl('x', good), good).toBe(true);
     }
     for (const bad of [
       'http://x.com/a/status/1',
@@ -182,11 +193,12 @@ describe('X (posted by hand)', () => {
       'https://evilx.com/a',
       'https://user@x.com/a',
       'https://user:pw@twitter.com/a',
+      'https://x.com:8443/a',
       'ftp://x.com/a',
       'x.com/a',
       '',
     ]) {
-      expect(isXPostUrl(bad), bad).toBe(false);
+      expect(isPlatformUrl('x', bad), bad).toBe(false);
     }
   });
 
@@ -198,15 +210,194 @@ describe('X (posted by hand)', () => {
     expect(markPostedRequestSchema.parse({ postUrl: ' https://x.com/a/status/1 ' }).postUrl).toBe(
       'https://x.com/a/status/1',
     );
+    // The platform is not known here: the server checks the address against it.
     expect(markPostedRequestSchema.safeParse({ postUrl: 'https://example.com/a' }).success).toBe(
-      false,
+      true,
     );
   });
 
-  it('builds the X composer address with the caption encoded', async () => {
-    const { xIntentUrl } = await import('./index.js');
-    expect(xIntentUrl('Hello & goodbye #tag\nNew line')).toBe(
+  it('opens the X composer with the caption encoded, whatever the profile address', async () => {
+    const { platformOpenUrl } = await import('./index.js');
+    expect(platformOpenUrl('x', 'Hello & goodbye #tag\nNew line', 'https://x.com/a')).toBe(
       'https://x.com/intent/post?text=Hello%20%26%20goodbye%20%23tag%0ANew%20line',
     );
+  });
+});
+
+const REAL_ACCOUNTS: ReadonlyArray<readonly [Platform, string]> = [
+  ['facebook', 'ideasquared'],
+  ['facebook', 'creatrgrid'],
+  ['facebook', 'Adopt Dont Shop'],
+  ['facebook', 'wellybootgames'],
+  ['linkedin', 'ideasquared'],
+  ['linkedin', 'creatrgrid'],
+  ['linkedin', 'AdoptDontShop'],
+  ['linkedin', 'wellybootgames'],
+  ['tiktok', 'ideasquared2'],
+  ['tiktok', 'creatrgrid'],
+  ['tiktok', 'adoptdontshopapp'],
+  ['tiktok', 'wellybootgames'],
+  ['youtube', 'wellybootgames'],
+  ['discord', 'Wellyboot Games'],
+];
+
+describe('platforms posted by hand', () => {
+  it('has the documented caption limits and no image requirement', () => {
+    expect(
+      Object.fromEntries(
+        (['facebook', 'linkedin', 'tiktok', 'youtube', 'discord'] as const).map((platform) => [
+          platform,
+          PLATFORM_RULES[platform].captionMaxLength,
+        ]),
+      ),
+    ).toEqual({ facebook: 63206, linkedin: 3000, tiktok: 2200, youtube: 5000, discord: 2000 });
+    for (const platform of MANUAL_PLATFORMS) {
+      expect(PLATFORM_RULES[platform].imageRequired, platform).toBe(false);
+      expect(PLATFORM_RULES[platform].maxHashtags, platform).toBeNull();
+      expect(schedulingProblems(platform, { caption: 'ok' }, null), platform).toEqual([]);
+    }
+    expect(schedulingProblems('discord', { caption: 'x'.repeat(2001) }, null)[0]).toBe(
+      'The caption is 2001 characters. Discord allows 2000.',
+    );
+  });
+
+  it.each(REAL_ACCOUNTS)('accepts the %s account %j', (platform, handle) => {
+    const parsed = createSocialAccountRequestSchema.safeParse({ platform, handle });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('keeps names with spaces and capitals as written for Facebook and Discord', () => {
+    const facebook = createSocialAccountRequestSchema.parse({
+      platform: 'facebook',
+      handle: '  Adopt   Dont Shop ',
+    });
+    expect(facebook.handle).toBe('Adopt Dont Shop');
+    expect(
+      createSocialAccountRequestSchema.parse({ platform: 'discord', handle: 'Wellyboot Games' })
+        .handle,
+    ).toBe('Wellyboot Games');
+  });
+
+  it('lowercases handles and drops a leading @ on handle platforms only', () => {
+    expect(
+      createSocialAccountRequestSchema.parse({ platform: 'youtube', handle: '@WellybootGames' })
+        .handle,
+    ).toBe('wellybootgames');
+    expect(
+      createSocialAccountRequestSchema.parse({ platform: 'linkedin', handle: 'AdoptDontShop' })
+        .handle,
+    ).toBe('adoptdontshop');
+    expect(
+      createSocialAccountRequestSchema.parse({ platform: 'discord', handle: '@Home' }).handle,
+    ).toBe('@Home');
+  });
+
+  it('rejects names the platform would not accept', () => {
+    const rejected: ReadonlyArray<readonly [Platform, string]> = [
+      ['tiktok', 'has space'],
+      ['tiktok', 'a'],
+      ['tiktok', 'a'.repeat(25)],
+      ['linkedin', 'has space'],
+      ['linkedin', 'ab'],
+      ['youtube', 'a'.repeat(31)],
+      ['facebook', 'x'.repeat(101)],
+      ['facebook', 'Line\nbreak'],
+      ['facebook', 'Tab\tbed'],
+      ['discord', '   '],
+      ['discord', ''],
+    ];
+    for (const [platform, handle] of rejected) {
+      expect(
+        createSocialAccountRequestSchema.safeParse({ platform, handle }).success,
+        `${platform} ${JSON.stringify(handle)}`,
+      ).toBe(false);
+    }
+    const result = createSocialAccountRequestSchema.safeParse({
+      platform: 'tiktok',
+      handle: 'has space',
+    });
+    expect(result.error?.issues[0]?.message).toContain('not a valid TikTok handle');
+  });
+
+  it('formats an account name with an @ only for handle platforms', () => {
+    expect(formatAccountName('instagram', 'alpha')).toBe('@alpha');
+    expect(formatAccountName('tiktok', 'creatrgrid')).toBe('@creatrgrid');
+    expect(formatAccountName('facebook', 'Adopt Dont Shop')).toBe('Adopt Dont Shop');
+    expect(formatAccountName('discord', 'Wellyboot Games')).toBe('Wellyboot Games');
+    expect(formatPlatformAccount('x', 'a')).toBe('X @a');
+    expect(formatPlatformAccount('discord', 'Wellyboot Games')).toBe('Discord Wellyboot Games');
+    expect(formatAccountWithPlatform('facebook', 'Adopt Dont Shop')).toBe(
+      'Adopt Dont Shop (Facebook)',
+    );
+    expect(formatAccountWithPlatform('linkedin', 'a')).toBe('@a (LinkedIn)');
+  });
+
+  const PROFILES: ReadonlyArray<readonly [Platform, string]> = [
+    ['facebook', 'https://www.facebook.com/ideasquared'],
+    ['facebook', 'https://www.facebook.com/profile.php?id=61558200470900'],
+    ['facebook', 'https://m.facebook.com/creatrgrid'],
+    ['linkedin', 'https://www.linkedin.com/company/ideasquared'],
+    ['linkedin', 'https://www.linkedin.com/showcase/creatrgrid'],
+    ['tiktok', 'https://www.tiktok.com/@creatrgrid'],
+    ['youtube', 'https://www.youtube.com/@WellybootGames'],
+    ['youtube', 'https://youtu.be/abc123'],
+    ['discord', 'https://discord.gg/abcdef'],
+    ['discord', 'https://discord.com/invite/abcdef'],
+    ['x', 'https://twitter.com/creatrgrid'],
+    ['instagram', 'https://www.instagram.com/creatrgrid/'],
+  ];
+
+  it.each(PROFILES)('accepts the %s address %s', (platform, profileUrl) => {
+    expect(isPlatformUrl(platform, profileUrl)).toBe(true);
+    expect(
+      createSocialAccountRequestSchema.safeParse({ platform, handle: 'creatrgrid', profileUrl })
+        .success,
+    ).toBe(true);
+  });
+
+  it('rejects an address on another platform or another site', () => {
+    expect(isPlatformUrl('facebook', 'https://www.linkedin.com/company/a')).toBe(false);
+    expect(isPlatformUrl('tiktok', 'https://www.youtube.com/@a')).toBe(false);
+    expect(isPlatformUrl('discord', 'https://discord.gg.evil.test/a')).toBe(false);
+    expect(isPlatformUrl('youtube', 'https://notyoutube.com/a')).toBe(false);
+    expect(isPlatformUrl('facebook', 'http://www.facebook.com/a')).toBe(false);
+    expect(isPlatformUrl('facebook', 'https://me@www.facebook.com/a')).toBe(false);
+    const result = createSocialAccountRequestSchema.safeParse({
+      platform: 'youtube',
+      handle: 'wellybootgames',
+      profileUrl: 'https://www.facebook.com/a',
+    });
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ['profileUrl'],
+      message: 'Enter an https address on youtube.com or youtu.be, or leave this empty.',
+    });
+  });
+
+  it('treats an empty profile address as none', () => {
+    const parsed = createSocialAccountRequestSchema.parse({
+      platform: 'tiktok',
+      handle: 'creatrgrid',
+      profileUrl: '  ',
+    });
+    expect(parsed.profileUrl).toBeUndefined();
+  });
+
+  it('names the allowed sites in the post address message', () => {
+    expect(platformUrlProblem('facebook', 'https://x.com/a')).toBe(
+      'Enter an https address on facebook.com, fb.com or fb.me, or leave this empty.',
+    );
+    expect(platformUrlProblem('tiktok', 'https://example.com')).toContain('tiktok.com');
+    expect(platformUrlProblem('tiktok', '')).toBeNull();
+    expect(platformUrlProblem('tiktok', 'https://vm.tiktok.com/x')).not.toBeNull();
+  });
+
+  it('chooses where Open <platform> goes', () => {
+    expect(platformOpenUrl('facebook', 'Hi', 'https://www.facebook.com/a')).toBe(
+      'https://www.facebook.com/a',
+    );
+    expect(platformOpenUrl('facebook', 'Hi', null)).toBe(PLATFORM_RULES.facebook.homeUrl);
+    for (const platform of MANUAL_PLATFORMS) {
+      expect(platformOpenUrl(platform, 'Hi', null).startsWith('https://'), platform).toBe(true);
+    }
   });
 });

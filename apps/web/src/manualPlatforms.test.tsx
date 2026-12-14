@@ -1,0 +1,449 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it } from 'vitest';
+import { App } from './App.js';
+import {
+  accountDto,
+  brandDto,
+  calendarEntryDto,
+  errorReply,
+  mockApi,
+  postDto,
+  readyItemDto,
+  sessionDto,
+  variantDto,
+  workspaceDto,
+} from './test/mockApi.js';
+
+const ALPHA = '7c1d2c3e-1111-4222-8333-444455556601';
+const FACEBOOK_ACCOUNT = '9a1d2c3e-1111-4222-8333-444455556611';
+const TIKTOK_ACCOUNT = '9a1d2c3e-1111-4222-8333-444455556612';
+const LINKEDIN_ACCOUNT = '9a1d2c3e-1111-4222-8333-444455556613';
+const DISCORD_ACCOUNT = '9a1d2c3e-1111-4222-8333-444455556614';
+
+function renderApp(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+const session = { 'GET /auth/session': { status: 200, body: sessionDto() } };
+const summary = {
+  'GET /publishing/summary': {
+    status: 200,
+    body: { summary: { scheduled: 0, readyToPost: 0, publishing: 0, published: 0, failed: 0 } },
+  },
+};
+const list = (items: readonly unknown[]) => ({
+  'GET /ready-to-post': { status: 200, body: { items, count: items.length } },
+});
+
+const facebook = accountDto({
+  id: FACEBOOK_ACCOUNT,
+  brandId: ALPHA,
+  platform: 'facebook',
+  handle: 'Adopt Dont Shop',
+  profileUrl: 'https://www.facebook.com/profile.php?id=61558200470900',
+});
+const tiktok = accountDto({
+  id: TIKTOK_ACCOUNT,
+  brandId: ALPHA,
+  platform: 'tiktok',
+  handle: 'wellybootgames',
+});
+const linkedin = accountDto({
+  id: LINKEDIN_ACCOUNT,
+  brandId: ALPHA,
+  platform: 'linkedin',
+  handle: 'wellybootgames',
+});
+const discord = accountDto({
+  id: DISCORD_ACCOUNT,
+  brandId: ALPHA,
+  platform: 'discord',
+  handle: 'Wellyboot Games',
+});
+
+function workspaceRoutes(accounts: readonly ReturnType<typeof accountDto>[]) {
+  return {
+    ...session,
+    ...summary,
+    'GET /workspaces/w1': { status: 200, body: { workspace: workspaceDto() } },
+    'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto({ id: ALPHA })] } },
+    'GET /workspaces/w1/accounts': { status: 200, body: { accounts } },
+  };
+}
+
+describe('adding accounts on platforms posted by hand', () => {
+  it('lists every platform, marking those posted by hand', async () => {
+    mockApi(workspaceRoutes([]));
+    renderApp('/workspaces/w1');
+    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    const options = within(form)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    expect(options).toEqual([
+      'Instagram',
+      'X (posted by hand)',
+      'Facebook (posted by hand)',
+      'LinkedIn (posted by hand)',
+      'TikTok (posted by hand)',
+      'YouTube (posted by hand)',
+      'Discord (posted by hand)',
+    ]);
+  });
+
+  it('adds a Facebook Page by its name, with spaces, and a profile address', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...workspaceRoutes([]),
+      [`POST /brands/${ALPHA}/accounts`]: { status: 201, body: { account: facebook } },
+    });
+    renderApp('/workspaces/w1');
+    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    await user.selectOptions(within(form).getByLabelText('Platform'), 'facebook');
+    expect(within(form).getByLabelText('Page name')).toBeInTheDocument();
+    expect(within(form).queryByLabelText('Handle')).not.toBeInTheDocument();
+    await user.type(within(form).getByLabelText('Page name'), '  Adopt Dont Shop ');
+    await user.type(
+      within(form).getByLabelText('Profile address (optional)'),
+      'https://www.facebook.com/profile.php?id=61558200470900',
+    );
+    await user.click(within(form).getByRole('button', { name: 'Add account' }));
+    expect(await screen.findByText('Facebook Adopt Dont Shop')).toBeInTheDocument();
+    expect(screen.queryByText(/@Adopt/)).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Account Facebook Adopt Dont Shop added.');
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      platform: 'facebook',
+      handle: 'Adopt Dont Shop',
+      profileUrl: 'https://www.facebook.com/profile.php?id=61558200470900',
+    });
+  });
+
+  it('refuses a profile address on another site before sending', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi(workspaceRoutes([]));
+    renderApp('/workspaces/w1');
+    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    await user.selectOptions(within(form).getByLabelText('Platform'), 'youtube');
+    await user.type(within(form).getByLabelText('Handle'), '@WellybootGames');
+    await user.type(
+      within(form).getByLabelText('Profile address (optional)'),
+      'https://www.facebook.com/a',
+    );
+    await user.click(within(form).getByRole('button', { name: 'Add account' }));
+    expect(
+      await within(form).findByText(
+        'Enter an https address on youtube.com or youtu.be, or leave this empty.',
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+
+  it('tells a TikTok handle from a Facebook name when the name is not valid', async () => {
+    const user = userEvent.setup();
+    mockApi(workspaceRoutes([]));
+    renderApp('/workspaces/w1');
+    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    await user.selectOptions(within(form).getByLabelText('Platform'), 'tiktok');
+    await user.type(within(form).getByLabelText('Handle'), 'has space');
+    await user.click(within(form).getByRole('button', { name: 'Add account' }));
+    expect(await within(form).findByText(/not a valid TikTok handle/)).toBeInTheDocument();
+  });
+
+  it('shows names without an @ for Facebook and Discord, and with one for handles', async () => {
+    mockApi(workspaceRoutes([facebook, discord, tiktok]));
+    renderApp('/workspaces/w1');
+    expect(await screen.findByText('Facebook Adopt Dont Shop')).toBeInTheDocument();
+    expect(screen.getByText('Discord Wellyboot Games')).toBeInTheDocument();
+    expect(screen.getByText('TikTok @wellybootgames')).toBeInTheDocument();
+    expect(screen.getAllByText('Posted by hand')).toHaveLength(3);
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: facebook.profileUrl ?? '' })).toHaveAttribute(
+      'target',
+      '_blank',
+    );
+  });
+
+  it('saves and clears a profile address on an existing account', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...workspaceRoutes([tiktok]),
+      [`PATCH /accounts/${TIKTOK_ACCOUNT}`]: (call: { body: unknown }) => ({
+        status: 200,
+        body: {
+          account: {
+            ...tiktok,
+            profileUrl: (call.body as { profileUrl: string }).profileUrl || null,
+          },
+        },
+      }),
+    });
+    renderApp('/workspaces/w1');
+    const field = await screen.findByRole('textbox', {
+      name: 'Profile address for TikTok @wellybootgames',
+    });
+    await user.type(field, 'https://www.youtube.com/@a');
+    await user.click(screen.getByRole('button', { name: 'Save profile address' }));
+    expect(await screen.findByText(/Enter an https address on tiktok\.com/)).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
+
+    await user.clear(field);
+    await user.type(field, 'https://www.tiktok.com/@wellybootgames');
+    await user.click(screen.getByRole('button', { name: 'Save profile address' }));
+    expect(await screen.findByText('Profile address saved.')).toBeInTheDocument();
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      profileUrl: 'https://www.tiktok.com/@wellybootgames',
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole('link', { name: 'https://www.tiktok.com/@wellybootgames' }),
+      ).toBeVisible(),
+    );
+  });
+});
+
+describe('Ready to post for platforms posted by hand', () => {
+  const item = (overrides: Parameters<typeof readyItemDto>[0]) =>
+    readyItemDto({ caption: 'Hello there', image: null, ...overrides });
+  const cardFor = (name: string): HTMLElement => {
+    const card = screen.getByText(name).closest('li');
+    if (card === null) throw new Error(`No card for ${name}`);
+    return card;
+  };
+
+  it('names the platform on each card and opens the right place', async () => {
+    mockApi({
+      ...session,
+      ...summary,
+      ...list([
+        item({
+          variantId: 'v1',
+          platform: 'facebook',
+          handle: 'Adopt Dont Shop',
+          profileUrl: 'https://www.facebook.com/profile.php?id=61558200470900',
+        }),
+        item({ variantId: 'v2', platform: 'linkedin', handle: 'wellybootgames' }),
+        item({ variantId: 'v3', platform: 'discord', handle: 'Wellyboot Games' }),
+        item({ variantId: 'v4', platform: 'x', handle: 'wellybootgames', caption: 'A & B' }),
+      ]),
+    });
+    renderApp('/ready-to-post');
+    await screen.findByRole('list', { name: 'Posts waiting to be posted' });
+
+    const facebookLink = within(cardFor('Facebook Adopt Dont Shop')).getByRole('link', {
+      name: 'Open Facebook',
+    });
+    expect(facebookLink).toHaveAttribute(
+      'href',
+      'https://www.facebook.com/profile.php?id=61558200470900',
+    );
+    expect(facebookLink).toHaveAttribute('target', '_blank');
+    expect(facebookLink).toHaveAttribute('rel', 'noreferrer noopener');
+
+    expect(
+      within(cardFor('LinkedIn @wellybootgames')).getByRole('link', { name: 'Open LinkedIn' }),
+    ).toHaveAttribute('href', 'https://www.linkedin.com/feed/');
+    expect(
+      within(cardFor('Discord Wellyboot Games')).getByRole('link', { name: 'Open Discord' }),
+    ).toHaveAttribute('href', 'https://discord.com/channels/@me');
+    expect(
+      within(cardFor('X @wellybootgames')).getByRole('link', { name: 'Open X' }),
+    ).toHaveAttribute('href', 'https://x.com/intent/post?text=A%20%26%20B');
+    expect(screen.queryByText('Discord @Wellyboot Games')).not.toBeInTheDocument();
+  });
+
+  it('says the app stores images only on TikTok and YouTube cards, and nowhere else', async () => {
+    mockApi({
+      ...session,
+      ...summary,
+      ...list([
+        item({ variantId: 'v1', platform: 'tiktok', handle: 'creatrgrid' }),
+        item({ variantId: 'v2', platform: 'youtube', handle: 'wellybootgames' }),
+        item({ variantId: 'v3', platform: 'facebook', handle: 'Page' }),
+      ]),
+    });
+    renderApp('/ready-to-post');
+    await screen.findByRole('list', { name: 'Posts waiting to be posted' });
+    expect(
+      within(cardFor('TikTok @creatrgrid')).getByText(
+        'This app stores images only. Add the video on TikTok yourself.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(cardFor('YouTube @wellybootgames')).getByText(
+        'This app stores images only. Add the video on YouTube yourself.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/This app stores images only/)).toHaveLength(2);
+  });
+
+  it('filters by platform, and counts the characters against the platform limit', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...session,
+      ...summary,
+      ...list([
+        item({ variantId: 'v1', platform: 'tiktok', handle: 'a1' }),
+        item({ variantId: 'v2', platform: 'tiktok', handle: 'a2' }),
+        item({ variantId: 'v3', platform: 'linkedin', handle: 'abc' }),
+      ]),
+    });
+    renderApp('/ready-to-post');
+    const filter = await screen.findByLabelText('Show');
+    expect(
+      within(filter)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['All platforms (3)', 'LinkedIn (1)', 'TikTok (2)']);
+    expect(screen.getByRole('list', { name: 'Posts waiting to be posted' }).children).toHaveLength(
+      3,
+    );
+    await user.selectOptions(filter, 'tiktok');
+    const shown = screen.getByRole('list', { name: 'Posts waiting to be posted' }).children;
+    expect(shown).toHaveLength(2);
+    expect(within(shown[0] as HTMLElement).getByText('11 of 2,200 characters')).toBeInTheDocument();
+    await user.selectOptions(filter, 'linkedin');
+    expect(screen.getByText('11 of 3,000 characters')).toBeInTheDocument();
+  });
+
+  it('checks the post address against the platform and names the allowed sites', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary,
+      ...list([item({ variantId: 'v1', platform: 'youtube', handle: 'wellybootgames' })]),
+      'POST /variants/v1/mark-posted': { status: 200, body: { post: postDto() } },
+    });
+    renderApp('/ready-to-post');
+    const field = await screen.findByLabelText('Post address (optional)');
+    expect(field).toHaveAccessibleDescription(
+      'The address of the post on YouTube, if you want to keep it.',
+    );
+    await user.type(field, 'https://x.com/a/status/1');
+    await user.click(screen.getByRole('button', { name: 'Mark as posted' }));
+    expect(
+      await screen.findByText(
+        'Enter an https address on youtube.com or youtu.be, or leave this empty.',
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await user.clear(field);
+    await user.type(field, 'https://youtu.be/abc');
+    await user.click(screen.getByRole('button', { name: 'Mark as posted' }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.path === '/variants/v1/mark-posted')?.body).toEqual({
+        postUrl: 'https://youtu.be/abc',
+      }),
+    );
+  });
+
+  it('shows the server reason when the server refuses the post address', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...session,
+      ...summary,
+      ...list([item({ variantId: 'v1', platform: 'discord', handle: 'Wellyboot Games' })]),
+      'POST /variants/v1/mark-posted': errorReply(
+        400,
+        'validation_failed',
+        'Some fields are not valid.',
+        [
+          {
+            path: 'postUrl',
+            message: 'Enter an https address on discord.gg or discord.com, or leave this empty.',
+          },
+        ],
+      ),
+    });
+    renderApp('/ready-to-post');
+    await user.type(
+      await screen.findByLabelText('Post address (optional)'),
+      'https://discord.com/x',
+    );
+    await user.click(screen.getByRole('button', { name: 'Mark as posted' }));
+    expect(await screen.findByText(/discord\.gg or discord\.com/)).toBeInTheDocument();
+  });
+});
+
+describe('telling same-named accounts apart', () => {
+  const routes = workspaceRoutes([tiktok, linkedin, facebook]);
+
+  it('shows the platform for each account in the composer, and counts against its limit', async () => {
+    const user = userEvent.setup();
+    mockApi(routes);
+    renderApp('/workspaces/w1/posts/new');
+    expect(await screen.findByLabelText('@wellybootgames (TikTok)')).toBeInTheDocument();
+    expect(screen.getByLabelText('@wellybootgames (LinkedIn)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Adopt Dont Shop (Facebook)')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('@wellybootgames (LinkedIn)'));
+    const group = screen.getByRole('group', { name: 'LinkedIn @wellybootgames' });
+    expect(within(group).getByText('0 of 3,000 characters')).toBeInTheDocument();
+    await user.type(within(group).getByLabelText('Caption'), 'Hello');
+    expect(within(group).getByText('5 of 3,000 characters')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Adopt Dont Shop (Facebook)'));
+    const facebookGroup = screen.getByRole('group', { name: 'Facebook Adopt Dont Shop' });
+    expect(within(facebookGroup).getByText('0 of 63,206 characters')).toBeInTheDocument();
+    expect(within(facebookGroup).queryByText(/hashtags/)).not.toBeInTheDocument();
+  });
+
+  it('shows the platform on calendar entries and in the posts list', async () => {
+    mockApi({
+      ...routes,
+      'GET /workspaces': { status: 200, body: { workspaces: [workspaceDto()] } },
+      'GET /calendar': {
+        status: 200,
+        body: {
+          entries: [
+            calendarEntryDto({
+              platform: 'discord',
+              handle: 'Wellyboot Games',
+              status: 'ready_to_post',
+              at: new Date().toISOString(),
+            }),
+          ],
+        },
+      },
+    });
+    renderApp('/calendar');
+    const link = await screen.findByRole('link', { name: /Launch post/ });
+    expect(link).toHaveTextContent('Wellyboot Games (Discord)');
+    expect(link).not.toHaveTextContent('@Wellyboot');
+  });
+
+  it('shows the platform in the posts list', async () => {
+    mockApi({
+      ...routes,
+      'GET /workspaces/w1/posts': {
+        status: 200,
+        body: {
+          posts: [
+            postDto({
+              brandId: ALPHA,
+              variants: [
+                variantDto({
+                  id: 'v1',
+                  socialAccountId: TIKTOK_ACCOUNT,
+                  platform: 'tiktok',
+                  handle: 'wellybootgames',
+                }),
+                variantDto({
+                  id: 'v2',
+                  socialAccountId: FACEBOOK_ACCOUNT,
+                  platform: 'facebook',
+                  handle: 'Adopt Dont Shop',
+                }),
+              ],
+            }),
+          ],
+        },
+      },
+    });
+    renderApp('/workspaces/w1/posts');
+    expect(await screen.findByText('@wellybootgames (TikTok)')).toBeInTheDocument();
+    expect(screen.getByText('Adopt Dont Shop (Facebook)')).toBeInTheDocument();
+  });
+});

@@ -1,5 +1,5 @@
 import { and, count, eq, inArray } from 'drizzle-orm';
-import { PLATFORM_RULES } from '@sp/contracts';
+import { PLATFORM_RULES, formatAccountName } from '@sp/contracts';
 import type {
   Database,
   MetaConnection,
@@ -10,6 +10,9 @@ import type {
 import { schema } from '../db/index.js';
 
 const { socialAccounts, publicationVariants, workspaces, brands } = schema;
+
+/** An Instagram handle as shown in messages. */
+const instagramName = (handle: string): string => formatAccountName('instagram', handle);
 
 /** A change was refused for a reason the user can act on. The message is shown as it is. */
 export class AssignmentRefused extends Error {}
@@ -44,7 +47,7 @@ function refuseWhileActive(db: Db, account: SocialAccount, action: string): void
   const { active } = variantCounts(db, account.id);
   if (active > 0) {
     throw new AssignmentRefused(
-      `@${account.handle} has ${plural(active, 'post', 'posts')} scheduled or publishing. ` +
+      `${instagramName(account.handle)} has ${plural(active, 'post', 'posts')} scheduled or publishing. ` +
         `Cancel ${active === 1 ? 'it' : 'them'} or wait until ${active === 1 ? 'it has' : 'they have'} been published before you ${action} this account.`,
     );
   }
@@ -81,11 +84,13 @@ export function assignInstagramAccount(
 ): SocialAccount {
   if (discovered.unavailableSince !== null) {
     throw new AssignmentRefused(
-      `@${discovered.username} is no longer available from Meta. Refresh the accounts, or connect again and share it.`,
+      `${instagramName(discovered.username)} is no longer available from Meta. Refresh the accounts, or connect again and share it.`,
     );
   }
-  if (!PLATFORM_RULES.instagram.handlePattern.test(discovered.username)) {
-    throw new AssignmentRefused(`@${discovered.username} is not a handle this app can store.`);
+  if (!PLATFORM_RULES.instagram.namePattern.test(discovered.username)) {
+    throw new AssignmentRefused(
+      `${instagramName(discovered.username)} is not a handle this app can store.`,
+    );
   }
 
   return db.transaction((tx) => {
@@ -120,7 +125,7 @@ export function assignInstagramAccount(
       .get();
     if (byId !== undefined && byHandle !== undefined && byId.id !== byHandle.id) {
       throw new AssignmentRefused(
-        `Another account already uses the handle @${discovered.username}. Delete it from its workspace first.`,
+        `Another account already uses the handle ${instagramName(discovered.username)}. Delete it from its workspace first.`,
       );
     }
     const existing = byId ?? byHandle;
@@ -147,7 +152,7 @@ export function assignInstagramAccount(
       existing.instagramUserId !== discovered.instagramUserId
     ) {
       throw new AssignmentRefused(
-        `@${existing.handle} is already connected to a different Instagram account.`,
+        `${instagramName(existing.handle)} is already connected to a different Instagram account.`,
       );
     }
     const home = tx
@@ -156,7 +161,9 @@ export function assignInstagramAccount(
       .where(eq(workspaces.id, existing.workspaceId))
       .get();
     if (home?.organisationId !== request.organisationId) {
-      throw new AssignmentRefused(`The handle @${existing.handle} is already in use.`);
+      throw new AssignmentRefused(
+        `The handle ${instagramName(existing.handle)} is already in use.`,
+      );
     }
 
     const inPlace =
@@ -166,7 +173,7 @@ export function assignInstagramAccount(
       const { all } = variantCounts(tx, existing.id);
       if (all > 0) {
         throw new AssignmentRefused(
-          `@${existing.handle} is used by ${plural(all, 'post', 'posts')} in ${home.name}, so it cannot move to another brand. ` +
+          `${instagramName(existing.handle)} is used by ${plural(all, 'post', 'posts')} in ${home.name}, so it cannot move to another brand. ` +
             'Remove it from those posts first.',
         );
       }

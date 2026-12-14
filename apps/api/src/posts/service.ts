@@ -4,6 +4,7 @@ import {
   MANUAL_PLATFORMS,
   PUBLISHABLE_NOW_STATUSES,
   isManualPlatform,
+  platformUrlProblem,
   schedulingProblems,
 } from '@sp/contracts';
 import type {
@@ -602,8 +603,13 @@ export function markPosted(
   options: { readonly postUrl: string | null; readonly now?: Date },
 ): void {
   const now = options.now ?? new Date();
-  if (!isManualPlatform(platformOf(db, variantId))) {
+  const platform = platformOf(db, variantId);
+  if (!isManualPlatform(platform)) {
     throw conflict('This account is published to by the app, not by hand.');
+  }
+  if (options.postUrl !== null) {
+    const problem = platformUrlProblem(platform, options.postUrl);
+    if (problem !== null) throw invalid([{ path: 'postUrl', message: problem }]);
   }
   const changed = db
     .update(publicationVariants)
@@ -664,6 +670,7 @@ export function listReadyToPost(
       brandName: brands.name,
       platform: socialAccounts.platform,
       handle: socialAccounts.handle,
+      profileUrl: socialAccounts.profileUrl,
       title: posts.title,
       caption: publicationVariants.caption,
       scheduledAt: publicationVariants.scheduledAt,
@@ -694,6 +701,7 @@ export function listReadyToPost(
       brandName: row.brandName,
       platform: row.platform,
       handle: row.handle,
+      profileUrl: row.profileUrl,
       title: row.title,
       caption: row.caption,
       // A variant only becomes ready from a scheduled time, so this is always set.

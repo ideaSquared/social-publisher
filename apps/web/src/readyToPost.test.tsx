@@ -302,7 +302,7 @@ describe('X in the rest of the app', () => {
     mockApi(workspaceRoutes);
     renderApp('/workspaces/w1');
     const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
-    expect(within(form).getByRole('option', { name: 'X' })).toBeInTheDocument();
+    expect(within(form).getByRole('option', { name: 'X (posted by hand)' })).toBeInTheDocument();
   });
 
   it('counts X captions against 280 characters with no hashtag limit', async () => {

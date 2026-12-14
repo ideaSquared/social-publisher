@@ -3,9 +3,10 @@ import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   DEFAULT_TIME_ZONE,
-  PLATFORM_RULES,
   addDays,
   addMonths,
+  formatAccountWithPlatform,
+  formatPlatformAccount,
   isCalendarDate,
   isoWeekday,
   monthGridDates,
@@ -472,9 +473,10 @@ function EntryLink({
 }) {
   const time = utcToZonedInput(entry.at, timeZone).slice(11);
   const label = entry.title !== '' ? entry.title : entry.captionPreview || UNTITLED_POST;
+  // The platform is always named, so accounts with the same name on different platforms differ.
   const handle = detailed
-    ? `${PLATFORM_RULES[entry.platform].label} @${entry.handle}`
-    : `@${entry.handle}`;
+    ? formatPlatformAccount(entry.platform, entry.handle)
+    : formatAccountWithPlatform(entry.platform, entry.handle);
   // The separators are read out by screen readers but not drawn: the parts are laid out as chips.
   // Two lines under the title: the status and account, then where it belongs.
   const lines: ReadonlyArray<ReadonlyArray<readonly [string, ReactNode]>> = [

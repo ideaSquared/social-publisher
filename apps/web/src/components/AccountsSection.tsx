@@ -3,11 +3,14 @@ import type { FormEvent } from 'react';
 import {
   PLATFORMS,
   PLATFORM_RULES,
+  allowedSitesText,
   createSocialAccountRequestSchema,
+  formatPlatformAccount,
   isManualPlatform,
+  platformUrlProblem,
 } from '@sp/contracts';
 import type { BrandDto, ConnectionStatus, Platform, SocialAccountDto } from '@sp/contracts';
-import { createAccount, deleteAccount } from '../api/client.js';
+import { createAccount, deleteAccount, toApiError, updateAccount } from '../api/client.js';
 import { formatUtcDate } from '../format.js';
 import { ConfirmDelete } from './ConfirmDelete.js';
 import { FormError, SelectField, TextField, useFocusFirstError } from './fields.js';
@@ -49,8 +52,19 @@ export function isPlatform(value: string): value is Platform {
   return (PLATFORMS as readonly string[]).includes(value);
 }
 
-const LABELS = { platform: 'Platform', handle: 'Handle', displayName: 'Display name' };
-const KNOWN_FIELDS = ['platform', 'handle', 'displayName'];
+const LABELS = {
+  platform: 'Platform',
+  handle: 'Name',
+  displayName: 'Display name',
+  profileUrl: 'Profile address',
+};
+const KNOWN_FIELDS = ['platform', 'handle', 'displayName', 'profileUrl'];
+
+/** The platform as listed in the Platform select. Platforms posted by hand say so. */
+function platformOptionLabel(platform: Platform): string {
+  const label = PLATFORM_RULES[platform].label;
+  return isManualPlatform(platform) ? `${label} (posted by hand)` : label;
+}
 
 type Change = (accounts: readonly SocialAccountDto[]) => readonly SocialAccountDto[];
 
@@ -78,6 +92,11 @@ export function AccountsSection({ brand, accounts, canManage, onChange }: Accoun
               key={account.id}
               account={account}
               canManage={canManage}
+              onUpdated={(updated) =>
+                onChange((current) =>
+                  current.map((item) => (item.id === updated.id ? updated : item)),
+                )
+              }
               onDeleted={() => {
                 onChange((current) => current.filter((item) => item.id !== account.id));
                 headingRef.current?.focus();
@@ -106,9 +125,11 @@ function AddAccountForm({
   const [platform, setPlatform] = useState<Platform>(PLATFORMS[0]);
   const [handle, setHandle] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [profileUrl, setProfileUrl] = useState('');
   const [added, setAdded] = useState<string | undefined>(undefined);
   const form = useFormState(KNOWN_FIELDS);
   const formRef = useFocusFirstError(form.errors);
+  const rules = PLATFORM_RULES[platform];
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -117,23 +138,29 @@ function AddAccountForm({
         setAdded(undefined);
         return validateWith(
           createSocialAccountRequestSchema,
-          { platform, handle, ...(displayName.trim() !== '' ? { displayName } : {}) },
+          {
+            platform,
+            handle,
+            ...(displayName.trim() !== '' ? { displayName } : {}),
+            ...(profileUrl.trim() !== '' ? { profileUrl } : {}),
+          },
           LABELS,
         );
       },
       send: async (data) => {
         const account = await createAccount(brand.id, data);
         onAdded(account);
-        setAdded(`@${account.handle}`);
+        setAdded(formatPlatformAccount(account.platform, account.handle));
       },
       conflict: {
         field: 'handle',
-        message: 'This handle has already been added to a brand. Each handle can be added once.',
+        message: `This ${rules.label} account has already been added to a brand. Each account can be added once.`,
       },
     });
     if (saved) {
       setHandle('');
       setDisplayName('');
+      setProfileUrl('');
     }
   }
 
@@ -156,16 +183,16 @@ function AddAccountForm({
           onChange={(value) => {
             if (isPlatform(value)) setPlatform(value);
           }}
-          options={PLATFORMS.map((value) => ({ value, label: PLATFORM_RULES[value].label }))}
+          options={PLATFORMS.map((value) => ({ value, label: platformOptionLabel(value) }))}
           error={form.errors['platform']}
         />
         <TextField
-          label="Handle"
-          hint={`With or without the @.${
-            isManualPlatform(platform)
-              ? ` ${PLATFORM_RULES[platform].label} is posted to by hand.`
-              : ''
-          }`}
+          label={rules.nameLabel}
+          hint={`${
+            rules.nameKind === 'handle'
+              ? 'With or without the @.'
+              : `As it appears on ${rules.label}, with spaces and capitals if it has them.`
+          }${isManualPlatform(platform) ? ` ${rules.label} is posted to by hand.` : ''}`}
           value={handle}
           onChange={setHandle}
           error={form.errors['handle']}
@@ -175,6 +202,13 @@ function AddAccountForm({
           value={displayName}
           onChange={setDisplayName}
           error={form.errors['displayName']}
+        />
+        <TextField
+          label="Profile address (optional)"
+          hint={`The address of the page on ${allowedSitesText(platform)}. It must start with https://.`}
+          value={profileUrl}
+          onChange={setProfileUrl}
+          error={form.errors['profileUrl']}
         />
         <button type="submit" className="primary" disabled={form.pending}>
           Add account
@@ -187,17 +221,19 @@ function AddAccountForm({
 function AccountItem({
   account,
   canManage,
+  onUpdated,
   onDeleted,
 }: {
   readonly account: SocialAccountDto;
   readonly canManage: boolean;
+  readonly onUpdated: (account: SocialAccountDto) => void;
   readonly onDeleted: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   const previous = useRef(false);
-  const name = `${PLATFORM_RULES[account.platform].label} @${account.handle}`;
+  const name = formatPlatformAccount(account.platform, account.handle);
 
   useEffect(() => {
     if (previous.current !== confirming) {
@@ -213,6 +249,14 @@ function AccountItem({
     <li>
       <p className="item-name">{name}</p>
       {account.displayName !== '' && <p>{account.displayName}</p>}
+      {account.profileUrl !== null && (
+        <p>
+          Profile:{' '}
+          <a href={account.profileUrl} target="_blank" rel="noreferrer noopener">
+            {account.profileUrl}
+          </a>
+        </p>
+      )}
       <p>
         Status:{' '}
         {byHand ? <PostedByHandChip /> : <ConnectionChip status={account.connectionStatus} />}
@@ -235,6 +279,9 @@ function AccountItem({
             ` (expiry date: ${formatUtcDate(account.connectionExpiresAt)})`}
           . Connect Instagram again to publish to this account.
         </p>
+      )}
+      {canManage && !confirming && (
+        <ProfileAddressForm account={account} name={name} onUpdated={onUpdated} />
       )}
       {canManage && !confirming && (
         <div className="actions">
@@ -260,5 +307,73 @@ function AccountItem({
         />
       )}
     </li>
+  );
+}
+
+/** Changes or clears the profile address of one account. */
+function ProfileAddressForm({
+  account,
+  name,
+  onUpdated,
+}: {
+  readonly account: SocialAccountDto;
+  readonly name: string;
+  readonly onUpdated: (account: SocialAccountDto) => void;
+}) {
+  const [value, setValue] = useState(account.profileUrl ?? '');
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [saved, setSaved] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaved(false);
+    const problem = platformUrlProblem(account.platform, value);
+    if (problem !== null) {
+      setError(problem);
+      return;
+    }
+    setError(undefined);
+    setPending(true);
+    try {
+      const updated = await updateAccount(account.id, { profileUrl: value.trim() });
+      setValue(updated.profileUrl ?? '');
+      setSaved(true);
+      onUpdated(updated);
+    } catch (caught) {
+      const failure = toApiError(caught);
+      setError(
+        failure.fields.find((field) => field.path === 'profileUrl')?.message ?? failure.message,
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form
+      noValidate
+      aria-label={`Profile address for ${name}`}
+      onSubmit={(event) => {
+        void save(event);
+      }}
+    >
+      <TextField
+        label={`Profile address for ${name}`}
+        hint={`An https address on ${allowedSitesText(account.platform)}. Leave empty to remove it.`}
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          setSaved(false);
+        }}
+        error={error}
+      />
+      <div className="actions">
+        <button type="submit" disabled={pending || value.trim() === (account.profileUrl ?? '')}>
+          Save profile address
+        </button>
+      </div>
+      {saved && <p role="status">Profile address saved.</p>}
+    </form>
   );
 }

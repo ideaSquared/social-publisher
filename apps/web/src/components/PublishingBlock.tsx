@@ -1,6 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { PLATFORM_RULES, PUBLISHABLE_NOW_STATUSES, isManualPlatform } from '@sp/contracts';
+import {
+  PLATFORM_RULES,
+  PUBLISHABLE_NOW_STATUSES,
+  formatAccountName,
+  isManualPlatform,
+} from '@sp/contracts';
 import type { PublishNowRequest, VariantDto } from '@sp/contracts';
 import { formatInZone } from '../format.js';
 import { failureExplanation } from '../publishing.js';
@@ -176,6 +181,7 @@ function PublishControl({
   const previous = useRef(false);
   const checkId = useId();
   const uncertain = variant.failureKind === 'uncertain';
+  const name = formatAccountName(variant.platform, variant.handle);
 
   useEffect(() => {
     if (previous.current !== confirming) {
@@ -194,8 +200,8 @@ function PublishControl({
   }
   return (
     <ConfirmAction
-      groupLabel={`Confirm publishing to @${variant.handle}`}
-      question={`Publish to @${variant.handle} now? This cannot be undone from this app.`}
+      groupLabel={`Confirm publishing to ${name}`}
+      question={`Publish to ${name} now? This cannot be undone from this app.`}
       confirmLabel="Confirm publish"
       confirmDisabled={uncertain && !checked}
       pending={busy}

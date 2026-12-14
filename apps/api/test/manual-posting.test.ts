@@ -1,6 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { PostDto, PublishPostNowResponse, ReadyToPostDto } from '@sp/contracts';
+import { CAPTION_MAX_LENGTH, MANUAL_PLATFORMS, PLATFORM_RULES } from '@sp/contracts';
+import type {
+  Platform,
+  PostDto,
+  PublishPostNowResponse,
+  ReadyToPostDto,
+  SocialAccountDto,
+} from '@sp/contracts';
 import { schema } from '../src/db/index.js';
 import type { PublicationVariant } from '../src/db/index.js';
 import { silentLogger } from '../src/logger.js';
@@ -27,7 +34,7 @@ import {
 } from './helpers.js';
 
 /**
- * Posts to X are made by hand. The engine only marks them "ready to post" when they are
+ * Posts to X, Facebook, LinkedIn, TikTok, YouTube and Discord are made by hand. The engine only marks them "ready to post" when they are
  * due; a person posts them and ticks them off through the API.
  *
  *   Org A: alice (owner), bob (member; editor in A1); workspace A1 with brand "one"
@@ -64,7 +71,7 @@ function run<T>(call: (deps: EngineDeps) => T | Promise<T>, now: Date = NOW): Pr
 
 /** An account of the given platform, and a post with one variant for it. */
 function variant(
-  platform: 'x' | 'instagram',
+  platform: Platform,
   values: Partial<typeof schema.publicationVariants.$inferInsert> = {},
   workspaceId = ids.a1,
   brandId = ids.one,
@@ -478,7 +485,7 @@ describe('X accounts and posts', () => {
 describe('save and post now: one call for every account of a post', () => {
   type VariantValues = Partial<typeof schema.publicationVariants.$inferInsert>;
   interface Account {
-    readonly platform: 'x' | 'instagram';
+    readonly platform: Platform;
     readonly values?: VariantValues;
     readonly caption?: string;
   }
@@ -679,5 +686,218 @@ describe('save and post now: one call for every account of a post', () => {
     );
     expect((await read(variantIds[0] ?? '')).status).toBe('draft');
     expect(scheduleSpy.calls).toBe(0);
+  });
+});
+
+describe('every platform posted by hand', () => {
+  const POST_ADDRESSES: Readonly<Record<string, { good: string; bad: string }>> = {
+    x: { good: 'https://x.com/a/status/1', bad: 'https://www.facebook.com/a' },
+    facebook: { good: 'https://www.facebook.com/a/posts/1', bad: 'https://x.com/a/status/1' },
+    linkedin: {
+      good: 'https://www.linkedin.com/feed/update/urn:li:activity:1',
+      bad: 'https://www.facebook.com/a',
+    },
+    tiktok: { good: 'https://www.tiktok.com/@a/video/1', bad: 'https://youtube.com/watch?v=1' },
+    youtube: { good: 'https://www.youtube.com/watch?v=abc', bad: 'https://www.tiktok.com/@a' },
+    discord: { good: 'https://discord.com/channels/1/2/3', bad: 'https://evil.test/discord.com' },
+  };
+
+  it('makes a due variant ready to post for each platform, never calling a provider', async () => {
+    for (const platform of MANUAL_PLATFORMS) {
+      const { variantId } = await variant(platform);
+      expect(await run((deps) => markManualVariantsReady(deps)), platform).toBe(1);
+      expect((await read(variantId)).status, platform).toBe('ready_to_post');
+    }
+  });
+
+  it('lists each platform in ready to post, with the account profile address', async () => {
+    const ids2: string[] = [];
+    for (const platform of MANUAL_PLATFORMS) {
+      const created = await variant(platform, { status: 'ready_to_post' });
+      await withDb((db) => {
+        db.update(schema.socialAccounts)
+          .set({ profileUrl: `https://${PLATFORM_RULES[platform].hosts[0]}/page` })
+          .where(eq(schema.socialAccounts.id, created.accountId))
+          .run();
+      });
+      ids2.push(created.variantId);
+    }
+    const body = (await alice.get('/api/v1/ready-to-post')).body as ReadyToPostDto;
+    expect(body.items.map((item) => item.platform).sort()).toEqual([...MANUAL_PLATFORMS].sort());
+    for (const item of body.items) {
+      expect(item.profileUrl).toBe(`https://${PLATFORM_RULES[item.platform].hosts[0]}/page`);
+    }
+  });
+
+  it('marks posted with an address on the platform, and refuses one elsewhere', async () => {
+    for (const platform of MANUAL_PLATFORMS) {
+      const addresses = POST_ADDRESSES[platform];
+      if (addresses === undefined) throw new Error(`No addresses for ${platform}`);
+      const { variantId } = await variant(platform, { status: 'ready_to_post' });
+      const refused = await alice.post(`/api/v1/variants/${variantId}/mark-posted`, {
+        postUrl: addresses.bad,
+      });
+      expect(refused.status, platform).toBe(400);
+      expect(refused.body.error.fields[0].path).toBe('postUrl');
+      expect(refused.body.error.fields[0].message).toContain(PLATFORM_RULES[platform].hosts[0]);
+      expect((await read(variantId)).status).toBe('ready_to_post');
+      const accepted = await alice.post(`/api/v1/variants/${variantId}/mark-posted`, {
+        postUrl: addresses.good,
+      });
+      expect(accepted.status, platform).toBe(200);
+      expect((await read(variantId)).externalUrl).toBe(addresses.good);
+    }
+  });
+
+  it('can post to every manual platform at once with post now', async () => {
+    const { postId } = await withDb((db) => {
+      counter += 1;
+      const postId = db
+        .insert(schema.posts)
+        .values({ workspaceId: ids.a1, brandId: ids.one, title: `All ${counter}` })
+        .returning({ id: schema.posts.id })
+        .get().id;
+      for (const platform of MANUAL_PLATFORMS) {
+        const accountId = db
+          .insert(schema.socialAccounts)
+          .values({
+            workspaceId: ids.a1,
+            brandId: ids.one,
+            platform,
+            handle: `all_${counter}`,
+          })
+          .returning({ id: schema.socialAccounts.id })
+          .get().id;
+        db.insert(schema.publicationVariants)
+          .values({
+            workspaceId: ids.a1,
+            postId,
+            socialAccountId: accountId,
+            caption: 'Hello',
+            status: 'draft',
+          })
+          .run();
+      }
+      return { postId };
+    });
+    const response = await alice.post(`/api/v1/posts/${postId}/publish-now`, {});
+    const data = response.body as PublishPostNowResponse;
+    expect(data.results.map((result) => result.outcome)).toEqual(
+      MANUAL_PLATFORMS.map(() => 'ready_to_post'),
+    );
+  });
+});
+
+describe('accounts on the platforms posted by hand', () => {
+  async function add(platform: string, handle: string, extra: Record<string, unknown> = {}) {
+    return alice.post(`/api/v1/brands/${ids.one}/accounts`, { platform, handle, ...extra });
+  }
+
+  it('adds the real accounts on each platform, with spaces and capitals where allowed', async () => {
+    const cases: ReadonlyArray<readonly [string, string, string]> = [
+      ['facebook', 'Adopt Dont Shop', 'Adopt Dont Shop'],
+      ['facebook', 'wellybootgames', 'wellybootgames'],
+      ['linkedin', 'AdoptDontShop', 'adoptdontshop'],
+      ['tiktok', 'ideasquared2', 'ideasquared2'],
+      ['youtube', '@WellybootGames', 'wellybootgames'],
+      ['discord', 'Wellyboot Games', 'Wellyboot Games'],
+    ];
+    for (const [platform, handle, stored] of cases) {
+      const response = await add(platform, handle);
+      expect(response.status, `${platform} ${handle}`).toBe(201);
+      expect(response.body.account).toMatchObject({
+        platform,
+        handle: stored,
+        profileUrl: null,
+        connectionStatus: 'not_connected',
+      });
+    }
+  });
+
+  it('keeps one account per platform and name, ignoring case, but allows the name elsewhere', async () => {
+    expect((await add('facebook', 'Case Page')).status).toBe(201);
+    const same = await add('facebook', 'case  PAGE');
+    expect(same.status).toBe(409);
+    expect((await add('discord', 'Case Page')).status).toBe(201);
+    expect((await add('tiktok', 'casepage')).status).toBe(201);
+    expect((await add('tiktok', 'CasePage')).status).toBe(409);
+  });
+
+  it('refuses names the platform would not accept', async () => {
+    expect((await add('tiktok', 'has space')).status).toBe(400);
+    expect((await add('linkedin', 'ab')).status).toBe(400);
+    expect((await add('facebook', 'x'.repeat(101))).status).toBe(400);
+    expect((await add('discord', 'Line\nbreak')).status).toBe(400);
+    expect((await add('mastodon', 'a')).status).toBe(400);
+  });
+
+  it('stores a profile address on the platform, and refuses one elsewhere', async () => {
+    const good = await add('facebook', 'Profile Page', {
+      profileUrl: 'https://www.facebook.com/profile.php?id=61558200470900',
+    });
+    expect(good.status).toBe(201);
+    expect(good.body.account.profileUrl).toBe(
+      'https://www.facebook.com/profile.php?id=61558200470900',
+    );
+    const bad = await add('facebook', 'Bad Profile', { profileUrl: 'https://www.linkedin.com/a' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.fields[0]).toMatchObject({ path: 'profileUrl' });
+    expect((await add('tiktok', 'badprofile', { profileUrl: 'http://tiktok.com/@a' })).status).toBe(
+      400,
+    );
+    const listed = (await alice.get(`/api/v1/workspaces/${ids.a1}/accounts`)).body
+      .accounts as SocialAccountDto[];
+    expect(listed.find((account) => account.handle === 'Profile Page')?.profileUrl).toBe(
+      'https://www.facebook.com/profile.php?id=61558200470900',
+    );
+  });
+
+  it('changes and clears the profile address, for managers only', async () => {
+    const account = (await add('youtube', 'editprofile')).body.account as SocialAccountDto;
+    const url = `/api/v1/accounts/${account.id}`;
+    const set = await alice.patch(url, { profileUrl: ' https://www.youtube.com/@editprofile ' });
+    expect(set.status).toBe(200);
+    expect(set.body.account.profileUrl).toBe('https://www.youtube.com/@editprofile');
+    expect((await alice.patch(url, { profileUrl: 'https://www.tiktok.com/@a' })).status).toBe(400);
+    expect((await alice.get(`/api/v1/workspaces/${ids.a1}/accounts`)).body.accounts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: account.id,
+          profileUrl: 'https://www.youtube.com/@editprofile',
+        }),
+      ]),
+    );
+    expect((await bob.patch(url, { profileUrl: null })).status).toBe(403);
+    expect((await dave.patch(url, { profileUrl: null })).status).toBe(404);
+    expect((await new ContentClient().patch(url, { profileUrl: null })).status).toBe(401);
+    expect((await alice.patch(`/api/v1/accounts/${crypto.randomUUID()}`, {})).status).toBe(404);
+    const cleared = await alice.patch(url, { profileUrl: '' });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.account.profileUrl).toBeNull();
+  });
+
+  it('applies each platform limit when scheduling', async () => {
+    const limits: ReadonlyArray<readonly [string, number]> = [
+      ['facebook', 63206],
+      ['linkedin', 3000],
+      ['tiktok', 2200],
+      ['youtube', 5000],
+      ['discord', 2000],
+    ];
+    for (const [platform, limit] of limits) {
+      const accountId = (await add(platform, `limit${platform}`)).body.account.id as string;
+      const save = (caption: string) =>
+        alice.post(`/api/v1/workspaces/${ids.a1}/posts`, {
+          brandId: ids.one,
+          title: 'Limit',
+          mediaAssetId: null,
+          variants: [{ socialAccountId: accountId, caption, scheduledAt: FUTURE }],
+        });
+      expect((await save('x'.repeat(limit))).status, platform).toBe(201);
+      // Facebook's limit is the largest of all, so one over it is refused earlier, as malformed.
+      expect((await save('x'.repeat(limit + 1))).status, platform).toBe(
+        limit + 1 > CAPTION_MAX_LENGTH ? 400 : 422,
+      );
+    }
   });
 });

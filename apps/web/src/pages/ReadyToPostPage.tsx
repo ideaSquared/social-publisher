@@ -1,9 +1,14 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
-import { PLATFORM_RULES, isXPostUrl, xIntentUrl } from '@sp/contracts';
-import type { ReadyToPostItemDto } from '@sp/contracts';
+import {
+  PLATFORM_RULES,
+  formatPlatformAccount,
+  platformOpenUrl,
+  platformUrlProblem,
+} from '@sp/contracts';
+import type { Platform, ReadyToPostItemDto } from '@sp/contracts';
 import { getReadyToPost, markVariantPosted, toApiError, undoVariantPosted } from '../api/client.js';
-import { TextField } from '../components/fields.js';
+import { SelectField, TextField } from '../components/fields.js';
 import { formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { useReadyCount } from '../readyCount.js';
@@ -41,6 +46,7 @@ export function ReadyToPostPage() {
   const [posted, setPosted] = useState<readonly PostedItem[]>([]);
   const [undoError, setUndoError] = useState<string | undefined>(undefined);
   const [undoing, setUndoing] = useState<string | undefined>(undefined);
+  const [platformFilter, setPlatformFilter] = useState('all');
 
   function handlePosted(item: ReadyToPostItemDto) {
     update((data) => ({
@@ -74,8 +80,8 @@ export function ReadyToPostPage() {
     <>
       <h1>Ready to post</h1>
       <p>
-        These posts are for accounts that are posted to by hand. Post each one on X, then mark it as
-        posted here. The oldest is first.
+        These posts are for accounts that are posted to by hand. Post each one on its own platform,
+        then mark it as posted here. The oldest is first.
       </p>
       {state.status === 'loading' && <p role="status">Loading posts.</p>}
       {state.status === 'error' && (
@@ -87,15 +93,16 @@ export function ReadyToPostPage() {
       {state.status === 'ready' &&
         (state.data.items.length === 0 ? (
           <p className="empty">
-            Nothing is waiting to be posted. A post for an X account appears here when its scheduled
-            time arrives.
+            Nothing is waiting to be posted. A post for an account that is posted by hand appears
+            here when its scheduled time arrives.
           </p>
         ) : (
-          <ul className="post-list" aria-label="Posts waiting to be posted">
-            {state.data.items.map((item) => (
-              <ReadyCard key={item.variantId} item={item} onPosted={() => handlePosted(item)} />
-            ))}
-          </ul>
+          <ReadyList
+            items={state.data.items}
+            filter={platformFilter}
+            onFilter={setPlatformFilter}
+            onPosted={handlePosted}
+          />
         ))}
       {posted.length > 0 && (
         <section aria-labelledby="posted-heading">
@@ -111,13 +118,13 @@ export function ReadyToPostPage() {
             {posted.map(({ item }) => (
               <li key={item.variantId} className="posted-row">
                 <span>
-                  {PLATFORM_RULES[item.platform].label} @{item.handle}, due{' '}
+                  {formatPlatformAccount(item.platform, item.handle)}, due{' '}
                   {formatInZone(item.scheduledAt, item.workspaceTimezone)}
                 </span>{' '}
                 <button
                   type="button"
                   disabled={undoing === item.variantId}
-                  aria-label={`Undo: put @${item.handle}, due ${formatInZone(item.scheduledAt, item.workspaceTimezone)}, back on the list`}
+                  aria-label={`Undo: put ${formatPlatformAccount(item.platform, item.handle)}, due ${formatInZone(item.scheduledAt, item.workspaceTimezone)}, back on the list`}
                   onClick={() => void handleUndo(item)}
                 >
                   Undo
@@ -129,6 +136,64 @@ export function ReadyToPostPage() {
       )}
     </>
   );
+}
+
+/** The waiting posts, with a platform filter when more than one platform is waiting. */
+function ReadyList({
+  items,
+  filter,
+  onFilter,
+  onPosted,
+}: {
+  readonly items: readonly ReadyToPostItemDto[];
+  readonly filter: string;
+  readonly onFilter: (value: string) => void;
+  readonly onPosted: (item: ReadyToPostItemDto) => void;
+}) {
+  const counts = new Map<Platform, number>();
+  for (const item of items) counts.set(item.platform, (counts.get(item.platform) ?? 0) + 1);
+  const platforms = [...counts.keys()].sort((a, b) =>
+    PLATFORM_RULES[a].label.localeCompare(PLATFORM_RULES[b].label, 'en-GB'),
+  );
+  // A filter whose platform has nothing left shows everything again.
+  const active = platforms.find((platform) => platform === filter);
+  const shown = active === undefined ? items : items.filter((item) => item.platform === active);
+  return (
+    <>
+      {platforms.length > 1 && (
+        <SelectField
+          label="Show"
+          value={active ?? 'all'}
+          onChange={onFilter}
+          options={[
+            { value: 'all', label: `All platforms (${NUMBER.format(items.length)})` },
+            ...platforms.map((platform) => ({
+              value: platform,
+              label: `${PLATFORM_RULES[platform].label} (${NUMBER.format(counts.get(platform) ?? 0)})`,
+            })),
+          ]}
+        />
+      )}
+      <ul className="post-list" aria-label="Posts waiting to be posted">
+        {shown.map((item) => (
+          <ReadyCard key={item.variantId} item={item} onPosted={() => onPosted(item)} />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** What "Open <platform>" does, and what it cannot do. */
+function openHint(item: ReadyToPostItemDto): string {
+  const rules = PLATFORM_RULES[item.platform];
+  if (rules.captionUrl !== null) {
+    return `Open ${rules.label} fills in the caption. It cannot attach the image: download it and add it there.`;
+  }
+  const where =
+    item.profileUrl === null
+      ? `the ${rules.label} site. Add a profile address to this account to open its page instead`
+      : "this account's page";
+  return `Open ${rules.label} opens ${where}. Copy the caption and download the image, then add them there yourself.`;
 }
 
 function ReadyCard({
@@ -159,8 +224,9 @@ function ReadyCard({
 
   async function markPosted() {
     const address = postUrl.trim();
-    if (address !== '' && !isXPostUrl(address)) {
-      setUrlError('Enter an https address on x.com or twitter.com, or leave this empty.');
+    const problem = platformUrlProblem(item.platform, address);
+    if (problem !== null) {
+      setUrlError(problem);
       return;
     }
     setUrlError(undefined);
@@ -194,9 +260,7 @@ function ReadyCard({
           />
         ))}
       <div className="post-body">
-        <p className="item-name">
-          {rules.label} @{item.handle}
-        </p>
+        <p className="item-name">{formatPlatformAccount(item.platform, item.handle)}</p>
         <p className="meta">
           Brand: {item.brandName}. Workspace: {item.workspaceName}.
         </p>
@@ -231,21 +295,24 @@ function ReadyCard({
           )}
           <a
             className="button"
-            href={xIntentUrl(item.caption)}
+            href={platformOpenUrl(item.platform, item.caption, item.profileUrl)}
             target="_blank"
             rel="noreferrer noopener"
           >
-            Open X
+            Open {rules.label}
           </a>
         </div>
-        <p className="hint">
-          Open X fills in the caption. It cannot attach the image: download it and add it there.
-        </p>
+        <p className="hint">{openHint(item)}</p>
+        {rules.videoFirst && (
+          <p className="hint">
+            This app stores images only. Add the video on {rules.label} yourself.
+          </p>
+        )}
         {copyMessage !== undefined && <p role="status">{copyMessage}</p>}
         <div className="ready-posted">
           <TextField
             label="Post address (optional)"
-            hint="The address of the post on X, if you want to keep it."
+            hint={`The address of the post on ${rules.label}, if you want to keep it.`}
             value={postUrl}
             onChange={setPostUrl}
             error={urlError}

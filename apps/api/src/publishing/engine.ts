@@ -19,7 +19,7 @@ const { publicationVariants, socialAccounts, posts, mediaAssets } = schema;
  *
  * The one thing the engine never does is retry an attempt whose result is unknown.
  *
- * Platforms with the `manual` publish mode (X) never reach a provider. When one is due, it
+ * Platforms with the `manual` publish mode (every platform except Instagram today) never reach a provider. When one is due, it
  * simply becomes "ready to post" and waits for a person to post it by hand and tick it off:
  *
  *   scheduled --due--> ready_to_post --marked posted--> published

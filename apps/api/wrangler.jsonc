@@ -4,6 +4,12 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
 
+  // The app's one public address. The workers.dev address and preview addresses are off,
+  // so there is no second way in that Cloudflare Access does not cover.
+  "routes": [{ "pattern": "social.ideasquared.co.uk", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+
   // The app's database and scheduler: one SQLite-backed Durable Object.
   "durable_objects": {
     "bindings": [{ "name": "APP", "class_name": "AppObject" }],

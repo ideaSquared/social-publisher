@@ -25,7 +25,7 @@ documentation, it says "the label may differ".
 1. A Meta developer account.
 2. A Meta app owned by your business portfolio, with the Instagram use case added.
 3. Your Instagram accounts as Professional accounts (Business or Creator), in that portfolio.
-4. The app deployed, so you know its address. See [Deploying to Cloudflare](../DEPLOY.md).
+4. Nothing else. The redirect address below can be saved before the app is deployed.
 
 ## 1. Create a configuration
 
@@ -36,10 +36,10 @@ documentation, it says "the label may differ".
    `instagram_manage_messages`, `instagram_manage_comments`, `ads_management` and `ads_read`. This
    app uses none of those, so remove them if the dashboard allows it.
 4. Token expiration: the configuration lets you choose. Pick the longest option offered.
-5. Redirect URL: enter this, with the app's real address:
+5. Redirect URL: enter this exactly:
 
    ```
-   https://YOUR-ADDRESS/api/v1/oauth/meta/callback
+   https://social.ideasquared.co.uk/api/v1/oauth/meta/callback
    ```
 
    It must be HTTPS, and Meta's documentation says the address the app sends must match the one
@@ -94,9 +94,8 @@ From Meta's content publishing page:
 
 ## What to send back
 
-1. The app's address.
-2. The configuration ID.
-3. Whether `instagram_basic` and `instagram_content_publish` are in the configuration.
+1. The configuration ID.
+2. Whether `instagram_basic` and `instagram_content_publish` are in the configuration.
 
 Never send the App secret.
 

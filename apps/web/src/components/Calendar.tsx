@@ -211,12 +211,13 @@ export function Calendar(props: CalendarProps) {
     : undefined;
   const canCreate = isWorkspace && props.workspace.canManage;
 
-  const Title = isWorkspace ? 'h2' : 'h1';
   const Period = isWorkspace ? 'h3' : 'h2';
 
   return (
     <div className="calendar">
-      <Title>Calendar</Title>
+      {/* The organisation page draws its own heading, so that it stays the same element
+          while the calendar loads. Replacing a heading loses a screen reader's place. */}
+      {isWorkspace && <h2>Calendar</h2>}
       {canCreate && newPostHref !== undefined && (
         <p>
           <Link to={newPostHref}>New post</Link>

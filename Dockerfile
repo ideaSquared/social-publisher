@@ -26,6 +26,8 @@ COPY --from=build /repo/apps/server/dist/server.cjs /repo/apps/server/dist/migra
 COPY --from=build /repo/apps/worker/dist/worker.cjs ./
 COPY --from=build /repo/apps/web/dist ./web
 COPY --from=build /repo/packages/database/migrations ./migrations
+# Used for images only when Cloudflare R2 is not configured.
+RUN mkdir -p /data/media && chown node:node /data/media
 USER node
 EXPOSE 3000
 CMD ["node", "server.cjs"]

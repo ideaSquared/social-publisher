@@ -91,10 +91,40 @@ function isBodyParserError(error: unknown): error is { status: number; type: str
   );
 }
 
+/**
+ * An error from serving a static file: missing, malformed or outside the served directory.
+ * All of them mean there is nothing at that address.
+ */
+function isStaticFileError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    !(error instanceof HttpError) &&
+    !isBodyParserError(error) &&
+    'status' in error &&
+    typeof error.status === 'number' &&
+    error.status >= 400 &&
+    error.status < 500
+  );
+}
+
 export function errorHandler(logger: Logger): ErrorRequestHandler {
   return (error, _req, res, _next) => {
     if (error instanceof HttpError) {
       res.status(error.status).json(error.toBody());
+      return;
+    }
+    if (isBodyParserError(error) && error.status === 413) {
+      const body: ErrorBody = {
+        error: { code: 'payload_too_large', message: 'That is too large to upload.' },
+      };
+      res.status(413).json(body);
+      return;
+    }
+    if (isStaticFileError(error)) {
+      res
+        .status(404)
+        .json({ error: { code: 'not_found', message: 'Not found.' } } satisfies ErrorBody);
       return;
     }
     if (isBodyParserError(error) && error.status >= 400 && error.status < 500) {

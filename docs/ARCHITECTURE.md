@@ -64,6 +64,34 @@ A workspace the user may not see answers 404, the same as one that does not exis
 The other workspace roles (editor, publisher, approver, viewer) are stored but not yet told apart.
 That arrives with the Internal MVP.
 
+## Posts
+
+- A **post** belongs to one brand and holds an internal title and at most one image.
+- A **publication variant** is the version of a post for one social account: its own caption,
+  time and status. A post has one variant per account it targets, and only accounts of its own brand.
+- A variant with no time is a **draft** and may break the platform's rules. A variant with a time
+  is **scheduled**, and is only accepted if it could be published: see `schedulingProblems` in
+  `packages/contracts`.
+- A variant that is publishing or published is locked. It cannot be changed or removed, its post
+  cannot be deleted, and the post's image cannot be changed.
+- Times are stored in UTC. The web app shows and reads them in the workspace's time zone
+  (`packages/contracts/src/time.ts`), including across clock changes.
+
+## Social accounts
+
+An account is added to a brand by its handle and starts as "not connected". Posts can be drafted
+and scheduled for it. Publishing needs it connected, which arrives with the Instagram adapter.
+
+## Images
+
+- The web app converts any chosen image to JPEG before upload. The server accepts JPEG only, up to
+  8 MB, and checks the bytes itself instead of trusting the declared type.
+- With the five `R2_*` settings present, images go to Cloudflare R2 and are public by address.
+- Without them, images go to `MEDIA_DIR` and the server serves them at `/media`, also without
+  sign-in, to behave like the bucket. Instagram cannot fetch from there, so nothing can be published.
+- File names in storage are random. The original name is kept only for display.
+- An image that is no longer used by any post stays in storage. Nothing cleans these up yet.
+
 ## API
 
 Request and response shapes are defined once, in `packages/contracts`, and used by both the server
@@ -71,4 +99,4 @@ and the web app. Every error has the shape `{ "error": { "code", "message", "fie
 
 ## Not built yet
 
-The composer, the calendar, the publishing queue and the Instagram adapter. Each arrives in its own milestone. See the README.
+The calendar, the publishing queue and the Instagram adapter. Each arrives in its own milestone. See the README.

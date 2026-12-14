@@ -1,10 +1,23 @@
 import { vi } from 'vitest';
-import type { BrandDto, SessionDto, WorkspaceDto } from '@sp/contracts';
+import type {
+  BrandDto,
+  MediaAssetDto,
+  PostDto,
+  SessionDto,
+  SocialAccountDto,
+  VariantDto,
+  WorkspaceDto,
+} from '@sp/contracts';
 
 export interface RecordedCall {
   readonly method: string;
   readonly path: string;
+  /** The parsed JSON body. Undefined for requests with no body or a binary one. */
   readonly body: unknown;
+  /** The headers the app set, as it spelt them. */
+  readonly headers: Readonly<Record<string, string>>;
+  /** The body of an upload. */
+  readonly blob: Blob | undefined;
 }
 
 type Reply = { status: number; body?: unknown; text?: string };
@@ -24,6 +37,8 @@ export function mockApi(routes: Readonly<Record<string, Reply | Handler>>) {
       method,
       path,
       body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+      headers: { ...(init?.headers as Record<string, string> | undefined) },
+      blob: init?.body instanceof Blob ? init.body : undefined,
     };
     calls.push(call);
     const route = routes[`${method} ${path}`];
@@ -72,6 +87,64 @@ export function brandDto(overrides: Partial<BrandDto> = {}): BrandDto {
     name: 'Alpha',
     slug: 'alpha',
     description: '',
+    ...overrides,
+  };
+}
+
+export function accountDto(overrides: Partial<SocialAccountDto> = {}): SocialAccountDto {
+  return {
+    id: 'a1',
+    workspaceId: 'w1',
+    brandId: 'b1',
+    brandName: 'Alpha',
+    platform: 'instagram',
+    handle: 'alpha_ig',
+    displayName: '',
+    connectionStatus: 'not_connected',
+    ...overrides,
+  };
+}
+
+export function mediaDto(overrides: Partial<MediaAssetDto> = {}): MediaAssetDto {
+  return {
+    id: '5b1d2c3e-1111-4222-8333-444455556666',
+    workspaceId: 'w1',
+    filename: 'photo.png',
+    url: '/media/photo.jpg',
+    fileSize: 1000,
+    width: 1080,
+    height: 1350,
+    ...overrides,
+  };
+}
+
+export function variantDto(overrides: Partial<VariantDto> = {}): VariantDto {
+  return {
+    id: 'v1',
+    socialAccountId: '9a1d2c3e-1111-4222-8333-444455556601',
+    platform: 'instagram',
+    handle: 'alpha_ig',
+    caption: '',
+    status: 'draft',
+    scheduledAt: null,
+    publishedAt: null,
+    externalPostId: null,
+    failureReason: null,
+    ...overrides,
+  };
+}
+
+export function postDto(overrides: Partial<PostDto> = {}): PostDto {
+  return {
+    id: 'p1',
+    workspaceId: 'w1',
+    brandId: '7c1d2c3e-1111-4222-8333-444455556601',
+    brandName: 'Alpha',
+    title: '',
+    media: null,
+    variants: [variantDto()],
+    createdAt: '2027-01-01T00:00:00.000Z',
+    updatedAt: '2027-01-01T00:00:00.000Z',
     ...overrides,
   };
 }

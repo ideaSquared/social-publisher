@@ -3,15 +3,16 @@ import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Logger } from '@sp/config';
 import { loadBaseEnv } from '@sp/config';
 import type { OrganisationRole, WorkspaceRole } from '@sp/contracts';
 import { createDatabase, runMigrations, schema } from '@sp/database';
 import type { DatabaseHandle } from '@sp/database';
 import { createApp } from './app.js';
+import type { AppDeps } from './app.js';
 import { hashPassword } from './auth/passwords.js';
 import { createAttemptLimiter } from './auth/rate-limit.js';
 import { SESSION_COOKIE } from './auth/sessions.js';
+import { testAppDeps } from './test/app.js';
 import {
   INITIAL_WORKSPACES,
   SetupError,
@@ -32,11 +33,6 @@ import {
  *          workspace B1 with one brand
  */
 const env = loadBaseEnv();
-const silentLogger: Logger = {
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 const migrationsFolder = path.resolve(import.meta.dirname, '../../../packages/database/migrations');
 const run = randomUUID().slice(0, 8);
 const PASSWORD = 'a-long-test-password';
@@ -52,17 +48,14 @@ const emails = {
   dave: `dave-${run}@example.test`,
 };
 
-function buildApp() {
-  return createApp({
-    logger: silentLogger,
-    db: database.db,
-    loginLimiter: createAttemptLimiter({ maxFailures: MAX_FAILURES, windowMs: 60_000 }),
-    secureCookies: false,
-    trustProxyHops: 0,
-    pingDatabase: async () => true,
-    pingRedis: async () => true,
-    pingWorker: async () => ({ pong: true, processedAt: new Date().toISOString() }),
-  });
+function buildApp(overrides: Partial<AppDeps> = {}) {
+  return createApp(
+    testAppDeps({
+      db: database.db,
+      loginLimiter: createAttemptLimiter({ maxFailures: MAX_FAILURES, windowMs: 60_000 }),
+      ...overrides,
+    }),
+  );
 }
 
 /** A client that keeps its session cookie, signed in as the given person. */
@@ -198,16 +191,7 @@ describe('sign-in', () => {
   });
 
   it('marks the cookie Secure when configured for HTTPS', async () => {
-    const secureApp = createApp({
-      logger: silentLogger,
-      db: database.db,
-      loginLimiter: createAttemptLimiter({ maxFailures: MAX_FAILURES, windowMs: 60_000 }),
-      secureCookies: true,
-      trustProxyHops: 0,
-      pingDatabase: async () => true,
-      pingRedis: async () => true,
-      pingWorker: async () => ({ pong: true, processedAt: '' }),
-    });
+    const secureApp = buildApp({ secureCookies: true });
     const response = await request(secureApp)
       .post('/api/v1/auth/login')
       .send({ email: emails.alice, password: PASSWORD });

@@ -1,30 +1,11 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import type { Logger } from '@sp/config';
-import type { Database } from '@sp/database';
 import { createApp } from './app.js';
-import { createAttemptLimiter } from './auth/rate-limit.js';
 import type { AppDeps } from './app.js';
-
-const silentLogger: Logger = {
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
+import { testAppDeps } from './test/app.js';
 
 function buildApp(overrides: Partial<AppDeps> = {}) {
-  return createApp({
-    logger: silentLogger,
-    // These tests only reach routes that never touch the database.
-    db: {} as Database,
-    loginLimiter: createAttemptLimiter({ maxFailures: 10, windowMs: 60_000 }),
-    secureCookies: false,
-    trustProxyHops: 0,
-    pingDatabase: async () => true,
-    pingRedis: async () => true,
-    pingWorker: async () => ({ pong: true, processedAt: '2026-01-01T00:00:00.000Z' }),
-    ...overrides,
-  });
+  return createApp(testAppDeps(overrides));
 }
 
 describe('health routes', () => {
@@ -119,5 +100,25 @@ describe('fallbacks', () => {
   it('does not advertise the framework', async () => {
     const response = await request(buildApp()).get('/api/v1/health');
     expect(response.headers['x-powered-by']).toBeUndefined();
+  });
+});
+
+describe('locally stored media', () => {
+  it('answers 404 for a missing file and for attempts to leave the directory', async () => {
+    const app = buildApp({ localMediaDir: import.meta.dirname });
+    for (const path of [
+      '/media/nope.jpg',
+      '/media/%2e%2e/app.ts',
+      '/media/..%2fapp.ts',
+      '/media/.env',
+    ]) {
+      const response = await request(app).get(path);
+      expect(response.status).toBe(404);
+    }
+  });
+
+  it('is not served at all when images are in R2', async () => {
+    const response = await request(buildApp()).get('/media/app.ts');
+    expect(response.status).not.toBe(200);
   });
 });

@@ -1,0 +1,204 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { PLATFORMS, PLATFORM_RULES, createSocialAccountRequestSchema } from '@sp/contracts';
+import type { BrandDto, ConnectionStatus, Platform, SocialAccountDto } from '@sp/contracts';
+import { createAccount, deleteAccount } from '../api/client.js';
+import { ConfirmDelete } from './ConfirmDelete.js';
+import { FormError, SelectField, TextField, useFocusFirstError } from './fields.js';
+import { useFormState, validateWith } from '../forms.js';
+
+export const CONNECTION_STATUS_LABELS: Readonly<Record<ConnectionStatus, string>> = {
+  not_connected: 'Not connected',
+  connected: 'Connected',
+  needs_attention: 'Needs attention',
+};
+
+export function isPlatform(value: string): value is Platform {
+  return (PLATFORMS as readonly string[]).includes(value);
+}
+
+const LABELS = { platform: 'Platform', handle: 'Handle', displayName: 'Display name' };
+const KNOWN_FIELDS = ['platform', 'handle', 'displayName'];
+
+type Change = (accounts: readonly SocialAccountDto[]) => readonly SocialAccountDto[];
+
+interface AccountsSectionProps {
+  readonly brand: BrandDto;
+  readonly accounts: readonly SocialAccountDto[];
+  readonly canManage: boolean;
+  readonly onChange: (change: Change) => void;
+}
+
+/** The social accounts of one brand: the list, a form to add one, and delete. */
+export function AccountsSection({ brand, accounts, canManage, onChange }: AccountsSectionProps) {
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  return (
+    <div className="accounts">
+      <h3 tabIndex={-1} ref={headingRef}>
+        Social accounts for {brand.name}
+      </h3>
+      {accounts.length === 0 ? (
+        <p>This brand has no social accounts yet.</p>
+      ) : (
+        <ul className="item-list">
+          {accounts.map((account) => (
+            <AccountItem
+              key={account.id}
+              account={account}
+              canManage={canManage}
+              onDeleted={() => {
+                onChange((current) => current.filter((item) => item.id !== account.id));
+                headingRef.current?.focus();
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      {canManage && (
+        <AddAccountForm
+          brand={brand}
+          onAdded={(account) => onChange((current) => [...current, account])}
+        />
+      )}
+    </div>
+  );
+}
+
+function AddAccountForm({
+  brand,
+  onAdded,
+}: {
+  readonly brand: BrandDto;
+  readonly onAdded: (account: SocialAccountDto) => void;
+}) {
+  const [platform, setPlatform] = useState<Platform>(PLATFORMS[0]);
+  const [handle, setHandle] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [added, setAdded] = useState<string | undefined>(undefined);
+  const form = useFormState(KNOWN_FIELDS);
+  const formRef = useFocusFirstError(form.errors);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const saved = await form.submit({
+      validate: () => {
+        setAdded(undefined);
+        return validateWith(
+          createSocialAccountRequestSchema,
+          { platform, handle, ...(displayName.trim() !== '' ? { displayName } : {}) },
+          LABELS,
+        );
+      },
+      send: async (data) => {
+        const account = await createAccount(brand.id, data);
+        onAdded(account);
+        setAdded(`@${account.handle}`);
+      },
+      conflict: {
+        field: 'handle',
+        message: 'This handle has already been added to a brand. Each handle can be added once.',
+      },
+    });
+    if (saved) {
+      setHandle('');
+      setDisplayName('');
+    }
+  }
+
+  return (
+    <>
+      <h4>Add social account to {brand.name}</h4>
+      {added !== undefined && <p role="status">Account {added} added.</p>}
+      <form
+        noValidate
+        ref={formRef}
+        aria-label={`Add social account to ${brand.name}`}
+        onSubmit={(event) => {
+          void handleSubmit(event);
+        }}
+      >
+        <FormError errors={form.errors} />
+        <SelectField
+          label="Platform"
+          value={platform}
+          onChange={(value) => {
+            if (isPlatform(value)) setPlatform(value);
+          }}
+          options={PLATFORMS.map((value) => ({ value, label: PLATFORM_RULES[value].label }))}
+          error={form.errors['platform']}
+        />
+        <TextField
+          label="Handle"
+          hint="With or without the @."
+          value={handle}
+          onChange={setHandle}
+          error={form.errors['handle']}
+        />
+        <TextField
+          label="Display name (optional)"
+          value={displayName}
+          onChange={setDisplayName}
+          error={form.errors['displayName']}
+        />
+        <button type="submit" className="primary" disabled={form.pending}>
+          Add account
+        </button>
+      </form>
+    </>
+  );
+}
+
+function AccountItem({
+  account,
+  canManage,
+  onDeleted,
+}: {
+  readonly account: SocialAccountDto;
+  readonly canManage: boolean;
+  readonly onDeleted: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const deleteButton = useRef<HTMLButtonElement | null>(null);
+  const cancelButton = useRef<HTMLButtonElement | null>(null);
+  const previous = useRef(false);
+  const name = `${PLATFORM_RULES[account.platform].label} @${account.handle}`;
+
+  useEffect(() => {
+    if (previous.current !== confirming) {
+      if (confirming) cancelButton.current?.focus();
+      else deleteButton.current?.focus();
+      previous.current = confirming;
+    }
+  }, [confirming]);
+
+  return (
+    <li>
+      <p className="item-name">{name}</p>
+      {account.displayName !== '' && <p>{account.displayName}</p>}
+      <p>Status: {CONNECTION_STATUS_LABELS[account.connectionStatus]}</p>
+      {canManage && !confirming && (
+        <div className="actions">
+          <button
+            type="button"
+            ref={deleteButton}
+            aria-label={`Delete ${name}`}
+            onClick={() => setConfirming(true)}
+          >
+            Delete
+          </button>
+        </div>
+      )}
+      {canManage && confirming && (
+        <ConfirmDelete
+          groupLabel={`Confirm deleting ${name}`}
+          question={`Delete the account ${name}? This cannot be undone.`}
+          conflictMessage="Posts still use this account, so it cannot be deleted. Delete those posts or remove the account from them first."
+          cancelRef={cancelButton}
+          remove={() => deleteAccount(account.id)}
+          onCancel={() => setConfirming(false)}
+          onDeleted={onDeleted}
+        />
+      )}
+    </li>
+  );
+}

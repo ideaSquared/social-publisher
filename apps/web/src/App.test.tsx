@@ -151,6 +151,7 @@ describe('workspace page', () => {
       body: { workspace: workspaceDto({ canManage }) },
     },
     'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto()] } },
+    'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [] } },
   });
 
   it('adds a brand to the list', async () => {
@@ -219,6 +220,7 @@ describe('workspace page', () => {
       'GET /auth/session': { status: 200, body: sessionDto() },
       'GET /workspaces/nope': errorReply(404, 'not_found', 'Not found.'),
       'GET /workspaces/nope/brands': errorReply(404, 'not_found', 'Not found.'),
+      'GET /workspaces/nope/accounts': errorReply(404, 'not_found', 'Not found.'),
     });
     renderApp('/workspaces/nope');
     expect(await screen.findByRole('heading', { name: 'Workspace not found' })).toBeInTheDocument();

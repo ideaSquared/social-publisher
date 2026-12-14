@@ -38,10 +38,13 @@ function describedBy(
   hintId: string,
   error: string | undefined,
   errorId: string,
+  extraId?: string,
 ): string | undefined {
-  const ids = [hint !== undefined ? hintId : '', error !== undefined ? errorId : ''].filter(
-    Boolean,
-  );
+  const ids = [
+    hint !== undefined ? hintId : '',
+    error !== undefined ? errorId : '',
+    extraId ?? '',
+  ].filter(Boolean);
   return ids.length > 0 ? ids.join(' ') : undefined;
 }
 
@@ -51,9 +54,11 @@ interface TextFieldProps {
   readonly onChange: (value: string) => void;
   readonly error?: string | undefined;
   readonly hint?: string;
-  readonly type?: 'text' | 'email' | 'password';
+  readonly type?: 'text' | 'email' | 'password' | 'datetime-local';
   readonly autoComplete?: string;
   readonly list?: string;
+  /** The id of other text on the page that describes this field (a counter, say). */
+  readonly describedById?: string;
 }
 
 export function TextField({
@@ -65,6 +70,7 @@ export function TextField({
   type = 'text',
   autoComplete,
   list,
+  describedById,
 }: TextFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -85,7 +91,7 @@ export function TextField({
         autoComplete={autoComplete}
         list={list}
         aria-invalid={error !== undefined ? true : undefined}
-        aria-describedby={describedBy(hint, hintId, error, errorId)}
+        aria-describedby={describedBy(hint, hintId, error, errorId, describedById)}
         onChange={(event) => onChange(event.target.value)}
       />
     </FieldFrame>
@@ -98,9 +104,19 @@ interface TextAreaFieldProps {
   readonly onChange: (value: string) => void;
   readonly error?: string | undefined;
   readonly hint?: string;
+  readonly rows?: number;
+  readonly describedById?: string;
 }
 
-export function TextAreaField({ label, value, onChange, error, hint }: TextAreaFieldProps) {
+export function TextAreaField({
+  label,
+  value,
+  onChange,
+  error,
+  hint,
+  rows = 3,
+  describedById,
+}: TextAreaFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -115,10 +131,10 @@ export function TextAreaField({ label, value, onChange, error, hint }: TextAreaF
     >
       <textarea
         id={id}
-        rows={3}
+        rows={rows}
         value={value}
         aria-invalid={error !== undefined ? true : undefined}
-        aria-describedby={describedBy(hint, hintId, error, errorId)}
+        aria-describedby={describedBy(hint, hintId, error, errorId, describedById)}
         onChange={(event) => onChange(event.target.value)}
       />
     </FieldFrame>

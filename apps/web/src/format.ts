@@ -1,0 +1,22 @@
+import { utcToZonedInput } from '@sp/contracts';
+import type { VariantStatus } from '@sp/contracts';
+
+export const VARIANT_STATUS_LABELS: Readonly<Record<VariantStatus, string>> = {
+  draft: 'Draft',
+  scheduled: 'Scheduled',
+  publishing: 'Publishing',
+  published: 'Published',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "15 Jan 2027, 09:30 (Europe/London)": a UTC instant as wall-clock time in the given zone. */
+export function formatInZone(instant: string, timeZone: string): string {
+  const input = utcToZonedInput(instant, timeZone);
+  const [date = '', time = ''] = input.split('T');
+  const [year = '', month = '', day = ''] = date.split('-');
+  const monthName = MONTHS[Number(month) - 1] ?? month;
+  return `${Number(day)} ${monthName} ${year}, ${time} (${timeZone})`;
+}

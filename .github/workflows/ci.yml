@@ -78,6 +78,17 @@ jobs:
             http://localhost:3000/api/v1/auth/login
           curl --fail --silent --cookie cookies.txt http://localhost:3000/api/v1/workspaces \
             | grep -q 'Wellyboot Games'
+      - name: Upload an image and fetch it back
+        run: |
+          WORKSPACE=$(curl --fail --silent --cookie cookies.txt \
+            http://localhost:3000/api/v1/workspaces | jq -r '.workspaces[0].id')
+          # The smallest JPEG header set that declares a 2 x 2 image.
+          printf '\xff\xd8\xff\xc0\x00\x0b\x08\x00\x02\x00\x02\x01\x01\x11\x00\xff\xd9' > tiny.jpg
+          URL=$(curl --fail --silent --cookie cookies.txt \
+            -H 'Content-Type: image/jpeg' --data-binary @tiny.jpg \
+            "http://localhost:3000/api/v1/workspaces/$WORKSPACE/media" | jq -r '.media.url')
+          curl --fail --silent --output fetched.jpg "http://localhost:3000$URL"
+          cmp tiny.jpg fetched.jpg
       - name: Check the web app is served
         run: curl --fail --silent http://localhost:3000/ | grep -q '<div id="root">'
       - name: Show logs on failure

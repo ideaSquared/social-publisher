@@ -242,6 +242,8 @@ td {
 
 /* A table of records with controls in it, such as the Instagram accounts. It scrolls inside its own box on narrow screens. */
 .table-scroll {
+  /* Keeps visually hidden text inside the scrolling area from widening the whole page. */
+  position: relative;
   overflow-x: auto;
   margin: 0 0 var(--space-4);
 }

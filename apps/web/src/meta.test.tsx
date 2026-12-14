@@ -435,6 +435,46 @@ describe('refreshing and disconnecting', () => {
     expect(screen.getByText('@alpha_ig')).toBeInTheDocument();
   });
 
+  it('shows the login as needing to be made again after Meta refuses it', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: () => {
+        reads += 1;
+        return {
+          status: 200,
+          body: {
+            overview: overview({
+              accounts: [assigned],
+              ...(reads > 1
+                ? {
+                    connection: {
+                      id: 'c1',
+                      state: 'needs_attention',
+                      expiresAt: '2027-02-12T12:00:00.000Z',
+                      refreshedAt: '2026-12-14T12:00:00.000Z',
+                    },
+                  }
+                : {}),
+            }),
+          },
+        };
+      },
+      'POST /organisations/o1/instagram/refresh': errorReply(
+        409,
+        'conflict',
+        'Meta no longer accepts the Instagram login. Reconnect Instagram.',
+      ),
+    });
+    renderApp('/instagram-accounts');
+    await user.click(await screen.findByRole('button', { name: 'Refresh accounts' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reconnect Instagram.');
+    expect(await screen.findByText(/Meta no longer accepts this login/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh accounts' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reconnect Instagram' })).toBeInTheDocument();
+  });
+
   it('asks for confirmation before disconnecting, and says what it does', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({

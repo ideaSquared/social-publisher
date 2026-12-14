@@ -20,7 +20,8 @@ describe('sign in', () => {
     mockApi({ 'GET /auth/session': signedOut });
     renderApp('/workspaces');
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
-    expect(document.title).toBe('Sign in - Social Publisher');
+    // The title is set in an effect, which can run just after the heading appears.
+    await waitFor(() => expect(document.title).toBe('Sign in - Social Publisher'));
   });
 
   it('shows the workspace list after a successful sign-in, at the page first asked for', async () => {
@@ -165,7 +166,8 @@ describe('workspace page', () => {
     });
     renderApp('/workspaces/w1');
     expect(await screen.findByRole('heading', { name: 'Main workspace' })).toBeInTheDocument();
-    expect(document.title).toBe('Main workspace - Social Publisher');
+    // The title is set in an effect, which can run just after the heading appears.
+    await waitFor(() => expect(document.title).toBe('Main workspace - Social Publisher'));
     await user.type(screen.getByLabelText('New brand name'), 'Beta');
     await user.click(screen.getByRole('button', { name: 'Add brand' }));
 
@@ -246,7 +248,8 @@ describe('other routes', () => {
     });
     renderApp('/');
     const heading = await screen.findByRole('heading', { name: 'Calendar' });
-    expect(document.title).toBe('Calendar - Social Publisher');
+    // The title is set in an effect, which can run just after the heading appears.
+    await waitFor(() => expect(document.title).toBe('Calendar - Social Publisher'));
     // The heading is the same element before and after the calendar loads. Replacing it
     // would lose a screen reader's place on the page.
     await screen.findByRole('button', { name: 'Today' });

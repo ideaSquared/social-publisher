@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { PostDto, ReadyToPostDto } from '@sp/contracts';
+import type { PostDto, PublishPostNowResponse, ReadyToPostDto } from '@sp/contracts';
 import { schema } from '../src/db/index.js';
 import type { PublicationVariant } from '../src/db/index.js';
 import { silentLogger } from '../src/logger.js';
@@ -21,6 +21,7 @@ import {
   createBrand,
   createOrganisation,
   createUser,
+  anonymous,
   createWorkspace,
   withDb,
 } from './helpers.js';
@@ -471,5 +472,212 @@ describe('X accounts and posts', () => {
     });
     expect(response.status).toBe(200);
     expect(await read(variantId)).toMatchObject({ status: 'ready_to_post', caption: 'Edited' });
+  });
+});
+
+describe('save and post now: one call for every account of a post', () => {
+  type VariantValues = Partial<typeof schema.publicationVariants.$inferInsert>;
+  interface Account {
+    readonly platform: 'x' | 'instagram';
+    readonly values?: VariantValues;
+    readonly caption?: string;
+  }
+
+  /** A post with one variant per entry, with an image of the given shape or none. */
+  function postWith(
+    accounts: readonly Account[],
+    image: { width: number; height: number } | null = { width: 1080, height: 1350 },
+    workspaceId = ids.a1,
+    brandId = ids.one,
+  ): Promise<{ postId: string; variantIds: string[]; accountIds: string[] }> {
+    return withDb((db) => {
+      counter += 1;
+      const mediaAssetId =
+        image === null
+          ? null
+          : db
+              .insert(schema.mediaAssets)
+              .values({
+                workspaceId,
+                filename: 'a.jpg',
+                storageKey: `${workspaceId}/pn-${counter}.jpg`,
+                mimeType: 'image/jpeg',
+                fileSize: 10,
+                ...image,
+              })
+              .returning({ id: schema.mediaAssets.id })
+              .get().id;
+      const postId = db
+        .insert(schema.posts)
+        .values({ workspaceId, brandId, title: `Now ${counter}`, mediaAssetId })
+        .returning({ id: schema.posts.id })
+        .get().id;
+      const variantIds: string[] = [];
+      const accountIds: string[] = [];
+      accounts.forEach((account, index) => {
+        const accountId = db
+          .insert(schema.socialAccounts)
+          .values({
+            workspaceId,
+            brandId,
+            platform: account.platform,
+            handle: `pn_${counter}_${index}`,
+          })
+          .returning({ id: schema.socialAccounts.id })
+          .get().id;
+        variantIds.push(
+          db
+            .insert(schema.publicationVariants)
+            .values({
+              workspaceId,
+              postId,
+              socialAccountId: accountId,
+              caption: account.caption ?? 'Caption',
+              status: 'draft',
+              ...account.values,
+            })
+            .returning({ id: schema.publicationVariants.id })
+            .get().id,
+        );
+        accountIds.push(accountId);
+      });
+      return { postId, variantIds, accountIds };
+    });
+  }
+
+  const publishAll = async (postId: string, body: unknown = {}) => {
+    const response = await alice.post(`/api/v1/posts/${postId}/publish-now`, body);
+    return { status: response.status, data: response.body as PublishPostNowResponse };
+  };
+
+  it('posts a mixed Instagram and X post: one scheduled for now, one ready at once', async () => {
+    const { postId, variantIds } = await postWith([
+      {
+        platform: 'instagram',
+        values: { status: 'scheduled', scheduledAt: new Date('2099-01-01T00:00:00Z') },
+      },
+      { platform: 'x' },
+    ]);
+    scheduleSpy.reset();
+    const before = Date.now();
+    const { status, data } = await publishAll(postId);
+    expect(status).toBe(200);
+    expect(data.results.map((r) => [r.platform, r.outcome, r.reasons])).toEqual([
+      ['instagram', 'publishing', []],
+      ['x', 'ready_to_post', []],
+    ]);
+    expect(data.post.id).toBe(postId);
+    const [instagram, x] = await Promise.all(variantIds.map(read));
+    expect(instagram).toMatchObject({ status: 'scheduled', attemptCount: 0 });
+    expect(instagram?.scheduledAt?.getTime()).toBeGreaterThanOrEqual(before);
+    expect(instagram?.scheduledAt?.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(x).toMatchObject({ status: 'ready_to_post' });
+    expect(x?.scheduledAt?.getTime()).toBeGreaterThanOrEqual(before);
+    expect(scheduleSpy.calls).toBe(1);
+    expect(data.post.variants.map((v) => v.status).sort()).toEqual(['ready_to_post', 'scheduled']);
+    // The scheduler then publishes Instagram and leaves X waiting for a person.
+    const tick = await run((deps) => runTick(deps), new Date(Date.now() + 1000));
+    expect(tick.results).toHaveLength(1);
+    expect((await read(variantIds[0] ?? '')).status).toBe('published');
+    expect((await read(variantIds[1] ?? '')).status).toBe('ready_to_post');
+    expect(xProvider.published).toEqual([]);
+  });
+
+  it('skips published, publishing, ready and already due variants with a reason', async () => {
+    const { postId, variantIds } = await postWith([
+      {
+        platform: 'instagram',
+        values: { status: 'published', publishedAt: new Date(), scheduledAt: new Date() },
+      },
+      { platform: 'instagram', values: { status: 'publishing', scheduledAt: new Date() } },
+      { platform: 'x', values: { status: 'ready_to_post', scheduledAt: at(-HOUR) } },
+      {
+        platform: 'instagram',
+        values: { status: 'scheduled', scheduledAt: new Date(Date.now() - 1000) },
+      },
+      { platform: 'instagram', values: { status: 'cancelled' } },
+      {
+        platform: 'x',
+        values: { status: 'failed', failureKind: 'rejected', failureReason: 'No.' },
+      },
+    ]);
+    const { data } = await publishAll(postId);
+    const byOutcome = data.results.map((r) => r.outcome);
+    expect(byOutcome.filter((o) => o === 'skipped')).toHaveLength(4);
+    for (const result of data.results.filter((r) => r.outcome === 'skipped')) {
+      expect(result.reasons.length).toBeGreaterThan(0);
+    }
+    expect((await read(variantIds[0] ?? '')).status).toBe('published');
+    expect((await read(variantIds[1] ?? '')).status).toBe('publishing');
+    expect((await read(variantIds[4] ?? '')).status).toBe('scheduled');
+    expect(await read(variantIds[5] ?? '')).toMatchObject({
+      status: 'ready_to_post',
+      failureKind: null,
+      failureReason: null,
+    });
+  });
+
+  it('skips an uncertain variant, and one the caller says was uncertain before saving', async () => {
+    const { postId, variantIds, accountIds } = await postWith([
+      {
+        platform: 'instagram',
+        values: { status: 'failed', failureKind: 'uncertain', failureReason: 'Lost.' },
+      },
+      { platform: 'instagram' },
+      { platform: 'x' },
+    ]);
+    const { data } = await publishAll(postId, { uncertainAccountIds: [accountIds[2]] });
+    expect(data.results.map((r) => r.outcome)).toEqual(['skipped', 'publishing', 'skipped']);
+    expect(data.results[0]?.reasons.join(' ')).toContain('may have been published');
+    expect(await read(variantIds[0] ?? '')).toMatchObject({
+      status: 'failed',
+      failureKind: 'uncertain',
+    });
+    expect((await read(variantIds[2] ?? '')).status).toBe('draft');
+    expect((await read(variantIds[1] ?? '')).status).toBe('scheduled');
+  });
+
+  it('skips variants with scheduling problems and posts the rest', async () => {
+    const { postId, variantIds } = await postWith(
+      [{ platform: 'instagram' }, { platform: 'x', caption: 'x'.repeat(281) }, { platform: 'x' }],
+      null,
+    );
+    const { data } = await publishAll(postId);
+    expect(data.results.map((r) => r.outcome)).toEqual(['skipped', 'skipped', 'ready_to_post']);
+    expect(data.results[0]?.reasons).toEqual(['Instagram posts need an image.']);
+    expect(data.results[1]?.reasons.join(' ')).toContain('X allows 280');
+    expect((await read(variantIds[0] ?? '')).status).toBe('draft');
+    expect((await read(variantIds[1] ?? '')).status).toBe('draft');
+  });
+
+  it('does nothing the second time', async () => {
+    const { postId, variantIds } = await postWith([{ platform: 'instagram' }, { platform: 'x' }]);
+    await publishAll(postId);
+    const first = await Promise.all(variantIds.map(read));
+    const { status, data } = await publishAll(postId);
+    expect(status).toBe(200);
+    expect(data.results.map((r) => r.outcome)).toEqual(['skipped', 'skipped']);
+    expect(await Promise.all(variantIds.map(read))).toEqual(first);
+  });
+
+  it('answers with no results for a post with no accounts', async () => {
+    const { postId } = await postWith([]);
+    const { status, data } = await publishAll(postId);
+    expect(status).toBe(200);
+    expect(data.results).toEqual([]);
+  });
+
+  it('lets only managers post, and hides the post from outsiders', async () => {
+    const { postId, variantIds } = await postWith([{ platform: 'x' }]);
+    scheduleSpy.reset();
+    const asEditor = await bob.post(`/api/v1/posts/${postId}/publish-now`, {});
+    expect(asEditor.status).toBe(403);
+    expect((await dave.post(`/api/v1/posts/${postId}/publish-now`, {})).status).toBe(404);
+    expect((await anonymous().post(`/api/v1/posts/${postId}/publish-now`, {})).status).toBe(401);
+    expect((await alice.post(`/api/v1/posts/${crypto.randomUUID()}/publish-now`, {})).status).toBe(
+      404,
+    );
+    expect((await read(variantIds[0] ?? '')).status).toBe('draft');
+    expect(scheduleSpy.calls).toBe(0);
   });
 });

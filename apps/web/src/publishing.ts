@@ -1,4 +1,5 @@
-import type { FailureKind, VariantDto } from '@sp/contracts';
+import { isManualPlatform, schedulingProblems } from '@sp/contracts';
+import type { FailureKind, Platform, PublishPostNowAccountDto, VariantDto } from '@sp/contracts';
 
 export interface FailureExplanation {
   /** What happened, and whether the post went out. */
@@ -85,4 +86,129 @@ export function isDirty(current: FormSnapshot, saved: FormSnapshot): boolean {
       variant.schedule !== other.schedule
     );
   });
+}
+
+/** One account of the form, as "Save and post now" needs to see it. */
+export interface PostNowCandidate {
+  readonly accountId: string;
+  readonly platform: Platform;
+  readonly handle: string;
+  readonly caption: string;
+  /** The "Schedule for" input value. Empty means no time was entered. */
+  readonly schedule: string;
+  /** Publishing or published: it cannot be changed or posted again. */
+  readonly locked: boolean;
+}
+
+export interface PostNowPlan {
+  /** Accounts that will be posted to by the app. */
+  readonly automatic: readonly PostNowCandidate[];
+  /** Accounts that will become ready to post by hand. */
+  readonly byHand: readonly PostNowCandidate[];
+  readonly skipped: ReadonlyArray<{ readonly handle: string; readonly reasons: readonly string[] }>;
+  /** Accounts that will be posted to and had a time entered, which "now" replaces. */
+  readonly replacedTimes: readonly string[];
+  /** Accounts whose last attempt was uncertain when the page loaded. Sent so they stay skipped. */
+  readonly uncertainAccountIds: readonly string[];
+}
+
+/**
+ * Works out, from the form and the last saved copy of the post, which accounts "Save and post
+ * now" will post to. The server decides again, in the same way, and its answer is what is shown
+ * afterwards.
+ */
+export function planPostNow(
+  candidates: readonly PostNowCandidate[],
+  saved: readonly VariantDto[],
+  media: { readonly width: number; readonly height: number } | null,
+  now: Date,
+): PostNowPlan {
+  const automatic: PostNowCandidate[] = [];
+  const byHand: PostNowCandidate[] = [];
+  const skipped: Array<{ handle: string; reasons: string[] }> = [];
+  const uncertainAccountIds: string[] = [];
+
+  for (const candidate of candidates) {
+    const before = saved.find((variant) => variant.socialAccountId === candidate.accountId);
+    const skip = (...reasons: string[]) => skipped.push({ handle: candidate.handle, reasons });
+    if (before?.failureKind === 'uncertain') uncertainAccountIds.push(candidate.accountId);
+
+    if (candidate.locked || before?.status === 'published' || before?.status === 'publishing') {
+      skip('Already published, or being published.');
+    } else if (before?.status === 'ready_to_post') {
+      skip('Already ready to be posted by hand.');
+    } else if (before?.failureKind === 'uncertain') {
+      skip(
+        'The last attempt may have been published. Check the account, then use Publish now on this account.',
+      );
+    } else if (
+      before?.status === 'scheduled' &&
+      before.scheduledAt !== null &&
+      new Date(before.scheduledAt).getTime() <= now.getTime()
+    ) {
+      skip('Already due and being handled.');
+    } else {
+      const problems = schedulingProblems(
+        candidate.platform,
+        { caption: candidate.caption },
+        media,
+      );
+      if (problems.length > 0) skip(...problems);
+      else if (isManualPlatform(candidate.platform)) byHand.push(candidate);
+      else automatic.push(candidate);
+    }
+  }
+  return {
+    automatic,
+    byHand,
+    skipped,
+    replacedTimes: [...automatic, ...byHand]
+      .filter((candidate) => candidate.schedule.trim() !== '')
+      .map((candidate) => candidate.handle),
+    uncertainAccountIds,
+  };
+}
+
+/** "@a", "@a and @b", "@a, @b and @c". */
+export function joinHandles(handles: readonly string[]): string {
+  const named = handles.map((handle) => `@${handle}`);
+  if (named.length <= 1) return named.join('');
+  return `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
+}
+
+/** The question asked before "Save and post now" posts anything. */
+export function postNowQuestion(plan: PostNowPlan): string {
+  const parts: string[] = [];
+  if (plan.automatic.length > 0) {
+    parts.push(`post now to ${joinHandles(plan.automatic.map((item) => item.handle))}`);
+  }
+  if (plan.byHand.length > 0) {
+    parts.push(`make ${joinHandles(plan.byHand.map((item) => item.handle))} ready to post by hand`);
+  }
+  const action = parts.join(' and ');
+  let text = `Save this post, then ${action}? This cannot be undone from this app.`;
+  if (plan.replacedTimes.length > 0) {
+    text += ` The time entered for ${joinHandles(plan.replacedTimes)} will be replaced by now.`;
+  }
+  return text;
+}
+
+/** Narrows the results carried in router state. */
+export function isPostNowResults(value: unknown): value is readonly PublishPostNowAccountDto[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item: unknown) =>
+        typeof item === 'object' &&
+        item !== null &&
+        'handle' in item &&
+        typeof item.handle === 'string' &&
+        'outcome' in item &&
+        (item.outcome === 'publishing' ||
+          item.outcome === 'ready_to_post' ||
+          item.outcome === 'skipped') &&
+        'reasons' in item &&
+        Array.isArray(item.reasons),
+    )
+  );
 }

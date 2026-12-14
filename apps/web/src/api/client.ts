@@ -15,6 +15,8 @@ import type {
   MediaAssetDto,
   PostDto,
   PublishNowRequest,
+  PublishPostNowRequest,
+  PublishPostNowResponse,
   PublishingSummaryDto,
   ReadyToPostDto,
   SavePostRequest,
@@ -421,6 +423,15 @@ export async function publishVariantNow(
   body: PublishNowRequest,
 ): Promise<PostDto> {
   return pick(await request('POST', `/variants/${id(variantId)}/publish-now`, { body }), 'post');
+}
+
+/** Posts to every account of a saved post that can be posted now, in one request. */
+export async function publishPostNow(
+  postId: string,
+  body: PublishPostNowRequest,
+): Promise<PublishPostNowResponse> {
+  const result = await request('POST', `/posts/${id(postId)}/publish-now`, { body });
+  return { post: pick(result, 'post'), results: pick(result, 'results') };
 }
 
 /** Cancels a scheduled variant. */

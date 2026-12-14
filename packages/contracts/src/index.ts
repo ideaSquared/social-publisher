@@ -497,6 +497,40 @@ export const publishNowRequestSchema = z.object({
 export type PublishNowRequest = z.infer<typeof publishNowRequestSchema>;
 
 /**
+ * Posts to every account of a saved post that can be posted now. Nothing here confirms an
+ * `uncertain` failure: those accounts are always skipped.
+ */
+export const publishPostNowRequestSchema = z.object({
+  /**
+   * Accounts whose last attempt ended `uncertain` before the post was saved. Saving clears
+   * that mark, so the web app names them here to keep them out of this action.
+   */
+  uncertainAccountIds: z.array(z.uuid()).max(20).optional(),
+});
+export type PublishPostNowRequest = z.infer<typeof publishPostNowRequestSchema>;
+
+/** What "post now" did for one account. */
+export interface PublishPostNowAccountDto {
+  readonly variantId: string;
+  readonly socialAccountId: string;
+  readonly platform: Platform;
+  readonly handle: string;
+  /**
+   * `publishing`: scheduled for now, the scheduler publishes it.
+   * `ready_to_post`: ready to be posted by hand.
+   * `skipped`: left as it was, for the reasons given.
+   */
+  readonly outcome: 'publishing' | 'ready_to_post' | 'skipped';
+  /** Plain reasons, one or more when skipped, empty otherwise. */
+  readonly reasons: readonly string[];
+}
+
+export interface PublishPostNowResponse {
+  readonly post: PostDto;
+  readonly results: readonly PublishPostNowAccountDto[];
+}
+
+/**
  * Marks a ready-to-post variant as posted. The person has posted it on the platform by hand.
  * The address of the post is optional and, when given, must be an https x.com or twitter.com one.
  */

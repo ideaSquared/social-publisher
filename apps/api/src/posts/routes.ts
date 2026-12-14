@@ -3,9 +3,10 @@ import { Hono } from 'hono';
 import {
   markPostedRequestSchema,
   publishNowRequestSchema,
+  publishPostNowRequestSchema,
   savePostRequestSchema,
 } from '@sp/contracts';
-import type { PublishingSummaryDto, ReadyToPostDto } from '@sp/contracts';
+import type { PublishPostNowResponse, PublishingSummaryDto, ReadyToPostDto } from '@sp/contracts';
 import { currentUser } from '../auth/middleware.js';
 import type { AppContext, AppEnv } from '../auth/middleware.js';
 import type { Database, Post } from '../db/index.js';
@@ -25,6 +26,7 @@ import {
   listReadyToPost,
   markPosted,
   publishNow,
+  publishPostNow,
   savePost,
   undoPosted,
 } from './service.js';
@@ -152,6 +154,18 @@ export function postRoutes({
     deletePost(db, post);
     await scheduleChanged();
     return c.body(null, 204);
+  });
+
+  router.post('/posts/:postId/publish-now', async (c) => {
+    const { post, access } = postAccess(c);
+    if (!access.canManage) throw forbidden('You cannot publish this post.');
+    const body = await parseBody(publishPostNowRequestSchema, c);
+    const results = publishPostNow(db, post.id, {
+      uncertainAccountIds: body.uncertainAccountIds ?? [],
+    });
+    await scheduleChanged();
+    const response: PublishPostNowResponse = { post: getPostDto(db, storage, post), results };
+    return c.json(response);
   });
 
   router.post('/variants/:variantId/publish-now', async (c) => {

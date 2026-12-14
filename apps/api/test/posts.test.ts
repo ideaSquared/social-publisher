@@ -705,6 +705,40 @@ describe('posts', () => {
       await setVariant(id, { status: 'cancelled' });
     });
 
+    it('keeps an attempt that may have gone out marked as uncertain when the post is saved', async () => {
+      const post = await createWith(media.id);
+      const id = variantOf(post);
+      await setVariant(id, {
+        status: 'failed',
+        failureKind: 'uncertain',
+        failureReason: 'Contact was lost.',
+        attemptCount: 1,
+        scheduledAt: new Date(Date.now() - 60_000),
+        providerCheckpoint: { stage: 'sending' },
+      });
+
+      // Saving with a new caption and a new time must not turn it into a fresh schedule.
+      const saved = await alice.put(`/api/v1/posts/${post.id}`, {
+        brandId: ids.one,
+        title: 'Action',
+        mediaAssetId: media.id,
+        variants: [{ socialAccountId: accountOne, caption: 'Edited', scheduledAt: FUTURE }],
+      });
+      expect(saved.status).toBe(200);
+      expect(await readVariant(id)).toMatchObject({
+        status: 'failed',
+        failureKind: 'uncertain',
+        caption: 'Edited',
+        attemptCount: 1,
+        providerCheckpoint: { stage: 'sending' },
+      });
+
+      // Retrying still needs the confirmation.
+      const unconfirmed = await alice.post(`/api/v1/variants/${id}/publish-now`, {});
+      expect(unconfirmed.body.error.code).toBe('confirmation_required');
+      await setVariant(id, { status: 'cancelled', failureKind: null });
+    });
+
     it('retries other failures without confirmation', async () => {
       const post = await createWith(media.id);
       const id = variantOf(post);

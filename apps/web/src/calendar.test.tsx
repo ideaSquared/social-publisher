@@ -109,7 +109,8 @@ describe('calendar requests', () => {
     expect(request.get('from')).toBe('2026-11-30T00:00:00.000Z');
     expect(request.get('to')).toBe('2027-01-04T00:00:00.000Z');
     expect(request.has('workspaceId')).toBe(false);
-    expect(document.title).toBe('Calendar - Social Publisher');
+    // The title is set in an effect, which can run just after the heading appears.
+    await waitFor(() => expect(document.title).toBe('Calendar - Social Publisher'));
   });
 
   it('starts a July month at 23:00 UTC the day before, because of summer time', async () => {
@@ -478,7 +479,10 @@ describe('workspace calendar', () => {
       'href',
       `/workspaces/${W1}/posts/new`,
     );
-    expect(document.title).toBe('Calendar - Main workspace - Social Publisher');
+    // The title is set in an effect, which can run just after the heading appears.
+    await waitFor(() =>
+      expect(document.title).toBe('Calendar - Main workspace - Social Publisher'),
+    );
     await user.selectOptions(await screen.findByLabelText('Brand'), BETA);
     await waitFor(() => expect(lastRequest(calls).get('brandId')).toBe(BETA));
     expect(lastRequest(calls).get('workspaceId')).toBe(W1);

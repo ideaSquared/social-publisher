@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 import type { PublishPostNowAccountDto } from '@sp/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from './App.js';
-import { joinHandles, planPostNow, postNowQuestion } from './publishing.js';
+import { distinctAccountNames, joinNames, planPostNow, postNowQuestion } from './publishing.js';
 import {
   accountDto,
   brandDto,
@@ -289,10 +289,21 @@ describe('Save and post now', () => {
 });
 
 describe('post now helpers', () => {
-  it('joins handles in plain English', () => {
-    expect(joinHandles(['a'])).toBe('@a');
-    expect(joinHandles(['a', 'b'])).toBe('@a and @b');
-    expect(joinHandles(['a', 'b', 'c'])).toBe('@a, @b and @c');
+  it('joins names in plain English', () => {
+    expect(joinNames(['@a'])).toBe('@a');
+    expect(joinNames(['@a', '@b'])).toBe('@a and @b');
+    expect(joinNames(['@a', '@b', 'Adopt Dont Shop'])).toBe('@a, @b and Adopt Dont Shop');
+  });
+
+  it('adds the platform to names that would otherwise read the same', () => {
+    const names = distinctAccountNames([
+      { accountId: '1', platform: 'tiktok', handle: 'creatrgrid' },
+      { accountId: '2', platform: 'linkedin', handle: 'creatrgrid' },
+      { accountId: '3', platform: 'facebook', handle: 'Adopt Dont Shop' },
+    ]);
+    expect(names.get('1')).toBe('@creatrgrid (TikTok)');
+    expect(names.get('2')).toBe('@creatrgrid (LinkedIn)');
+    expect(names.get('3')).toBe('Adopt Dont Shop');
   });
 
   it('words the question for each mix of accounts', () => {

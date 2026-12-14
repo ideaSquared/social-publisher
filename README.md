@@ -9,13 +9,15 @@ You can sign in, manage workspaces, brands and social accounts, upload an image,
 caption and time for each account, see them on month and week calendars, and have them published
 when they are due.
 
-X posts are planned and scheduled in the same composer and calendar, but never sent by the app. When
-an X post's time arrives it shows under "Ready to post". You post it on X yourself, then mark it as
-posted in the app. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
+Posts for X, Facebook, LinkedIn, TikTok, YouTube and Discord accounts are planned and scheduled in the
+same composer and calendar, but never sent by the app. When one is due it shows under "Ready to post".
+You post it on that platform yourself, then mark it as posted in the app. Each account can have a
+profile address, which "Open <platform>" uses. TikTok and YouTube posts need a video, which the app
+does not store, so you add it on the platform. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
 
 "Save and post now" in the composer saves the post, asks you to confirm, then posts to every account
-on it that can be posted now: Instagram accounts are published at once and X accounts become ready
-to post by hand. See "Save and post now" in [Architecture](docs/ARCHITECTURE.md).
+on it that can be posted now: Instagram accounts are published at once and accounts on the other
+platforms become ready to post by hand. See "Save and post now" in [Architecture](docs/ARCHITECTURE.md).
 
 Instagram is connected once for the whole organisation through Meta's Unified login. An owner or
 admin then assigns each Instagram account to a workspace and brand on the "Instagram accounts"

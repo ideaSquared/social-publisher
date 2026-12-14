@@ -229,6 +229,8 @@ export interface PlatformRules {
   readonly minAspectRatio: number | null;
   readonly maxAspectRatio: number | null;
   readonly nameKind: AccountNameKind;
+  /** What the account name field is called in forms: "Handle", "Page name", "Server name". */
+  readonly nameLabel: string;
   /** Allowed characters and length of an account name, after it has been trimmed. */
   readonly namePattern: RegExp;
   /** Said when a name does not match `namePattern`. */
@@ -264,6 +266,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     minAspectRatio: 4 / 5,
     maxAspectRatio: 1.91,
     nameKind: 'handle',
+    nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._]{1,30}$/,
     nameProblem: 'Use 1 to 30 letters, numbers, full stops or underscores.',
     hosts: ['instagram.com'],
@@ -282,6 +285,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     minAspectRatio: null,
     maxAspectRatio: null,
     nameKind: 'handle',
+    nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9_]{1,15}$/,
     nameProblem: 'Use 1 to 15 letters, numbers or underscores.',
     hosts: ['x.com', 'twitter.com'],
@@ -299,6 +303,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: null,
     // A Facebook Page is known by its name, which may have spaces and capitals.
     nameKind: 'display_name',
+    nameLabel: 'Page name',
     namePattern: DISPLAY_NAME_PATTERN,
     nameProblem: DISPLAY_NAME_PROBLEM,
     hosts: ['facebook.com', 'fb.com', 'fb.me'],
@@ -315,6 +320,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     minAspectRatio: null,
     maxAspectRatio: null,
     nameKind: 'handle',
+    nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9-]{3,100}$/,
     nameProblem: 'Use 3 to 100 letters, numbers or hyphens, as in the page address.',
     hosts: ['linkedin.com', 'lnkd.in'],
@@ -331,6 +337,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     minAspectRatio: null,
     maxAspectRatio: null,
     nameKind: 'handle',
+    nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._]{2,24}$/,
     nameProblem: 'Use 2 to 24 letters, numbers, full stops or underscores.',
     hosts: ['tiktok.com'],
@@ -347,6 +354,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     minAspectRatio: null,
     maxAspectRatio: null,
     nameKind: 'handle',
+    nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._-]{3,30}$/,
     nameProblem: 'Use 3 to 30 letters, numbers, full stops, hyphens or underscores.',
     hosts: ['youtube.com', 'youtu.be'],
@@ -364,6 +372,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: null,
     // A Discord server is known by its name, which may have spaces and capitals.
     nameKind: 'display_name',
+    nameLabel: 'Server name',
     namePattern: DISPLAY_NAME_PATTERN,
     nameProblem: DISPLAY_NAME_PROBLEM,
     hosts: ['discord.gg', 'discord.com'],
@@ -506,7 +515,12 @@ export const createSocialAccountRequestSchema = z
         context.addIssue({ code: 'custom', path: ['profileUrl'], message: urlProblem });
       }
     }
-    return { platform: value.platform, handle, displayName: value.displayName, profileUrl };
+    return {
+      platform: value.platform,
+      handle,
+      ...(value.displayName === undefined ? {} : { displayName: value.displayName }),
+      ...(profileUrl === null ? {} : { profileUrl }),
+    };
   });
 export type CreateSocialAccountRequest = z.output<typeof createSocialAccountRequestSchema>;
 
@@ -648,7 +662,14 @@ export type VariantStatus = (typeof VARIANT_STATUSES)[number];
 /** Statuses in which a variant has reached, or is reaching, the platform and cannot be edited. */
 export const LOCKED_VARIANT_STATUSES: readonly VariantStatus[] = ['publishing', 'published'];
 
-export const CAPTION_MAX_LENGTH = 5000;
+/**
+ * The longest caption the server stores for any variant: the longest limit of any platform.
+ * Each platform's own, lower limit is checked when a variant is scheduled (`schedulingProblems`),
+ * so a draft may run over it.
+ */
+export const CAPTION_MAX_LENGTH = Math.max(
+  ...PLATFORMS.map((platform) => PLATFORM_RULES[platform].captionMaxLength),
+);
 
 const variantInputSchema = z.object({
   socialAccountId: z.uuid(),

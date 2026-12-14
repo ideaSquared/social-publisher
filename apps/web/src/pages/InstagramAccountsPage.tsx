@@ -5,6 +5,7 @@ import type {
   InstagramOverviewDto,
   InstagramWorkspaceOptionDto,
 } from '@sp/contracts';
+import { formatAccountName } from '@sp/contracts';
 import {
   assignInstagramAccount,
   disconnectInstagram,
@@ -288,7 +289,7 @@ function AccountRow({
   const [saved, setSaved] = useState<string | undefined>(undefined);
   const brands = workspaces.find((workspace) => workspace.id === workspaceId)?.brands ?? [];
   const unchanged = assignment?.workspaceId === workspaceId && assignment.brandId === brandId;
-  const handle = `@${account.username}`;
+  const handle = formatAccountName('instagram', account.username);
 
   async function send(action: () => Promise<InstagramAccountDto>, message: string) {
     setPending(true);

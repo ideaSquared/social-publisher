@@ -23,6 +23,7 @@ import type {
   SessionDto,
   SocialAccountDto,
   UpdateBrandRequest,
+  UpdateSocialAccountRequest,
   UpdateWorkspaceRequest,
   WorkspaceDto,
 } from '@sp/contracts';
@@ -313,6 +314,14 @@ export async function createAccount(
 ): Promise<SocialAccountDto> {
   const result = await request('POST', `/brands/${id(brandId)}/accounts`, { body });
   return pick(result, 'account');
+}
+
+/** Changes an account's profile address. An empty address clears it. */
+export async function updateAccount(
+  accountId: string,
+  body: UpdateSocialAccountRequest,
+): Promise<SocialAccountDto> {
+  return pick(await request('PATCH', `/accounts/${id(accountId)}`, { body }), 'account');
 }
 
 export async function deleteAccount(accountId: string): Promise<void> {

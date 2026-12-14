@@ -1,4 +1,9 @@
-import { isManualPlatform, schedulingProblems } from '@sp/contracts';
+import {
+  formatAccountName,
+  formatAccountWithPlatform,
+  isManualPlatform,
+  schedulingProblems,
+} from '@sp/contracts';
 import type { FailureKind, Platform, PublishPostNowAccountDto, VariantDto } from '@sp/contracts';
 
 export interface FailureExplanation {
@@ -100,12 +105,17 @@ export interface PostNowCandidate {
   readonly locked: boolean;
 }
 
+/** A candidate with the name to show for it. */
+export interface PostNowEntry extends PostNowCandidate {
+  readonly name: string;
+}
+
 export interface PostNowPlan {
   /** Accounts that will be posted to by the app. */
-  readonly automatic: readonly PostNowCandidate[];
+  readonly automatic: readonly PostNowEntry[];
   /** Accounts that will become ready to post by hand. */
-  readonly byHand: readonly PostNowCandidate[];
-  readonly skipped: ReadonlyArray<{ readonly handle: string; readonly reasons: readonly string[] }>;
+  readonly byHand: readonly PostNowEntry[];
+  readonly skipped: ReadonlyArray<{ readonly name: string; readonly reasons: readonly string[] }>;
   /** Accounts that will be posted to and had a time entered, which "now" replaces. */
   readonly replacedTimes: readonly string[];
   /** Accounts whose last attempt was uncertain when the page loaded. Sent so they stay skipped. */
@@ -123,14 +133,16 @@ export function planPostNow(
   media: { readonly width: number; readonly height: number } | null,
   now: Date,
 ): PostNowPlan {
-  const automatic: PostNowCandidate[] = [];
-  const byHand: PostNowCandidate[] = [];
-  const skipped: Array<{ handle: string; reasons: string[] }> = [];
+  const automatic: PostNowEntry[] = [];
+  const byHand: PostNowEntry[] = [];
+  const skipped: Array<{ name: string; reasons: string[] }> = [];
   const uncertainAccountIds: string[] = [];
+  const names = distinctAccountNames(candidates);
 
   for (const candidate of candidates) {
+    const name = names.get(candidate.accountId) ?? candidate.handle;
     const before = saved.find((variant) => variant.socialAccountId === candidate.accountId);
-    const skip = (...reasons: string[]) => skipped.push({ handle: candidate.handle, reasons });
+    const skip = (...reasons: string[]) => skipped.push({ name, reasons });
     if (before?.failureKind === 'uncertain') uncertainAccountIds.push(candidate.accountId);
 
     if (candidate.locked || before?.status === 'published' || before?.status === 'publishing') {
@@ -154,8 +166,8 @@ export function planPostNow(
         media,
       );
       if (problems.length > 0) skip(...problems);
-      else if (isManualPlatform(candidate.platform)) byHand.push(candidate);
-      else automatic.push(candidate);
+      else if (isManualPlatform(candidate.platform)) byHand.push({ ...candidate, name });
+      else automatic.push({ ...candidate, name });
     }
   }
   return {
@@ -164,31 +176,60 @@ export function planPostNow(
     skipped,
     replacedTimes: [...automatic, ...byHand]
       .filter((candidate) => candidate.schedule.trim() !== '')
-      .map((candidate) => candidate.handle),
+
+      .map((candidate) => candidate.name),
     uncertainAccountIds,
   };
 }
 
-/** "@a", "@a and @b", "@a, @b and @c". */
-export function joinHandles(handles: readonly string[]): string {
-  const named = handles.map((handle) => `@${handle}`);
-  if (named.length <= 1) return named.join('');
-  return `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
+/**
+ * The name to show for each account: "@alpha" or "Adopt Dont Shop". When two accounts would
+ * read the same, such as the same handle on two platforms, the platform is added to those.
+ */
+export function distinctAccountNames(
+  accounts: ReadonlyArray<{
+    readonly accountId: string;
+    readonly platform: Platform;
+    readonly handle: string;
+  }>,
+): ReadonlyMap<string, string> {
+  const counts = new Map<string, number>();
+  for (const account of accounts) {
+    const name = formatAccountName(account.platform, account.handle);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return new Map(
+    accounts.map((account) => {
+      const name = formatAccountName(account.platform, account.handle);
+      return [
+        account.accountId,
+        (counts.get(name) ?? 0) > 1
+          ? formatAccountWithPlatform(account.platform, account.handle)
+          : name,
+      ];
+    }),
+  );
+}
+
+/** "@a", "@a and @b", "@a, @b and @c". Pass names that are already formatted. */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 /** The question asked before "Save and post now" posts anything. */
 export function postNowQuestion(plan: PostNowPlan): string {
   const parts: string[] = [];
   if (plan.automatic.length > 0) {
-    parts.push(`post now to ${joinHandles(plan.automatic.map((item) => item.handle))}`);
+    parts.push(`post now to ${joinNames(plan.automatic.map((item) => item.name))}`);
   }
   if (plan.byHand.length > 0) {
-    parts.push(`make ${joinHandles(plan.byHand.map((item) => item.handle))} ready to post by hand`);
+    parts.push(`make ${joinNames(plan.byHand.map((item) => item.name))} ready to post by hand`);
   }
   const action = parts.join(' and ');
   let text = `Save this post, then ${action}? This cannot be undone from this app.`;
   if (plan.replacedTimes.length > 0) {
-    text += ` The time entered for ${joinHandles(plan.replacedTimes)} will be replaced by now.`;
+    text += ` The time entered for ${joinNames(plan.replacedTimes)} will be replaced by now.`;
   }
   return text;
 }

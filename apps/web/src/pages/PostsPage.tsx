@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import type { PostDto, VariantDto } from '@sp/contracts';
-import { PLATFORM_RULES } from '@sp/contracts';
+import { formatAccountWithPlatform } from '@sp/contracts';
 import { listPosts } from '../api/client.js';
 import { ImageLoadFailure } from '../components/MediaPreview.js';
 import { useWorkspace } from '../components/WorkspaceLayout.js';
@@ -92,7 +92,7 @@ function PostItem({
                 <span className="variant-line" aria-hidden="true">
                   <StatusChip status={variant.status} />
                   <span className="variant-account">
-                    @{variant.handle} ({PLATFORM_RULES[variant.platform].label})
+                    {formatAccountWithPlatform(variant.platform, variant.handle)}
                   </span>
                   <span className="variant-time">{variantTime(variant, timeZone)}</span>
                 </span>
@@ -118,7 +118,7 @@ function variantTime(variant: VariantDto, timeZone: string): string {
 
 function describeVariant(variant: VariantDto, timeZone: string): string {
   const parts = [
-    `@${variant.handle} (${PLATFORM_RULES[variant.platform].label})`,
+    formatAccountWithPlatform(variant.platform, variant.handle),
     VARIANT_STATUS_LABELS[variant.status],
   ];
   const instant = variant.publishedAt ?? variant.scheduledAt;

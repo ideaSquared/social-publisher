@@ -379,7 +379,7 @@ describe('platforms posted by hand', () => {
       handle: 'creatrgrid',
       profileUrl: '  ',
     });
-    expect(parsed.profileUrl).toBeNull();
+    expect(parsed.profileUrl).toBeUndefined();
   });
 
   it('names the allowed sites in the post address message', () => {

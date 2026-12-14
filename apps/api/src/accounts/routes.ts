@@ -114,7 +114,7 @@ export function accountRoutes(db: Database): Hono<AppEnv> {
           platform: body.platform,
           // Already tidied by the schema: lower case for handles, as written for display names.
           handle: body.handle,
-          profileUrl: body.profileUrl,
+          profileUrl: body.profileUrl ?? null,
           displayName: body.displayName ?? '',
         })
         .returning()

@@ -299,6 +299,35 @@ describe('holding a post for approval', () => {
     ).toBeInTheDocument();
   });
 
+  it('offers no publish control for a held post, and points to the approval page', async () => {
+    const post = savedPost({
+      id: 'p6',
+      approvalState: 'awaiting_approval',
+      variants: [
+        variantDto({
+          socialAccountId: X_ACCOUNT,
+          platform: 'x',
+          handle: 'alpha_x',
+          status: 'draft',
+          plannedAt: '2099-07-01T08:30:00.000Z',
+        }),
+      ],
+    });
+    mockApi({ ...workspaceRoutes(), 'GET /posts/p6': { status: 200, body: { post } } });
+    renderApp('/workspaces/w1/posts/p6');
+    const group = await screen.findByRole('group', { name: 'X @alpha_x' });
+    const publishing = within(group).getByRole('group', { name: 'Publishing' });
+    expect(within(publishing).getByText('Planned for')).toBeInTheDocument();
+    expect(
+      within(publishing).getByText(/This post needs approval, so nothing is scheduled/),
+    ).toBeInTheDocument();
+    expect(within(publishing).getByRole('link', { name: 'Needs approval' })).toHaveAttribute(
+      'href',
+      '/needs-approval',
+    );
+    expect(within(publishing).queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('does not post a held post now, and says why', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi(workspaceRoutes());

@@ -668,6 +668,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
         timeZone={timeZone}
         canManage={workspace.canManage}
         dirty={dirty}
+        held={serverPost !== undefined && isHeldForApproval(serverPost.approvalState)}
         busy={busyVariant !== undefined}
         outcome={outcome?.variantId === variant.id ? outcome : undefined}
         onPublish={(body) => publishNow(variant.id, body)}

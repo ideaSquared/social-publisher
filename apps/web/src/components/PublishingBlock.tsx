@@ -23,6 +23,8 @@ interface PublishingBlockProps {
   readonly canManage: boolean;
   /** The form has changes that are not saved. Publishing acts on the saved version only. */
   readonly dirty: boolean;
+  /** The post is waiting for approval, or was rejected: nothing can be published or scheduled. */
+  readonly held?: boolean;
   /** A request for this variant is in flight. */
   readonly busy: boolean;
   readonly outcome: PublishOutcome | undefined;
@@ -45,6 +47,7 @@ export function PublishingBlock({
   timeZone,
   canManage,
   dirty,
+  held = false,
   busy,
   outcome,
   onPublish,
@@ -56,7 +59,8 @@ export function PublishingBlock({
 }: PublishingBlockProps) {
   const headingId = useId();
   const byHand = variant.publishMode === 'manual';
-  const canPublish = canManage && !byHand && PUBLISHABLE_NOW_STATUSES.includes(variant.status);
+  const canPublish =
+    canManage && !held && !byHand && PUBLISHABLE_NOW_STATUSES.includes(variant.status);
   const canCancel =
     canManage && (variant.status === 'scheduled' || variant.status === 'ready_to_post');
   const canUndo = canManage && byHand && variant.status === 'published';
@@ -75,6 +79,12 @@ export function PublishingBlock({
         <dd>
           <StatusChip status={variant.status} />
         </dd>
+        {held && variant.plannedAt !== null && (
+          <>
+            <dt>Planned for</dt>
+            <dd>{formatInZone(variant.plannedAt, timeZone)}</dd>
+          </>
+        )}
         {variant.scheduledAt !== null && (
           <>
             <dt>Scheduled for</dt>
@@ -94,6 +104,12 @@ export function PublishingBlock({
           </>
         )}
       </dl>
+      {held && variant.status === 'draft' && (
+        <p>
+          This post needs approval, so nothing is scheduled. Approve it on the{' '}
+          <Link to="/needs-approval">Needs approval</Link> page.
+        </p>
+      )}
       {variant.status === 'deleted' && (
         <p>
           This post was deleted from {label}. It stays here as a record. To post to this account

@@ -3,3 +3,7 @@ packages:
   - packages/*
 onlyBuiltDependencies:
   - esbuild
+# drizzle-kit pulls in old esbuild releases that have security advisories against their
+# development server. One patched version is used everywhere instead.
+overrides:
+  esbuild: ^0.28.2

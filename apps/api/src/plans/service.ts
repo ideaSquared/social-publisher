@@ -17,7 +17,7 @@ import type {
   RecommendedTimesRequest,
   TakenTime,
 } from '@sp/contracts';
-import type { Campaign, Database, Post, Transaction } from '../db/index.js';
+import type { Campaign, Database, Transaction } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { invalid } from '../http/errors.js';
 import { FRESH_ATTEMPT } from '../posts/service.js';

@@ -10,6 +10,7 @@ import type {
   ScheduleSettingsDto,
 } from '@sp/contracts';
 import { schema } from '../src/db/index.js';
+import { approvePost } from '../src/posts/approval.js';
 import { silentLogger } from '../src/logger.js';
 import { findDueVariantIds, nextWakeTime, runTick } from '../src/publishing/engine.js';
 import type { EngineDeps } from '../src/publishing/engine.js';
@@ -451,9 +452,12 @@ describe('times worked out from the schedule', () => {
   });
 
   it('works out the calculated times again when the planned day of a held post changes', async () => {
-    const post = await heldPost([{ account: 'x' }, { account: 'linkedin', at: '2099-07-05T15:00:00.000Z' }], {
-      plannedDate: '2099-05-04',
-    });
+    const post = await heldPost(
+      [{ account: 'x' }, { account: 'linkedin', at: '2099-07-05T15:00:00.000Z' }],
+      {
+        plannedDate: '2099-05-04',
+      },
+    );
     expect(variantFor(post, 'x').plannedAt).toBe('2099-05-04T11:30:00.000Z');
     const moved = await alice.put(`/api/v1/posts/${post.id}`, {
       brandId: ids.brand,
@@ -621,11 +625,30 @@ describe('approving', () => {
     expect(variantFor(await reload(two.id), 'x').scheduledAt).toBe('2099-02-02T12:30:00.000Z');
   });
 
-  it('says so when there is no recommended time in the next 60 days', async () => {
-    const post = await heldPost([{ account: 'tiktok_missing' as keyof typeof accounts }]).catch(
-      () => undefined,
-    );
-    expect(post).toBeUndefined();
+  it('says so when there is no recommended time in the next 60 days, and changes nothing', async () => {
+    const post = await heldPost([{ account: 'linkedin', at: '2020-01-01T08:00:00.000Z' }]);
+    const settings = {
+      ...slotSettings,
+      times: { ...testTimes, linkedin: { ...testTimes.linkedin, windows: [] } },
+    };
+    expect(
+      (await alice.put(`/api/v1/workspaces/${ids.ws}/schedule-settings`, settings)).status,
+    ).toBe(200);
+    try {
+      const refused = await alice.post(`/api/v1/posts/${post.id}/approve`, {
+        useNextFreeSlot: true,
+      });
+      expect(refused.status).toBe(422);
+      expect(refused.body.error.fields).toEqual([
+        {
+          path: `variants.${variantFor(post, 'linkedin').id}`,
+          message: 'There is no free recommended time in the next 60 days.',
+        },
+      ]);
+      expect((await reload(post.id)).approvalState).toBe('awaiting_approval');
+    } finally {
+      await alice.put(`/api/v1/workspaces/${ids.ws}/schedule-settings`, slotSettings);
+    }
   });
 
   it('takes a time given for an account instead of the planned one', async () => {

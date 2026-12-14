@@ -35,6 +35,7 @@ export function testAppDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     db: {} as Database,
     loginLimiter: createAttemptLimiter({ maxFailures: 10, windowMs: 60_000 }),
     storage: createMemoryStorage(),
+    enqueuePublish: async () => undefined,
     secureCookies: false,
     trustProxyHops: 0,
     pingDatabase: async () => true,

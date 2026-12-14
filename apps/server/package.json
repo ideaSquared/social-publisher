@@ -14,6 +14,7 @@
     "@sp/config": "workspace:*",
     "@sp/contracts": "workspace:*",
     "@sp/database": "workspace:*",
+    "@sp/publishing": "workspace:*",
     "@sp/queue": "workspace:*",
     "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",

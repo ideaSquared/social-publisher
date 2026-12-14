@@ -50,3 +50,67 @@ export function createSystemWorker(
     connection,
   });
 }
+
+// ---------- Publishing ----------
+
+/**
+ * The publishing queue carries two kinds of job. Neither holds any state that matters:
+ * the database decides what is due and who may publish it. Losing every job in Redis
+ * delays publishing by one tick and nothing more.
+ */
+export const PUBLISHING_QUEUE = 'publishing';
+/** Runs on a timer. Looks in the database for what is due and adds a publish job for each. */
+export const TICK_JOB = 'tick';
+/** Publishes one variant, if the database says it is still due. */
+export const PUBLISH_JOB = 'publish';
+
+export interface PublishJobData {
+  readonly variantId?: string;
+}
+
+export type PublishingJobName = typeof TICK_JOB | typeof PUBLISH_JOB;
+export type PublishingQueue = Queue<PublishJobData, unknown, PublishingJobName>;
+export type PublishingProcessor = Processor<PublishJobData, unknown, PublishingJobName>;
+
+export function createPublishingQueue(connection: Redis): PublishingQueue {
+  return new Queue<PublishJobData, unknown, PublishingJobName>(PUBLISHING_QUEUE, { connection });
+}
+
+/**
+ * Asks for a variant to be published now. Safe to call any number of times: while a job
+ * for the variant is waiting or running, further requests for it are ignored, and the
+ * worker checks the database before publishing anyway.
+ */
+export async function enqueuePublish(queue: PublishingQueue, variantId: string): Promise<void> {
+  await queue.add(
+    PUBLISH_JOB,
+    { variantId },
+    {
+      jobId: `variant-${variantId}`,
+      // Retries are decided from the database, not by the queue.
+      attempts: 1,
+      removeOnComplete: true,
+      removeOnFail: true,
+    },
+  );
+}
+
+/** Makes sure the tick runs on its timer. Safe to call on every start. */
+export async function ensureTickSchedule(queue: PublishingQueue, everyMs: number): Promise<void> {
+  await queue.upsertJobScheduler(
+    TICK_JOB,
+    { every: everyMs },
+    { name: TICK_JOB, data: {}, opts: { removeOnComplete: true, removeOnFail: { count: 20 } } },
+  );
+}
+
+export function createPublishingWorker(
+  connection: Redis,
+  processor: PublishingProcessor,
+  concurrency = 5,
+): Worker<PublishJobData, unknown, PublishingJobName> {
+  return new Worker<PublishJobData, unknown, PublishingJobName>(PUBLISHING_QUEUE, processor, {
+    connection,
+    concurrency,
+  });
+}

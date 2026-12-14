@@ -13,6 +13,18 @@ const baseSchema = z.object({
   REDIS_URL: z.url(),
 });
 
+/** Where images are stored. The server writes them; the worker only needs their addresses. */
+const mediaFields = {
+  /** Where uploaded images are kept when Cloudflare R2 is not configured. */
+  MEDIA_DIR: z.string().min(1).default('./data/media'),
+  R2_ACCOUNT_ID: optionalString,
+  R2_ACCESS_KEY_ID: optionalString,
+  R2_SECRET_ACCESS_KEY: optionalString,
+  R2_BUCKET: optionalString,
+  /** Public address of the bucket, without a trailing slash. */
+  R2_PUBLIC_BASE_URL: optionalString.pipe(z.url().optional()),
+};
+
 const serverSchema = baseSchema.extend({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   /** Directory holding the built web app. Unset in development, where Vite serves it. */
@@ -24,15 +36,24 @@ const serverSchema = baseSchema.extend({
   SESSION_COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   /** How many reverse proxies sit in front of the server. */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
-  /** Where uploaded images are kept when Cloudflare R2 is not configured. */
-  MEDIA_DIR: z.string().min(1).default('./data/media'),
-  R2_ACCOUNT_ID: optionalString,
-  R2_ACCESS_KEY_ID: optionalString,
-  R2_SECRET_ACCESS_KEY: optionalString,
-  R2_BUCKET: optionalString,
-  /** Public address of the bucket, without a trailing slash. */
-  R2_PUBLIC_BASE_URL: optionalString.pipe(z.url().optional()),
+  ...mediaFields,
 });
+
+const workerSchema = baseSchema.extend({
+  ...mediaFields,
+  /** How often the worker looks for posts that are due. */
+  PUBLISH_TICK_SECONDS: z.coerce.number().int().min(1).max(3600).default(15),
+  /**
+   * Publishes to a stand-in platform that keeps posts in memory. For trying the app
+   * without real accounts. Never turn on where real posts are expected.
+   */
+  MOCK_PUBLISHING: z.enum(['true', 'false']).default('false'),
+});
+export type WorkerEnv = z.infer<typeof workerSchema>;
+
+export function loadWorkerEnv(source: NodeJS.ProcessEnv = process.env): WorkerEnv {
+  return parse(workerSchema, source);
+}
 
 export interface R2Config {
   readonly accountId: string;
@@ -46,7 +67,16 @@ export interface R2Config {
  * The R2 settings when all five are present, or undefined when none are.
  * Some but not all is a mistake, and is reported by name.
  */
-export function r2ConfigFrom(env: ServerEnv): R2Config | undefined {
+export function r2ConfigFrom(
+  env: Pick<
+    ServerEnv,
+    | 'R2_ACCOUNT_ID'
+    | 'R2_ACCESS_KEY_ID'
+    | 'R2_SECRET_ACCESS_KEY'
+    | 'R2_BUCKET'
+    | 'R2_PUBLIC_BASE_URL'
+  >,
+): R2Config | undefined {
   const values = {
     R2_ACCOUNT_ID: env.R2_ACCOUNT_ID,
     R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,

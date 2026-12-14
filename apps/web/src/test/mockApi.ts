@@ -132,6 +132,7 @@ export function variantDto(overrides: Partial<VariantDto> = {}): VariantDto {
     publishedAt: null,
     externalPostId: null,
     failureReason: null,
+    failureKind: null,
     ...overrides,
   };
 }

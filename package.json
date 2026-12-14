@@ -16,7 +16,7 @@
     "format:check": "prettier --check .",
     "db:generate": "pnpm --filter @sp/database generate",
     "db:migrate": "pnpm --filter @sp/database migrate",
-    "test:integration": "turbo run test:integration"
+    "test:integration": "turbo run test:integration --concurrency=1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -7,5 +7,7 @@ export default defineConfig({
   target: 'node22',
   platform: 'node',
   noExternal: [/.*/],
+  // Optional native bindings that pg only loads when asked to.
+  external: ['pg-native'],
   clean: true,
 });

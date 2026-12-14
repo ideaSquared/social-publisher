@@ -3,6 +3,8 @@
 FROM node:22-alpine AS build
 WORKDIR /repo
 RUN corepack enable
+# Every workspace package needs its package.json here, or its dependencies are not installed.
+# CI's "check" job fails if one is missing from this list.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/server/package.json apps/server/
 COPY apps/worker/package.json apps/worker/
@@ -10,6 +12,7 @@ COPY apps/web/package.json apps/web/
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/database/package.json packages/database/
+COPY packages/publishing/package.json packages/publishing/
 COPY packages/queue/package.json packages/queue/
 RUN pnpm install --frozen-lockfile
 COPY . .

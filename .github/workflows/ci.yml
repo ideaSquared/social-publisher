@@ -44,6 +44,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check the Dockerfile lists every workspace package
+        run: |
+          for manifest in apps/*/package.json packages/*/package.json; do
+            grep -q "COPY $manifest " Dockerfile || { echo "Dockerfile does not copy $manifest"; exit 1; }
+          done
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
@@ -61,6 +66,9 @@ jobs:
           echo "POSTGRES_PASSWORD=ci-password" > .env
           # The checks below use plain HTTP, so the session cookie must not be HTTPS-only.
           echo "SESSION_COOKIE_SECURE=false" >> .env
+          # Publish to the stand-in platform, and look for due posts every second.
+          echo "MOCK_PUBLISHING=true" >> .env
+          echo "PUBLISH_TICK_SECONDS=1" >> .env
           docker compose up -d --build
       - name: Check the API, database, queue and worker answer
         run: |
@@ -89,6 +97,29 @@ jobs:
             "http://localhost:3000/api/v1/workspaces/$WORKSPACE/media" | jq -r '.media.url')
           curl --fail --silent --output fetched.jpg "http://localhost:3000$URL"
           cmp tiny.jpg fetched.jpg
+      - name: Write a post, publish it now, and wait for the worker to publish it
+        run: |
+          API=http://localhost:3000/api/v1
+          call() { curl --fail --silent --cookie cookies.txt -H 'Content-Type: application/json' "$@"; }
+          WORKSPACE=$(call "$API/workspaces" | jq -r '.workspaces[0].id')
+          BRAND=$(call "$API/workspaces/$WORKSPACE/brands" | jq -r '.brands[0].id')
+          ACCOUNT=$(call -d '{"platform":"instagram","handle":"ci_account"}' \
+            "$API/brands/$BRAND/accounts" | jq -r '.account.id')
+          MEDIA=$(curl --fail --silent --cookie cookies.txt -H 'Content-Type: image/jpeg' \
+            --data-binary @tiny.jpg "$API/workspaces/$WORKSPACE/media" | jq -r '.media.id')
+          POST=$(call -d "{\"brandId\":\"$BRAND\",\"title\":\"CI\",\"mediaAssetId\":\"$MEDIA\",\"variants\":[{\"socialAccountId\":\"$ACCOUNT\",\"caption\":\"From CI\",\"scheduledAt\":null}]}" \
+            "$API/workspaces/$WORKSPACE/posts")
+          POST_ID=$(echo "$POST" | jq -r '.post.id')
+          VARIANT=$(echo "$POST" | jq -r '.post.variants[0].id')
+          call -d '{}' "$API/variants/$VARIANT/publish-now" > /dev/null
+          for attempt in $(seq 1 30); do
+            STATUS=$(call "$API/posts/$POST_ID" | jq -r '.post.variants[0].status')
+            echo "Attempt $attempt: $STATUS"
+            if [ "$STATUS" = "published" ]; then exit 0; fi
+            sleep 1
+          done
+          echo "The post was not published within 30 seconds."
+          exit 1
       - name: Check the web app is served
         run: curl --fail --silent http://localhost:3000/ | grep -q '<div id="root">'
       - name: Show logs on failure

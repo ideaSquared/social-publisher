@@ -56,6 +56,9 @@ importers:
       '@sp/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@sp/publishing':
+        specifier: workspace:*
+        version: link:../../packages/publishing
       '@sp/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -139,9 +142,22 @@ importers:
       '@sp/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@sp/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@sp/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@sp/publishing':
+        specifier: workspace:*
+        version: link:../../packages/publishing
       '@sp/queue':
         specifier: workspace:*
         version: link:../../packages/queue
+    devDependencies:
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
 
   packages/config:
     dependencies:
@@ -173,6 +189,21 @@ importers:
       drizzle-kit:
         specifier: ^0.31.11
         version: 0.31.11
+
+  packages/publishing:
+    dependencies:
+      '@sp/config':
+        specifier: workspace:*
+        version: link:../config
+      '@sp/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@sp/database':
+        specifier: workspace:*
+        version: link:../database
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
 
   packages/queue:
     dependencies:

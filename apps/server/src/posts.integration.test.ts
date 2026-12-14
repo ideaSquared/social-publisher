@@ -28,6 +28,9 @@ const FUTURE = '2099-06-01T09:00:00.000Z';
 let database: DatabaseHandle;
 let app: ReturnType<typeof createApp>;
 const storage = createMemoryStorage();
+/** Variants the app asked the worker to publish. */
+const enqueued: string[] = [];
+let enqueueFails = false;
 const ids = { a1: '', a2: '', b1: '', one: '', two: '', three: '', four: '' };
 const emails = {
   alice: `alice-p-${run}@example.test`,
@@ -130,7 +133,16 @@ beforeAll(async () => {
     .insert(schema.workspaceMemberships)
     .values({ workspaceId: ids.a1, userId: bobId, role: 'editor' });
 
-  app = createApp(testAppDeps({ db, storage }));
+  app = createApp(
+    testAppDeps({
+      db,
+      storage,
+      enqueuePublish: async (variantId) => {
+        if (enqueueFails) throw new Error('Redis is down');
+        enqueued.push(variantId);
+      },
+    }),
+  );
   alice = await signIn(emails.alice);
   bob = await signIn(emails.bob);
   dave = await signIn(emails.dave);
@@ -576,6 +588,241 @@ describe('posts', () => {
     it('refuses to remove the account or the brand that the post uses', async () => {
       expect((await alice.delete(`/api/v1/accounts/${accountOne}`)).status).toBe(409);
       expect((await alice.delete(`/api/v1/brands/${ids.one}`)).status).toBe(409);
+    });
+  });
+
+  describe('publishing actions', () => {
+    let media: { id: string };
+    beforeAll(async () => {
+      media = await upload(alice, ids.a1);
+    });
+
+    async function createWith(mediaAssetId: string | null): Promise<PostDto> {
+      const response = await alice.post(`/api/v1/workspaces/${ids.a1}/posts`).send({
+        brandId: ids.one,
+        title: 'Action',
+        mediaAssetId,
+        variants: [draft(accountOne, 'Ready to go')],
+      });
+      expect(response.status).toBe(201);
+      return response.body.post as PostDto;
+    }
+    const variantOf = (post: PostDto): string => post.variants[0]?.id ?? '';
+    const setVariant = (
+      variantId: string,
+      values: Partial<typeof schema.publicationVariants.$inferInsert>,
+    ) =>
+      database.db
+        .update(schema.publicationVariants)
+        .set(values)
+        .where(eq(schema.publicationVariants.id, variantId));
+    const readVariant = async (variantId: string) => {
+      const rows = await database.db
+        .select()
+        .from(schema.publicationVariants)
+        .where(eq(schema.publicationVariants.id, variantId));
+      const row = rows[0];
+      if (row === undefined) throw new Error('Variant not found');
+      return row;
+    };
+
+    it('publish now makes a draft due at once and asks the worker to publish it', async () => {
+      const post = await createWith(media.id);
+      const before = Date.now();
+      const response = await alice.post(`/api/v1/variants/${variantOf(post)}/publish-now`).send({});
+      expect(response.status).toBe(202);
+      const variant = (response.body.post as PostDto).variants[0];
+      expect(variant?.status).toBe('scheduled');
+      const scheduledAt = Date.parse(variant?.scheduledAt ?? '');
+      expect(scheduledAt).toBeGreaterThanOrEqual(before);
+      expect(scheduledAt).toBeLessThanOrEqual(Date.now());
+      expect(enqueued).toContain(variantOf(post));
+      await setVariant(variantOf(post), { status: 'cancelled' });
+    });
+
+    it('still succeeds when the queue cannot be reached, because the worker checks the database', async () => {
+      const post = await createWith(media.id);
+      enqueueFails = true;
+      try {
+        const response = await alice
+          .post(`/api/v1/variants/${variantOf(post)}/publish-now`)
+          .send({});
+        expect(response.status).toBe(202);
+        expect((await readVariant(variantOf(post))).status).toBe('scheduled');
+      } finally {
+        enqueueFails = false;
+        await setVariant(variantOf(post), { status: 'cancelled' });
+      }
+    });
+
+    it('refuses to publish something the platform would not accept, and changes nothing', async () => {
+      const post = await createWith(null);
+      const response = await alice.post(`/api/v1/variants/${variantOf(post)}/publish-now`).send({});
+      expect(response.status).toBe(422);
+      expect(response.body.error.fields).toEqual([
+        { path: 'variant', message: 'Instagram posts need an image.' },
+      ]);
+      expect((await readVariant(variantOf(post))).status).toBe('draft');
+      expect(enqueued).not.toContain(variantOf(post));
+    });
+
+    it('refuses to publish what is already published or being published', async () => {
+      for (const status of ['published', 'publishing'] as const) {
+        const post = await createWith(media.id);
+        await setVariant(variantOf(post), { status, scheduledAt: new Date() });
+        const response = await alice
+          .post(`/api/v1/variants/${variantOf(post)}/publish-now`)
+          .send({});
+        expect(response.status).toBe(409);
+        expect(response.body.error.code).toBe('conflict');
+        expect((await readVariant(variantOf(post))).status).toBe(status);
+        await setVariant(variantOf(post), { status: 'cancelled' });
+      }
+    });
+
+    it('needs confirmation before retrying an attempt that may have gone out', async () => {
+      const post = await createWith(media.id);
+      const id = variantOf(post);
+      await setVariant(id, {
+        status: 'failed',
+        failureKind: 'uncertain',
+        failureReason: 'Contact was lost.',
+        attemptCount: 1,
+        scheduledAt: new Date(Date.now() - 60_000),
+        providerCheckpoint: { stage: 'sending' },
+      });
+
+      const unconfirmed = await alice.post(`/api/v1/variants/${id}/publish-now`).send({});
+      expect(unconfirmed.status).toBe(409);
+      expect(unconfirmed.body.error.code).toBe('confirmation_required');
+      expect((await readVariant(id)).status).toBe('failed');
+      expect(enqueued).not.toContain(id);
+
+      const refused = await alice
+        .post(`/api/v1/variants/${id}/publish-now`)
+        .send({ confirmNotPublished: false });
+      expect(refused.status).toBe(409);
+
+      const confirmed = await alice
+        .post(`/api/v1/variants/${id}/publish-now`)
+        .send({ confirmNotPublished: true });
+      expect(confirmed.status).toBe(202);
+      // Everything about the earlier attempt is forgotten.
+      expect(await readVariant(id)).toMatchObject({
+        status: 'scheduled',
+        failureKind: null,
+        failureReason: null,
+        attemptCount: 0,
+        nextAttemptAt: null,
+        providerCheckpoint: null,
+      });
+      await setVariant(id, { status: 'cancelled' });
+    });
+
+    it('retries other failures without confirmation', async () => {
+      const post = await createWith(media.id);
+      const id = variantOf(post);
+      await setVariant(id, {
+        status: 'failed',
+        failureKind: 'rejected',
+        failureReason: 'No.',
+        attemptCount: 1,
+      });
+      expect((await alice.post(`/api/v1/variants/${id}/publish-now`).send({})).status).toBe(202);
+      await setVariant(id, { status: 'cancelled' });
+    });
+
+    it('reports the failure kind and reason with the post', async () => {
+      const post = await createWith(media.id);
+      await setVariant(variantOf(post), {
+        status: 'failed',
+        failureKind: 'gave_up',
+        failureReason: 'Gave up after 5 attempts.',
+      });
+      const read = await alice.get(`/api/v1/posts/${post.id}`);
+      expect(read.body.post.variants[0]).toMatchObject({
+        status: 'failed',
+        failureKind: 'gave_up',
+        failureReason: 'Gave up after 5 attempts.',
+      });
+    });
+
+    it('saving a failed variant again clears the failure', async () => {
+      const post = await createWith(media.id);
+      const id = variantOf(post);
+      await setVariant(id, {
+        status: 'failed',
+        failureKind: 'rejected',
+        failureReason: 'No.',
+        attemptCount: 3,
+        nextAttemptAt: new Date(),
+      });
+      const saved = await alice.put(`/api/v1/posts/${post.id}`).send({
+        brandId: ids.one,
+        title: 'Action',
+        mediaAssetId: media.id,
+        variants: [{ socialAccountId: accountOne, caption: 'Fixed', scheduledAt: FUTURE }],
+      });
+      expect(saved.status).toBe(200);
+      expect(await readVariant(id)).toMatchObject({
+        status: 'scheduled',
+        failureKind: null,
+        failureReason: null,
+        attemptCount: 0,
+        nextAttemptAt: null,
+      });
+    });
+
+    it('cancels a scheduled variant, and only a scheduled one', async () => {
+      const post = await createWith(media.id);
+      const id = variantOf(post);
+      expect((await alice.post(`/api/v1/variants/${id}/cancel`)).status).toBe(409);
+      await setVariant(id, { status: 'scheduled', scheduledAt: new Date(FUTURE) });
+      const cancelled = await alice.post(`/api/v1/variants/${id}/cancel`);
+      expect(cancelled.status).toBe(200);
+      expect(cancelled.body.post.variants[0].status).toBe('cancelled');
+      expect((await alice.post(`/api/v1/variants/${id}/cancel`)).status).toBe(409);
+      await setVariant(id, { status: 'publishing' });
+      expect((await alice.post(`/api/v1/variants/${id}/cancel`)).status).toBe(409);
+      await setVariant(id, { status: 'cancelled' });
+    });
+
+    it('lets only managers publish or cancel, and hides variants from outsiders', async () => {
+      const post = await createWith(media.id);
+      const id = variantOf(post);
+      await setVariant(id, { status: 'scheduled', scheduledAt: new Date(FUTURE) });
+      for (const action of ['publish-now', 'cancel']) {
+        expect((await bob.post(`/api/v1/variants/${id}/${action}`).send({})).status).toBe(403);
+        expect((await dave.post(`/api/v1/variants/${id}/${action}`).send({})).status).toBe(404);
+        expect((await request(app).post(`/api/v1/variants/${id}/${action}`).send({})).status).toBe(
+          401,
+        );
+        expect(
+          (await alice.post(`/api/v1/variants/${randomUUID()}/${action}`).send({})).status,
+        ).toBe(404);
+      }
+      expect((await readVariant(id)).status).toBe('scheduled');
+      expect(enqueued).not.toContain(id);
+    });
+
+    it('summarises publishing for the workspaces the user can see, and no others', async () => {
+      const mine = await dave.get('/api/v1/publishing/summary');
+      expect(mine.status).toBe(200);
+      const before = mine.body.summary as { failed: number; published: number };
+
+      const post = await createWith(media.id);
+      await setVariant(variantOf(post), { status: 'failed', failureKind: 'rejected' });
+      const aliceSummary = (await alice.get('/api/v1/publishing/summary')).body.summary;
+      expect(aliceSummary.failed).toBeGreaterThanOrEqual(1);
+      expect(Object.keys(aliceSummary).sort()).toEqual([
+        'failed',
+        'published',
+        'publishing',
+        'scheduled',
+      ]);
+      // Alice's failure is not counted for Dave, who is in another organisation.
+      expect((await dave.get('/api/v1/publishing/summary')).body.summary).toEqual(before);
+      expect((await request(app).get('/api/v1/publishing/summary')).status).toBe(401);
     });
   });
 

@@ -75,7 +75,15 @@ function PostItem({
         <p>Brand: {post.brandName}</p>
         <ul className="plain-list">
           {post.variants.map((variant) => (
-            <li key={variant.id}>{describeVariant(variant, timeZone)}</li>
+            <li key={variant.id}>
+              {describeVariant(variant, timeZone)}
+              {variant.status === 'failed' && variant.failureReason !== null && (
+                <span className="variant-note">{variant.failureReason}</span>
+              )}
+              {variant.status === 'scheduled' && variant.failureReason !== null && (
+                <span className="variant-note">Waiting to try again</span>
+              )}
+            </li>
           ))}
         </ul>
       </div>
@@ -90,8 +98,5 @@ function describeVariant(variant: VariantDto, timeZone: string): string {
   ];
   const instant = variant.publishedAt ?? variant.scheduledAt;
   if (instant !== null) parts.push(formatInZone(instant, timeZone));
-  if (variant.status === 'failed' && variant.failureReason !== null) {
-    parts.push(variant.failureReason);
-  }
   return parts.join(', ');
 }

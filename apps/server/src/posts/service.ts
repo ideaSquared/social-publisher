@@ -1,5 +1,9 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { LOCKED_VARIANT_STATUSES, schedulingProblems } from '@sp/contracts';
+import {
+  LOCKED_VARIANT_STATUSES,
+  PUBLISHABLE_NOW_STATUSES,
+  schedulingProblems,
+} from '@sp/contracts';
 import type { ErrorBody, PostDto, SavePostRequest, VariantDto } from '@sp/contracts';
 import type { Database, MediaAsset, Post, PublicationVariant } from '@sp/database';
 import { schema } from '@sp/database';
@@ -17,6 +21,16 @@ const isLocked = (variant: PublicationVariant): boolean =>
 
 const invalid = (fields: Fields): HttpError =>
   new HttpError(400, 'validation_failed', 'Some fields are not valid.', fields);
+
+/** Values that forget everything about earlier publishing attempts. */
+const FRESH_ATTEMPT = {
+  failureReason: null,
+  failureKind: null,
+  attemptCount: 0,
+  nextAttemptAt: null,
+  publishStartedAt: null,
+  providerCheckpoint: null,
+} as const;
 
 // ---------- Reading ----------
 
@@ -69,6 +83,7 @@ async function toPostDtos(
       publishedAt: variant.publishedAt?.toISOString() ?? null,
       externalPostId: variant.externalPostId,
       failureReason: variant.failureReason,
+      failureKind: variant.failureKind,
     });
     variants.set(variant.postId, list);
   }
@@ -311,7 +326,7 @@ export async function savePost(
         scheduledAt: write.scheduledAt,
         status: write.scheduledAt === null ? ('draft' as const) : ('scheduled' as const),
         // Saving again clears an earlier failure: the variant is a fresh draft or schedule.
-        failureReason: null,
+        ...FRESH_ATTEMPT,
         updatedAt: now,
       };
       if (write.currentId === undefined) {
@@ -347,4 +362,94 @@ export async function deletePost(db: Database, post: Post): Promise<void> {
       .delete(posts)
       .where(and(eq(posts.id, post.id), eq(posts.workspaceId, post.workspaceId)));
   });
+}
+
+// ---------- Publishing actions ----------
+
+export async function findVariant(
+  db: Database,
+  variantId: string,
+): Promise<PublicationVariant | undefined> {
+  const rows = await db
+    .select()
+    .from(publicationVariants)
+    .where(eq(publicationVariants.id, variantId))
+    .limit(1);
+  return rows[0];
+}
+
+/**
+ * Makes a variant due immediately. The worker publishes it; this only changes its state.
+ *
+ * A variant whose last attempt ended "uncertain" may already be on the platform, so it is
+ * only sent again when the caller confirms they have checked that it is not.
+ */
+export async function publishNow(
+  db: Database,
+  variantId: string,
+  options: { readonly confirmNotPublished: boolean; readonly now?: Date },
+): Promise<void> {
+  const now = options.now ?? new Date();
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        variant: publicationVariants,
+        platform: socialAccounts.platform,
+        media: mediaAssets,
+      })
+      .from(publicationVariants)
+      .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+      .innerJoin(posts, eq(posts.id, publicationVariants.postId))
+      .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
+      .where(eq(publicationVariants.id, variantId))
+      .for('update', { of: publicationVariants })
+      .limit(1);
+    const row = rows[0];
+    if (row === undefined) throw new HttpError(404, 'not_found', 'Post not found.');
+    const { variant } = row;
+
+    if (!PUBLISHABLE_NOW_STATUSES.includes(variant.status)) {
+      throw conflict(
+        variant.status === 'published'
+          ? 'This has already been published.'
+          : 'This is being published now.',
+      );
+    }
+    if (variant.failureKind === 'uncertain' && !options.confirmNotPublished) {
+      throw new HttpError(
+        409,
+        'confirmation_required',
+        'The last attempt may have been published. Check the account first. If the post is not there, confirm that and try again.',
+      );
+    }
+    const problems = schedulingProblems(row.platform, variant, row.media);
+    if (problems.length > 0) {
+      throw new HttpError(
+        422,
+        'cannot_schedule',
+        'This cannot be published yet.',
+        problems.map((message) => ({ path: 'variant', message })),
+      );
+    }
+    await tx
+      .update(publicationVariants)
+      .set({ status: 'scheduled', scheduledAt: now, ...FRESH_ATTEMPT, updatedAt: now })
+      .where(eq(publicationVariants.id, variant.id));
+  });
+}
+
+/** Stops a scheduled variant from being published. Only works while it has not started. */
+export async function cancelVariant(
+  db: Database,
+  variantId: string,
+  now = new Date(),
+): Promise<void> {
+  const cancelled = await db
+    .update(publicationVariants)
+    .set({ status: 'cancelled', nextAttemptAt: null, updatedAt: now })
+    .where(and(eq(publicationVariants.id, variantId), eq(publicationVariants.status, 'scheduled')))
+    .returning({ id: publicationVariants.id });
+  if (cancelled.length === 0) {
+    throw conflict('Only a scheduled post can be cancelled. This one is no longer scheduled.');
+  }
 }

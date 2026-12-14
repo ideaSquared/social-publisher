@@ -1,0 +1,20 @@
+{
+  "name": "@sp/publishing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --exclude \"**/*.integration.test.ts\"",
+    "test:integration": "vitest run integration"
+  },
+  "dependencies": {
+    "@sp/config": "workspace:*",
+    "@sp/contracts": "workspace:*",
+    "@sp/database": "workspace:*",
+    "drizzle-orm": "^0.45.4"
+  }
+}

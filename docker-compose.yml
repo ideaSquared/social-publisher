@@ -80,6 +80,16 @@ services:
   worker:
     <<: *app
     command: ['node', 'worker.cjs']
+    environment:
+      <<: *app-env
+      # The worker only needs to know where images are, to give the platform their address.
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL:-}
+      PUBLISH_TICK_SECONDS: ${PUBLISH_TICK_SECONDS:-15}
+      MOCK_PUBLISHING: ${MOCK_PUBLISHING:-false}
     depends_on:
       migrate:
         condition: service_completed_successfully

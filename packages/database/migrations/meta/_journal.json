@@ -22,6 +22,13 @@
       "when": 1797256519387,
       "tag": "0002_accounts_media_posts",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797258338299,
+      "tag": "0003_publishing_state",
+      "breakpoints": true
     }
   ]
 }

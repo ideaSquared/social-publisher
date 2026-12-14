@@ -10,6 +10,8 @@ import type {
   LoginRequest,
   MediaAssetDto,
   PostDto,
+  PublishNowRequest,
+  PublishingSummaryDto,
   SavePostRequest,
   SessionDto,
   SocialAccountDto,
@@ -313,6 +315,26 @@ export async function updatePost(postId: string, body: SavePostRequest): Promise
 
 export async function deletePost(postId: string): Promise<void> {
   await request('DELETE', `/posts/${id(postId)}`);
+}
+
+// ---------- Publishing ----------
+
+/** Sends a saved variant for publishing now. The returned post shows it as scheduled for this moment. */
+export async function publishVariantNow(
+  variantId: string,
+  body: PublishNowRequest,
+): Promise<PostDto> {
+  return pick(await request('POST', `/variants/${id(variantId)}/publish-now`, { body }), 'post');
+}
+
+/** Cancels a scheduled variant. */
+export async function cancelVariant(variantId: string): Promise<PostDto> {
+  return pick(await request('POST', `/variants/${id(variantId)}/cancel`), 'post');
+}
+
+/** Counts of variants by publishing state, across every workspace the user can see. */
+export async function getPublishingSummary(signal?: AbortSignal): Promise<PublishingSummaryDto> {
+  return pick(await request('GET', '/publishing/summary', { signal }), 'summary');
 }
 
 // ---------- Calendar ----------

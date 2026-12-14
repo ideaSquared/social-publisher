@@ -625,3 +625,47 @@ main:has(.calendar) {
   border-left: 4px solid var(--fg);
   padding-left: 0.75rem;
 }
+
+/* Publishing */
+
+.detail-row {
+  display: contents;
+}
+
+.publishing {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+}
+
+.publishing h4 {
+  margin-top: 0;
+}
+
+.publishing p {
+  margin: 0.25rem 0;
+}
+
+.failure {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--danger);
+  border-radius: 0.25rem;
+}
+
+.failure h5 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  color: var(--danger);
+}
+
+.failure p {
+  margin: 0.25rem 0;
+}
+
+.variant-note {
+  display: block;
+  margin-left: 1rem;
+  color: var(--muted);
+}

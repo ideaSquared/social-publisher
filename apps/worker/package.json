@@ -7,10 +7,17 @@
     "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --exclude \"**/*.integration.test.ts\"",
+    "test:integration": "vitest run integration"
   },
   "dependencies": {
     "@sp/config": "workspace:*",
+    "@sp/contracts": "workspace:*",
+    "@sp/database": "workspace:*",
+    "@sp/publishing": "workspace:*",
     "@sp/queue": "workspace:*"
+  },
+  "devDependencies": {
+    "drizzle-orm": "^0.45.4"
   }
 }

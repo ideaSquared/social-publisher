@@ -24,7 +24,7 @@ import { CampaignForm } from '../components/CampaignForm.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { StatusChip } from '../components/StatusChip.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { useWorkspace } from '../components/WorkspaceData.js';
 import { formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { toApiError } from '../api/client.js';

@@ -67,7 +67,7 @@ import { PostDetailsSection, DETAILS_ERROR_KEYS } from '../components/PostDetail
 import { PostPreview } from '../components/PostPreview.js';
 import { PublishingBlock } from '../components/PublishingBlock.js';
 import type { PublishOutcome } from '../components/PublishingBlock.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { useWorkspace } from '../components/WorkspaceData.js';
 import { VARIANT_STATUS_LABELS } from '../format.js';
 import { FORM_KEY, describeIssue, useFormState } from '../forms.js';
 import type { FieldErrors } from '../forms.js';

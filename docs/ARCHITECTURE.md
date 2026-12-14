@@ -121,6 +121,43 @@ optionally Profile URL and Account status). The web app splits the text with `pa
 - The organisation calendar is shown in Europe/London. A workspace calendar is shown in that
   workspace's time zone. The browser's own time zone is never used. Weeks start on Monday.
 
+## Attention, search and lists across workspaces
+
+These routes only read. Each one covers the workspaces the user can see (see "Who can see what"), and
+an optional `workspaceId` narrows it to one. A workspace the user cannot see answers 404 "Workspace not
+found.", as the calendar does, so the filter can only narrow. A user outside a workspace gets none of
+its posts, accounts, campaigns or counts. Every answer is `Cache-Control: no-store`. The code is in
+`apps/api/src/overview`, and the types are in `packages/contracts/src/overview.ts`.
+
+- `GET /api/v1/attention` returns counts and, for three kinds, the newest items. The counts are exact.
+  Each list holds at most 20 items (`ATTENTION_LIST_LIMIT`).
+  - **Failed**: accounts of posts with the status `failed` and a failure kind that is not `uncertain`.
+    A failure with no kind counts as failed. Listed newest due time first.
+  - **Unknown result**: accounts with the status `failed` and the failure kind `uncertain`: the
+    platform did not say whether the post went out. Listed newest due time first.
+  - **Needs reconnection**: social accounts whose connection status is `needs_attention`. This is the
+    status the accounts list shows, so it includes a login that has passed its expiry
+    (`effectiveConnectionStatus`), not only the stored value. Listed by workspace name, platform and
+    handle.
+  - **Ready to post** and **awaiting approval** are the same numbers as `/publishing/summary` for the
+    same scope, because both come from `summarisePublishing`. `oldestReadyToPostAt` is the earliest
+    scheduled time of the accounts that are ready to post, or null when there are none.
+  - A post held for approval keeps its accounts as drafts, so it is never counted as failed.
+- `GET /api/v1/posts` returns every post in scope, newest created first, as the per-workspace list
+  builds them, with `workspaceName` and `workspaceTimezone`. Each workspace is capped at 200 posts, and
+  the whole answer at 500. `filter` keeps posts with at least one account that matches: `failed` (not
+  an unknown result), `unknown_result`, or any account status.
+- `GET /api/v1/accounts` returns every social account in scope, as the per-workspace list shows it,
+  with `workspaceName`. They are ordered by workspace name, brand name, platform and handle.
+- `GET /api/v1/search?q=` finds posts (title, post code, or any account's caption), campaigns (name) and
+  accounts (handle or display name). The text must be 2 to 100 characters after trimming, otherwise
+  the answer is 400. Matching looks for the text anywhere, ignores upper and lower case for ASCII
+  letters, and takes every character literally: `%` and `_` are not wildcards. One leading `@` is
+  ignored when matching handles. Each group holds at most 8 results (`SEARCH_GROUP_LIMIT`): posts
+  newest created first, campaigns by name, accounts by workspace name, platform and handle. A post
+  shows the start of the caption that matched (or of its first caption), at most 140 characters, and
+  the platforms of its accounts.
+
 ## Campaigns
 
 A **campaign** (`campaigns`) is a named group of posts for one brand in one workspace. The name is
@@ -908,7 +945,12 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `POST /api/v1/posts/:id/reject`                                      | Rejects a post that is waiting for approval.                                             |
 | `POST /api/v1/posts/:id/reopen`                                      | Puts a rejected post back into approval.                                                 |
 | `POST /api/v1/approvals/approve-many`                                | Approves several posts, each on its own.                                                 |
-| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                                          |
+| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first. `?workspaceId=` narrows it.              |
+| `GET /api/v1/publishing/summary`                                     | Counts of accounts by status. `?workspaceId=` narrows it.                                |
+| `GET /api/v1/attention`                                              | What needs the person: counts and newest items. `?workspaceId=` narrows it.              |
+| `GET /api/v1/search`                                                 | Posts, campaigns and accounts containing `?q=`. `?workspaceId=` narrows it.              |
+| `GET /api/v1/posts`                                                  | Posts in every workspace the user can see. `?workspaceId=`, `?filter=`.                  |
+| `GET /api/v1/accounts`                                               | Accounts in every workspace the user can see. `?workspaceId=` narrows it.                |
 | `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                                                    |
 | `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                                     |
 | `POST /api/v1/variants/:id/check`                                    | Asks the platform whether a published post is still there. Changes nothing.              |

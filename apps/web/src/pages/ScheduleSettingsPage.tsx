@@ -20,7 +20,7 @@ import type {
 } from '@sp/contracts';
 import { getScheduleSettings, saveScheduleSettings } from '../api/client.js';
 import { FormError, TextField, useFocusFirstError } from '../components/fields.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { useWorkspace } from '../components/WorkspaceData.js';
 import { formatDay } from '../format.js';
 import { useFormState } from '../forms.js';
 import type { FieldErrors } from '../forms.js';

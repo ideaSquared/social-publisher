@@ -1,96 +1,364 @@
-/* The page frame: a sidebar on wide screens, a top bar on narrow ones. */
+/* The page frame: a top bar, a sidebar on wide screens, a tab bar on narrow ones. */
 
 .app {
-  display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
-  /* Draws the sidebar's background all the way down the page. */
-  background: linear-gradient(
-    to right,
-    var(--surface) calc(var(--sidebar-width) - 1px),
-    var(--border) calc(var(--sidebar-width) - 1px),
-    var(--border) var(--sidebar-width),
-    transparent var(--sidebar-width)
-  );
 }
 
-.app-header {
+/* ---------- Top bar ---------- */
+
+.top-bar {
   position: sticky;
   top: 0;
-  align-self: start;
+  z-index: 30;
   display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  height: 100vh;
-  padding: var(--space-4) var(--space-3);
-  overflow-y: auto;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--bar-height);
+  padding: 0 var(--sp-4);
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 
-.app-name {
-  display: block;
-  padding: var(--space-1) var(--space-2);
+.brand-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 2.5rem;
+  padding-right: var(--sp-2);
   color: var(--fg);
-  font-size: var(--text-lg);
-  font-weight: 700;
-  line-height: var(--leading-tight);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-decoration: none;
+  border-radius: var(--radius-pill);
 }
 
-.app-name:hover {
+.brand-link:hover {
   color: var(--fg);
 }
 
-.app-header nav {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.app-header nav a {
+.logo {
   display: block;
-  padding: var(--space-2) var(--space-3);
-  color: var(--fg);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  text-decoration: none;
+  flex: none;
+  width: 28px;
+  height: 28px;
 }
 
-.app-header nav a:hover {
-  background: var(--surface-2);
-  color: var(--fg);
+.venture-switcher {
+  flex: 0 1 15rem;
+  min-width: 0;
 }
 
-/* The current page has a fill, a bar and heavier text, so colour is not the only cue. */
-.app-header nav a[aria-current='page'] {
-  background: var(--accent-soft);
-  color: var(--accent-soft-fg);
-  border-left: 4px solid var(--accent);
-  font-weight: 700;
+.venture-switcher select {
+  width: 100%;
+  max-width: none;
+  min-height: 2.5rem;
+  padding: 7px 14px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  border-radius: var(--radius-pill);
 }
 
-.account {
+.top-bar-search {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin-top: auto;
-  padding: var(--space-3) var(--space-2) 0;
-  border-top: 1px solid var(--border);
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
 }
 
-.account-name {
-  color: var(--muted);
-  font-size: var(--text-sm);
+.search-button {
+  justify-content: flex-start;
+  width: 100%;
+  max-width: 30rem;
+  min-width: 0;
+  color: var(--fg-muted);
+  font-weight: 500;
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+
+.search-button .search-label-wide {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.search-button .search-label-narrow {
+  display: none;
+}
+
+.search-button kbd {
+  flex: none;
+  padding: 1px 8px;
+  color: var(--fg-muted);
+  font-size: var(--fs-caption);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+}
+
+.top-bar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.top-bar-search + .top-bar-actions {
+  margin-left: 0;
+}
+
+.new-post-button {
+  flex: none;
+}
+
+.icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- User menu ---------- */
+
+.user-menu {
+  position: relative;
+  flex: none;
+}
+
+.user-menu-button .user-name {
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-menu-panel {
+  position: absolute;
+  top: calc(100% + var(--sp-2));
+  right: 0;
+  z-index: 50;
+  width: 17rem;
+  max-width: calc(100vw - 2rem);
+  padding: var(--sp-4);
+  color: var(--fg-body);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.user-menu-panel .menu-signed-in {
+  margin: 0 0 var(--sp-3);
   overflow-wrap: anywhere;
+  color: var(--fg);
+  font-weight: 600;
 }
+
+.user-menu-panel fieldset {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) 0 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.user-menu-panel legend {
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.user-menu-panel label.check {
+  margin: var(--sp-1) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.user-menu-panel .menu-link {
+  display: block;
+  margin: 0 0 var(--sp-3);
+}
+
+/* ---------- Sidebar, tab bar ---------- */
+
+.app-body {
+  display: block;
+}
+
+.app-body.with-sidebar {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  align-items: start;
+}
+
+.sidebar {
+  position: sticky;
+  top: var(--bar-height);
+  height: calc(100vh - var(--bar-height));
+  padding: var(--sp-4) var(--sp-3);
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+
+.main-nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.main-nav a,
+.tabbar button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 2.5rem;
+  padding: 7px 12px;
+  color: var(--fg);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  text-decoration: none;
+  border-radius: var(--radius-pill);
+}
+
+.main-nav a:hover {
+  color: var(--fg);
+  background: var(--nav-hover);
+}
+
+/* The current page has a tint and heavier text, so colour is not the only cue. */
+.main-nav a[aria-current='page'] {
+  font-weight: 700;
+  background: var(--nav-active);
+}
+
+.main-nav .nav-count {
+  margin-left: auto;
+}
+
+.tabbar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bar-bg);
+  border-top: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.tabbar ul {
+  display: flex;
+  margin: 0;
+  padding: 0 var(--sp-1);
+  list-style: none;
+}
+
+.tabbar li {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.tabbar a,
+.tabbar button {
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: var(--sp-1);
+  font-size: var(--fs-caption);
+  white-space: normal;
+  text-align: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+}
+
+.tabbar button:hover {
+  background: var(--nav-hover);
+}
+
+.tabbar a[aria-current='page'] {
+  font-weight: 700;
+}
+
+.tabbar .nav-count {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 6px);
+  margin: 0;
+}
+
+/* The sheet that lists every section on a narrow screen. */
+.sheet {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  max-width: none;
+  max-height: 85vh;
+  margin: 0;
+  padding: var(--sp-4) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  color: var(--fg-body);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.sheet::backdrop,
+.search-dialog::backdrop {
+  background: var(--scrim);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-3);
+}
+
+.sheet-head h2 {
+  font-size: var(--fs-h3);
+}
+
+.sheet .main-nav a {
+  min-height: 2.75rem;
+}
+
+.sheet .sheet-system {
+  margin: var(--sp-3) 0 0;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+/* ---------- Main ---------- */
 
 main {
   width: 100%;
   max-width: 60rem;
   margin: 0 auto;
-  padding: var(--space-6) var(--space-6) var(--space-7);
+  padding: var(--sp-8) var(--sp-8) var(--sp-12);
 }
 
 main:has(.calendar) {
@@ -101,31 +369,16 @@ main:has(.composer) {
   max-width: 76rem;
 }
 
-main.narrow {
-  max-width: 26rem;
-  margin: 12vh auto 0;
-  padding: var(--space-6);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-main.narrow h1 {
-  margin-bottom: var(--space-5);
-  font-size: var(--text-xl);
-}
-
-.app-title {
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-lg);
-  font-weight: 700;
+.app-body:not(.with-sidebar) > main {
+  padding: var(--sp-6) var(--sp-4)
+    calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--sp-8));
 }
 
 /* Page headings and their actions. */
 
 main > h1,
-.workspace-head h1 {
-  margin-bottom: var(--space-5);
+.venture-head h1 {
+  margin-bottom: var(--sp-6);
 }
 
 .section-head {
@@ -133,161 +386,244 @@ main > h1,
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-4);
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-4);
 }
 
 .back-link {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-small);
 }
 
-.workspace-head {
-  margin-bottom: var(--space-5);
+.venture-head {
+  margin-bottom: var(--sp-6);
 }
 
-.workspace-head h1 {
-  margin-bottom: var(--space-4);
+.venture-head h1 {
+  margin-bottom: var(--sp-3);
 }
 
-.tabs {
+.venture-head .actions {
+  margin: 0;
+}
+
+/* One line under a heading that says the page is narrowed to one venture. */
+.venture-note {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
-  border-bottom: 1px solid var(--border-strong);
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin: calc(-1 * var(--sp-3)) 0 var(--sp-5);
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
 }
 
-.tabs a {
-  margin-bottom: -1px;
-  padding: var(--space-2) var(--space-4);
-  color: var(--fg);
-  text-decoration: none;
-  border: 1px solid transparent;
-  border-bottom: 3px solid transparent;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-}
-
-.tabs a:hover {
-  background: var(--surface-2);
-  color: var(--fg);
-}
-
-.tabs a[aria-current='page'] {
-  background: var(--surface);
-  border-color: var(--border-strong);
-  border-bottom-color: var(--accent);
-  border-bottom-width: 3px;
-  font-weight: 700;
+.venture-note p {
+  margin: 0;
 }
 
 main section:not(.panel) > h2,
 main > h2,
 .composer-main > h2 {
-  margin: var(--space-6) 0 var(--space-3);
+  margin: var(--sp-8) 0 var(--sp-3);
 }
 
 .section-head h2,
-.workspace-head + h2,
-.workspace-head ~ h2:first-child {
+.venture-head + h2,
+.venture-head ~ h2:first-child {
   margin: 0;
 }
 
 .panel {
-  margin: 0 0 var(--space-5);
-  padding: var(--space-4) var(--space-5) var(--space-5);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  margin: 0 0 var(--sp-6);
+  padding: var(--sp-6);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .panel > h2,
 .panel > h3 {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--sp-3);
+}
+
+.panel > h2 {
+  font-size: var(--fs-h3);
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .panel-danger {
   border-color: var(--danger);
 }
 
-/* Narrow screens: the sidebar becomes a bar across the top. */
-
-@media (max-width: 52rem) {
-  .app {
-    display: block;
-    background: none;
-  }
-
-  .app-header {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-4);
-    height: auto;
-    padding: var(--space-3) var(--space-4);
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .app-header nav {
-    flex-direction: row;
-    flex-wrap: wrap;
-    flex-basis: 100%;
-  }
-
-  .app-header nav a[aria-current='page'] {
-    border-left-width: 1px;
-    border-color: var(--accent);
-    border-bottom: 4px solid var(--accent);
-  }
-
-  .account {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    flex-basis: 100%;
-    margin-top: 0;
-    padding: var(--space-2) 0 0;
-  }
-
+@media (max-width: 40rem) {
   main {
-    padding: var(--space-5) var(--space-4) var(--space-6);
-  }
-
-  main.narrow {
-    width: auto;
-    margin: var(--space-5) var(--space-4);
-    max-width: none;
+    padding-left: var(--sp-4);
+    padding-right: var(--sp-4);
   }
 
   .panel {
-    padding: var(--space-3) var(--space-4) var(--space-4);
+    padding: var(--sp-4);
+  }
+}
+
+/* ---------- Narrow top bar: one row of 56px ---------- */
+
+@media (max-width: 48rem) {
+  .top-bar {
+    gap: var(--sp-2);
+    padding: 0 var(--sp-3);
+  }
+
+  .brand-link {
+    padding-right: 0;
+  }
+
+  .brand-link .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .venture-switcher {
+    flex: 1 1 0;
+  }
+
+  .top-bar-search {
+    flex: none;
+  }
+
+  .search-button {
+    width: 2.5rem;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .search-button .search-label-wide,
+  .search-button kbd {
+    display: none;
+  }
+
+  .search-button .search-label-narrow {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    display: block;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .top-bar-actions {
+    gap: var(--sp-1);
+  }
+
+  .user-menu-button {
+    width: 2.5rem;
+    padding: 0;
+  }
+
+  .user-menu-button .user-name,
+  .user-menu-button .caret {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Very small screens: New post is a plus icon so the row never overflows. */
+@media (max-width: 34rem) {
+  .new-post-button {
+    width: 2.5rem;
+    padding: 0;
+  }
+
+  .new-post-button .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
 /* The most destructive action on a page, kept apart from the others. */
 .danger-zone {
-  margin: var(--space-6, 2rem) 0 var(--space-5);
-  padding: var(--space-4) var(--space-5) var(--space-5);
-  background: var(--danger-soft);
+  margin: var(--sp-8) 0 var(--sp-6);
+  padding: var(--sp-4) var(--sp-6) var(--sp-6);
+  background: var(--danger-bg);
   border: 2px solid var(--danger);
   border-radius: var(--radius-lg);
 }
 
 .danger-zone > h3 {
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--sp-2);
   color: var(--danger);
 }
 
 .danger-zone-label {
-  margin: 0 0 var(--space-1);
+  margin: 0 0 var(--sp-1);
   color: var(--danger);
-  font-size: 0.875rem;
+  font-size: var(--fs-small);
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 
 .danger-zone .confirm {
-  background: var(--surface);
+  background: var(--bg-raised);
+}
+
+/* ---------- Login ---------- */
+
+.login-page {
+  /* Always navy, in both themes. */
+  color-scheme: dark;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: var(--sp-6) var(--sp-4);
+  color: var(--fg-body);
+  background: var(--hero-bg);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 26rem;
+  padding: var(--sp-8);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+}
+
+.login-card .logo {
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--sp-4);
+}
+
+.login-card h1 {
+  margin-bottom: var(--sp-6);
+}
+
+.login-card .login-product {
+  margin: 0 0 var(--sp-1);
+  color: var(--i2-signal-400);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }

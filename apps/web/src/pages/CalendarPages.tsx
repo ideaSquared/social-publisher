@@ -1,6 +1,6 @@
 import { listWorkspaces } from '../api/client.js';
 import { Calendar } from '../components/Calendar.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { useWorkspace } from '../components/WorkspaceData.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 
 /** The organisation calendar: every workspace the user can see. */

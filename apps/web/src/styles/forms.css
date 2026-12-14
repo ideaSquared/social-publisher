@@ -1,13 +1,16 @@
 /* Forms and buttons. */
 
 .field {
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--sp-4);
 }
 
 label {
   display: block;
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--sp-1);
+  color: var(--fg);
+  font-size: var(--fs-small);
   font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 input,
@@ -16,18 +19,19 @@ select {
   display: block;
   width: 100%;
   max-width: 36rem;
-  min-height: 2.5rem;
-  padding: var(--space-2) var(--space-3);
+  min-height: 2.75rem;
+  padding: 11px 14px;
   font: inherit;
+  font-size: var(--fs-body);
   color: var(--fg);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
 }
 
 textarea {
   resize: vertical;
-  line-height: var(--leading-base);
+  line-height: var(--lh-small);
 }
 
 input:hover,
@@ -36,19 +40,21 @@ select:hover {
   border-color: var(--fg);
 }
 
+/* The focus ring stays a solid 3px outline. The glow only adds to it. */
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 1px;
-  border-color: var(--focus);
+  border-color: var(--focus-ring);
+  box-shadow: var(--shadow-glow-signal);
 }
 
 input:disabled,
 textarea:disabled,
 select:disabled {
-  background: var(--surface-2);
-  color: var(--muted);
+  background: var(--bg-sunken);
+  color: var(--fg-muted);
   cursor: not-allowed;
 }
 
@@ -56,40 +62,43 @@ input[aria-invalid='true'],
 textarea[aria-invalid='true'],
 select[aria-invalid='true'] {
   border: 2px solid var(--danger);
-  background: var(--danger-soft);
+  background: var(--danger-bg);
 }
 
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   accent-color: var(--accent);
 }
 
 input[type='file'] {
   max-width: 36rem;
-  padding: var(--space-2);
-  background: var(--surface-2);
+  padding: var(--sp-2);
+  background: var(--bg-sunken);
   border-style: dashed;
 }
 
 input[type='file']::file-selector-button {
   min-height: 2rem;
-  margin-right: var(--space-3);
-  padding: var(--space-1) var(--space-3);
+  margin-right: var(--sp-3);
+  padding: var(--sp-1) var(--sp-3);
   font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 600;
   color: var(--fg);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
   cursor: pointer;
 }
 
 /* Help text sits between the label and the control; errors sit under the control. */
 .field > .hint {
-  margin: calc(-1 * var(--space-1)) 0 var(--space-2);
+  margin: calc(-1 * var(--sp-1)) 0 var(--sp-2);
 }
 
 .field-error,
 .form-error {
-  margin: var(--space-2) 0 0;
+  margin: var(--sp-2) 0 0;
   color: var(--danger);
   font-weight: 600;
 }
@@ -99,21 +108,21 @@ p.field-error::before {
   display: inline-block;
   width: 0.5rem;
   height: 0.5rem;
-  margin-right: var(--space-2);
+  margin-right: var(--sp-2);
   background: var(--danger);
   transform: rotate(45deg);
 }
 
 .field-error ul {
-  margin: var(--space-1) 0 0;
+  margin: var(--sp-1) 0 0;
   font-weight: 400;
 }
 
 /* The summary at the top of a form, or a page-level error. */
 .form-error {
-  margin: 0 0 var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  background: var(--danger-soft);
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--danger-bg);
   border: 1px solid var(--danger);
   border-left-width: 6px;
   border-radius: var(--radius-md);
@@ -126,12 +135,15 @@ p.field-error::before {
 label.check {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--fg-body);
+  font-size: var(--fs-body);
   font-weight: normal;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  letter-spacing: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   cursor: pointer;
 }
@@ -142,11 +154,12 @@ label.check:hover {
 
 label.check:has(input:checked) {
   background: var(--accent-soft);
-  color: var(--accent-soft-fg);
-  border-color: var(--accent);
+  color: var(--fg);
+  border-color: var(--accent-line);
 }
 
-label.check input[type='checkbox'] {
+label.check input[type='checkbox'],
+label.check input[type='radio'] {
   flex: none;
   width: 1.25rem;
   min-height: 1.25rem;
@@ -156,43 +169,64 @@ label.check input[type='checkbox'] {
 }
 
 label.check:has(input:focus-visible) {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 label.check input:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 
 label.check:has(input:disabled) {
   cursor: not-allowed;
 }
 
-/* Buttons, and links that look like them. */
+/* Buttons, and links that look like them. A plain button is the ghost style. Each screen has
+   one signal-coloured (primary) button at most: "New post" in the top bar, the composer's Save
+   on the composer pages, and Sign in on the login page. Every other main action is secondary. */
 
 button,
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.25rem;
-  padding: var(--space-1) var(--space-4);
+  gap: var(--sp-2);
+  min-height: 2.5rem;
+  padding: 9px 20px;
   font: inherit;
+  font-size: var(--fs-small);
   font-weight: 600;
-  line-height: var(--leading-tight);
+  letter-spacing: -0.005em;
+  line-height: var(--lh-tight);
+  white-space: nowrap;
   color: var(--fg);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
   text-decoration: none;
   cursor: pointer;
 }
 
 button:hover,
 .button:hover {
-  background: var(--surface-2);
+  background: var(--bg-raised);
   border-color: var(--fg);
   color: var(--fg);
+}
+
+button.secondary,
+.button.secondary {
+  color: var(--btn-secondary-fg);
+  background: var(--btn-secondary-bg);
+  border-color: var(--btn-secondary-bg);
+}
+
+button.secondary:hover,
+.button.secondary:hover {
+  color: var(--btn-secondary-fg);
+  background: var(--btn-secondary-bg-hover);
+  border-color: var(--btn-secondary-bg-hover);
 }
 
 button.primary,
@@ -202,33 +236,73 @@ button.primary,
   border-color: var(--accent);
 }
 
+/* The Design System turns the text white on hover. White on this fill is 3.6:1, so the text
+   stays navy (5.0:1). */
 button.primary:hover,
 .button.primary:hover {
   color: var(--accent-fg);
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--i2-signal-600);
+  border-color: var(--i2-signal-600);
+}
+
+button.sm,
+.button.sm {
+  min-height: 2.25rem;
+  padding: 7px 14px;
+  font-size: var(--fs-caption);
+}
+
+button.text,
+.button.text {
+  padding-inline: var(--sp-2);
+  background: transparent;
+  border-color: transparent;
+}
+
+button.text:hover,
+.button.text:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--link-hover);
 }
 
 button.danger {
   color: var(--danger);
-  background: var(--surface);
-  border: 2px solid var(--danger);
+  background: transparent;
+  border: 1px solid var(--danger);
 }
 
 button.danger:hover {
   color: var(--danger);
-  background: var(--danger-hover);
+  background: var(--danger-bg-hover);
   border-color: var(--danger);
 }
 
+/* The final confirming button of a destructive action is filled. */
+.confirm button.danger {
+  color: var(--danger-solid-fg);
+  background: var(--danger);
+}
+
+.confirm button.danger:hover {
+  color: var(--danger-solid-fg);
+  background: var(--danger);
+  filter: brightness(0.92);
+}
+
 button:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 button:disabled:hover {
-  background: var(--surface);
-  border-color: var(--border-strong);
+  background: transparent;
+  border-color: var(--line-strong);
+}
+
+button.secondary:disabled:hover {
+  background: var(--btn-secondary-bg);
+  border-color: var(--btn-secondary-bg);
 }
 
 button.primary:disabled:hover {
@@ -236,45 +310,64 @@ button.primary:disabled:hover {
   border-color: var(--accent);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  button.primary:not(:disabled):hover,
+  .button.primary:hover,
+  button.secondary:not(:disabled):hover,
+  .button.secondary:hover {
+    transform: translateY(-1px);
+  }
+}
+
 form > button[type='submit'] {
-  margin-top: var(--space-2);
+  margin-top: var(--sp-2);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: var(--space-3) 0 0;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0 0;
 }
 
 .confirm {
-  margin-top: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--danger-soft);
+  margin-top: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--danger-bg);
   border: 2px solid var(--danger);
   border-radius: var(--radius-md);
 }
 
 .confirm p {
+  color: var(--fg);
   font-weight: 600;
 }
 
 .confirm .actions {
-  margin-top: var(--space-2);
+  margin-top: var(--sp-2);
 }
 
 fieldset {
   min-width: 0;
-  margin: 0 0 var(--space-4);
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
 }
 
 legend {
-  padding: 0 var(--space-2);
+  padding: 0 var(--sp-2);
+  color: var(--fg);
   font-weight: 700;
+}
+
+@media (max-width: 40rem) {
+  input,
+  textarea,
+  select {
+    font-size: 1rem;
+  }
 }
 
 @media (forced-colors: active) {
@@ -295,15 +388,15 @@ legend {
 
 /* A page-level message that is not an error, such as the result of a completed login. */
 .notice {
-  margin: 0 0 var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-strong);
   border-left-width: 6px;
   border-radius: var(--radius-md);
 }
 
 .notice button,
 .form-error button {
-  margin-left: var(--space-2);
+  margin-left: var(--sp-2);
 }

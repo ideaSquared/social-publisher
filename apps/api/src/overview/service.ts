@@ -144,7 +144,7 @@ function accountsNeedingReconnection(db: Database, scope: WorkspaceScope): Atten
     .sort(
       (a, b) =>
         a.workspaceName.localeCompare(b.workspaceName, 'en') ||
-        PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform) ||
+        a.platform.localeCompare(b.platform, 'en') ||
         a.handle.localeCompare(b.handle, 'en'),
     );
 }
@@ -252,7 +252,8 @@ function searchPosts(db: Database, scope: WorkspaceScope, query: string): Search
         rows.map((row) => row.id),
       ),
     )
-    .orderBy(asc(publicationVariants.createdAt), asc(publicationVariants.id))
+    // Variants of one post share a creation time, so order by account to make "first" stable.
+    .orderBy(asc(socialAccounts.platform), asc(socialAccounts.handle))
     .all();
   const needle = query.toLowerCase();
 

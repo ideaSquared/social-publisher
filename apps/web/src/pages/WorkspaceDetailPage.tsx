@@ -4,7 +4,7 @@ import { updateWorkspaceRequestSchema } from '@sp/contracts';
 import { updateWorkspace } from '../api/client.js';
 import { BrandsSection } from '../components/BrandsSection.js';
 import { STATUS_LABELS, WORKSPACE_LABELS, WorkspaceForm } from '../components/WorkspaceForm.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { useWorkspace } from '../components/WorkspaceData.js';
 import { validateWith } from '../forms.js';
 import { useDocumentTitle } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';

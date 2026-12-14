@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { RequireSession } from './components/RequireSession.js';
 import { Shell } from './components/Shell.js';
-import { WorkspaceLayout } from './components/WorkspaceLayout.js';
+import { WorkspaceLayout } from './components/WorkspaceData.js';
 import { AddAccountsFromListPage } from './pages/AddAccountsFromListPage.js';
 import { CalendarPage, WorkspaceCalendarPage } from './pages/CalendarPages.js';
 import { CampaignPage } from './pages/CampaignPage.js';

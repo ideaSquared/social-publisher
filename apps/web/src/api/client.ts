@@ -1,6 +1,8 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
+  AccountListItemDto,
   ApprovalFilter,
+  AttentionDto,
   ApprovalListDto,
   ApproveManyRequest,
   ApproveManyResponse,
@@ -37,12 +39,15 @@ import type {
   MediaAssetDto,
   MetaOverviewDto,
   PostDto,
+  PostListItemDto,
+  PostListQuery,
   PublishNowRequest,
   PublishPostNowRequest,
   PublishPostNowResponse,
   PublishingSummaryDto,
   ReadyToPostDto,
   SavePostRequest,
+  SearchResultsDto,
   SessionDto,
   SocialAccountDto,
   UpdateBrandRequest,
@@ -513,8 +518,12 @@ export async function cancelVariant(variantId: string): Promise<PostDto> {
 }
 
 /** Posts to be made by hand whose time has come, oldest first. */
-export async function getReadyToPost(signal?: AbortSignal): Promise<ReadyToPostDto> {
-  const body = await request('GET', '/ready-to-post', { signal });
+export async function getReadyToPost(
+  signal?: AbortSignal,
+  workspaceId?: string,
+): Promise<ReadyToPostDto> {
+  const query = workspaceId === undefined ? '' : `?workspaceId=${id(workspaceId)}`;
+  const body = await request('GET', `/ready-to-post${query}`, { signal });
   return { items: pick(body, 'items'), count: pick(body, 'count') };
 }
 
@@ -695,4 +704,45 @@ export async function reopenPost(postId: string): Promise<PostDto> {
 
 export async function approveMany(body: ApproveManyRequest): Promise<ApproveManyResponse> {
   return (await request('POST', '/approvals/approve-many', { body })) as ApproveManyResponse;
+}
+
+// ---------- Across workspaces: attention, search, lists ----------
+
+/** What needs the person, in every workspace they can see or in one. */
+export async function getAttention(
+  workspaceId: string | undefined,
+  signal?: AbortSignal,
+): Promise<AttentionDto> {
+  const query = workspaceId === undefined ? '' : `?workspaceId=${id(workspaceId)}`;
+  return (await request('GET', `/attention${query}`, { signal })) as AttentionDto;
+}
+
+/** Posts, campaigns and accounts whose text contains `text`, in every workspace. */
+export async function searchEverything(
+  text: string,
+  signal?: AbortSignal,
+): Promise<SearchResultsDto> {
+  const params = new URLSearchParams({ q: text });
+  return (await request('GET', `/search?${params.toString()}`, { signal })) as SearchResultsDto;
+}
+
+/** Posts in every workspace the user can see, or one, optionally with an account in one state. */
+export async function listAllPosts(
+  query: PostListQuery,
+  signal?: AbortSignal,
+): Promise<readonly PostListItemDto[]> {
+  const params = new URLSearchParams();
+  if (query.workspaceId !== undefined) params.set('workspaceId', query.workspaceId);
+  if (query.filter !== undefined) params.set('filter', query.filter);
+  const text = params.toString();
+  return pick(await request('GET', `/posts${text === '' ? '' : `?${text}`}`, { signal }), 'posts');
+}
+
+/** Social accounts in every workspace the user can see, or one. */
+export async function listAllAccounts(
+  workspaceId: string | undefined,
+  signal?: AbortSignal,
+): Promise<readonly AccountListItemDto[]> {
+  const query = workspaceId === undefined ? '' : `?workspaceId=${id(workspaceId)}`;
+  return pick(await request('GET', `/accounts${query}`, { signal }), 'accounts');
 }

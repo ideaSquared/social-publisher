@@ -4,7 +4,7 @@ import { CAMPAIGN_STAGE_LABELS, CAMPAIGN_STATUS_LABELS } from '@sp/contracts';
 import type { CampaignDto } from '@sp/contracts';
 import { createCampaign, listCampaigns } from '../api/client.js';
 import { CampaignForm } from '../components/CampaignForm.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { useWorkspace } from '../components/WorkspaceData.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 
 /** The numbers under a campaign: total, awaiting approval, scheduled and published. */

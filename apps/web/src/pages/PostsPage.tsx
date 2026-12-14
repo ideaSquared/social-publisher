@@ -10,7 +10,7 @@ import {
 import { listCampaigns, listPosts } from '../api/client.js';
 import { ApprovalChip } from '../components/ApprovalChip.js';
 import { ImageLoadFailure } from '../components/MediaPreview.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { useWorkspace } from '../components/WorkspaceData.js';
 import { StatusChip } from '../components/StatusChip.js';
 import { VARIANT_STATUS_LABELS, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';

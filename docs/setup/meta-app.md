@@ -70,7 +70,7 @@ Do not use the "Instagram app ID" or "Instagram app secret".
 | Name              | Value              | Secret? | Where it is set                                                           |
 | ----------------- | ------------------ | ------- | ------------------------------------------------------------------------- |
 | `META_APP_ID`     | `1178866044543681` | No      | `vars` in `apps/api/wrangler.jsonc`. Already done.                        |
-| `META_CONFIG_ID`  | `1189785186925074` | No      | `vars` in `apps/api/wrangler.jsonc`. Already done.                        |
+| `META_CONFIG_ID`  | `2003164810643876` | No      | `vars` in `apps/api/wrangler.jsonc`. Already done.                        |
 | `META_APP_SECRET` | The App secret     | Yes     | The GitHub secret `META_APP_SECRET`, or `wrangler secret put` (see below) |
 
 Add the GitHub repository secret `META_APP_SECRET` (see [Deploying](../DEPLOY.md)). The next deploy

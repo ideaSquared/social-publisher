@@ -382,6 +382,8 @@ describe('deleting the whole post', () => {
     ).toBeVisible();
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
 
+    expect(within(confirm).getByRole('button', { name: DELETE_ALL })).toBeDisabled();
+    await typeDelete(user);
     await user.click(within(confirm).getByRole('button', { name: DELETE_ALL }));
     expect(await screen.findByText('This workspace has no posts yet.')).toBeVisible();
     expect(calls.some((call) => call.method === 'DELETE')).toBe(true);

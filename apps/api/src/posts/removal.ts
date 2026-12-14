@@ -3,6 +3,7 @@ import { PLATFORM_RULES, formatAccountName, variantRemoval } from '@sp/contracts
 import type {
   CheckPresenceResponse,
   ConnectionStatus,
+  DeleteFromAllAccountDto,
   DeleteFromPlatformResponse,
   MarkDeletedResponse,
   Platform,
@@ -320,4 +321,80 @@ export async function deletePostEverywhere(deps: RemovalDeps, post: Post): Promi
       .where(and(eq(posts.id, post.id), eq(posts.workspaceId, post.workspaceId)))
       .run();
   });
+}
+
+/**
+ * Deletes every published post of a post from its platform, in one call, and keeps the post.
+ *
+ * Each account is handled on its own, so one failing never stops the others. The app deletes
+ * where it can (`api`). Where it can only ask (`check_only`), it marks the variant deleted if the
+ * platform says it is gone, and says so if it is still there. Where it cannot see the platform,
+ * or could not get an answer, it takes nobody's word: the account stays published and is listed
+ * for the owner to delete and mark. Repeating it is safe: deleted accounts are reported as gone.
+ */
+export async function deleteFromAllAccounts(
+  deps: RemovalDeps,
+  postId: string,
+): Promise<DeleteFromAllAccountDto[]> {
+  const rows = loadRows(deps.db, eq(publicationVariants.postId, postId)).filter((row) =>
+    ['published', 'publishing', 'deleted'].includes(row.variant.status),
+  );
+  const results: DeleteFromAllAccountDto[] = [];
+  for (const row of rows) {
+    const base = {
+      variantId: row.variant.id,
+      socialAccountId: row.variant.socialAccountId,
+      platform: row.platform,
+      handle: row.handle,
+    };
+    const done = (
+      outcome: DeleteFromAllAccountDto['outcome'],
+      message: string | null = null,
+      url: string | null = null,
+    ): void => {
+      results.push({ ...base, outcome, message, url });
+    };
+    const label = labelOf(row.platform);
+    try {
+      if (row.variant.status === 'deleted') {
+        done('already_gone', null);
+      } else if (row.variant.status === 'publishing') {
+        done('skipped', 'This is being published now. Try again when it has finished.');
+      } else if (row.removal === 'api') {
+        const result = await deleteFromPlatform(deps, row.variant.id);
+        done(result.outcome);
+      } else if (row.removal === 'check_only') {
+        const answer = await askExists(deps, row);
+        if (answer.kind === 'gone') {
+          markDeletedRow(deps.db, row.variant.id, clock(deps));
+          done('already_gone');
+        } else if (answer.kind === 'exists') {
+          done('still_on_platform', `This post is still on ${label}. Delete it there first.`);
+        } else {
+          done(
+            'must_delete_yourself',
+            `${label} could not be asked whether the post is still there. Delete it there yourself, then use Mark as deleted.`,
+            row.variant.externalUrl,
+          );
+        }
+      } else {
+        done(
+          'must_delete_yourself',
+          `This app cannot delete posts on ${label}. Delete it there yourself, then use Mark as deleted.`,
+          row.variant.externalUrl,
+        );
+      }
+    } catch (error) {
+      if (!(error instanceof HttpError)) {
+        deps.logger.warn('Deleting from one account failed', { variantId: row.variant.id, error });
+      }
+      done(
+        'failed',
+        error instanceof HttpError
+          ? error.message
+          : `${label} could not be reached. Try again later.`,
+      );
+    }
+  }
+  return results;
 }

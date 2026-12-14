@@ -10,6 +10,7 @@ import type {
   CreateBrandRequest,
   CreateWorkspaceRequest,
   CreateSocialAccountRequest,
+  DeleteFromAllResponse,
   DeleteFromPlatformResponse,
   ErrorCode,
   FacebookPageDto,
@@ -509,6 +510,12 @@ export async function checkVariantPresence(variantId: string): Promise<CheckPres
     presence: pick(result, 'presence'),
     message: pick(result, 'message'),
   };
+}
+
+/** Deletes every published post of a post from its platform, keeping the post. One request. */
+export async function deletePostFromAllAccounts(postId: string): Promise<DeleteFromAllResponse> {
+  const result = await request('POST', `/posts/${id(postId)}/delete-from-all`, { body: {} });
+  return { post: pick(result, 'post'), results: pick(result, 'results') };
 }
 
 /** Deletes a published post on its platform. Repeating it is safe. */

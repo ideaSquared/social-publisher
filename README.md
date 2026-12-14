@@ -19,6 +19,12 @@ does not store, so you add it on the platform. See "Posts made by hand" in [Arch
 on it that can be posted now: Instagram accounts are published at once and accounts on the other
 platforms become ready to post by hand. See "Save and post now" in [Architecture](docs/ARCHITECTURE.md).
 
+A published post can be deleted from the app. On Facebook Pages the app deletes it on Facebook. On
+Instagram it cannot (Meta's permission for that is not requested), so you delete it on Instagram and
+mark it as deleted here, after the app checks that it is gone. Accounts posted by hand are marked as
+deleted on your word. "Delete from all accounts" does this for every account of a post in one step and keeps the post; "Delete post" removes the post from the app. A deleted post shows as "Deleted". See "Deleting published posts" in
+[Architecture](docs/ARCHITECTURE.md).
+
 Many accounts can be added at once from rows copied out of a spreadsheet, on the "Add accounts from a
 list" page (linked from Workspaces and from each workspace). The list is checked first and nothing is
 created until you confirm. See "Adding accounts from a list" in [Architecture](docs/ARCHITECTURE.md).

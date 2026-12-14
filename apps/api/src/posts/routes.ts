@@ -8,6 +8,7 @@ import {
 } from '@sp/contracts';
 import type {
   CheckPresenceResponse,
+  DeleteFromAllResponse,
   DeleteFromPlatformResponse,
   MarkDeletedResponse,
   PublishPostNowResponse,
@@ -37,7 +38,13 @@ import {
   savePost,
   undoPosted,
 } from './service.js';
-import { checkPresence, deleteFromPlatform, deletePostEverywhere, markDeleted } from './removal.js';
+import {
+  checkPresence,
+  deleteFromAllAccounts,
+  deleteFromPlatform,
+  deletePostEverywhere,
+  markDeleted,
+} from './removal.js';
 
 const { publicationVariants } = schema;
 
@@ -218,6 +225,14 @@ export function postRoutes({
     undoPosted(db, variant.id);
     await scheduleChanged();
     return c.json({ post: getPostDto(db, storage, post) });
+  });
+
+  router.post('/posts/:postId/delete-from-all', async (c) => {
+    const { post, access } = postAccess(c);
+    if (!access.canManage) throw forbidden('You cannot delete posts from their platforms.');
+    const results = await deleteFromAllAccounts({ db, providers, logger }, post.id);
+    const body: DeleteFromAllResponse = { post: getPostDto(db, storage, post), results };
+    return c.json(body);
   });
 
   router.post('/variants/:variantId/check', async (c) => {

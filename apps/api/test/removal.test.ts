@@ -771,3 +771,136 @@ describe('the platform adapters', () => {
     );
   });
 });
+
+describe('deleting from all accounts of a post', () => {
+  beforeEach(useMock);
+  const all = (postId: string) => alice.post(`/api/v1/posts/${postId}/delete-from-all`);
+  const resultFor = (
+    body: {
+      results: Array<{
+        variantId: string;
+        outcome: string;
+        message: string | null;
+        url: string | null;
+      }>;
+    },
+    variantId: string,
+  ) => body.results.find((item) => item.variantId === variantId);
+
+  it('runs every account in one call, keeps the post, and reports each account', async () => {
+    const facebookOne = await made('facebook');
+    const facebookTwo = await made('facebook', 'published', {
+      postId: facebookOne.postId,
+      externalPostId: '5550001_9990002',
+    });
+    const instagramGone = await made('instagram', 'published', { postId: facebookOne.postId });
+    const instagramHere = await made('instagram', 'published', { postId: facebookOne.postId });
+    const instagramUnknown = await made('instagram', 'published', { postId: facebookOne.postId });
+    const x = await made('x', 'published', { postId: facebookOne.postId });
+    await withDb((db) => {
+      db.update(schema.publicationVariants)
+        .set({ externalUrl: 'https://x.com/someone/status/1' })
+        .where(eq(schema.publicationVariants.id, x.variantId))
+        .run();
+    });
+    await made('linkedin', 'draft', { postId: facebookOne.postId });
+    mock.deleteExternally(facebookTwo.externalPostId);
+    mock.deleteExternally(instagramGone.externalPostId);
+    mock.scriptExists(instagramUnknown.variantId, [{ kind: 'unknown', message: 'No answer.' }]);
+
+    const response = await all(facebookOne.postId);
+    expect(response.status).toBe(200);
+    expect(resultFor(response.body, facebookOne.variantId)).toMatchObject({ outcome: 'removed' });
+    expect(resultFor(response.body, facebookTwo.variantId)).toMatchObject({
+      outcome: 'already_gone',
+    });
+    expect(resultFor(response.body, instagramGone.variantId)?.outcome).toBe('already_gone');
+    expect(resultFor(response.body, instagramHere.variantId)).toMatchObject({
+      outcome: 'still_on_platform',
+      message: 'This post is still on Instagram. Delete it there first.',
+    });
+    expect(resultFor(response.body, instagramUnknown.variantId)?.outcome).toBe(
+      'must_delete_yourself',
+    );
+    const byHand = resultFor(response.body, x.variantId);
+    expect(byHand?.outcome).toBe('must_delete_yourself');
+    expect(byHand?.url).toBe('https://x.com/someone/status/1');
+    // The draft is not listed. Nothing was asked of X.
+    expect(response.body.results).toHaveLength(6);
+    expect(mock.existsCalls(x.variantId) + mock.removeCalls(x.variantId)).toBe(0);
+
+    // The post stays, with deleted and published accounts as they are.
+    expect(await postExists(facebookOne.postId)).toBe(true);
+    const statuses = Object.fromEntries(
+      response.body.post.variants.map((item: { id: string; status: string }) => [
+        item.id,
+        item.status,
+      ]),
+    );
+    expect(statuses[facebookOne.variantId]).toBe('deleted');
+    expect(statuses[facebookTwo.variantId]).toBe('deleted');
+    expect(statuses[instagramGone.variantId]).toBe('deleted');
+    expect(statuses[instagramHere.variantId]).toBe('published');
+    expect(statuses[instagramUnknown.variantId]).toBe('published');
+    expect(statuses[x.variantId]).toBe('published');
+  });
+
+  it('does not stop at an account that fails, and is safe to repeat', async () => {
+    const one = await made('facebook');
+    const two = await made('facebook', 'published', {
+      postId: one.postId,
+      externalPostId: '5550001_9990003',
+    });
+    mock.scriptRemove(one.variantId, [{ kind: 'retry', message: 'Facebook is busy.' }]);
+
+    const first = await all(one.postId);
+    expect(resultFor(first.body, one.variantId)).toMatchObject({
+      outcome: 'failed',
+      message: 'Facebook is busy.',
+    });
+    expect(resultFor(first.body, two.variantId)?.outcome).toBe('removed');
+    expect((await read(one.variantId)).status).toBe('published');
+    expect((await read(two.variantId)).status).toBe('deleted');
+
+    const second = await all(one.postId);
+    expect(resultFor(second.body, one.variantId)?.outcome).toBe('removed');
+    expect(resultFor(second.body, two.variantId)?.outcome).toBe('already_gone');
+    expect(mock.removeCalls(two.variantId)).toBe(1);
+
+    const third = await all(one.postId);
+    expect(
+      third.body.results.every((item: { outcome: string }) => item.outcome === 'already_gone'),
+    ).toBe(true);
+  });
+
+  it('leaves a variant that is publishing alone', async () => {
+    const publishing = await made('facebook', 'publishing');
+    const published = await made('facebook', 'published', { postId: publishing.postId });
+    const response = await all(publishing.postId);
+    expect(resultFor(response.body, publishing.variantId)?.outcome).toBe('skipped');
+    expect(resultFor(response.body, published.variantId)?.outcome).toBe('removed');
+    expect((await read(publishing.variantId)).status).toBe('publishing');
+    expect(mock.removeCalls(publishing.variantId)).toBe(0);
+  });
+
+  it('turns a failing adapter into a failed account, not a failed request', async () => {
+    const one = await made('facebook');
+    mock.remove = () => Promise.reject(new Error('boom'));
+    const response = await all(one.postId);
+    expect(response.status).toBe(200);
+    expect(resultFor(response.body, one.variantId)?.outcome).toBe('failed');
+  });
+
+  it('needs permission to manage the workspace', async () => {
+    const one = await made('facebook');
+    expect((await bob.post(`/api/v1/posts/${one.postId}/delete-from-all`)).status).toBe(403);
+    expect((await dave.post(`/api/v1/posts/${one.postId}/delete-from-all`)).status).toBe(404);
+    expect(
+      (await new ContentClient().post(`/api/v1/posts/${one.postId}/delete-from-all`)).status,
+    ).toBe(401);
+    expect((await alice.post(`/api/v1/posts/${crypto.randomUUID()}/delete-from-all`)).status).toBe(
+      404,
+    );
+    expect(mock.removeCalls(one.variantId)).toBe(0);
+  });
+});

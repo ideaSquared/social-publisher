@@ -6,6 +6,7 @@ import {
 } from '@sp/contracts';
 import type {
   AccountPublishMode,
+  DeleteFromAllAccountDto,
   FailureKind,
   Platform,
   PublishPostNowAccountDto,
@@ -154,8 +155,14 @@ export function planPostNow(
     if (before?.failureKind === 'uncertain') uncertainAccountIds.push(candidate.accountId);
 
     if (before?.status === 'deleted') {
-      skip('Deleted from the platform. Remove the account from this post and add it again to post anew.');
-    } else if (candidate.locked || before?.status === 'published' || before?.status === 'publishing') {
+      skip(
+        'Deleted from the platform. Remove the account from this post and add it again to post anew.',
+      );
+    } else if (
+      candidate.locked ||
+      before?.status === 'published' ||
+      before?.status === 'publishing'
+    ) {
       skip('Already published, or being published.');
     } else if (before?.status === 'ready_to_post') {
       skip('Already ready to be posted by hand.');
@@ -301,4 +308,63 @@ export function planDeletePost(variants: readonly VariantDto[]): DeletePostPlan 
     }
   }
   return { lines, publishing: variants.some((variant) => variant.status === 'publishing') };
+}
+
+/** What "Delete from all accounts" will do for each published account. The post itself stays. */
+export function planDeleteFromAll(variants: readonly VariantDto[]): readonly string[] {
+  const names = distinctAccountNames(
+    variants.map((variant) => ({
+      accountId: variant.socialAccountId,
+      platform: variant.platform,
+      handle: variant.handle,
+    })),
+  );
+  const lines: string[] = [];
+  for (const variant of variants) {
+    const label = PLATFORM_RULES[variant.platform].label;
+    const name = `${names.get(variant.socialAccountId) ?? variant.handle} (${label})`;
+    if (variant.status === 'publishing') {
+      lines.push(`${name} is being published now, so it will be left as it is.`);
+    } else if (variant.status === 'published') {
+      if (variant.removal === 'api') lines.push(`${name} will be deleted from ${label}.`);
+      else if (variant.removal === 'check_only') {
+        lines.push(
+          `${name}: this app cannot delete it on ${label}. Delete it there yourself. The app checks, and marks it as deleted only if it is gone.`,
+        );
+      } else {
+        lines.push(
+          `${name}: this app cannot delete it on ${label}. Delete it there yourself, then use Mark as deleted for this account.`,
+        );
+      }
+    }
+  }
+  return lines;
+}
+
+/** One sentence for each account in the answer to "Delete from all accounts". */
+export function describeDeleteFromAll(
+  result: DeleteFromAllAccountDto,
+  name: string,
+): { readonly text: string; readonly url: string | null } {
+  const label = PLATFORM_RULES[result.platform].label;
+  switch (result.outcome) {
+    case 'removed':
+      return { text: `${name}: deleted from ${label}.`, url: null };
+    case 'already_gone':
+      return { text: `${name}: already gone from ${label}. Marked as deleted.`, url: null };
+    case 'still_on_platform':
+      return {
+        text: `${name}: still on ${label}, so it is not marked as deleted. Delete it there first.`,
+        url: null,
+      };
+    case 'must_delete_yourself':
+      return {
+        text: `${name}: you must delete it on ${label}. ${result.message ?? ''}`.trim(),
+        url: result.url,
+      };
+    case 'failed':
+      return { text: `${name}: could not be deleted. ${result.message ?? ''}`.trim(), url: null };
+    case 'skipped':
+      return { text: `${name}: not changed. ${result.message ?? ''}`.trim(), url: null };
+  }
 }

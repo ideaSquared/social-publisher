@@ -17,6 +17,7 @@ import {
 import type {
   AccountPublishMode,
   BrandDto,
+  DeleteFromAllAccountDto,
   MediaAssetDto,
   Platform,
   PostDto,
@@ -31,6 +32,7 @@ import {
   ApiError,
   cancelVariant,
   checkVariantPresence,
+  deletePostFromAllAccounts,
   deleteVariantFromPlatform,
   markVariantDeleted,
   undoVariantPosted,
@@ -68,6 +70,8 @@ import {
   isPostNowResults,
   distinctAccountNames,
   joinNames,
+  describeDeleteFromAll,
+  planDeleteFromAll,
   planDeletePost,
   planPostNow,
   postNowQuestion,
@@ -99,7 +103,8 @@ interface VariantState {
 }
 
 /** What the server holds for a variant the form cannot change. */
-const fixedOf = (variant: VariantState): VariantDto | undefined => variant.locked ?? variant.deleted;
+const fixedOf = (variant: VariantState): VariantDto | undefined =>
+  variant.locked ?? variant.deleted;
 
 function isLocked(variant: VariantDto): boolean {
   return LOCKED_VARIANT_STATUSES.includes(variant.status);
@@ -327,6 +332,11 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   const postNowCancel = useRef<HTMLButtonElement | null>(null);
   const postNowWasOpen = useRef(false);
   const [activeAccountId, setActiveAccountId] = useState<string | undefined>(undefined);
+  const [deletingAll, setDeletingAll] = useState(false);
+  const [allResults, setAllResults] = useState<readonly DeleteFromAllAccountDto[] | undefined>(
+    undefined,
+  );
+  const [allProblem, setAllProblem] = useState<string | undefined>(undefined);
   const [mediaBusy, setMediaBusy] = useState<string | undefined>(undefined);
   const [mediaError, setMediaError] = useState<string | undefined>(undefined);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -521,6 +531,24 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       'Put back on the ready to post list.',
       false,
     );
+  }
+
+  /** One request that deletes from every published account. The post stays. */
+  async function deleteFromAll(): Promise<void> {
+    setDeletingAll(true);
+    setAllResults(undefined);
+    setAllProblem(undefined);
+    setOutcome(undefined);
+    try {
+      const result = await deletePostFromAllAccounts(post?.id ?? '');
+      applySaved(result.post);
+      setSaved(false);
+      setAllResults(result.results);
+    } catch (error) {
+      setAllProblem(toApiError(error).message);
+    } finally {
+      setDeletingAll(false);
+    }
   }
 
   function checkStillThere(variant: VariantDto): Promise<void> {
@@ -985,6 +1013,16 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
           <PostNowResult results={nowResults} problem={nowProblem} />
         </form>
 
+        {post !== undefined && (serverPost?.variants ?? post.variants).length > 0 && (
+          <DeleteFromAll
+            variants={serverPost?.variants ?? post.variants}
+            dirty={dirty}
+            busy={deletingAll || busyVariant !== undefined}
+            results={allResults}
+            problem={allProblem}
+            onRun={deleteFromAll}
+          />
+        )}
         {post !== undefined && (
           <DeletePost
             postId={post.id}
@@ -1199,6 +1237,114 @@ function LockedVariant({
   );
 }
 
+function DeleteFromAll({
+  variants,
+  dirty,
+  busy,
+  results,
+  problem,
+  onRun,
+}: {
+  readonly variants: readonly VariantDto[];
+  readonly dirty: boolean;
+  readonly busy: boolean;
+  readonly results: readonly DeleteFromAllAccountDto[] | undefined;
+  readonly problem: string | undefined;
+  readonly onRun: () => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const cancel = useRef<HTMLButtonElement | null>(null);
+  const previous = useRef(false);
+  const lines = planDeleteFromAll(variants);
+  const names = distinctAccountNames(
+    variants.map((variant) => ({
+      accountId: variant.socialAccountId,
+      platform: variant.platform,
+      handle: variant.handle,
+    })),
+  );
+
+  useEffect(() => {
+    if (previous.current !== confirming) {
+      if (confirming) cancel.current?.focus();
+      else button.current?.focus();
+      previous.current = confirming;
+    }
+  }, [confirming]);
+
+  // Nothing to delete from until something has been published.
+  if (lines.length === 0 && results === undefined) return null;
+  return (
+    <section className="panel panel-danger" aria-labelledby="delete-all-heading">
+      <h3 id="delete-all-heading">Delete from all accounts</h3>
+      <p>
+        Deletes every published post of this post from its platform, where the app can. The post
+        stays in this app, and each account shows as Deleted. To remove the post from this app
+        instead, use Delete post below. To delete from one account only, use the buttons in that
+        account's section above.
+      </p>
+      {dirty ? (
+        <p>Save your changes before deleting.</p>
+      ) : confirming ? (
+        <ConfirmAction
+          groupLabel="Confirm deleting from all accounts"
+          question="Delete this post from all its accounts? This cannot be undone. The post stays in this app."
+          confirmLabel="Confirm delete from all accounts"
+          pending={busy}
+          cancelRef={cancel}
+          onConfirm={() => void onRun().then(() => setConfirming(false))}
+          onCancel={() => setConfirming(false)}
+        >
+          <ul>
+            {lines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </ConfirmAction>
+      ) : (
+        lines.length > 0 && (
+          <button type="button" ref={button} disabled={busy} onClick={() => setConfirming(true)}>
+            Delete from all accounts
+          </button>
+        )
+      )}
+      {problem !== undefined && (
+        <p className="field-error" role="alert">
+          <span className="error-prefix">Error: </span>
+          {problem}
+        </p>
+      )}
+      {results !== undefined && (
+        <div role="status">
+          <h4>Result</h4>
+          <ul>
+            {results.map((result) => {
+              const line = describeDeleteFromAll(
+                result,
+                `${names.get(result.socialAccountId) ?? result.handle} (${PLATFORM_RULES[result.platform].label})`,
+              );
+              return (
+                <li key={result.variantId}>
+                  {line.text}
+                  {line.url !== null && (
+                    <>
+                      {' '}
+                      <a href={line.url} target="_blank" rel="noreferrer">
+                        Open the post on {PLATFORM_RULES[result.platform].label}
+                      </a>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function DeletePost({
   postId,
   variants,
@@ -1225,6 +1371,10 @@ function DeletePost({
   return (
     <section className="panel panel-danger" aria-labelledby="delete-post-heading">
       <h3 id="delete-post-heading">Delete post</h3>
+      <p>
+        Removes this post from this app, with its history. Published posts are deleted from their
+        platforms first where the app can. Use Delete from all accounts to keep the post here.
+      </p>
       {confirming ? (
         <ConfirmDelete
           groupLabel="Confirm deleting this post"

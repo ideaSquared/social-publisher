@@ -961,6 +961,39 @@ export interface MarkDeletedResponse {
   readonly checked: 'gone' | 'unknown' | 'not_checked';
 }
 
+/**
+ * What "Delete from all accounts" did for one account.
+ *
+ * - `removed`: the app deleted it on the platform.
+ * - `already_gone`: the platform no longer had it. It is marked as deleted.
+ * - `must_delete_yourself`: the app cannot delete it, or cannot tell it is gone. It is left as
+ *   published. The owner deletes it on the platform, then uses "Mark as deleted".
+ * - `still_on_platform`: the platform still has it, so it is not marked as deleted.
+ * - `failed`: the app tried to delete it and the platform said no, or could not be reached.
+ * - `skipped`: it was not touched, for the reason given.
+ */
+export type DeleteFromAllOutcome =
+  'removed' | 'already_gone' | 'must_delete_yourself' | 'still_on_platform' | 'failed' | 'skipped';
+
+export interface DeleteFromAllAccountDto {
+  readonly variantId: string;
+  readonly socialAccountId: string;
+  readonly platform: Platform;
+  readonly handle: string;
+  readonly outcome: DeleteFromAllOutcome;
+  /** Why, for every outcome but `removed` and `already_gone`. */
+  readonly message: string | null;
+  /** The post's address on the platform, when known and the owner has to delete it. */
+  readonly url: string | null;
+}
+
+export interface DeleteFromAllResponse {
+  /** The post, which stays in the app. */
+  readonly post: PostDto;
+  /** One entry for each account that was published, being published, or already deleted. */
+  readonly results: readonly DeleteFromAllAccountDto[];
+}
+
 export interface PostDto {
   readonly id: string;
   readonly workspaceId: string;

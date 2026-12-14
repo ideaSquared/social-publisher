@@ -15,6 +15,7 @@ import {
   FakeDiscord,
   INVALID_WEBHOOK_TOKEN,
   UNKNOWN_WEBHOOK,
+  WEBHOOK_ID,
   WEBHOOK_TOKEN,
   WEBHOOK_URL,
 } from './fake-discord.js';
@@ -141,7 +142,7 @@ describe('publishing to a Discord webhook', () => {
     const { outcome, checkpoints } = await publish(account);
     expect(outcome).toEqual({
       kind: 'published',
-      externalPostId: MESSAGE.id,
+      externalPostId: `${WEBHOOK_ID}:${MESSAGE.id}`,
       permalink: `https://discord.com/channels/333333333333333333/${MESSAGE.channel_id}/${MESSAGE.id}`,
     });
     expect(checkpoints).toHaveLength(1);
@@ -176,7 +177,10 @@ describe('publishing to a Discord webhook', () => {
     const account = await makeAccount({ guildId: null });
     discord.next({ status: 200, body: MESSAGE });
     const { outcome } = await publish(account);
-    expect(outcome).toEqual({ kind: 'published', externalPostId: MESSAGE.id });
+    expect(outcome).toEqual({
+      kind: 'published',
+      externalPostId: `${WEBHOOK_ID}:${MESSAGE.id}`,
+    });
   });
 
   it('rejects a post with neither text nor image, and an unreachable image, before sending', async () => {
@@ -344,7 +348,12 @@ describe('deleting and checking a published message', () => {
       handle: account.handle,
       connectionStatus: 'connected' as const,
     },
-    externalPostId: MESSAGE_ID,
+    externalPostId: sentBy ?? MESSAGE_ID,
+  });
+
+  let sentBy: string | null = `${WEBHOOK_ID}:${MESSAGE_ID}`;
+  beforeEach(() => {
+    sentBy = `${WEBHOOK_ID}:${MESSAGE_ID}`;
   });
 
   const remove = (account: { id: string; handle: string }, secret: string | null = SECRET) =>
@@ -371,6 +380,32 @@ describe('deleting and checking a published message', () => {
     );
     expect(provider.remove).toBeDefined();
     expect(provider.exists).toBeDefined();
+  });
+
+  describe('a message sent by another webhook, or by an unknown one', () => {
+    it.each([
+      ['an earlier webhook', '999999999999999999:444444444444444444'],
+      ['an unknown webhook (no webhook ID recorded)', '444444444444444444'],
+      ['a malformed reference', ':44:4'],
+    ])('never calls Discord and never answers gone or removed for %s', async (_name, ref) => {
+      const account = await makeAccount();
+      sentBy = ref;
+      const removal = await remove(account);
+      expect(removal.kind).toBe('delete_by_hand');
+      expect(JSON.stringify(removal)).toContain('earlier webhook');
+      const seen = await exists(account);
+      expect(seen.kind).toBe('unknown');
+      expect(discord.calls).toHaveLength(0);
+      expect(await status(account.id)).toBe('connected');
+    });
+
+    it('still works for a message sent by the stored webhook', async () => {
+      const account = await makeAccount();
+      discord.nextDeleted().nextMessage(MESSAGE_ID);
+      expect(await remove(account)).toEqual({ kind: 'removed' });
+      expect((await exists(account)).kind).toBe('exists');
+      expect(discord.calls[0]?.url).toBe(`${WEBHOOK_URL}/messages/${MESSAGE_ID}`);
+    });
   });
 
   describe('remove', () => {

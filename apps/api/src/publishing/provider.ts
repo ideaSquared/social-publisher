@@ -79,6 +79,12 @@ export type RemoveOutcome =
   | { readonly kind: 'already_gone' }
   /** This platform's API, or this app's permissions, cannot delete posts. Nothing was sent. */
   | { readonly kind: 'not_supported' }
+  /**
+   * This one post cannot be deleted or checked by the app, though others on the account can
+   * (a Discord message sent by an earlier webhook). Nothing was sent. The person deletes it on
+   * the platform and marks it as deleted.
+   */
+  | { readonly kind: 'delete_by_hand'; readonly message: string }
   /** The account cannot be reached until it is connected again. Nothing was deleted. */
   | { readonly kind: 'not_connected'; readonly message: string }
   /** A temporary problem. It may be tried again. */

@@ -20,6 +20,13 @@ import type {
   RemoveOutcome,
 } from '../publishing/provider.js';
 
+/** A 409 that says this one post has to be deleted on the platform by the person. */
+class DeleteByHand extends HttpError {
+  constructor(message: string) {
+    super(409, 'conflict', message);
+  }
+}
+
 const { posts, publicationVariants, socialAccounts } = schema;
 
 /**
@@ -201,6 +208,8 @@ export async function deleteFromPlatform(
   switch (result.kind) {
     case 'not_supported':
       throw conflict(notByApp);
+    case 'delete_by_hand':
+      throw new DeleteByHand(result.message);
     case 'not_connected':
     case 'retry':
     case 'failed':
@@ -289,6 +298,7 @@ export async function deletePostEverywhere(deps: RemovalDeps, post: Post): Promi
   for (const row of published.filter((item) => item.removal === 'api')) {
     const result = await askRemove(deps, row);
     if (result.kind === 'removed' || result.kind === 'already_gone') toMark.push(row);
+    else if (result.kind === 'delete_by_hand') failures.push(`${nameOf(row)}: ${result.message}`);
     else if (result.kind === 'not_supported') {
       failures.push(`${nameOf(row)}: this app cannot delete posts on ${labelOf(row.platform)}.`);
     } else failures.push(`${nameOf(row)}: ${result.message}`);
@@ -387,6 +397,10 @@ export async function deleteFromAllAccounts(
         );
       }
     } catch (error) {
+      if (error instanceof DeleteByHand) {
+        done('must_delete_yourself', error.message, row.variant.externalUrl);
+        continue;
+      }
       if (!(error instanceof HttpError)) {
         deps.logger.warn('Deleting from one account failed', { variantId: row.variant.id, error });
       }

@@ -45,6 +45,25 @@ interface Target {
   readonly guildId: string | null;
 }
 
+/**
+ * The external ID of a Discord message is `<webhookId>:<messageId>`. The webhook ID is not secret
+ * (only the token is). It records which webhook sent the message, because a webhook can only
+ * delete and read its own messages, and Discord answers Unknown Message for any other.
+ */
+const encodeMessageRef = (webhookId: string, messageId: string): string =>
+  `${webhookId}:${messageId}`;
+
+function decodeMessageRef(
+  externalPostId: string,
+): { readonly webhookId: string; readonly messageId: string } | undefined {
+  const [webhookId, messageId, ...rest] = externalPostId.split(':');
+  if (webhookId === undefined || messageId === undefined || rest.length > 0) return undefined;
+  return webhookId === '' || messageId === '' ? undefined : { webhookId, messageId };
+}
+
+const NOT_THIS_WEBHOOK =
+  'This message was sent by an earlier webhook, so the app cannot delete or check it. Delete it in Discord yourself, then use Mark as deleted.';
+
 const isFailure = (value: unknown): value is Failure =>
   typeof value === 'object' && value !== null && 'kind' in value;
 
@@ -132,6 +151,12 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
       ? { kind: 'not_connected', message: failure.message }
       : { kind: 'failed', message: failure.message };
 
+  /** The message ID, when this account's current webhook is the one that sent the message. */
+  function ownMessage(target: Target, externalPostId: string): string | undefined {
+    const ref = decodeMessageRef(externalPostId);
+    return ref !== undefined && ref.webhookId === target.address.id ? ref.messageId : undefined;
+  }
+
   /** `exists` and `remove` share this look. Only 200, and 404 with Unknown Message, are answers. */
   async function lookUp(target: Target, messageId: string): Promise<ExistsOutcome> {
     const reply = await client.getMessage(target.address, messageId);
@@ -182,7 +207,8 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
       const guild = stringField(body, 'guild_id') ?? target.guildId;
       return {
         kind: 'published',
-        externalPostId: messageId,
+        // The webhook that sent it is part of the ID: only that webhook can delete or read it.
+        externalPostId: encodeMessageRef(target.address.id, messageId),
         ...(guild === null
           ? {}
           : { permalink: `https://discord.com/channels/${guild}/${channelId}/${messageId}` }),
@@ -258,17 +284,21 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
     async exists(request: PostReference): Promise<ExistsOutcome> {
       const target = await targetFor(request);
       if (isFailure(target)) return { kind: 'unknown', message: target.message };
-      return lookUp(target, request.externalPostId);
+      const messageId = ownMessage(target, request.externalPostId);
+      if (messageId === undefined) return { kind: 'unknown', message: NOT_THIS_WEBHOOK };
+      return lookUp(target, messageId);
     },
 
     async remove(request: PostReference): Promise<RemoveOutcome> {
       const target = await targetFor(request);
       if (isFailure(target)) return asRemoval(target);
       const name = formatAccountName(request.account.platform, request.account.handle);
-      const reply = await client.deleteMessage(target.address, request.externalPostId);
+      const messageId = ownMessage(target, request.externalPostId);
+      if (messageId === undefined) return { kind: 'delete_by_hand', message: NOT_THIS_WEBHOOK };
+      const reply = await client.deleteMessage(target.address, messageId);
       if (reply.kind === 'unreachable') {
         // No answer. The delete may have gone through, so ask before saying anything.
-        const seen = await lookUp(target, request.externalPostId);
+        const seen = await lookUp(target, messageId);
         if (seen.kind === 'gone') return { kind: 'removed' };
         return {
           kind: 'retry',

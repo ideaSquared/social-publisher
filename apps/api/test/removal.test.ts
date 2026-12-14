@@ -15,7 +15,7 @@ import { createMockProvider } from '../src/publishing/mock-provider.js';
 import type { MockProvider } from '../src/publishing/mock-provider.js';
 import type { ProviderRegistry } from '../src/publishing/provider.js';
 import { ContentClient, scheduleSpy } from './content-helpers.js';
-import { FakeDiscord, WEBHOOK_TOKEN, WEBHOOK_URL } from './fake-discord.js';
+import { FakeDiscord, WEBHOOK_ID, WEBHOOK_TOKEN, WEBHOOK_URL } from './fake-discord.js';
 import { FakeMeta, graphError } from './fake-meta.js';
 import {
   addWorkspaceMember,
@@ -123,7 +123,7 @@ async function made(
         : platform === 'facebook'
           ? `${pageId}_9990001`
           : platform === 'discord'
-            ? `44444444444${counter}`
+            ? `${WEBHOOK_ID}:44444444444${counter}`
             : `ig_${counter}`
       : options.externalPostId;
   return withDb((db) => {
@@ -936,8 +936,11 @@ describe('deleting from all accounts of a post', () => {
   });
 });
 
+const messageOf = (externalPostId: string): string => externalPostId.split(':')[1] ?? '';
+
 describe('deleting from Discord', () => {
-  const MESSAGE_URL = (externalPostId: string) => `${WEBHOOK_URL}/messages/${externalPostId}`;
+  const MESSAGE_URL = (externalPostId: string) =>
+    `${WEBHOOK_URL}/messages/${externalPostId.split(':')[1] ?? ''}`;
 
   it('is offered, as "api", only for an account that has a webhook', async () => {
     const linked = await made('discord', 'published', { linked: true });
@@ -1030,7 +1033,7 @@ describe('deleting from Discord', () => {
 
   it('checks whether the message is still there, and changes nothing', async () => {
     const post = await made('discord', 'published', { linked: true });
-    discord.nextMessage(post.externalPostId);
+    discord.nextMessage(messageOf(post.externalPostId));
     expect((await check(post.variantId)).body.presence).toBe('exists');
     discord.nextUnknownMessage();
     expect((await check(post.variantId)).body.presence).toBe('gone');
@@ -1039,7 +1042,7 @@ describe('deleting from Discord', () => {
     expect(unknown.body.presence).toBe('unknown');
     expect(unknown.body.message).not.toBeNull();
     expect((await read(post.variantId)).status).toBe('published');
-    expect(discord.callsToMessage('GET', post.externalPostId)).toHaveLength(3);
+    expect(discord.callsToMessage('GET', messageOf(post.externalPostId))).toHaveLength(3);
   });
 
   it('refuses to check an account with no webhook', async () => {
@@ -1050,7 +1053,7 @@ describe('deleting from Discord', () => {
 
   it('marks as deleted only once Discord says the message is gone', async () => {
     const post = await made('discord', 'published', { linked: true });
-    discord.nextMessage(post.externalPostId);
+    discord.nextMessage(messageOf(post.externalPostId));
     const refused = await mark(post.variantId);
     expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe('still_on_platform');
@@ -1082,7 +1085,9 @@ describe('deleting from Discord', () => {
       discord.nextDeleted();
       const response = await alice.delete(`/api/v1/posts/${discordPost.postId}`);
       expect(response.status).toBe(204);
-      expect(discord.callsToMessage('DELETE', discordPost.externalPostId)).toHaveLength(1);
+      expect(discord.callsToMessage('DELETE', messageOf(discordPost.externalPostId))).toHaveLength(
+        1,
+      );
       expect(await postExists(discordPost.postId)).toBe(false);
     });
 
@@ -1142,5 +1147,61 @@ describe('deleting from Discord', () => {
     expect((await del(post.variantId)).body.outcome).toBe('removed');
     expect(mock.removeCalls(post.variantId)).toBe(1);
     expect(discord.calls).toHaveLength(0);
+  });
+});
+
+describe('Discord messages sent by another webhook', () => {
+  const EARLIER = '999999999999999999:444444444444444444';
+  const UNKNOWN_SENDER = '444444444444444444';
+
+  it.each([
+    ['an earlier webhook', EARLIER],
+    ['an unknown webhook', UNKNOWN_SENDER],
+  ])('are never marked deleted by the app for %s, in any of the three flows', async (_n, ref) => {
+    // Per account.
+    const one = await made('discord', 'published', { linked: true, externalPostId: ref });
+    const single = await del(one.variantId);
+    expect(single.status).toBe(409);
+    expect(single.body.error.message).toContain('earlier webhook');
+    expect((await read(one.variantId)).status).toBe('published');
+    const checked = await check(one.variantId);
+    expect(checked.body.presence).toBe('unknown');
+
+    // Delete from all accounts: left published, listed for the owner with the reason.
+    const second = await made('discord', 'published', {
+      linked: true,
+      postId: one.postId,
+      externalPostId: `${WEBHOOK_ID}:5555`,
+    });
+    discord.nextDeleted();
+    const all = await alice.post(`/api/v1/posts/${one.postId}/delete-from-all`);
+    const result = (variantId: string) =>
+      all.body.results.find((item: { variantId: string }) => item.variantId === variantId);
+    expect(result(one.variantId)).toMatchObject({ outcome: 'must_delete_yourself' });
+    expect(result(one.variantId).message).toContain('earlier webhook');
+    expect(result(second.variantId).outcome).toBe('removed');
+    expect((await read(one.variantId)).status).toBe('published');
+
+    // Delete post: refused, and the post stays.
+    const refused = await alice.delete(`/api/v1/posts/${one.postId}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toContain('earlier webhook');
+    expect(await postExists(one.postId)).toBe(true);
+    expect((await read(one.variantId)).status).toBe('published');
+
+    // No call ever went to Discord for the message from the other webhook.
+    expect(discord.calls).toHaveLength(1);
+
+    // The owner deletes it in Discord and says so; then the post can go.
+    expect((await mark(one.variantId)).status).toBe(200);
+    expect((await read(one.variantId)).status).toBe('deleted');
+    expect((await alice.delete(`/api/v1/posts/${one.postId}`)).status).toBe(204);
+  });
+
+  it('are unaffected for a message sent by the stored webhook', async () => {
+    const post = await made('discord', 'published', { linked: true });
+    expect(post.externalPostId.startsWith(`${WEBHOOK_ID}:`)).toBe(true);
+    discord.nextDeleted();
+    expect((await del(post.variantId)).body.outcome).toBe('removed');
   });
 });

@@ -474,10 +474,18 @@ is pasted again. See decision 103.
 | 404 with code 10008                            | `gone`                  |
 | Anything else, no answer, or no usable webhook | `unknown`, never `gone` |
 
-The exact error for a deleted message is UNVERIFIED (see `setup/discord-webhook.md`). A webhook can
-only delete its own messages, so after a webhook is replaced, messages sent through the old one
-answer as Unknown Message and cannot be told apart from deleted ones: the owner deletes them in
-Discord and marks them as deleted. See decision 109.
+The exact error for a deleted message is UNVERIFIED (see `setup/discord-webhook.md`).
+
+A webhook can only delete and read its own messages, and Discord answers Unknown Message for any
+other, which would look like a deleted one. So the external ID of a Discord message is
+`<webhookId>:<messageId>` (the webhook ID is not secret; only the token is). `remove` and `exists`
+call Discord only when that webhook ID is the one now stored for the account. For a message from an
+earlier webhook, from an unknown one (an ID with no webhook part), or with a malformed ID, nothing
+is sent: `exists` answers `unknown` and `remove` answers `delete_by_hand`. Those never mark a post
+deleted. The per-account delete refuses with the message, "Delete from all accounts" lists the
+account as `must_delete_yourself` with the post's link, and "Delete post" refuses until the owner
+has deleted it in Discord and used "Mark as deleted". The post's address is built from the message
+ID alone. See decision 109.
 
 ## Social accounts
 

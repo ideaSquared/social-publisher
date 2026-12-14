@@ -47,10 +47,10 @@ Only workspace managers can set, replace or remove a webhook.
 
 - **Replace webhook** takes a new address, for example after you deleted the old webhook in Discord.
   It also clears "Reconnect needed" on the account.
-  A message can only be deleted through the webhook that sent it. After a replacement, the old
-  messages are out of the app's reach: delete them in Discord, then use **Mark as deleted**. The app
-  cannot tell this apart from a message that is already gone (see below), so do not use **Delete
-  from Discord** for messages sent through the old webhook.
+  A message can only be deleted through the webhook that sent it, so the app records which webhook
+  sent each message. After a replacement, the messages sent by the old webhook are out of the app's
+  reach: it will not try to delete or check them, and says so. Delete them in Discord, then use
+  **Mark as deleted**.
 - **Remove webhook** asks for confirmation, deletes the stored address from the app and returns the
   account to being posted by hand. It does not delete the webhook in Discord: do that in **Server
   Settings**, **Integrations**, **Webhooks**. It is refused while posts for the account are scheduled
@@ -127,8 +127,8 @@ Not confirmed, and so not relied on beyond a safe default:
   (the pages do not say). The app takes 404 with code 10008 (Unknown Message) to mean gone, and
   treats every other answer as unknown or as a failure, never as gone. If Discord answers with a
   different code, a deleted message shows as "could not be checked" and the person marks it as
-  deleted. The same 404 and 10008 may come back for a message that exists but was sent through a
-  different webhook, which is why replacing a webhook is a limit (see above).
+  deleted. Discord probably answers the same 404 and 10008 for a message that exists but was sent
+  through a different webhook, so the app never asks about such a message (see above).
 - UNVERIFIED: whether the `canary.` and `ptb.` hosts serve the API. The app always calls
   `discord.com`.
 - UNVERIFIED: the 404 on a deleted webhook is documented only as the generic code 10015 and 404

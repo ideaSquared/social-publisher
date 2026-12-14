@@ -4,3 +4,4 @@ dist
 .wrangler
 apps/api/migrations
 worker-configuration.d.ts
+.claude

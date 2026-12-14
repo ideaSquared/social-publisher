@@ -1,0 +1,353 @@
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import type { SQLWrapper } from 'drizzle-orm';
+import { ATTENTION_LIST_LIMIT, PLATFORMS, SEARCH_GROUP_LIMIT } from '@sp/contracts';
+import type {
+  AttentionAccountDto,
+  AttentionDto,
+  AttentionVariantDto,
+  Platform,
+  SearchAccountDto,
+  SearchCampaignDto,
+  SearchPostDto,
+  SearchResultsDto,
+} from '@sp/contracts';
+import { effectiveConnectionStatus } from '../accounts/routes.js';
+import type { Database } from '../db/index.js';
+import { schema } from '../db/index.js';
+import { summarisePublishing } from '../posts/routes.js';
+import { captionPreview } from '../text.js';
+import type { WorkspaceScope } from './scope.js';
+
+const {
+  publicationVariants,
+  posts,
+  socialAccounts,
+  brands,
+  workspaces,
+  campaigns,
+  metaConnections,
+} = schema;
+
+// ---------- Attention ----------
+
+/** Failed and not an unknown result. A failure with no kind counts as failed. */
+const failedCondition = and(
+  eq(publicationVariants.status, 'failed'),
+  or(isNull(publicationVariants.failureKind), ne(publicationVariants.failureKind, 'uncertain')),
+);
+const unknownResultCondition = and(
+  eq(publicationVariants.status, 'failed'),
+  eq(publicationVariants.failureKind, 'uncertain'),
+);
+
+function countVariants(
+  db: Database,
+  workspaceIds: readonly string[],
+  condition: ReturnType<typeof and>,
+): number {
+  return (
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(publicationVariants)
+      .where(and(inArray(publicationVariants.workspaceId, [...workspaceIds]), condition))
+      .get()?.count ?? 0
+  );
+}
+
+/** The newest-due variants matching a condition, up to the list limit. */
+function listAttentionVariants(
+  db: Database,
+  workspaceIds: readonly string[],
+  condition: ReturnType<typeof and>,
+  names: ReadonlyMap<string, string>,
+): AttentionVariantDto[] {
+  return (
+    db
+      .select({
+        variantId: publicationVariants.id,
+        postId: posts.id,
+        workspaceId: publicationVariants.workspaceId,
+        brandName: brands.name,
+        platform: socialAccounts.platform,
+        handle: socialAccounts.handle,
+        title: posts.title,
+        caption: publicationVariants.caption,
+        failureKind: publicationVariants.failureKind,
+        failureReason: publicationVariants.failureReason,
+        scheduledAt: publicationVariants.scheduledAt,
+      })
+      .from(publicationVariants)
+      .innerJoin(posts, eq(posts.id, publicationVariants.postId))
+      .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+      .innerJoin(brands, eq(brands.id, posts.brandId))
+      .where(and(inArray(publicationVariants.workspaceId, [...workspaceIds]), condition))
+      // A variant with no time sorts last.
+      .orderBy(desc(publicationVariants.scheduledAt), desc(publicationVariants.id))
+      .limit(ATTENTION_LIST_LIMIT)
+      .all()
+      .map((row) => ({
+        variantId: row.variantId,
+        postId: row.postId,
+        workspaceId: row.workspaceId,
+        workspaceName: names.get(row.workspaceId) ?? '',
+        brandName: row.brandName,
+        platform: row.platform,
+        handle: row.handle,
+        title: row.title,
+        captionPreview: captionPreview(row.caption),
+        failureKind: row.failureKind,
+        failureReason: row.failureReason,
+        scheduledAt: row.scheduledAt?.toISOString() ?? null,
+      }))
+  );
+}
+
+/**
+ * Accounts that need reconnecting, worked out the way the accounts list shows them: a stored
+ * `needs_attention`, or a login that has passed its expiry. That cannot be done in SQL, so the
+ * connected accounts are read and checked in code.
+ */
+function accountsNeedingReconnection(db: Database, scope: WorkspaceScope): AttentionAccountDto[] {
+  return db
+    .select({
+      account: socialAccounts,
+      brandName: brands.name,
+      workspaceName: workspaces.name,
+      expiresAt: metaConnections.expiresAt,
+    })
+    .from(socialAccounts)
+    .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
+    .innerJoin(workspaces, eq(workspaces.id, socialAccounts.workspaceId))
+    .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
+    .where(
+      and(
+        inArray(socialAccounts.workspaceId, [...scope.ids]),
+        ne(socialAccounts.connectionStatus, 'not_connected'),
+      ),
+    )
+    .all()
+    .flatMap((row) => {
+      const status = effectiveConnectionStatus(row.account.connectionStatus, row.expiresAt);
+      if (status !== 'needs_attention') return [];
+      return [
+        {
+          accountId: row.account.id,
+          workspaceId: row.account.workspaceId,
+          workspaceName: row.workspaceName,
+          brandName: row.brandName,
+          platform: row.account.platform,
+          handle: row.account.handle,
+          connectionStatus: status,
+        },
+      ];
+    })
+    .sort(
+      (a, b) =>
+        a.workspaceName.localeCompare(b.workspaceName, 'en') ||
+        PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform) ||
+        a.handle.localeCompare(b.handle, 'en'),
+    );
+}
+
+/** What needs the person in the given workspaces. Counts are exact; the lists are capped. */
+export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto {
+  if (scope.ids.length === 0) {
+    return {
+      counts: {
+        failed: 0,
+        unknownResult: 0,
+        accountsNeedingReconnection: 0,
+        readyToPost: 0,
+        awaitingApproval: 0,
+      },
+      failed: [],
+      unknownResult: [],
+      accountsNeedingReconnection: [],
+      oldestReadyToPostAt: null,
+    };
+  }
+  // The same function as the publishing summary, so the two can never disagree.
+  const summary = summarisePublishing(db, scope.ids);
+  const reconnect = accountsNeedingReconnection(db, scope);
+  // Raw SQL returns the stored integer, in milliseconds.
+  const oldest = db
+    .select({ at: sql<number | null>`min(${publicationVariants.scheduledAt})` })
+    .from(publicationVariants)
+    .where(
+      and(
+        inArray(publicationVariants.workspaceId, [...scope.ids]),
+        eq(publicationVariants.status, 'ready_to_post'),
+      ),
+    )
+    .get()?.at;
+  return {
+    counts: {
+      failed: countVariants(db, scope.ids, failedCondition),
+      unknownResult: countVariants(db, scope.ids, unknownResultCondition),
+      accountsNeedingReconnection: reconnect.length,
+      readyToPost: summary.readyToPost,
+      awaitingApproval: summary.awaitingApproval,
+    },
+    failed: listAttentionVariants(db, scope.ids, failedCondition, scope.names),
+    unknownResult: listAttentionVariants(db, scope.ids, unknownResultCondition, scope.names),
+    accountsNeedingReconnection: reconnect.slice(0, ATTENTION_LIST_LIMIT),
+    oldestReadyToPostAt:
+      oldest === null || oldest === undefined ? null : new Date(oldest).toISOString(),
+  };
+}
+
+// ---------- Search ----------
+
+/** The escape character used in every `LIKE` below. */
+const LIKE_ESCAPE = '!';
+
+/** A `LIKE` pattern that finds the text anywhere, with every character taken literally. */
+export function containsPattern(text: string): string {
+  return `%${text.replace(/[!%_]/g, (character) => `${LIKE_ESCAPE}${character}`)}%`;
+}
+
+const like = (column: SQLWrapper, pattern: string) =>
+  sql`${column} like ${pattern} escape ${LIKE_ESCAPE}`;
+
+function searchPosts(db: Database, scope: WorkspaceScope, query: string): SearchPostDto[] {
+  const pattern = containsPattern(query);
+  const rows = db
+    .select({
+      id: posts.id,
+      workspaceId: posts.workspaceId,
+      brandName: brands.name,
+      title: posts.title,
+      postCode: posts.postCode,
+    })
+    .from(posts)
+    .innerJoin(brands, eq(brands.id, posts.brandId))
+    .where(
+      and(
+        inArray(posts.workspaceId, [...scope.ids]),
+        or(
+          like(posts.title, pattern),
+          like(posts.postCode, pattern),
+          sql`exists (select 1 from ${publicationVariants}
+            where ${publicationVariants.postId} = ${posts.id}
+            and ${like(publicationVariants.caption, pattern)})`,
+        ),
+      ),
+    )
+    .orderBy(desc(posts.createdAt), desc(posts.id))
+    .limit(SEARCH_GROUP_LIMIT)
+    .all();
+  if (rows.length === 0) return [];
+
+  const variantRows = db
+    .select({
+      postId: publicationVariants.postId,
+      caption: publicationVariants.caption,
+      platform: socialAccounts.platform,
+    })
+    .from(publicationVariants)
+    .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+    .where(
+      inArray(
+        publicationVariants.postId,
+        rows.map((row) => row.id),
+      ),
+    )
+    .orderBy(asc(publicationVariants.createdAt), asc(publicationVariants.id))
+    .all();
+  const needle = query.toLowerCase();
+
+  return rows.map((row) => {
+    const variants = variantRows.filter((variant) => variant.postId === row.id);
+    // The caption that matched, so the person sees why the post was found.
+    const shown =
+      variants.find((variant) => variant.caption.toLowerCase().includes(needle)) ?? variants[0];
+    const platforms = new Set<Platform>(variants.map((variant) => variant.platform));
+    return {
+      postId: row.id,
+      workspaceId: row.workspaceId,
+      workspaceName: scope.names.get(row.workspaceId) ?? '',
+      brandName: row.brandName,
+      title: row.title,
+      postCode: row.postCode,
+      captionPreview: captionPreview(shown?.caption ?? ''),
+      platforms: PLATFORMS.filter((platform) => platforms.has(platform)),
+    };
+  });
+}
+
+function searchCampaigns(db: Database, scope: WorkspaceScope, query: string): SearchCampaignDto[] {
+  return db
+    .select({
+      id: campaigns.id,
+      workspaceId: campaigns.workspaceId,
+      brandName: brands.name,
+      name: campaigns.name,
+    })
+    .from(campaigns)
+    .innerJoin(brands, eq(brands.id, campaigns.brandId))
+    .where(
+      and(
+        inArray(campaigns.workspaceId, [...scope.ids]),
+        like(campaigns.name, containsPattern(query)),
+      ),
+    )
+    .orderBy(sql`${campaigns.name} collate nocase`, asc(campaigns.id))
+    .limit(SEARCH_GROUP_LIMIT)
+    .all()
+    .map((row) => ({
+      campaignId: row.id,
+      workspaceId: row.workspaceId,
+      workspaceName: scope.names.get(row.workspaceId) ?? '',
+      brandName: row.brandName,
+      name: row.name,
+    }));
+}
+
+function searchAccounts(db: Database, scope: WorkspaceScope, query: string): SearchAccountDto[] {
+  // Handles are stored without the @, so one typed by the person is not part of the match.
+  const handleText = query.startsWith('@') ? query.slice(1) : query;
+  return db
+    .select({
+      id: socialAccounts.id,
+      workspaceId: socialAccounts.workspaceId,
+      workspaceName: workspaces.name,
+      brandName: brands.name,
+      platform: socialAccounts.platform,
+      handle: socialAccounts.handle,
+      displayName: socialAccounts.displayName,
+    })
+    .from(socialAccounts)
+    .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
+    .innerJoin(workspaces, eq(workspaces.id, socialAccounts.workspaceId))
+    .where(
+      and(
+        inArray(socialAccounts.workspaceId, [...scope.ids]),
+        or(
+          like(socialAccounts.handle, containsPattern(handleText)),
+          like(socialAccounts.displayName, containsPattern(query)),
+        ),
+      ),
+    )
+    .orderBy(sql`${workspaces.name} collate nocase`, socialAccounts.platform, socialAccounts.handle)
+    .limit(SEARCH_GROUP_LIMIT)
+    .all()
+    .map((row) => ({
+      accountId: row.id,
+      workspaceId: row.workspaceId,
+      workspaceName: row.workspaceName,
+      brandName: row.brandName,
+      platform: row.platform,
+      handle: row.handle,
+      displayName: row.displayName,
+    }));
+}
+
+/** Posts, campaigns and accounts whose text contains the query, in the given workspaces. */
+export function search(db: Database, scope: WorkspaceScope, query: string): SearchResultsDto {
+  if (scope.ids.length === 0) return { posts: [], campaigns: [], accounts: [] };
+  return {
+    posts: searchPosts(db, scope, query),
+    campaigns: searchCampaigns(db, scope, query),
+    accounts: searchAccounts(db, scope, query),
+  };
+}

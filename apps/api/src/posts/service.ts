@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import {
   LOCKED_VARIANT_STATUSES,
   MANUAL_PLATFORMS,
@@ -10,6 +10,7 @@ import {
   plannedDateOf,
   plannedSlotOf,
   platformUrlProblem,
+  postListFilterStatus,
   schedulingProblems,
   variantRemoval,
 } from '@sp/contracts';
@@ -19,6 +20,8 @@ import type {
   Platform,
   PostDto,
   PostFormat,
+  PostListFilter,
+  PostListItemDto,
   PublishPostNowAccountDto,
   ReadyToPostItemDto,
   SavePostRequest,
@@ -31,6 +34,7 @@ import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, isUniqueViolation } from '../http/errors.js';
 import { toMediaDto } from '../media/routes.js';
 import type { MediaStorage } from '../media/storage.js';
+import type { WorkspaceScope } from '../overview/scope.js';
 import { loadSlotSettings, recalculateCalculatedTimes } from '../schedule/service.js';
 
 const {
@@ -208,6 +212,76 @@ export function listPosts(db: Database, storage: MediaStorage, workspaceId: stri
     .limit(LIST_LIMIT)
     .all();
   return toPostDtos(db, storage, rows);
+}
+
+/** The most posts one list across workspaces returns. */
+const ACROSS_WORKSPACES_LIMIT = 500;
+
+/**
+ * The condition "this post has an account that matches the filter". `failed` leaves out the
+ * unknown results, and a failure with no kind counts as failed.
+ */
+export function variantMatchesFilter(filter: PostListFilter) {
+  const status = postListFilterStatus(filter);
+  const kind = publicationVariants.failureKind;
+  let failure;
+  if (filter === 'failed') failure = or(isNull(kind), ne(kind, 'uncertain'));
+  else if (filter === 'unknown_result') failure = eq(kind, 'uncertain');
+  return and(eq(publicationVariants.status, status), failure);
+}
+
+/**
+ * Posts in the given workspaces, newest created first, as the per-workspace list builds them.
+ * Each workspace is capped as `listPosts` caps it, then the whole answer is capped.
+ */
+export function listPostsInScope(
+  db: Database,
+  storage: MediaStorage,
+  scope: WorkspaceScope,
+  filter: PostListFilter | undefined,
+): PostListItemDto[] {
+  const rows: Post[] = [];
+  for (const workspaceId of scope.ids) {
+    rows.push(
+      ...db
+        .select()
+        .from(posts)
+        .where(
+          and(
+            eq(posts.workspaceId, workspaceId),
+            filter === undefined
+              ? undefined
+              : exists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(publicationVariants)
+                    .where(
+                      and(eq(publicationVariants.postId, posts.id), variantMatchesFilter(filter)),
+                    ),
+                ),
+          ),
+        )
+        .orderBy(desc(posts.createdAt), desc(posts.id))
+        .limit(LIST_LIMIT)
+        .all(),
+    );
+  }
+  rows.sort(
+    (a, b) =>
+      b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+  );
+  const page = rows.slice(0, ACROSS_WORKSPACES_LIMIT);
+  const timezones = new Map(
+    scope.workspaces.map((workspace) => [workspace.id, workspace.timezone]),
+  );
+  return toPostDtos(db, storage, page).map((dto, index) => {
+    const workspaceId = page[index]?.workspaceId ?? '';
+    return {
+      ...dto,
+      workspaceName: scope.names.get(workspaceId) ?? '',
+      workspaceTimezone: timezones.get(workspaceId) ?? 'Europe/London',
+    };
+  });
 }
 
 export function findPost(db: Database, postId: string): Post | undefined {

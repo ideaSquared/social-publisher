@@ -10,6 +10,7 @@ import { schema } from './db/index.js';
 import type { Database } from './db/index.js';
 import { createLogger } from './logger.js';
 import { cleanUpMedia } from './media/cleanup.js';
+import { publicMedia } from './media/public-address.js';
 import { serveMedia } from './media/serve.js';
 import { MEDIA_ROUTE, createR2Storage } from './media/storage.js';
 import { createGraphClient } from './meta/graph.js';
@@ -34,6 +35,11 @@ export interface Env {
    * without real accounts. Never set where real posts are expected.
    */
   MOCK_PUBLISHING?: string;
+  /**
+   * Public. The https address of this site, such as `https://social.example.com`. Platforms
+   * fetch images from it. Without it, images count as not reachable and Instagram posts fail.
+   */
+  PUBLIC_ORIGIN?: string;
   /** Public. The Meta app's ID. */
   META_APP_ID?: string;
   /** Public. The ID of the Meta login configuration. */
@@ -93,8 +99,9 @@ export class AppObject extends DurableObject<Env> {
         db: this.db,
         providers,
         logger,
-        // Images are served by this app itself, at /media/<key> on its public address.
-        media: { publicUrl: (key) => storage.publicUrl(key), publiclyReachable: true },
+        // Images are served by this app itself, at /media/<key>. A platform fetches them from
+        // outside, so it is given the whole address, built from PUBLIC_ORIGIN.
+        media: publicMedia(env.PUBLIC_ORIGIN, (key) => storage.publicUrl(key)),
       },
     });
     // Make sure a wake-up is always pending, including the first time the app runs.

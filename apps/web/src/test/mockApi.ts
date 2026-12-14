@@ -1,8 +1,13 @@
 import { vi } from 'vitest';
 import { accountPublishMode, variantRemoval } from '@sp/contracts';
+import { DEFAULT_SLOT_RULES } from '@sp/contracts';
 import type {
+  ApprovalItemDto,
   BrandDto,
   CalendarEntryDto,
+  CampaignDetailDto,
+  CampaignDto,
+  ScheduleSettingsDto,
   MediaAssetDto,
   PostDto,
   ReadyToPostItemDto,
@@ -233,5 +238,77 @@ export function readyItemDto(overrides: Partial<ReadyToPostItemDto> = {}): Ready
     scheduledAt: '2026-12-14T09:30:00.000Z',
     image: { url: '/media/photo.jpg', filename: 'summer photo.png', width: 1080, height: 1350 },
     ...overrides,
+  };
+}
+
+export function campaignDto(overrides: Partial<CampaignDto> = {}): CampaignDto {
+  return {
+    id: 'c1',
+    workspaceId: 'w1',
+    brandId: '7c1d2c3e-1111-4222-8333-444455556601',
+    brandName: 'Alpha',
+    name: 'Spring launch',
+    stage: null,
+    type: '',
+    status: 'planned',
+    goal: '',
+    audience: '',
+    callToAction: '',
+    watchFor: '',
+    counts: { total: 0, awaitingApproval: 0, scheduled: 0, published: 0 },
+    createdAt: '2027-01-01T00:00:00.000Z',
+    updatedAt: '2027-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export function campaignDetailDto(overrides: Partial<CampaignDetailDto> = {}): CampaignDetailDto {
+  return {
+    ...campaignDto(),
+    posts: [],
+    deletion: { posts: 0, publishedPosts: 0, publishedOn: [] },
+    ...overrides,
+  };
+}
+
+export function scheduleSettingsDto(
+  overrides: Partial<ScheduleSettingsDto> = {},
+): ScheduleSettingsDto {
+  return {
+    workspaceId: 'w1',
+    week1Start: '2099-01-05',
+    breakStart: null,
+    breakWeeks: 0,
+    slots: DEFAULT_SLOT_RULES,
+    saved: true,
+    ...overrides,
+  };
+}
+
+/** A post waiting for approval, as the approval page receives it. */
+export function approvalItemDto(
+  overrides: Partial<Omit<ApprovalItemDto, 'post'>> & { post?: Partial<PostDto> } = {},
+): ApprovalItemDto {
+  const { post, ...rest } = overrides;
+  return {
+    post: postDto({
+      approvalState: 'awaiting_approval',
+      title: 'Launch post',
+      plannedOn: '2099-01-06',
+      variants: [
+        variantDto({
+          id: 'v1',
+          status: 'draft',
+          caption: 'Launch day',
+          plannedAt: '2099-01-06T09:00:00.000Z',
+          plannedAtSource: 'calculated',
+        }),
+      ],
+      ...post,
+    }),
+    workspaceName: 'Main workspace',
+    workspaceTimezone: 'Europe/London',
+    canManage: true,
+    ...rest,
   };
 }

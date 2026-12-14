@@ -32,6 +32,7 @@ export const approveManyRequestSchema = z.object({
       z.object({
         postId: z.uuid(),
         variantIds: z.array(z.uuid()).max(20).optional(),
+        times: z.record(z.uuid(), z.iso.datetime()).optional(),
         useNextFreeSlot: z.boolean().optional(),
       }),
     )

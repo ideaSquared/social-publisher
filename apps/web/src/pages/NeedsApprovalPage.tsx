@@ -1,0 +1,780 @@
+import { useCallback, useId, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import {
+  PLATFORM_RULES,
+  POST_FORMAT_LABELS,
+  describePlannedSlot,
+  formatAccountWithPlatform,
+  plannedSlotOf,
+  utcToZonedInput,
+} from '@sp/contracts';
+import type { ApprovalFilter, ApprovalItemDto, VariantDto } from '@sp/contracts';
+import {
+  approveMany,
+  approvePost,
+  listApprovals,
+  rejectPost,
+  reopenPost,
+  toApiError,
+} from '../api/client.js';
+import { accountProblems, groupByWeekAndDay, readTime } from '../approvals.js';
+import type { AccountChoice, WeekGroup } from '../approvals.js';
+import { ApprovalChip } from '../components/ApprovalChip.js';
+import { ConfirmAction } from '../components/ConfirmAction.js';
+import { TextAreaField, TextField } from '../components/fields.js';
+import { formatDay, formatInZone } from '../format.js';
+import { useDocumentTitle, useResource } from '../hooks.js';
+import { joinNames } from '../publishing.js';
+import { useReadyCount } from '../readyCount.js';
+import { UNTITLED_POST } from './PostsPage.js';
+
+const NUMBER = new Intl.NumberFormat('en-GB');
+
+type Choices = Readonly<Record<string, AccountChoice>>;
+
+/** Messages kept on a card after something was tried on it. */
+interface CardNotice {
+  readonly kind: 'error' | 'done';
+  readonly lead?: string;
+  readonly messages: readonly string[];
+  /** The refusal was about times in the past, which "next free slot" can fix. */
+  readonly offerNextSlot?: boolean;
+}
+
+/** The "Needs approval" page: posts waiting for a decision, by week and day. */
+export function NeedsApprovalPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filter: ApprovalFilter =
+    searchParams.get('state') === 'rejected' ? 'rejected' : 'awaiting_approval';
+  useDocumentTitle(filter === 'rejected' ? 'Rejected posts' : 'Needs approval');
+  // Starts again from clean choices when the filter changes.
+  return (
+    <>
+      <h1>Needs approval</h1>
+      <div className="calendar-views" role="group" aria-label="Show">
+        <Link
+          to={{ search: '' }}
+          aria-current={filter === 'awaiting_approval' ? 'true' : undefined}
+          onClick={() => setSearchParams({})}
+        >
+          Waiting for approval
+        </Link>
+        <Link
+          to={{ search: '?state=rejected' }}
+          aria-current={filter === 'rejected' ? 'true' : undefined}
+        >
+          Rejected
+        </Link>
+      </div>
+      <ApprovalList key={filter} filter={filter} />
+    </>
+  );
+}
+
+function ApprovalList({ filter }: { readonly filter: ApprovalFilter }) {
+  const { refresh } = useReadyCount();
+  const { state, update } = useResource(
+    useCallback((signal: AbortSignal) => listApprovals(filter, signal), [filter]),
+  );
+  const [choices, setChoices] = useState<Choices>({});
+  const [notices, setNotices] = useState<Readonly<Record<string, CardNotice>>>({});
+  const [busy, setBusy] = useState<string | undefined>(undefined);
+  const [report, setReport] = useState<readonly string[] | undefined>(undefined);
+
+  const removePost = (postId: string): void => {
+    update((data) => ({ items: data.items.filter((item) => item.post.id !== postId) }));
+    refresh();
+  };
+  const setNotice = (postId: string, notice: CardNotice | undefined): void =>
+    setNotices((current) => {
+      const rest = Object.fromEntries(Object.entries(current).filter(([key]) => key !== postId));
+      return notice === undefined ? rest : { ...rest, [postId]: notice };
+    });
+  const choiceOf = (item: ApprovalItemDto, variant: VariantDto): AccountChoice =>
+    choices[variant.id] ?? {
+      ticked: true,
+      time:
+        variant.plannedAt === null
+          ? ''
+          : utcToZonedInput(variant.plannedAt, item.workspaceTimezone),
+    };
+  const change = (variantId: string, current: AccountChoice, patch: Partial<AccountChoice>) =>
+    setChoices((existing) => ({ ...existing, [variantId]: { ...current, ...patch } }));
+
+  if (state.status === 'loading') return <p role="status">Loading posts.</p>;
+  if (state.status === 'error') {
+    return (
+      <p className="form-error" role="alert">
+        <span className="error-prefix">Error: </span>
+        {state.error.message}
+      </p>
+    );
+  }
+  const items = state.data.items;
+  const done = report !== undefined && (
+    <section className="panel" role="status" aria-label="What was done">
+      <h2>Done</h2>
+      <ul>
+        {report.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </section>
+  );
+  if (items.length === 0) {
+    return (
+      <>
+        {done}
+        <p className="empty">
+          {filter === 'rejected'
+            ? 'No post is rejected.'
+            : 'No post is waiting for approval. A post waits here when it is put into approval in the composer, or arrives from an import.'}
+        </p>
+      </>
+    );
+  }
+  const weeks = groupByWeekAndDay(items);
+
+  return (
+    <>
+      {done}
+      {weeks.map((week) => (
+        <WeekSection
+          key={week.monday ?? 'unplanned'}
+          week={week}
+          filter={filter}
+          choiceOf={choiceOf}
+          change={change}
+          notices={notices}
+          setNotice={setNotice}
+          busy={busy}
+          setBusy={setBusy}
+          onRemove={removePost}
+          onReport={(lines) => setReport((current) => [...(current ?? []), ...lines])}
+          update={update}
+          refresh={refresh}
+        />
+      ))}
+    </>
+  );
+}
+
+interface SectionProps {
+  readonly week: WeekGroup;
+  readonly filter: ApprovalFilter;
+  readonly choiceOf: (item: ApprovalItemDto, variant: VariantDto) => AccountChoice;
+  readonly change: (
+    variantId: string,
+    current: AccountChoice,
+    patch: Partial<AccountChoice>,
+  ) => void;
+  readonly notices: Readonly<Record<string, CardNotice>>;
+  readonly setNotice: (postId: string, notice: CardNotice | undefined) => void;
+  readonly busy: string | undefined;
+  readonly setBusy: (value: string | undefined) => void;
+  readonly onRemove: (postId: string) => void;
+  /** Adds lines to what the page says was done. */
+  readonly onReport: (lines: readonly string[]) => void;
+  readonly update: (
+    change: (previous: { readonly items: readonly ApprovalItemDto[] }) => {
+      readonly items: readonly ApprovalItemDto[];
+    },
+  ) => void;
+  readonly refresh: () => void;
+}
+
+function weekHeading(week: WeekGroup): string {
+  if (week.monday === null) return 'Not planned to a day';
+  const from = `from ${formatDay(week.monday)}`;
+  return week.planWeek === null ? `Week ${from}` : `Week ${week.planWeek}, ${from}`;
+}
+
+function WeekSection(props: SectionProps) {
+  const { week, filter } = props;
+  const headingId = useId();
+  return (
+    <section className="approval-week" aria-labelledby={headingId}>
+      <h2 id={headingId}>{weekHeading(week)}</h2>
+      {filter === 'awaiting_approval' && week.items.some((item) => item.canManage) && (
+        <ApproveWeek {...props} />
+      )}
+      {week.days.map((day) => (
+        <div className="approval-day" key={day.date ?? 'none'}>
+          <h3>{day.date === null ? 'No planned day' : formatDay(day.date)}</h3>
+          {day.items.map((item) => (
+            <PostCard key={item.post.id} item={item} {...props} />
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** What approving a post would do, from what the page can see. The server decides again. */
+function plan(
+  item: ApprovalItemDto,
+  choiceOf: SectionProps['choiceOf'],
+  now: Date,
+): {
+  readonly ticked: readonly VariantDto[];
+  readonly blocked: readonly { readonly variant: VariantDto; readonly problems: string[] }[];
+} {
+  const ticked = item.post.variants.filter(
+    (variant) => variant.status === 'draft' && choiceOf(item, variant).ticked,
+  );
+  const blocked = ticked
+    .map((variant) => ({
+      variant,
+      problems: accountProblems(
+        item.post,
+        variant,
+        choiceOf(item, variant).time,
+        item.workspaceTimezone,
+        now,
+      ),
+    }))
+    .filter((entry) => entry.problems.length > 0);
+  return { ticked, blocked };
+}
+
+/** Request times for the accounts whose field differs from the planned time. */
+function typedTimes(
+  item: ApprovalItemDto,
+  variants: readonly VariantDto[],
+  choiceOf: SectionProps['choiceOf'],
+): Record<string, string> {
+  const times: Record<string, string> = {};
+  for (const variant of variants) {
+    const input = choiceOf(item, variant).time;
+    const planned =
+      variant.plannedAt === null ? '' : utcToZonedInput(variant.plannedAt, item.workspaceTimezone);
+    if (input === planned) continue;
+    const read = readTime(input, item.workspaceTimezone);
+    if ('at' in read) times[variant.id] = read.at.toISOString();
+  }
+  return times;
+}
+
+function ApproveWeek({
+  week,
+  choiceOf,
+  setNotice,
+  busy,
+  setBusy,
+  onReport,
+  update,
+  refresh,
+}: SectionProps) {
+  const [confirming, setConfirming] = useState(false);
+  const [nextSlot, setNextSlot] = useState(false);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const cancel = useRef<HTMLButtonElement | null>(null);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const checkId = useId();
+  const manageable = week.items.filter((item) => item.canManage);
+  const now = new Date();
+  const plans = manageable.map((item) => ({ item, ...plan(item, choiceOf, now) }));
+  const accounts = plans.reduce((total, entry) => total + entry.ticked.length, 0);
+  const withProblems = plans.filter(
+    (entry) => entry.blocked.length > 0 || entry.ticked.length === 0,
+  );
+  const pastOnly = (entry: (typeof plans)[number]) =>
+    entry.blocked.every((blocked) =>
+      blocked.problems.every((text) => text === 'This time has passed.'),
+    );
+  const willGo = nextSlot
+    ? plans.filter(
+        (entry) =>
+          entry.ticked.length > 0 &&
+          entry.blocked.every((b) => b.problems.every((text) => text === 'This time has passed.')),
+      )
+    : plans.filter((entry) => entry.ticked.length > 0 && entry.blocked.length === 0);
+  const skipped = plans.length - willGo.length;
+
+  async function run(): Promise<void> {
+    setBusy('week');
+    setProblem(undefined);
+    try {
+      const response = await approveMany({
+        posts: plans
+          .filter((entry) => entry.ticked.length > 0)
+          .map((entry) => ({
+            postId: entry.item.post.id,
+            variantIds: entry.ticked.map((variant) => variant.id),
+            ...(nextSlot ? { useNextFreeSlot: true } : {}),
+            times: typedTimes(entry.item, entry.ticked, choiceOf),
+          })),
+      });
+      const lines: string[] = [];
+      const approvedIds = new Set(
+        response.results.filter((result) => result.outcome === 'approved').map((r) => r.postId),
+      );
+      const accountsDone = response.results.reduce(
+        (sum, result) => sum + result.scheduledAccounts,
+        0,
+      );
+      lines.push(
+        `${approvedIds.size} ${approvedIds.size === 1 ? 'post' : 'posts'} approved, ${accountsDone} ${accountsDone === 1 ? 'account' : 'accounts'} scheduled.`,
+      );
+      for (const result of response.results) {
+        if (result.outcome !== 'refused') continue;
+        const found = plans.find((entry) => entry.item.post.id === result.postId);
+        const name = found === undefined ? 'A post' : found.item.post.title || UNTITLED_POST;
+        lines.push(`${name} was not approved: ${result.reasons.join(' ')}`);
+        setNotice(result.postId, {
+          kind: 'error',
+          lead: 'This post was not approved:',
+          messages: result.reasons,
+        });
+      }
+      for (const entry of plans) {
+        if (entry.ticked.length === 0) {
+          lines.push(
+            `${entry.item.post.title || UNTITLED_POST} was not approved: no account is ticked.`,
+          );
+        }
+      }
+      update((data) => ({
+        items: data.items.filter((entry) => !approvedIds.has(entry.post.id)),
+      }));
+      refresh();
+      onReport(lines);
+      setConfirming(false);
+    } catch (error) {
+      setProblem(toApiError(error).message);
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <div className="bulk-bar">
+      {confirming ? (
+        <ConfirmAction
+          groupLabel="Confirm approving this week"
+          question={`Approve ${willGo.length} of ${plans.length} ${plans.length === 1 ? 'post' : 'posts'} in this week? ${accounts} ticked ${accounts === 1 ? 'account is' : 'accounts are'} counted, and each is scheduled at its time. ${
+            skipped === 0
+              ? ''
+              : `${skipped} ${skipped === 1 ? 'post cannot' : 'posts cannot'} be approved yet and will be left as they are.`
+          }`}
+          confirmLabel={`Approve ${willGo.length} ${willGo.length === 1 ? 'post' : 'posts'}`}
+          confirmDisabled={willGo.length === 0}
+          pending={busy === 'week'}
+          cancelRef={cancel}
+          onConfirm={() => void run()}
+          onCancel={() => {
+            setConfirming(false);
+            button.current?.focus();
+          }}
+        >
+          <ul>
+            <li>
+              Posts: {willGo.length} to approve, {skipped} left alone.
+            </li>
+            <li>
+              Accounts to schedule: {willGo.reduce((sum, entry) => sum + entry.ticked.length, 0)}.
+            </li>
+          </ul>
+          {withProblems.length > 0 && (
+            <>
+              <p>Cannot be approved as they stand:</p>
+              <ul>
+                {withProblems.map((entry) => (
+                  <li key={entry.item.post.id}>
+                    {entry.item.post.title || UNTITLED_POST}:{' '}
+                    {entry.ticked.length === 0
+                      ? 'no account is ticked.'
+                      : joinNames(
+                          entry.blocked.flatMap((blocked) =>
+                            blocked.problems.map(
+                              (text) =>
+                                `${formatAccountWithPlatform(blocked.variant.platform, blocked.variant.handle)}: ${text.replace(/\.$/, '')}`,
+                            ),
+                          ),
+                        ) + '.'}
+                    {pastOnly(entry) &&
+                      entry.ticked.length > 0 &&
+                      !nextSlot &&
+                      ' Move to the next free slot to include it.'}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <label className="check" htmlFor={checkId}>
+            <input
+              id={checkId}
+              type="checkbox"
+              checked={nextSlot}
+              onChange={(event) => setNextSlot(event.target.checked)}
+            />
+            <span>Move times that have passed to the next free slot</span>
+          </label>
+        </ConfirmAction>
+      ) : (
+        <button
+          type="button"
+          ref={button}
+          disabled={busy !== undefined}
+          onClick={() => {
+            setConfirming(true);
+          }}
+        >
+          Approve all in this week
+        </button>
+      )}
+      {problem !== undefined && (
+        <p className="field-error" role="alert">
+          <span className="error-prefix">Error: </span>
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PostCard({
+  item,
+  filter,
+  choiceOf,
+  change,
+  notices,
+  setNotice,
+  busy,
+  setBusy,
+  onRemove,
+  onReport,
+  refresh,
+}: SectionProps & { readonly item: ApprovalItemDto }) {
+  const { post } = item;
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  const rejectCancel = useRef<HTMLButtonElement | null>(null);
+  const notice = notices[post.id];
+  const now = new Date();
+  const decided = plan(item, choiceOf, now);
+  const title = post.title === '' ? UNTITLED_POST : post.title;
+  const headingId = useId();
+  const slot = plannedSlotOf(post);
+  const pending = busy === post.id;
+  const composer = `/workspaces/${encodeURIComponent(post.workspaceId)}/posts/${encodeURIComponent(post.id)}`;
+
+  async function run(
+    send: () => Promise<{ readonly done: string } | undefined>,
+    failureLead: string,
+  ): Promise<void> {
+    setBusy(post.id);
+    setNotice(post.id, undefined);
+    try {
+      const outcome = await send();
+      if (outcome !== undefined) {
+        onReport([`${title}: ${outcome.done}`]);
+        onRemove(post.id);
+      }
+    } catch (error) {
+      const failure = toApiError(error);
+      const reasons =
+        failure.fields.length > 0
+          ? failure.fields.map((field) => field.message)
+          : [failure.message];
+      setNotice(post.id, {
+        kind: 'error',
+        lead: failureLead,
+        messages: reasons,
+        offerNextSlot:
+          failure.code === 'cannot_schedule' &&
+          reasons.some((text) => text.includes('in the past')),
+      });
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  function approve(useNextFreeSlot: boolean): Promise<void> {
+    return run(async () => {
+      const variantIds = decided.ticked.map((variant) => variant.id);
+      const response = await approvePost(post.id, {
+        variantIds,
+        times: typedTimes(item, decided.ticked, choiceOf),
+        ...(useNextFreeSlot ? { useNextFreeSlot: true } : {}),
+      });
+      return {
+        done: `Approved. ${response.scheduledAccounts} ${response.scheduledAccounts === 1 ? 'account is' : 'accounts are'} scheduled${
+          response.draftAccounts > 0
+            ? `, ${response.draftAccounts} left as ${response.draftAccounts === 1 ? 'a draft' : 'drafts'}`
+            : ''
+        }.`,
+      };
+    }, 'This post cannot be approved yet:');
+  }
+
+  return (
+    <article className="approval-card" aria-labelledby={headingId}>
+      <div className="approval-card-head">
+        {post.media !== null && <img src={post.media.url} alt={`Image for ${title}`} />}
+        <div>
+          <h4 id={headingId}>
+            <Link to={composer}>{title}</Link>
+          </h4>
+          <p className="meta">
+            {item.workspaceName} · Brand: {post.brandName}
+            {post.campaignName !== null && <> · Campaign: {post.campaignName}</>}
+          </p>
+          <p className="meta">
+            {post.postCode !== null && <>Code: {post.postCode} · </>}
+            Format: {POST_FORMAT_LABELS[post.effectiveFormat]}
+            {post.pillar !== '' && <> · Pillar: {post.pillar}</>}
+            {slot !== null && <> · Planned: {describePlannedSlot(slot)}</>}
+          </p>
+          {post.link !== null && (
+            <p className="meta">
+              Link:{' '}
+              <a href={post.link} target="_blank" rel="noreferrer">
+                {post.link}
+              </a>
+            </p>
+          )}
+          {filter === 'rejected' && (
+            <p className="post-approval">
+              <ApprovalChip state="rejected" />{' '}
+              {post.approvalDecidedByName !== null && `by ${post.approvalDecidedByName}`}
+              {post.approvalDecidedAt !== null &&
+                ` on ${formatInZone(post.approvalDecidedAt, item.workspaceTimezone)}`}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {filter === 'rejected' && post.approvalNote !== null && (
+        <p>Reason given: {post.approvalNote}</p>
+      )}
+      {post.checkNotes !== '' && (
+        <div className="approval-notes" role="note" aria-label="Check before posting">
+          <h5>Check before posting</h5>
+          <p>{post.checkNotes}</p>
+        </div>
+      )}
+
+      {post.variants.length === 0 ? (
+        <p>This post has no accounts, so there is nothing to schedule. Edit it to add some.</p>
+      ) : (
+        post.variants.map((variant) => (
+          <AccountRow
+            key={variant.id}
+            item={item}
+            variant={variant}
+            choice={choiceOf(item, variant)}
+            filter={filter}
+            disabled={pending || !item.canManage}
+            now={now}
+            onChange={(patch) => change(variant.id, choiceOf(item, variant), patch)}
+          />
+        ))
+      )}
+
+      {notice !== undefined && (
+        <div
+          className={notice.kind === 'error' ? 'field-error' : undefined}
+          role={notice.kind === 'error' ? 'alert' : 'status'}
+        >
+          {notice.lead !== undefined && (
+            <p>
+              <span className="error-prefix">Error: </span>
+              {notice.lead}
+            </p>
+          )}
+          <ul className="approval-problems">
+            {notice.messages.map((message) => (
+              <li key={message}>{message}</li>
+            ))}
+          </ul>
+          {notice.offerNextSlot === true && (
+            <p>
+              Choose new times above, or{' '}
+              <button type="button" disabled={pending} onClick={() => void approve(true)}>
+                Move to the next free slot and approve
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+
+      {!item.canManage ? (
+        <p className="meta">You can see this post, but you cannot decide on it.</p>
+      ) : rejecting ? (
+        <ConfirmAction
+          groupLabel={`Confirm rejecting ${title}`}
+          question="Reject this post? Nothing will be scheduled. It stays under Rejected, and can be reopened."
+          confirmLabel="Reject post"
+          pending={pending}
+          cancelRef={rejectCancel}
+          onConfirm={() =>
+            void run(async () => {
+              await rejectPost(post.id, reason.trim() === '' ? {} : { reason });
+              return { done: 'Rejected.' };
+            }, 'This post could not be rejected:').then(() => setRejecting(false))
+          }
+          onCancel={() => setRejecting(false)}
+        >
+          <TextAreaField label="Reason (optional)" rows={2} value={reason} onChange={setReason} />
+        </ConfirmAction>
+      ) : (
+        <div className="approval-actions">
+          {filter === 'awaiting_approval' ? (
+            <>
+              <button
+                type="button"
+                className="primary"
+                disabled={pending || decided.ticked.length === 0}
+                onClick={() => void approve(false)}
+              >
+                Approve
+              </button>
+              <Link className="button" to={composer}>
+                Edit
+              </Link>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  setRejecting(true);
+                  queueMicrotask(() => rejectCancel.current?.focus());
+                }}
+              >
+                Reject
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="primary"
+                disabled={pending}
+                onClick={() =>
+                  void run(async () => {
+                    await reopenPost(post.id);
+                    refresh();
+                    return { done: 'Reopened.' };
+                  }, 'This post could not be reopened:')
+                }
+              >
+                Reopen for approval
+              </button>
+              <Link className="button" to={composer}>
+                Edit
+              </Link>
+            </>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function AccountRow({
+  item,
+  variant,
+  choice,
+  filter,
+  disabled,
+  now,
+  onChange,
+}: {
+  readonly item: ApprovalItemDto;
+  readonly variant: VariantDto;
+  readonly choice: AccountChoice;
+  readonly filter: ApprovalFilter;
+  readonly disabled: boolean;
+  readonly now: Date;
+  readonly onChange: (patch: Partial<AccountChoice>) => void;
+}) {
+  const { post } = item;
+  const id = useId();
+  const rules = PLATFORM_RULES[variant.platform];
+  const length = [...variant.caption].length;
+  const problems = accountProblems(post, variant, choice.time, item.workspaceTimezone, now);
+  const name = formatAccountWithPlatform(variant.platform, variant.handle);
+  const waiting = filter === 'awaiting_approval' && variant.status === 'draft';
+  const time = readTime(choice.time, item.workspaceTimezone);
+  return (
+    <div className="approval-account">
+      <div className="approval-account-head">
+        {waiting ? (
+          <label className="check" htmlFor={`${id}-tick`}>
+            <input
+              id={`${id}-tick`}
+              type="checkbox"
+              checked={choice.ticked}
+              disabled={disabled}
+              onChange={(event) => onChange({ ticked: event.target.checked })}
+            />
+            <span>
+              {name}
+              <span className="visually-hidden">: schedule this account</span>
+            </span>
+          </label>
+        ) : (
+          <strong>{name}</strong>
+        )}
+        <span className="meta">
+          {variant.publishMode === 'manual' ? 'Posted by hand' : 'Published by the app'}
+        </span>
+      </div>
+      <p className="caption-text">{variant.caption === '' ? 'No caption.' : variant.caption}</p>
+      <p className={length > rules.captionMaxLength ? 'field-error' : 'meta'}>
+        {NUMBER.format(length)} of {NUMBER.format(rules.captionMaxLength)} characters
+        {length > rules.captionMaxLength ? ' (over the limit)' : ''}
+      </p>
+      {variant.publishMode === 'manual' &&
+        post.effectiveFormat !== 'text' &&
+        post.effectiveFormat !== 'card' && (
+          <p className="meta">
+            The app cannot store carousels or videos yet. Upload the files on the platform yourself.
+          </p>
+        )}
+      {waiting ? (
+        <TextField
+          label={`Time (${item.workspaceTimezone})`}
+          {...('at' in time
+            ? {
+                hint: `Planned: ${formatInZone(time.at.toISOString(), item.workspaceTimezone)}${
+                  variant.plannedAtSource === 'calculated' ? ', from the schedule settings' : ''
+                }`,
+              }
+            : {})}
+          type="datetime-local"
+          value={choice.time}
+          onChange={(value) => onChange({ time: value })}
+        />
+      ) : (
+        <p className="meta">
+          {variant.plannedAt === null
+            ? 'No time planned.'
+            : `Planned: ${formatInZone(variant.plannedAt, item.workspaceTimezone)}`}
+        </p>
+      )}
+      {waiting && choice.ticked && problems.length > 0 && (
+        <div className="field-error">
+          <p>
+            <span className="error-prefix">Error: </span>
+            This account cannot be scheduled as it stands:
+          </p>
+          <ul className="approval-problems">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!waiting && filter === 'rejected' && problems.length > 0 && (
+        <ul className="approval-problems">
+          {problems
+            .filter((text) => text !== 'This time has passed.')
+            .map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+        </ul>
+      )}
+    </div>
+  );
+}

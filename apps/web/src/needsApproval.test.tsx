@@ -1,0 +1,469 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it } from 'vitest';
+import type { PostDto } from '@sp/contracts';
+import { App } from './App.js';
+import {
+  approvalItemDto,
+  errorReply,
+  mediaDto,
+  mockApi,
+  postDto,
+  sessionDto,
+  variantDto,
+} from './test/mockApi.js';
+
+function renderApp(path = '/needs-approval') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+const session = { 'GET /auth/session': { status: 200, body: sessionDto() } };
+const summary = (awaitingApproval: number) => ({
+  'GET /publishing/summary': {
+    status: 200,
+    body: {
+      summary: {
+        scheduled: 0,
+        readyToPost: 0,
+        publishing: 0,
+        published: 0,
+        failed: 0,
+        awaitingApproval,
+      },
+    },
+  },
+});
+const approvals = (items: readonly unknown[], state = 'awaiting_approval') => ({
+  [`GET /approvals?state=${state}`]: { status: 200, body: { items } },
+});
+
+const linkedin = (overrides: Parameters<typeof variantDto>[0] = {}) =>
+  variantDto({
+    id: 'v-li',
+    socialAccountId: '9a1d2c3e-1111-4222-8333-444455556611',
+    platform: 'linkedin',
+    handle: 'alpha-li',
+    status: 'draft',
+    caption: 'A LinkedIn caption',
+    plannedAt: '2099-01-06T08:00:00.000Z',
+    plannedAtSource: 'calculated',
+    ...overrides,
+  });
+const xAccount = (overrides: Parameters<typeof variantDto>[0] = {}) =>
+  variantDto({
+    id: 'v-x',
+    socialAccountId: '9a1d2c3e-1111-4222-8333-444455556612',
+    platform: 'x',
+    handle: 'alpha_x',
+    status: 'draft',
+    caption: 'An X caption',
+    plannedAt: '2099-01-06T12:30:00.000Z',
+    plannedAtSource: 'calculated',
+    ...overrides,
+  });
+
+function item(id: string, post: Partial<PostDto> = {}) {
+  return approvalItemDto({
+    post: {
+      id,
+      title: `Post ${id}`,
+      variants: [linkedin({ id: `${id}-li` }), xAccount({ id: `${id}-x` })],
+      ...post,
+    },
+  });
+}
+
+describe('the menu entry', () => {
+  it('shows how many posts wait, and nothing when none do', async () => {
+    mockApi({ ...session, ...summary(4), ...approvals([]) });
+    renderApp();
+    expect(await screen.findByRole('link', { name: 'Needs approval 4 waiting' })).toHaveAttribute(
+      'href',
+      '/needs-approval',
+    );
+  });
+
+  it('has no count when nothing waits', async () => {
+    mockApi({ ...session, ...summary(0), ...approvals([]) });
+    renderApp();
+    await screen.findByText(/No post is waiting for approval/);
+    expect(screen.getByRole('link', { name: 'Needs approval' })).toBeInTheDocument();
+  });
+});
+
+describe('the approval list', () => {
+  it('groups posts by week and then day', async () => {
+    mockApi({
+      ...session,
+      ...summary(3),
+      ...approvals([
+        item('a', { plannedOn: '2099-01-06', plannedWeek: 1 }),
+        item('b', { plannedOn: '2099-01-07', plannedWeek: 1 }),
+        item('c', { plannedOn: '2099-01-14', plannedWeek: 2 }),
+      ]),
+    });
+    renderApp();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Week 1, from Mon 5 Jan 2099' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Week 2, from Mon 12 Jan 2099' }),
+    ).toBeInTheDocument();
+    const days = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    expect(days).toEqual(['Tue 6 Jan 2099', 'Wed 7 Jan 2099', 'Wed 14 Jan 2099']);
+    const posts = screen
+      .getAllByRole('heading', { level: 4 })
+      .map((heading) => heading.textContent);
+    expect(posts).toEqual(['Post a', 'Post b', 'Post c']);
+  });
+
+  it('shows everything needed to decide: details, notes, captions, counts, times and image', async () => {
+    mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([
+        item('a', {
+          brandName: 'Alpha',
+          campaignName: 'Spring launch',
+          postCode: 'ISQ-V00',
+          effectiveFormat: 'card',
+          pillar: 'Proof',
+          plannedWeek: 3,
+          plannedWeekday: 2,
+          link: 'https://example.com/report',
+          checkNotes: 'Check the figures against the report.',
+          media: mediaDto({ url: '/media/pic.jpg' }),
+          variants: [linkedin({ caption: 'x'.repeat(10) }), xAccount({ caption: 'y'.repeat(300) })],
+        }),
+      ]),
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    expect(within(card).getByText(/Brand: Alpha · Campaign: Spring launch/)).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        'Code: ISQ-V00 · Format: Card · Pillar: Proof · Planned: Week 3 · Tue',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole('link', { name: 'https://example.com/report' }),
+    ).toBeInTheDocument();
+    expect(within(card).getByAltText('Image for Post a')).toHaveAttribute('src', '/media/pic.jpg');
+    const notes = within(card).getByRole('note', { name: 'Check before posting' });
+    expect(notes).toHaveTextContent('Check the figures against the report.');
+    expect(within(card).getByText('10 of 3,000 characters')).toBeInTheDocument();
+    expect(within(card).getByText('300 of 280 characters (over the limit)')).toBeInTheDocument();
+    expect(
+      within(card).getByText('The caption is 300 characters. X allows 280.'),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByLabelText('Time (Europe/London)', {
+        selector: '#' + (within(card).getAllByLabelText('Time (Europe/London)')[0]?.id ?? ''),
+      }),
+    ).toHaveValue('2099-01-06T08:00');
+    const times = within(card)
+      .getAllByLabelText('Time (Europe/London)')
+      .map((input) => (input as HTMLInputElement).value);
+    expect(times).toEqual(['2099-01-06T08:00', '2099-01-06T12:30']);
+    expect(within(card).getAllByText('Posted by hand')).toHaveLength(2);
+  });
+
+  it('approves with the ticked accounts only, and takes the post off the list', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary(2),
+      ...approvals([item('a'), item('b')]),
+      'POST /posts/a/approve': {
+        status: 200,
+        body: { post: postDto({ id: 'a' }), scheduledAccounts: 1, draftAccounts: 1 },
+      },
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    await user.click(within(card).getByRole('checkbox', { name: /alpha_x/ }));
+    await user.click(within(card).getByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('article', { name: 'Post a' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('article', { name: 'Post b' })).toBeInTheDocument();
+    expect(calls.find((call) => call.path === '/posts/a/approve')?.body).toEqual({
+      variantIds: ['a-li'],
+      times: {},
+    });
+  });
+
+  it('sends a time that was changed by hand', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([item('a')]),
+      'POST /posts/a/approve': {
+        status: 200,
+        body: { post: postDto({ id: 'a' }), scheduledAccounts: 2, draftAccounts: 0 },
+      },
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    const [first] = within(card).getAllByLabelText('Time (Europe/London)');
+    if (first === undefined) throw new Error('No time field');
+    await user.clear(first);
+    await user.type(first, '2099-07-01T10:15');
+    await user.click(within(card).getByRole('button', { name: 'Approve' }));
+    expect(
+      await screen.findByText('Post a: Approved. 2 accounts are scheduled.'),
+    ).toBeInTheDocument();
+    // 10:15 in London on 1 July is 09:15 UTC.
+    expect(calls.find((call) => call.path === '/posts/a/approve')?.body).toEqual({
+      variantIds: ['a-li', 'a-x'],
+      times: { 'a-li': '2099-07-01T09:15:00.000Z' },
+    });
+  });
+
+  it('shows why an approval was refused, and offers the next free slot', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([item('a')]),
+      'POST /posts/a/approve': (call) =>
+        (call.body as { useNextFreeSlot?: boolean }).useNextFreeSlot === true
+          ? {
+              status: 200,
+              body: { post: postDto({ id: 'a' }), scheduledAccounts: 2, draftAccounts: 0 },
+            }
+          : errorReply(422, 'cannot_schedule', 'This post cannot be approved yet.', [
+              {
+                path: 'variants.a-li',
+                message: 'The time, 2020-01-01 08:00 (Europe/London), is in the past. Move it.',
+              },
+            ]),
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    await user.click(within(card).getByRole('button', { name: 'Approve' }));
+    expect(await within(card).findByText(/is in the past/)).toBeInTheDocument();
+    expect(within(card).getByText('This post cannot be approved yet:')).toBeInTheDocument();
+    await user.click(
+      within(card).getByRole('button', { name: 'Move to the next free slot and approve' }),
+    );
+    expect(
+      await screen.findByText(/Post a: Approved\. 2 accounts are scheduled/),
+    ).toBeInTheDocument();
+    const sent = calls.filter((call) => call.path === '/posts/a/approve');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.body).toMatchObject({ useNextFreeSlot: true });
+  });
+
+  it('warns about a time that has passed before anything is sent', async () => {
+    mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([
+        item('a', { variants: [linkedin({ plannedAt: '2020-01-01T08:00:00.000Z' })] }),
+      ]),
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    expect(within(card).getByText('This time has passed.')).toBeInTheDocument();
+    expect(
+      within(card).getByText('This account cannot be scheduled as it stands:'),
+    ).toBeInTheDocument();
+  });
+
+  it('rejects with a reason after asking, and keeps nothing else', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([item('a')]),
+      'POST /posts/a/reject': { status: 200, body: { post: postDto({ id: 'a' }) } },
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    await user.click(within(card).getByRole('button', { name: 'Reject' }));
+    const group = within(card).getByRole('group', { name: 'Confirm rejecting Post a' });
+    await user.type(within(group).getByLabelText('Reason (optional)'), 'Wrong tone.');
+    await user.click(within(group).getByRole('button', { name: 'Reject post' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('article', { name: 'Post a' })).not.toBeInTheDocument(),
+    );
+    expect(calls.find((call) => call.path === '/posts/a/reject')?.body).toEqual({
+      reason: 'Wrong tone.',
+    });
+  });
+
+  it('can be edited in the composer', async () => {
+    mockApi({ ...session, ...summary(1), ...approvals([item('a', { workspaceId: 'w1' })]) });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    expect(within(card).getByRole('link', { name: 'Edit' })).toHaveAttribute(
+      'href',
+      '/workspaces/w1/posts/a',
+    );
+  });
+
+  it('does not offer decisions to someone who cannot manage the workspace', async () => {
+    mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([approvalItemDto({ canManage: false, post: { id: 'a', title: 'Post a' } })]),
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    expect(within(card).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    expect(
+      within(card).getByText('You can see this post, but you cannot decide on it.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Approve all in this week' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says what a carousel or video needs', async () => {
+    mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([
+        item('a', {
+          effectiveFormat: 'carousel',
+          format: 'carousel',
+          variants: [linkedin()],
+        }),
+      ]),
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    expect(within(card).getByText(/cannot store carousels or videos yet/)).toBeInTheDocument();
+  });
+});
+
+describe('approving a whole week', () => {
+  it('asks first, with counts, then approves the posts that can be and reports the rest', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary(3),
+      ...approvals([
+        item('a', { plannedOn: '2099-01-06' }),
+        item('b', { plannedOn: '2099-01-06' }),
+        item('c', {
+          plannedOn: '2099-01-07',
+          variants: [linkedin({ id: 'c-li', plannedAt: '2020-01-01T08:00:00.000Z' })],
+        }),
+      ]),
+      'POST /approvals/approve-many': {
+        status: 200,
+        body: {
+          results: [
+            { postId: 'a', outcome: 'approved', scheduledAccounts: 2, reasons: [] },
+            {
+              postId: 'b',
+              outcome: 'refused',
+              scheduledAccounts: 0,
+              reasons: ['Something is wrong.'],
+            },
+          ],
+        },
+      },
+    });
+    renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Approve all in this week' }));
+    const group = screen.getByRole('group', { name: 'Confirm approving this week' });
+    expect(within(group).getByText(/Approve 2 of 3 posts in this week/)).toBeInTheDocument();
+    expect(within(group).getByText('Posts: 2 to approve, 1 left alone.')).toBeInTheDocument();
+    expect(within(group).getByText('Accounts to schedule: 4.')).toBeInTheDocument();
+    expect(within(group).getByText(/Post c: .*This time has passed/)).toBeInTheDocument();
+    expect(calls.some((call) => call.path === '/approvals/approve-many')).toBe(false);
+
+    await user.click(within(group).getByRole('button', { name: 'Approve 2 posts' }));
+    const report = await screen.findByRole('status', { name: 'What was done' });
+    expect(within(report).getByText('1 post approved, 2 accounts scheduled.')).toBeInTheDocument();
+    expect(
+      within(report).getByText('Post b was not approved: Something is wrong.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: 'Post a' })).not.toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Post b' })).toBeInTheDocument();
+    const sent = calls.find((call) => call.path === '/approvals/approve-many')?.body as {
+      posts: Array<{ postId: string; variantIds: string[]; useNextFreeSlot?: boolean }>;
+    };
+    expect(sent.posts.map((entry) => entry.postId)).toEqual(['a', 'b', 'c']);
+    expect(sent.posts[0]?.variantIds).toEqual(['a-li', 'a-x']);
+  });
+
+  it('can move times that have passed to the next free slot for the whole week', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([
+        item('a', { variants: [linkedin({ id: 'a-li', plannedAt: '2020-01-01T08:00:00.000Z' })] }),
+      ]),
+      'POST /approvals/approve-many': {
+        status: 200,
+        body: {
+          results: [{ postId: 'a', outcome: 'approved', scheduledAccounts: 1, reasons: [] }],
+        },
+      },
+    });
+    renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Approve all in this week' }));
+    const group = screen.getByRole('group', { name: 'Confirm approving this week' });
+    expect(within(group).getByRole('button', { name: 'Approve 0 posts' })).toBeDisabled();
+    await user.click(
+      within(group).getByLabelText('Move times that have passed to the next free slot'),
+    );
+    await user.click(within(group).getByRole('button', { name: 'Approve 1 post' }));
+    expect(await screen.findByText('1 post approved, 1 account scheduled.')).toBeInTheDocument();
+    expect(
+      (
+        calls.find((call) => call.path === '/approvals/approve-many')?.body as {
+          posts: Array<{ useNextFreeSlot?: boolean }>;
+        }
+      ).posts[0]?.useNextFreeSlot,
+    ).toBe(true);
+  });
+});
+
+describe('rejected posts', () => {
+  it('are listed under their own filter, with the reason, and can be reopened', async () => {
+    const user = userEvent.setup();
+    const rejected = approvalItemDto({
+      post: {
+        id: 'r',
+        title: 'Post r',
+        approvalState: 'rejected',
+        approvalNote: 'Wrong tone.',
+        approvalDecidedByName: 'Sam Example',
+        approvalDecidedAt: '2099-01-02T10:00:00.000Z',
+        variants: [linkedin({ id: 'r-li' })],
+      },
+    });
+    const { calls } = mockApi({
+      ...session,
+      ...summary(0),
+      ...approvals([], 'awaiting_approval'),
+      ...approvals([rejected], 'rejected'),
+      'POST /posts/r/reopen': { status: 200, body: { post: postDto({ id: 'r' }) } },
+    });
+    renderApp();
+    await screen.findByText(/No post is waiting for approval/);
+    await user.click(screen.getByRole('link', { name: 'Rejected' }));
+    const card = await screen.findByRole('article', { name: 'Post r' });
+    expect(within(card).getByText('Reason given: Wrong tone.')).toBeInTheDocument();
+    expect(within(card).getByText(/by Sam Example on 2 Jan 2099/)).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Reopen for approval' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('article', { name: 'Post r' })).not.toBeInTheDocument(),
+    );
+    expect(calls.some((call) => call.path === '/posts/r/reopen')).toBe(true);
+  });
+});

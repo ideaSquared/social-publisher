@@ -73,5 +73,9 @@
   --st-deleted-fg: light-dark(#4f5566, #a3a9b9);
   --st-deleted-bg: light-dark(#e1e3ea, #1d2028);
 
+  /* The approval states. Approved reuses the published colours, rejected the failed ones. */
+  --st-approval-fg: light-dark(#7a3e00, #f0b45a);
+  --st-approval-bg: light-dark(#fff1d6, #38280c);
+
   --sidebar-width: 15rem;
 }

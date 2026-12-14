@@ -1,5 +1,20 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
+  ApprovalFilter,
+  ApprovalListDto,
+  ApproveManyRequest,
+  ApproveManyResponse,
+  ApprovePostRequest,
+  ApprovePostResponse,
+  CampaignDetailDto,
+  CampaignDto,
+  CreateCampaignRequest,
+  DeleteCampaignKeepPostsResponse,
+  DeleteCampaignResponse,
+  RejectPostRequest,
+  ScheduleSettingsDto,
+  ScheduleSettingsRequest,
+  UpdateCampaignRequest,
   SetDiscordWebhookRequest,
   AssignMetaAccountRequest,
   BulkAccountsRequest,
@@ -575,4 +590,109 @@ export async function listCalendar(
   if (query.workspaceId !== undefined) params.set('workspaceId', query.workspaceId);
   if (query.brandId !== undefined) params.set('brandId', query.brandId);
   return pick(await request('GET', `/calendar?${params.toString()}`, { signal }), 'entries');
+}
+
+// ---------- Campaigns ----------
+
+export async function listCampaigns(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<readonly CampaignDto[]> {
+  return pick(
+    await request('GET', `/workspaces/${id(workspaceId)}/campaigns`, { signal }),
+    'campaigns',
+  );
+}
+
+export async function createCampaign(
+  workspaceId: string,
+  body: CreateCampaignRequest,
+): Promise<CampaignDto> {
+  const result = await request('POST', `/workspaces/${id(workspaceId)}/campaigns`, { body });
+  return pick(result, 'campaign');
+}
+
+export async function getCampaign(
+  campaignId: string,
+  signal?: AbortSignal,
+): Promise<CampaignDetailDto> {
+  return pick(await request('GET', `/campaigns/${id(campaignId)}`, { signal }), 'campaign');
+}
+
+export async function updateCampaign(
+  campaignId: string,
+  body: UpdateCampaignRequest,
+): Promise<CampaignDto> {
+  return pick(await request('PATCH', `/campaigns/${id(campaignId)}`, { body }), 'campaign');
+}
+
+/** Deletes the campaign and, post by post, its posts. A post that cannot be deleted is kept. */
+export async function deleteCampaignWithPosts(
+  campaignId: string,
+  confirmName: string,
+): Promise<DeleteCampaignResponse> {
+  return (await request('POST', `/campaigns/${id(campaignId)}/delete`, {
+    body: { confirmName },
+  })) as DeleteCampaignResponse;
+}
+
+/** Deletes the campaign only. Its posts stay, outside any campaign. */
+export async function deleteCampaignKeepingPosts(
+  campaignId: string,
+): Promise<DeleteCampaignKeepPostsResponse> {
+  return (await request('POST', `/campaigns/${id(campaignId)}/delete-keep-posts`, {
+    body: {},
+  })) as DeleteCampaignKeepPostsResponse;
+}
+
+// ---------- Schedule settings ----------
+
+export async function getScheduleSettings(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<ScheduleSettingsDto> {
+  return pick(
+    await request('GET', `/workspaces/${id(workspaceId)}/schedule-settings`, { signal }),
+    'settings',
+  );
+}
+
+export async function saveScheduleSettings(
+  workspaceId: string,
+  body: ScheduleSettingsRequest,
+): Promise<ScheduleSettingsDto> {
+  return pick(
+    await request('PUT', `/workspaces/${id(workspaceId)}/schedule-settings`, { body }),
+    'settings',
+  );
+}
+
+// ---------- Approval ----------
+
+/** Posts that need a decision (or were rejected), in every workspace the user can see. */
+export async function listApprovals(
+  state: ApprovalFilter,
+  signal?: AbortSignal,
+): Promise<ApprovalListDto> {
+  const result = await request('GET', `/approvals?state=${state}`, { signal });
+  return { items: pick(result, 'items') };
+}
+
+export async function approvePost(
+  postId: string,
+  body: ApprovePostRequest,
+): Promise<ApprovePostResponse> {
+  return (await request('POST', `/posts/${id(postId)}/approve`, { body })) as ApprovePostResponse;
+}
+
+export async function rejectPost(postId: string, body: RejectPostRequest): Promise<PostDto> {
+  return pick(await request('POST', `/posts/${id(postId)}/reject`, { body }), 'post');
+}
+
+export async function reopenPost(postId: string): Promise<PostDto> {
+  return pick(await request('POST', `/posts/${id(postId)}/reopen`, { body: {} }), 'post');
+}
+
+export async function approveMany(body: ApproveManyRequest): Promise<ApproveManyResponse> {
+  return (await request('POST', '/approvals/approve-many', { body })) as ApproveManyResponse;
 }

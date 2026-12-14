@@ -4,12 +4,16 @@ import { Shell } from './components/Shell.js';
 import { WorkspaceLayout } from './components/WorkspaceLayout.js';
 import { AddAccountsFromListPage } from './pages/AddAccountsFromListPage.js';
 import { CalendarPage, WorkspaceCalendarPage } from './pages/CalendarPages.js';
+import { CampaignPage } from './pages/CampaignPage.js';
+import { CampaignsPage } from './pages/CampaignsPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { MetaAccountsPage } from './pages/MetaAccountsPage.js';
+import { NeedsApprovalPage } from './pages/NeedsApprovalPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
 import { PostComposerPage } from './pages/PostComposerPage.js';
 import { PostsPage } from './pages/PostsPage.js';
 import { ReadyToPostPage } from './pages/ReadyToPostPage.js';
+import { ScheduleSettingsPage } from './pages/ScheduleSettingsPage.js';
 import { SystemPage } from './pages/SystemPage.js';
 import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage.js';
 import { WorkspacesPage } from './pages/WorkspacesPage.js';
@@ -31,6 +35,7 @@ export function App() {
           <Route element={<Shell />}>
             <Route index element={<Navigate to="/calendar" replace />} />
             <Route path="calendar" element={<CalendarPage />} />
+            <Route path="needs-approval" element={<NeedsApprovalPage />} />
             <Route path="ready-to-post" element={<ReadyToPostPage />} />
             <Route path="workspaces" element={<WorkspacesPage />} />
             <Route path="workspaces/:workspaceId" element={<WorkspaceLayout />}>
@@ -39,6 +44,9 @@ export function App() {
               <Route path="posts" element={<PostsPage />} />
               <Route path="posts/new" element={<PostComposerPage />} />
               <Route path="posts/:postId" element={<PostComposerPage />} />
+              <Route path="campaigns" element={<CampaignsPage />} />
+              <Route path="campaigns/:campaignId" element={<CampaignPage />} />
+              <Route path="schedule" element={<ScheduleSettingsPage />} />
             </Route>
             <Route path="meta-accounts" element={<MetaAccountsPage />} />
             <Route path="instagram-accounts" element={<RedirectToMetaAccounts />} />

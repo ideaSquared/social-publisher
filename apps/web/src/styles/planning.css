@@ -1,0 +1,198 @@
+/* Campaigns, post details, schedule settings and the approval page. */
+
+/* A plain statement that something is different, such as a post that is by hand. */
+.notice {
+  max-width: 40rem;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-sm);
+}
+
+.list-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  margin: 0 0 var(--space-4);
+}
+
+.post-approval {
+  margin: var(--space-1) 0;
+}
+
+/* The compact Details section of the composer. */
+.post-details {
+  max-width: 40rem;
+  margin: 0 0 var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.post-details > summary {
+  padding: var(--space-2) var(--space-4);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.post-details-body {
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+/* A calendar entry for a post that is only a plan. The bar is dashed, so it is not mistaken for a schedule. */
+.entry.entry-awaiting {
+  --chip-fg: var(--st-approval-fg);
+  --chip-bg: var(--st-approval-bg);
+  border-left-style: dashed;
+}
+
+.entry-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* Campaigns. */
+.campaign-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.campaign-fields {
+  max-width: 40rem;
+}
+
+/* Schedule settings. */
+.slot-table {
+  width: 100%;
+  max-width: 44rem;
+  margin: 0 0 var(--space-4);
+  border-collapse: collapse;
+}
+
+.slot-table th,
+.slot-table td {
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.slot-table td input {
+  width: 8rem;
+}
+
+.slot-preview {
+  max-width: 52rem;
+}
+
+.slot-preview td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The approval page. */
+.approval-week > h2 {
+  margin: var(--space-6) 0 var(--space-2);
+}
+
+.approval-day > h3 {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.approval-card {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.approval-card > h4 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-md);
+}
+
+.approval-card-head {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+.approval-card-head img {
+  flex: none;
+  width: 6rem;
+  height: 6rem;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.approval-notes {
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--st-approval-bg);
+  border: 2px solid var(--st-approval-fg);
+  border-radius: var(--radius-md);
+}
+
+.approval-notes > h5 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-md);
+}
+
+.approval-notes p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.approval-account {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.approval-account-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.approval-account .caption-text {
+  margin: var(--space-2) 0;
+}
+
+.approval-account .field {
+  margin: var(--space-2) 0;
+}
+
+.approval-problems {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-5);
+}
+
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.bulk-bar {
+  margin: 0 0 var(--space-3);
+}

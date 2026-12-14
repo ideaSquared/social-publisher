@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   DEFAULT_TIME_ZONE,
+  POST_FORMAT_LABELS,
   addDays,
   addMonths,
   formatAccountWithPlatform,
@@ -20,6 +21,7 @@ import { listCalendar, toApiError } from '../api/client.js';
 import type { ApiError } from '../api/client.js';
 import { VARIANT_STATUS_LABELS } from '../format.js';
 import { UNTITLED_POST } from '../pages/PostsPage.js';
+import { ApprovalChip } from './ApprovalChip.js';
 import { StatusChip } from './StatusChip.js';
 
 export type CalendarView = 'month' | 'week';
@@ -479,26 +481,52 @@ function EntryLink({
     : formatAccountWithPlatform(entry.platform, entry.handle);
   // The separators are read out by screen readers but not drawn: the parts are laid out as chips.
   // Two lines under the title: the status and account, then where it belongs.
+  // A post waiting for approval is a plan, not a scheduled post, and says so instead.
+  const awaitingApproval = entry.approvalState === 'awaiting_approval';
+  const statusLabel = awaitingApproval ? 'Needs approval' : VARIANT_STATUS_LABELS[entry.status];
   const lines: ReadonlyArray<ReadonlyArray<readonly [string, ReactNode]>> = [
     [
-      ['status', <StatusChip status={entry.status} />],
+      [
+        'status',
+        awaitingApproval ? (
+          <ApprovalChip state="awaiting_approval" />
+        ) : (
+          <StatusChip status={entry.status} />
+        ),
+      ],
       ['handle', <span className="entry-handle">{handle}</span>],
     ],
     [
       ['brand', <span>{entry.brandName}</span>],
       ...(showWorkspace ? ([['workspace', <span>{entry.workspaceName}</span>]] as const) : []),
     ],
+    // Where there is room, which campaign it belongs to and its code and format.
+    ...(detailed && (entry.campaignName !== null || entry.postCode !== null)
+      ? ([
+          [
+            ...(entry.campaignName === null
+              ? []
+              : ([['campaign', <span>{entry.campaignName}</span>]] as const)),
+            ...(entry.postCode === null
+              ? []
+              : ([['code', <span className="entry-code">{entry.postCode}</span>]] as const)),
+            ['format', <span>{POST_FORMAT_LABELS[entry.format]}</span>],
+          ],
+        ] as const)
+      : []),
   ];
   const summary = [
     `${time} ${label}`,
-    VARIANT_STATUS_LABELS[entry.status],
+    statusLabel,
     handle,
     entry.brandName,
+    ...(entry.campaignName === null ? [] : [entry.campaignName]),
+    ...(entry.postCode === null ? [] : [entry.postCode]),
     ...(showWorkspace ? [entry.workspaceName] : []),
   ].join(', ');
   return (
     <Link
-      className={`entry status-${entry.status}${detailed ? ' entry-detailed' : ''}`}
+      className={`entry status-${entry.status}${awaitingApproval ? ' entry-awaiting' : ''}${detailed ? ' entry-detailed' : ''}`}
       title={summary}
       to={`/workspaces/${encodeURIComponent(entry.workspaceId)}/posts/${encodeURIComponent(entry.postId)}`}
     >

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Logger } from '../logger.js';
 import type { FailureKind } from '@sp/contracts';
 import { variantIsAutomatic, variantIsManual } from '../accounts/publish-mode.js';

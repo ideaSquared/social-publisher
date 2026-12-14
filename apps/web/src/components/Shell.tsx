@@ -21,6 +21,24 @@ function ReadyToPostLink() {
   );
 }
 
+/** The "Needs approval" link, with how many posts are waiting when there are any. */
+function NeedsApprovalLink() {
+  const { approvalCount } = useReadyCount();
+  return (
+    <NavLink to="/needs-approval">
+      Needs approval
+      {approvalCount > 0 && (
+        <>
+          {' '}
+          <span className="nav-count">
+            {approvalCount} <span className="visually-hidden">waiting</span>
+          </span>
+        </>
+      )}
+    </NavLink>
+  );
+}
+
 export function Shell() {
   return (
     <ReadyCountProvider>
@@ -60,6 +78,7 @@ function ShellLayout() {
           </Link>
           <nav aria-label="Main">
             <NavLink to="/calendar">Calendar</NavLink>
+            <NeedsApprovalLink />
             <ReadyToPostLink />
             <NavLink to="/workspaces">Workspaces</NavLink>
             {managesOrganisation && <NavLink to="/meta-accounts">Meta accounts</NavLink>}

@@ -16,6 +16,8 @@ interface ConfirmDeleteProps {
    * for what cannot be undone and is wider than one thing. Leave out for the plain question.
    */
   readonly requireWord?: string | undefined;
+  /** Says how to type the word. The default is for a word in capital letters. */
+  readonly wordHint?: string;
   /** The delete button's label. Defaults to "Confirm delete". */
   readonly confirmLabel?: string;
   readonly cancelRef?: RefObject<HTMLButtonElement | null>;
@@ -31,6 +33,7 @@ export function ConfirmDelete({
   conflictMessage,
   children,
   requireWord,
+  wordHint = 'Type it in capital letters, exactly as shown.',
   confirmLabel = 'Confirm delete',
   cancelRef,
   remove,
@@ -50,7 +53,7 @@ export function ConfirmDelete({
         <div className="field">
           <label htmlFor={inputId}>{`Type ${requireWord} to confirm`}</label>
           <p id={hintId} className="hint">
-            Type it in capital letters, exactly as shown.
+            {wordHint}
           </p>
           <input
             id={inputId}

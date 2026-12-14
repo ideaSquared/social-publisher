@@ -54,7 +54,7 @@ interface TextFieldProps {
   readonly onChange: (value: string) => void;
   readonly error?: string | undefined;
   readonly hint?: string;
-  readonly type?: 'text' | 'email' | 'password' | 'datetime-local';
+  readonly type?: 'text' | 'email' | 'password' | 'datetime-local' | 'date' | 'time' | 'number';
   readonly autoComplete?: string;
   readonly list?: string;
   /** The id of other text on the page that describes this field (a counter, say). */

@@ -2,21 +2,28 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
+  BY_HAND_FORMAT_NOTICE,
   InvalidLocalTimeError,
   LOCKED_VARIANT_STATUSES,
   PLATFORM_RULES,
   countHashtags,
+  effectivePostFormat,
+  formatIsByHand,
+  isHeldForApproval,
   formatAccountName,
   formatAccountWithPlatform,
   formatPlatformAccount,
   savePostRequestSchema,
   schedulingProblems,
   utcToZonedInput,
+  variantPublishMode,
   zonedInputToUtc,
 } from '@sp/contracts';
 import type {
   AccountPublishMode,
   BrandDto,
+  CampaignDto,
+  PostFormat,
   DeleteFromAccountsAccountDto,
   MediaAssetDto,
   Platform,
@@ -39,6 +46,7 @@ import {
   createPost,
   deletePost,
   getPost,
+  listCampaigns,
   publishPostNow,
   publishVariantNow,
   toApiError,
@@ -55,6 +63,7 @@ import {
   TextField,
   useFocusFirstError,
 } from '../components/fields.js';
+import { PostDetailsSection, DETAILS_ERROR_KEYS } from '../components/PostDetailsSection.js';
 import { PostPreview } from '../components/PostPreview.js';
 import { PublishingBlock } from '../components/PublishingBlock.js';
 import type { PublishOutcome } from '../components/PublishingBlock.js';
@@ -64,6 +73,8 @@ import { FORM_KEY, describeIssue, useFormState } from '../forms.js';
 import type { FieldErrors } from '../forms.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { ImageConversionError, toJpeg } from '../media/toJpeg.js';
+import { detailsFromPost, detailsKey, detailsToRequest } from '../postDetails.js';
+import type { PostDetailsState } from '../postDetails.js';
 import {
   isAwaitingResult,
   isDirty,
@@ -91,7 +102,10 @@ interface VariantState {
   readonly accountId: string;
   readonly platform: Platform;
   readonly handle: string;
-  /** Whether the app posts for this account or a person does. Decided per account. */
+  /**
+   * Whether the app posts for this account or a person does, by the account alone. A carousel or
+   * video is by hand whatever this says: see `variantPublishMode`.
+   */
   readonly publishMode: AccountPublishMode;
   readonly caption: string;
   /** The "Schedule for" input value, in the workspace's time zone. Empty means draft. */
@@ -113,21 +127,30 @@ function isLocked(variant: VariantDto): boolean {
   return LOCKED_VARIANT_STATUSES.includes(variant.status);
 }
 
-function variantFromDto(variant: VariantDto, timeZone: string): VariantState {
+function variantFromDto(
+  variant: VariantDto,
+  timeZone: string,
+  /** The post is held for approval, so the form shows the planned time. */
+  held: boolean,
+  /** The account's own mode, since the variant's has the post's format in it. */
+  accountMode: AccountPublishMode = variant.publishMode,
+): VariantState {
+  const shown = held ? variant.plannedAt : variant.scheduledAt;
   return {
     accountId: variant.socialAccountId,
     platform: variant.platform,
     handle: variant.handle,
-    publishMode: variant.publishMode,
+    publishMode: accountMode,
     caption: variant.caption,
     // Only a variant that is still scheduled, or ready to be posted by hand, keeps its time in
     // the form. A failed or cancelled one had its time in the past, which could not be saved
-    // again as it is.
+    // again as it is. A post waiting for approval shows the time planned for each account.
     schedule:
-      variant.scheduledAt === null ||
-      (variant.status !== 'scheduled' && variant.status !== 'ready_to_post')
+      shown === null ||
+      (!held && variant.status !== 'scheduled' && variant.status !== 'ready_to_post') ||
+      (held && variant.status !== 'draft')
         ? ''
-        : utcToZonedInput(variant.scheduledAt, timeZone),
+        : utcToZonedInput(shown, timeZone),
     locked: isLocked(variant) ? variant : undefined,
     deleted: variant.status === 'deleted' ? variant : undefined,
   };
@@ -152,11 +175,13 @@ function snapshotOf(
   title: string,
   media: MediaAssetDto | null,
   variants: readonly VariantState[],
+  details: PostDetailsState,
 ): FormSnapshot {
   return {
     brandId,
     title,
     mediaId: media?.id ?? null,
+    details: detailsKey(details),
     variants: variants.map((variant) => ({
       accountId: variant.accountId,
       caption: fixedOf(variant)?.caption ?? variant.caption,
@@ -172,7 +197,7 @@ function addError(errors: Record<string, string>, key: string, message: string):
 
 /** The field keys the composer can show an error against. */
 function knownKeys(variantCount: number): string[] {
-  const keys = ['title', 'brandId', 'mediaAssetId'];
+  const keys = ['title', 'brandId', 'mediaAssetId', ...DETAILS_ERROR_KEYS];
   for (let index = 0; index < variantCount; index += 1) {
     keys.push(`variants.${index}.caption`, `variants.${index}.scheduledAt`);
   }
@@ -304,11 +329,26 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   const timeZone = workspace.timezone;
   const base = `/workspaces/${encodeURIComponent(workspace.id)}/posts`;
 
+  /** A variant as the form holds it. The account's own mode is kept apart from the post's format. */
+  const toVariantState = (variant: VariantDto, held: boolean): VariantState =>
+    variantFromDto(
+      variant,
+      timeZone,
+      held,
+      accounts.find((account) => account.id === variant.socialAccountId)?.publishMode,
+    );
+  const postHeld = post !== undefined && isHeldForApproval(post.approvalState);
+
   const [brandId, setBrandId] = useState(post?.brandId ?? brands[0]?.id ?? '');
   const [title, setTitle] = useState(post?.title ?? '');
   const [media, setMedia] = useState<MediaAssetDto | null>(post?.media ?? null);
+  const [details, setDetails] = useState<PostDetailsState>(() => detailsFromPost(post));
+  /** The details as last loaded or saved. The request says only what changed since. */
+  const [initialDetails, setInitialDetails] = useState<PostDetailsState>(() =>
+    detailsFromPost(post),
+  );
   const [variants, setVariants] = useState<readonly VariantState[]>(
-    () => post?.variants.map((variant) => variantFromDto(variant, timeZone)) ?? [],
+    () => post?.variants.map((variant) => toVariantState(variant, postHeld)) ?? [],
   );
   const [serverPost, setServerPost] = useState<PostDto | undefined>(post);
   const [baseline, setBaseline] = useState<FormSnapshot>(() =>
@@ -316,9 +356,17 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       post?.brandId ?? brands[0]?.id ?? '',
       post?.title ?? '',
       post?.media ?? null,
-      post?.variants.map((variant) => variantFromDto(variant, timeZone)) ?? [],
+      post?.variants.map((variant) => toVariantState(variant, postHeld)) ?? [],
+      detailsFromPost(post),
     ),
   );
+  const campaignsState = useResource(
+    useCallback((signal: AbortSignal) => listCampaigns(workspace.id, signal), [workspace.id]),
+  ).state;
+  const brandCampaigns: readonly CampaignDto[] =
+    campaignsState.status === 'ready'
+      ? campaignsState.data.filter((campaign) => campaign.brandId === brandId)
+      : [];
   const [busyVariant, setBusyVariant] = useState<string | undefined>(undefined);
   const [outcome, setOutcome] = useState<PublishOutcome | undefined>(undefined);
   /** Variants the user has just sent for publishing, which are watched until they resolve. */
@@ -384,16 +432,22 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   }
 
   function applySaved(updated: PostDto) {
-    const nextVariants = updated.variants.map((variant) => variantFromDto(variant, timeZone));
+    const held = isHeldForApproval(updated.approvalState);
+    const nextVariants = updated.variants.map((variant) => toVariantState(variant, held));
+    const nextDetails = detailsFromPost(updated);
     setBrandId(updated.brandId);
     setTitle(updated.title);
     setMedia(updated.media);
     setVariants(nextVariants);
+    setDetails(nextDetails);
+    setInitialDetails(nextDetails);
     setServerPost(updated);
-    setBaseline(snapshotOf(updated.brandId, updated.title, updated.media, nextVariants));
+    setBaseline(
+      snapshotOf(updated.brandId, updated.title, updated.media, nextVariants, nextDetails),
+    );
   }
 
-  const dirty = isDirty(snapshotOf(brandId, title, media, variants), baseline);
+  const dirty = isDirty(snapshotOf(brandId, title, media, variants, details), baseline);
   const latest = useRef({ dirty, applySaved, timeZone });
   useEffect(() => {
     latest.current = { dirty, applySaved, timeZone };
@@ -643,6 +697,9 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     if (brandId === '') errors['brandId'] = 'Choose a brand.';
 
     const now = Date.now();
+    // A post waiting for approval keeps its times as plans, so a time already past is accepted
+    // here and refused when the post is approved.
+    const planning = details.hold;
     const inputs = variants.map((variant, index) => {
       const fixed = fixedOf(variant);
       if (fixed !== undefined) {
@@ -657,7 +714,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
         const key = `variants.${index}.scheduledAt`;
         try {
           const at = zonedInputToUtc(variant.schedule, timeZone);
-          if (at.getTime() <= now) errors[key] = 'Choose a time in the future.';
+          if (!planning && at.getTime() <= now) errors[key] = 'Choose a time in the future.';
           else scheduledAt = at.toISOString();
         } catch (error) {
           if (!(error instanceof InvalidLocalTimeError)) throw error;
@@ -672,6 +729,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       title,
       mediaAssetId: media?.id ?? null,
       variants: inputs,
+      ...detailsToRequest(details, initialDetails),
     });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
@@ -719,12 +777,18 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   function askPostNow() {
     setNowResults(undefined);
     setNowProblem(undefined);
+    if (details.hold) {
+      setNowProblem(
+        'This post needs approval, so it cannot be posted now. Untick "Needs approval before it is scheduled", or approve it on the Needs approval page.',
+      );
+      return;
+    }
     const plan = planPostNow(
       variants.map((variant) => ({
         accountId: variant.accountId,
         platform: variant.platform,
         handle: variant.handle,
-        publishMode: variant.publishMode,
+        publishMode: variantPublishMode(variant.publishMode, effectiveFormat),
         caption: fixedOf(variant)?.caption ?? variant.caption,
         schedule: variant.schedule,
         locked: variant.locked !== undefined,
@@ -732,6 +796,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       serverPost?.variants ?? [],
       media,
       new Date(),
+      details.format === '' ? null : details.format,
     );
     if (plan.automatic.length + plan.byHand.length === 0) {
       setNowProblem(
@@ -795,6 +860,10 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       });
   }
 
+  const effectiveFormat: PostFormat = effectivePostFormat(
+    details.format === '' ? null : details.format,
+    media !== null,
+  );
   const previewSource =
     variants.find((variant) => variant.accountId === activeAccountId) ?? variants[0];
   const previewVariant =
@@ -845,6 +914,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
               onChange={(value) => {
                 setBrandId(value);
                 setVariants([]);
+                setDetails((current) => ({ ...current, campaignId: '' }));
               }}
               options={brands.map((brand: BrandDto) => ({ value: brand.id, label: brand.name }))}
               error={form.errors['brandId']}
@@ -906,6 +976,24 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
             )}
           </div>
 
+          <PostDetailsSection
+            details={details}
+            onChange={(patch) => {
+              setSaved(false);
+              setDetails((current) => ({
+                ...current,
+                ...patch,
+                ...(patch.plan === 'week' && current.weekday === '' && patch.weekday === undefined
+                  ? { weekday: '1' }
+                  : {}),
+              }));
+            }}
+            campaigns={brandCampaigns}
+            errors={form.errors}
+            post={serverPost}
+            timeZone={timeZone}
+          />
+
           <fieldset className="accounts-picker">
             <legend>Accounts</legend>
             {brandAccounts.length === 0 ? (
@@ -961,6 +1049,8 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
                 variant={variant}
                 workspace={workspace}
                 media={media}
+                format={details.format === '' ? null : details.format}
+                held={details.hold}
                 errors={form.errors}
                 publishing={publishingBlock(variant.accountId)}
                 onChange={(patch) => changeVariant(index, patch)}
@@ -1120,6 +1210,10 @@ interface VariantFieldsetProps {
   readonly variant: VariantState;
   readonly workspace: WorkspaceDto;
   readonly media: MediaAssetDto | null;
+  /** The format chosen for the post, or null for the default. */
+  readonly format: PostFormat | null;
+  /** The post waits for approval, so the time is a plan and nothing is scheduled. */
+  readonly held: boolean;
   readonly errors: FieldErrors;
   readonly publishing: ReactNode;
   readonly onChange: (patch: Partial<Pick<VariantState, 'caption' | 'schedule'>>) => void;
@@ -1132,6 +1226,8 @@ function VariantFieldset({
   variant,
   workspace,
   media,
+  format,
+  held,
   errors,
   publishing,
   onChange,
@@ -1142,7 +1238,13 @@ function VariantFieldset({
   const problemsId = `${id}-problems`;
   const rules = PLATFORM_RULES[variant.platform];
   const scheduling = variant.schedule.trim() !== '';
-  const problems = schedulingProblems(variant.platform, { caption: variant.caption }, media);
+  const problems = schedulingProblems(
+    variant.platform,
+    { caption: variant.caption },
+    media,
+    format,
+  );
+  const mode = variantPublishMode(variant.publishMode, format);
   const reasons = errors[`variants.${index}`]?.split('\n');
 
   return (
@@ -1173,12 +1275,23 @@ function VariantFieldset({
       <p className="meta" id={counterId}>
         {counterText(variant.caption, variant.platform)}
       </p>
+      {formatIsByHand(format) && (
+        <p className="notice" role="note">
+          {BY_HAND_FORMAT_NOTICE}
+        </p>
+      )}
       <TextField
-        label={`Schedule for (${workspace.timezone} time)`}
+        label={
+          held
+            ? `Planned time (${workspace.timezone} time)`
+            : `Schedule for (${workspace.timezone} time)`
+        }
         hint={
-          variant.publishMode === 'manual'
-            ? `Leave empty to keep this as a draft. At this time the post becomes ready to post. The app does not post it to ${rules.label} for you.`
-            : 'Leave empty to keep this as a draft.'
+          held
+            ? 'Nothing is scheduled until the post is approved. Leave empty to use the time from the schedule settings, if the post has a planned day.'
+            : mode === 'manual'
+              ? `Leave empty to keep this as a draft. At this time the post becomes ready to post. The app does not post it to ${rules.label} for you.`
+              : 'Leave empty to keep this as a draft.'
         }
         type="datetime-local"
         value={variant.schedule}
@@ -1187,9 +1300,9 @@ function VariantFieldset({
         {...(problems.length > 0 ? { describedById: problemsId } : {})}
       />
       {problems.length > 0 && (
-        <div id={problemsId} className={scheduling ? 'field-error' : 'meta'}>
+        <div id={problemsId} className={scheduling && !held ? 'field-error' : 'meta'}>
           <p>
-            {scheduling ? (
+            {scheduling && !held ? (
               <>
                 <span className="error-prefix">Error: </span>
                 This cannot be scheduled yet:

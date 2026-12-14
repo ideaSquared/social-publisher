@@ -9,6 +9,7 @@ import type {
   DeleteFromAccountsAccountDto,
   FailureKind,
   Platform,
+  PostFormat,
   PublishPostNowAccountDto,
   VariantDto,
 } from '@sp/contracts';
@@ -68,6 +69,8 @@ export interface FormSnapshot {
   readonly brandId: string;
   readonly title: string;
   readonly mediaId: string | null;
+  /** The details of the post as one string, so any change to them counts as an edit. */
+  readonly details?: string;
   readonly variants: ReadonlyArray<{
     readonly accountId: string;
     readonly caption: string;
@@ -81,6 +84,7 @@ export function isDirty(current: FormSnapshot, saved: FormSnapshot): boolean {
     current.brandId !== saved.brandId ||
     current.title !== saved.title ||
     current.mediaId !== saved.mediaId ||
+    (current.details ?? '') !== (saved.details ?? '') ||
     current.variants.length !== saved.variants.length
   ) {
     return true;
@@ -141,6 +145,8 @@ export function planPostNow(
   saved: readonly VariantDto[],
   media: { readonly width: number; readonly height: number } | null,
   now: Date,
+  /** The post's format, when one was chosen. A carousel or video needs no image for Instagram. */
+  format: PostFormat | null = null,
 ): PostNowPlan {
   const automatic: PostNowEntry[] = [];
   const byHand: PostNowEntry[] = [];
@@ -181,6 +187,7 @@ export function planPostNow(
         candidate.platform,
         { caption: candidate.caption },
         media,
+        format,
       );
       if (problems.length > 0) skip(...problems);
       else if (candidate.publishMode === 'manual') byHand.push({ ...candidate, name });

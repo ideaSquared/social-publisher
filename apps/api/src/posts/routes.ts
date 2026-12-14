@@ -380,6 +380,7 @@ export function postRoutes({
         approvePost(db, item.postId, {
           userId,
           ...(item.variantIds === undefined ? {} : { variantIds: item.variantIds }),
+          ...(item.times === undefined ? {} : { times: item.times }),
           ...(item.useNextFreeSlot === undefined ? {} : { useNextFreeSlot: item.useNextFreeSlot }),
         }),
       );

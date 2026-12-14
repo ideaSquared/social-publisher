@@ -44,6 +44,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check the Dockerfile lists every workspace package
+        run: |
+          for manifest in apps/*/package.json packages/*/package.json; do
+            grep -q "COPY $manifest " Dockerfile || { echo "Dockerfile does not copy $manifest"; exit 1; }
+          done
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck

@@ -4,6 +4,7 @@ import type { VariantStatus } from '@sp/contracts';
 export const VARIANT_STATUS_LABELS: Readonly<Record<VariantStatus, string>> = {
   draft: 'Draft',
   scheduled: 'Scheduled',
+  ready_to_post: 'Ready to post',
   publishing: 'Publishing',
   published: 'Published',
   failed: 'Failed',

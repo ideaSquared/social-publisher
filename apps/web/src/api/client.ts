@@ -9,11 +9,13 @@ import type {
   ErrorCode,
   LinkMetaAccountsRequest,
   LoginRequest,
+  MarkPostedRequest,
   MediaAssetDto,
   MetaPendingConnectionDto,
   PostDto,
   PublishNowRequest,
   PublishingSummaryDto,
+  ReadyToPostDto,
   SavePostRequest,
   SessionDto,
   SocialAccountDto,
@@ -408,6 +410,28 @@ export async function publishVariantNow(
 /** Cancels a scheduled variant. */
 export async function cancelVariant(variantId: string): Promise<PostDto> {
   return pick(await request('POST', `/variants/${id(variantId)}/cancel`), 'post');
+}
+
+/** Posts to be made by hand whose time has come, oldest first. */
+export async function getReadyToPost(signal?: AbortSignal): Promise<ReadyToPostDto> {
+  const body = await request('GET', '/ready-to-post', { signal });
+  return { items: pick(body, 'items'), count: pick(body, 'count') };
+}
+
+/** Records that a ready-to-post variant has been posted by hand. */
+export async function markVariantPosted(
+  variantId: string,
+  body: MarkPostedRequest,
+): Promise<PostDto> {
+  return pick(await request('POST', `/variants/${id(variantId)}/mark-posted`, { body }), 'post');
+}
+
+/** Puts a variant marked as posted by mistake back on the ready-to-post list. */
+export async function undoVariantPosted(variantId: string): Promise<PostDto> {
+  return pick(
+    await request('POST', `/variants/${id(variantId)}/undo-posted`, { body: {} }),
+    'post',
+  );
 }
 
 /** Counts of variants by publishing state, across every workspace the user can see. */

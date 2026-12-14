@@ -51,9 +51,10 @@ export function createScheduler(options: {
     async wake() {
       try {
         const result = await runTick(engine);
-        if (result.recovered + result.missed + result.results.length > 0) {
+        if (result.recovered + result.ready + result.missed + result.results.length > 0) {
           logger.info('Scheduler ran', {
             recovered: result.recovered,
+            readyToPost: result.ready,
             missed: result.missed,
             published: result.results.filter((r) => r.kind === 'published').length,
             failed: result.results.filter((r) => r.kind === 'failed').length,

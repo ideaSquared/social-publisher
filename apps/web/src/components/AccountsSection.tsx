@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { PLATFORMS, PLATFORM_RULES, createSocialAccountRequestSchema } from '@sp/contracts';
+import {
+  PLATFORMS,
+  PLATFORM_RULES,
+  createSocialAccountRequestSchema,
+  isManualPlatform,
+} from '@sp/contracts';
 import type { BrandDto, ConnectionStatus, Platform, SocialAccountDto } from '@sp/contracts';
 import {
   toApiError,
@@ -33,6 +38,16 @@ export function ConnectionChip({ status }: { readonly status: ConnectionStatus }
     <span className={`status-chip ${CONNECTION_CHIP_CLASS[status]}`}>
       <span className="status-dot" aria-hidden="true" />
       {CONNECTION_STATUS_LABELS[status]}
+    </span>
+  );
+}
+
+/** The chip for an account that is posted to by hand: it has no connection to show. */
+export function PostedByHandChip() {
+  return (
+    <span className="status-chip status-ready_to_post">
+      <span className="status-dot" aria-hidden="true" />
+      Posted by hand
     </span>
   );
 }
@@ -158,7 +173,11 @@ function AddAccountForm({
         />
         <TextField
           label="Handle"
-          hint="With or without the @."
+          hint={`With or without the @.${
+            isManualPlatform(platform)
+              ? ` ${PLATFORM_RULES[platform].label} is posted to by hand.`
+              : ''
+          }`}
           value={handle}
           onChange={setHandle}
           error={form.errors['handle']}
@@ -229,19 +248,29 @@ function AccountItem({
     }
   }
 
-  const connected = account.connectionStatus !== 'not_connected';
+  const byHand = isManualPlatform(account.platform);
+  const connected = !byHand && account.connectionStatus !== 'not_connected';
 
   return (
     <li>
       <p className="item-name">{name}</p>
       {account.displayName !== '' && <p>{account.displayName}</p>}
       <p>
-        Status: <ConnectionChip status={account.connectionStatus} />
+        Status:{' '}
+        {byHand ? <PostedByHandChip /> : <ConnectionChip status={account.connectionStatus} />}
       </p>
-      {account.connectionStatus === 'connected' && account.connectionExpiresAt !== null && (
-        <p>Connection expires on {formatUtcDate(account.connectionExpiresAt)}.</p>
+      {byHand && (
+        <p>
+          Posts for this account are not sent by the app. When one is due it appears under Ready to
+          post, and you post it on {PLATFORM_RULES[account.platform].label} yourself.
+        </p>
       )}
-      {account.connectionStatus === 'needs_attention' && (
+      {!byHand &&
+        account.connectionStatus === 'connected' &&
+        account.connectionExpiresAt !== null && (
+          <p>Connection expires on {formatUtcDate(account.connectionExpiresAt)}.</p>
+        )}
+      {!byHand && account.connectionStatus === 'needs_attention' && (
         <p>
           Instagram no longer accepts this connection, or it has expired
           {account.connectionExpiresAt !== null &&
@@ -251,7 +280,7 @@ function AccountItem({
       )}
       {canManage && !confirming && !disconnecting && (
         <div className="actions">
-          {account.connectionStatus === 'needs_attention' && (
+          {!byHand && account.connectionStatus === 'needs_attention' && (
             <a
               className="button primary"
               href={metaStartUrl(account.workspaceId)}

@@ -65,6 +65,8 @@ The other workspace roles (editor, publisher, approver, viewer) are stored but n
 - A variant with no time is a **draft** and may break the platform's rules. A variant with a time
   is **scheduled**, and is only accepted if it could be published: see `schedulingProblems` in
   `packages/contracts`.
+- A variant for an X account is never published by the app. It has the status `ready_to_post` once
+  its time has come, and is published when the owner ticks it off: see "Posts made by hand".
 - A variant that is publishing or published is locked. It cannot be changed or removed, its post
   cannot be deleted, and the post's image cannot be changed.
 - Times are stored in UTC. The web app shows and reads them in the workspace's time zone
@@ -113,6 +115,42 @@ as `missed` instead of being published late.
 
 **If a wake-up itself fails,** the error is logged and the alarm is set for one minute later.
 
+### Posts made by hand (X)
+
+Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram) or `manual` (X). The
+engine treats the two as separate concepts, and nothing in the Instagram path knows about X.
+
+```
+scheduled --due--> ready_to_post --"Mark as posted"--> published
+                        ^                                  |
+                        '-------------- undo --------------'
+```
+
+- Every pass of the scheduler first runs `markManualVariantsReady`: one guarded `UPDATE` that moves
+  due variants of manual platforms from `scheduled` to `ready_to_post`. It calls no provider, and a
+  repeated run changes nothing. There is no provider for X.
+- The queries that find, claim and fail variants (`findDueVariantIds`, `publishVariant`,
+  `failMissedVariants`) only see accounts of automatic platforms, so a manual variant cannot be
+  claimed, retried, failed or counted as missed. A ready item stays ready until it is ticked off,
+  however late. It is not touched by the 6 hour "missed" rule.
+- `POST /api/v1/variants/:id/mark-posted` moves `ready_to_post` to `published`, sets the published
+  time to now and stores the optional post address (an https address on x.com or twitter.com) as
+  `externalUrl`. `POST /api/v1/variants/:id/undo-posted` moves `published` back to `ready_to_post`
+  and clears the time and address. Both need a manager of the workspace and only work on manual
+  platforms. A ready item can also be cancelled, like a scheduled one.
+- Saving a ready item again with the same time keeps it ready. Choosing a new time schedules it
+  again.
+- A ready item keeps its post's image in storage, because the image is only removed once every
+  variant is published or cancelled. After 30 days from the last publish the image is removed, and
+  an undo after that brings the post back without its image.
+- `GET /api/v1/ready-to-post` lists ready items, oldest first, for every workspace the user can
+  see. The publishing summary has a `readyToPost` count, which the menu shows.
+
+X's own rules are approximate here. The 280 character limit is a plain count of characters, with an
+emoji counting as one. X counts every link as a fixed length and counts some emoji and non-Latin
+characters as two, so a caption close to the limit may be accepted or refused by X differently.
+X has no hashtag limit and no image shape limit in the app, and an image is optional.
+
 ### Why a variant failed
 
 | Kind            | Was it published? | What to do                                            |
@@ -158,6 +196,11 @@ injectable `fetch`, so tests use a fake Meta.
 
 An account is added to a brand by its handle and starts as "not connected". Posts can be drafted
 and scheduled for it. Publishing needs it connected to Instagram.
+
+An X account is added the same way, with a handle of up to 15 letters, digits and underscores. It
+never has a connection: the app shows it as "Posted by hand" instead of "Not connected", and
+scheduling does not look at connections for any platform, so it is never blocked. Its stored
+connection status stays `not_connected` and means nothing.
 
 ## Instagram connection
 
@@ -216,14 +259,16 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
 
 Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 
-| Route                             | Answers                                                    |
-| --------------------------------- | ---------------------------------------------------------- |
-| `GET /api/v1/health`              | The app is up.                                             |
-| `GET /api/v1/health/ready`        | The database answers and a wake-up is pending. 503 if not. |
-| `GET /api/v1/oauth/meta/start`    | Starts the Instagram login. Redirects.                     |
-| `GET /api/v1/oauth/meta/callback` | Ends the Instagram login. Redirects.                       |
+| Route                                   | Answers                                                    |
+| --------------------------------------- | ---------------------------------------------------------- |
+| `GET /api/v1/health`                    | The app is up.                                             |
+| `GET /api/v1/health/ready`              | The database answers and a wake-up is pending. 503 if not. |
+| `GET /api/v1/oauth/meta/start`          | Starts the Instagram login. Redirects.                     |
+| `GET /api/v1/oauth/meta/callback`       | Ends the Instagram login. Redirects.                       |
+| `GET /api/v1/ready-to-post`             | Posts waiting to be made by hand, oldest first.            |
+| `POST /api/v1/variants/:id/mark-posted` | Marks a ready post as posted by hand.                      |
+| `POST /api/v1/variants/:id/undo-posted` | Puts a post marked as posted back on the ready list.       |
 
 ## Not built yet
 
-Posting to X by hand (planned in the app, published by you). Refreshing Instagram connections
-automatically: when one expires, the account shows "Reconnect needed" and the user connects again.
+Refreshing Instagram connections automatically: when one expires, the account shows "Reconnect needed" and the user connects again.

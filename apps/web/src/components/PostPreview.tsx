@@ -34,7 +34,9 @@ export function PostPreview({
         ) : (
           <>
             <p className="meta">
-              {rules.label} account, shown as one square image with the caption below.
+              {rules.publishMode === 'manual'
+                ? `${rules.label} account, shown as the caption with the image, if there is one, below it.`
+                : `${rules.label} account, shown as one square image with the caption below.`}
             </p>
             <div className="preview-post">
               <p className="preview-handle">@{variant.handle}</p>
@@ -53,14 +55,22 @@ export function PostPreview({
                   {length > rules.captionMaxLength ? ' (over the limit)' : ''}
                 </dd>
               </div>
-              <div>
-                <dt>Hashtags</dt>
-                <dd className={hashtags > rules.maxHashtags ? 'over-limit' : undefined}>
-                  {hashtags} of {rules.maxHashtags}
-                  {hashtags > rules.maxHashtags ? ' (over the limit)' : ''}
-                </dd>
-              </div>
+              {rules.maxHashtags !== null && (
+                <div>
+                  <dt>Hashtags</dt>
+                  <dd className={hashtags > rules.maxHashtags ? 'over-limit' : undefined}>
+                    {hashtags} of {rules.maxHashtags}
+                    {hashtags > rules.maxHashtags ? ' (over the limit)' : ''}
+                  </dd>
+                </div>
+              )}
             </dl>
+            {rules.publishMode === 'manual' && (
+              <p className="meta">
+                The character count is approximate. {rules.label} counts links and some characters
+                differently.
+              </p>
+            )}
           </>
         )}
       </div>

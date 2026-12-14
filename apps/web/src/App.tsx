@@ -7,6 +7,7 @@ import { LoginPage } from './pages/LoginPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
 import { PostComposerPage } from './pages/PostComposerPage.js';
 import { PostsPage } from './pages/PostsPage.js';
+import { ReadyToPostPage } from './pages/ReadyToPostPage.js';
 import { SystemPage } from './pages/SystemPage.js';
 import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage.js';
 import { WorkspacesPage } from './pages/WorkspacesPage.js';
@@ -22,6 +23,7 @@ export function App() {
           <Route element={<Shell />}>
             <Route index element={<Navigate to="/calendar" replace />} />
             <Route path="calendar" element={<CalendarPage />} />
+            <Route path="ready-to-post" element={<ReadyToPostPage />} />
             <Route path="workspaces" element={<WorkspacesPage />} />
             <Route path="workspaces/:workspaceId" element={<WorkspaceLayout />}>
               <Route index element={<WorkspaceDetailPage />} />

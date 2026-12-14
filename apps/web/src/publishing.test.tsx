@@ -568,11 +568,13 @@ describe('system page publishing summary', () => {
     };
   }
 
-  it('shows the four counts and no extra sentence when nothing failed', async () => {
+  it('shows the five counts and no extra sentence when nothing failed', async () => {
     mockApi(
       systemRoutes({
         status: 200,
-        body: { summary: { scheduled: 3, publishing: 1, published: 12, failed: 0 } },
+        body: {
+          summary: { scheduled: 3, readyToPost: 2, publishing: 1, published: 12, failed: 0 },
+        },
       }),
     );
     renderApp('/system');
@@ -585,6 +587,7 @@ describe('system page publishing summary', () => {
       .map((term) => [term.textContent, term.nextElementSibling?.textContent]);
     expect(counts).toEqual([
       ['Scheduled', '3'],
+      ['Ready to post by hand', '2'],
       ['Publishing now', '1'],
       ['Published', '12'],
       ['Failed', '0'],

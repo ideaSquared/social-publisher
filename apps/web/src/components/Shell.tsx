@@ -1,8 +1,35 @@
 import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { ReadyCountProvider, useReadyCount } from '../readyCount.js';
 import { useSession } from '../session.js';
 
+/** The "Ready to post" link, with how many posts are waiting when there are any. */
+function ReadyToPostLink() {
+  const { count } = useReadyCount();
+  return (
+    <NavLink to="/ready-to-post">
+      Ready to post
+      {count > 0 && (
+        <>
+          {' '}
+          <span className="nav-count">
+            {count} <span className="visually-hidden">waiting</span>
+          </span>
+        </>
+      )}
+    </NavLink>
+  );
+}
+
 export function Shell() {
+  return (
+    <ReadyCountProvider>
+      <ShellLayout />
+    </ReadyCountProvider>
+  );
+}
+
+function ShellLayout() {
   const { state, signOut } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
@@ -32,6 +59,7 @@ export function Shell() {
           </Link>
           <nav aria-label="Main">
             <NavLink to="/calendar">Calendar</NavLink>
+            <ReadyToPostLink />
             <NavLink to="/workspaces">Workspaces</NavLink>
             <NavLink to="/system">System</NavLink>
           </nav>

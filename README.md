@@ -9,6 +9,10 @@ You can sign in, manage workspaces, brands and social accounts, upload an image,
 caption and time for each account, see them on month and week calendars, and have them published
 when they are due.
 
+X posts are planned and scheduled in the same composer and calendar, but never sent by the app. When
+an X post's time arrives it shows under "Ready to post". You post it on X yourself, then mark it as
+posted in the app. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
+
 Instagram accounts are connected through Meta's Unified login and published to through Meta's
 Graph API. This has been tested only against a fake Meta, not a real account: see
 [Set up the Meta app](docs/setup/meta-app.md). The stand-in platform can be turned on with

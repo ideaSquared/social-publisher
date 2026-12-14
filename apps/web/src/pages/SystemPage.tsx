@@ -65,6 +65,7 @@ export function SystemPage() {
 
 const SUMMARY_ROWS = [
   { key: 'scheduled', label: 'Scheduled' },
+  { key: 'readyToPost', label: 'Ready to post by hand' },
   { key: 'publishing', label: 'Publishing now' },
   { key: 'published', label: 'Published' },
   { key: 'failed', label: 'Failed' },

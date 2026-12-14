@@ -4,6 +4,7 @@ import type {
   CalendarEntryDto,
   MediaAssetDto,
   PostDto,
+  ReadyToPostItemDto,
   SessionDto,
   SocialAccountDto,
   VariantDto,
@@ -177,6 +178,25 @@ export function postDto(overrides: Partial<PostDto> = {}): PostDto {
     variants: [variantDto()],
     createdAt: '2027-01-01T00:00:00.000Z',
     updatedAt: '2027-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export function readyItemDto(overrides: Partial<ReadyToPostItemDto> = {}): ReadyToPostItemDto {
+  return {
+    variantId: 'v1',
+    postId: 'p1',
+    workspaceId: 'w1',
+    workspaceName: 'Main workspace',
+    workspaceTimezone: 'Europe/London',
+    brandId: '7c1d2c3e-1111-4222-8333-444455556601',
+    brandName: 'Alpha',
+    platform: 'x',
+    handle: 'alpha_x',
+    title: 'Launch post',
+    caption: 'Launch day & a #tag',
+    scheduledAt: '2026-12-14T09:30:00.000Z',
+    image: { url: '/media/photo.jpg', filename: 'summer photo.png', width: 1080, height: 1350 },
     ...overrides,
   };
 }

@@ -1,0 +1,493 @@
+import { useCallback, useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import {
+  DEFAULT_TIME_ZONE,
+  PLATFORM_RULES,
+  addDays,
+  formatPlatformAccount,
+  isCalendarDate,
+  startOfWeek,
+  utcToZonedDate,
+  utcToZonedInput,
+  weekDates,
+  zonedDateRange,
+} from '@sp/contracts';
+import type { AttentionDto, AttentionVariantDto } from '@sp/contracts';
+import { listCalendar } from '../api/client.js';
+import { useAttention } from '../attention.js';
+import { ApprovalChip } from '../components/ApprovalChip.js';
+import { StatusChip } from '../components/StatusChip.js';
+import { VentureNote } from '../components/VentureNote.js';
+import {
+  UNTITLED_POST,
+  formatDateRange,
+  formatDayShort,
+  formatShortDate,
+} from '../format.js';
+import { useDocumentTitle, useResource } from '../hooks.js';
+import {
+  countDays,
+  daysBetween,
+  groupEntriesByPost,
+  groupRowsByDay,
+} from '../thisWeek.js';
+import type { PostRow } from '../thisWeek.js';
+import { useVenture } from '../venture.js';
+
+/** Numbers older than this are read again when the page opens. */
+const STALE_AFTER_MS = 5000;
+
+/** How many failed posts are named in the "Needs you" list. The link shows the rest. */
+const FAILED_LINES = 3;
+
+function ErrorLine({ message }: { readonly message: string }) {
+  return (
+    <p className="form-error" role="alert">
+      <span className="error-prefix">Error: </span>
+      {message}
+    </p>
+  );
+}
+
+function usableWeek(value: string | null): value is string {
+  return value !== null && isCalendarDate(value) && value >= '1900-01-01' && value <= '2200-12-31';
+}
+
+/** The home page: what needs the person, then what goes out this week. */
+export function ThisWeekPage() {
+  useDocumentTitle('This week');
+  const { venture } = useVenture();
+  const timeZone = venture?.timezone ?? DEFAULT_TIME_ZONE;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const today = utcToZonedDate(new Date(), timeZone);
+  const rawWeek = searchParams.get('week');
+  const monday = startOfWeek(usableWeek(rawWeek) ? rawWeek : today);
+  const thisMonday = startOfWeek(today);
+  const dates = weekDates(monday);
+  const first = dates[0] ?? monday;
+  const last = dates[dates.length - 1] ?? monday;
+
+  const goTo = (target: string | undefined): void => {
+    const next = new URLSearchParams(searchParams);
+    if (target === undefined || target === thisMonday) next.delete('week');
+    else next.set('week', target);
+    setSearchParams(next);
+  };
+
+  return (
+    <>
+      <h1>This week</h1>
+      <VentureNote />
+      <p className="week-range">
+        {formatDateRange(first, last)}. Times are in {timeZone}.
+      </p>
+      <div className="actions week-controls">
+        <button type="button" className="sm" onClick={() => goTo(addDays(monday, -7))}>
+          Previous week
+        </button>
+        <button type="button" className="sm" onClick={() => goTo(undefined)}>
+          This week
+        </button>
+        <button type="button" className="sm" onClick={() => goTo(addDays(monday, 7))}>
+          Next week
+        </button>
+      </div>
+      <NeedsYou today={today} timeZone={timeZone} />
+      <GoingOut
+        key={`${monday}|${venture?.id ?? ''}|${timeZone}`}
+        dates={dates}
+        today={today}
+        timeZone={timeZone}
+        isCurrentWeek={monday === thisMonday}
+        workspaceId={venture?.id}
+        showVenture={venture === undefined}
+      />
+    </>
+  );
+}
+
+// ---------- Needs you ----------
+
+function plural(count: number, one: string, many: string): string {
+  return count === 1 ? one : many;
+}
+
+function variantLabel(item: AttentionVariantDto): string {
+  if (item.title !== '') return item.title;
+  return item.captionPreview !== '' ? item.captionPreview : UNTITLED_POST;
+}
+
+function NeedsYou({ today, timeZone }: { readonly today: string; readonly timeZone: string }) {
+  const { venture } = useVenture();
+  const { attention, error, readAt, refresh } = useAttention();
+
+  // The numbers may be older than the last thing done on another page: read them again once
+  // when arriving. The first read of the whole app is fresh, so it is not repeated.
+  const checked = useRef(false);
+  useEffect(() => {
+    if (checked.current || attention === undefined) return;
+    checked.current = true;
+    if (Date.now() - readAt > STALE_AFTER_MS) refresh();
+  }, [attention, readAt, refresh]);
+
+  return (
+    <section aria-labelledby="needs-you-heading">
+      <h2 id="needs-you-heading">Needs you</h2>
+      {attention === undefined && error === undefined && (
+        <p role="status">Loading what needs you.</p>
+      )}
+      {attention === undefined && error !== undefined && <ErrorLine message={error.message} />}
+      {attention !== undefined && (
+        <NeedsList
+          attention={attention}
+          today={today}
+          timeZone={timeZone}
+          showVenture={venture === undefined}
+          ventureName={venture?.name}
+        />
+      )}
+    </section>
+  );
+}
+
+function NeedsList({
+  attention,
+  today,
+  timeZone,
+  showVenture,
+  ventureName,
+}: {
+  readonly attention: AttentionDto;
+  readonly today: string;
+  readonly timeZone: string;
+  readonly showVenture: boolean;
+  readonly ventureName: string | undefined;
+}) {
+  const { counts } = attention;
+  const rows: ReactNode[] = [];
+
+  if (counts.failed > 0) {
+    const shown = attention.failed.slice(0, FAILED_LINES);
+    rows.push(
+      <NeedsRow
+        key="failed"
+        tone="problem"
+        marker={<span className="status-chip status-failed"><span className="status-dot" aria-hidden="true" />Failed</span>}
+        count={counts.failed}
+        label={plural(counts.failed, 'failed post', 'failed posts')}
+        linkLabel="Show failed posts"
+        to="/posts?filter=failed"
+      >
+        <ul className="needs-lines">
+          {shown.map((item) => (
+            <li key={item.variantId}>
+              <Link to={`/posts/${encodeURIComponent(item.postId)}`}>{variantLabel(item)}</Link> on{' '}
+              {formatPlatformAccount(item.platform, item.handle)}
+              {showVenture && <> ({item.workspaceName})</>}.{' '}
+              {item.failureReason ?? 'No reason was given.'}
+            </li>
+          ))}
+        </ul>
+        {counts.failed > shown.length && (
+          <p className="meta">{counts.failed - shown.length} more are in the list.</p>
+        )}
+      </NeedsRow>,
+    );
+  }
+
+  if (counts.unknownResult > 0) {
+    rows.push(
+      <NeedsRow
+        key="unknown"
+        tone="problem"
+        marker={<span className="status-chip status-publishing"><span className="status-dot" aria-hidden="true" />Unknown result</span>}
+        count={counts.unknownResult}
+        label={plural(
+          counts.unknownResult,
+          'post with an unknown result',
+          'posts with an unknown result',
+        )}
+        linkLabel="Show posts with an unknown result"
+        to="/posts?filter=unknown_result"
+      >
+        <p className="needs-detail">
+          The platform did not say whether these went out. Check each account before trying again.
+        </p>
+      </NeedsRow>,
+    );
+  }
+
+  if (counts.accountsNeedingReconnection > 0) {
+    rows.push(
+      <NeedsRow
+        key="reconnect"
+        tone="problem"
+        marker={<span className="status-chip status-publishing"><span className="status-dot" aria-hidden="true" />Reconnect</span>}
+        count={counts.accountsNeedingReconnection}
+        label={plural(
+          counts.accountsNeedingReconnection,
+          'account needs reconnection',
+          'accounts need reconnection',
+        )}
+        linkLabel="Show these accounts"
+        to="/accounts?status=needs_attention"
+      >
+        <p className="needs-detail">
+          {attention.accountsNeedingReconnection
+            .map(
+              (account) =>
+                `${formatPlatformAccount(account.platform, account.handle)}${
+                  showVenture ? ` (${account.workspaceName})` : ''
+                }`,
+            )
+            .join(', ')}
+          {counts.accountsNeedingReconnection > attention.accountsNeedingReconnection.length &&
+            ', and more'}
+          .
+        </p>
+      </NeedsRow>,
+    );
+  }
+
+  if (counts.readyToPost > 0) {
+    const oldest = attention.oldestReadyToPostAt;
+    const oldestDate = oldest === null ? undefined : utcToZonedDate(oldest, timeZone);
+    const overdue = oldestDate === undefined ? 0 : daysBetween(oldestDate, today);
+    rows.push(
+      <NeedsRow
+        key="ready"
+        tone="plain"
+        count={counts.readyToPost}
+        label="ready to post"
+        linkLabel="Open Ready to post"
+        to="/ready-to-post"
+      >
+        {oldestDate !== undefined && (
+          <p className="needs-detail">
+            Oldest was due {formatShortDate(oldestDate)}
+            {overdue > 0 && <> ({countDays(overdue)} overdue)</>}.
+          </p>
+        )}
+      </NeedsRow>,
+    );
+  }
+
+  if (counts.awaitingApproval > 0) {
+    rows.push(
+      <NeedsRow
+        key="approval"
+        tone="plain"
+        count={counts.awaitingApproval}
+        label={plural(counts.awaitingApproval, 'needs approval', 'need approval')}
+        linkLabel="Open Needs approval"
+        to="/needs-approval"
+      >
+        <p className="needs-detail">
+          {plural(counts.awaitingApproval, 'This post is', 'These posts are')} held until someone
+          approves {plural(counts.awaitingApproval, 'it', 'them')}.
+        </p>
+      </NeedsRow>,
+    );
+  }
+
+  if (rows.length === 0) {
+    return (
+      <p className="empty">
+        {ventureName === undefined ? 'Nothing needs you.' : `Nothing needs you in ${ventureName}.`}
+      </p>
+    );
+  }
+  return <ul className="needs-list">{rows}</ul>;
+}
+
+function NeedsRow({
+  tone,
+  marker,
+  count,
+  label,
+  linkLabel,
+  to,
+  children,
+}: {
+  readonly tone: 'problem' | 'plain';
+  readonly marker?: ReactNode;
+  readonly count: number;
+  readonly label: string;
+  readonly linkLabel: string;
+  readonly to: string;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <li className={`needs-row needs-${tone}`}>
+      <p className="needs-count" aria-hidden="true">
+        {count}
+      </p>
+      <div className="needs-body">
+        <p className="needs-title">
+          {marker}
+          <strong>
+            {count} {label}
+          </strong>
+        </p>
+        {children}
+      </div>
+      <Link className="button sm needs-link" to={to}>
+        {linkLabel}
+      </Link>
+    </li>
+  );
+}
+
+// ---------- Going out this week ----------
+
+function GoingOut({
+  dates,
+  today,
+  timeZone,
+  isCurrentWeek,
+  workspaceId,
+  showVenture,
+}: {
+  readonly dates: readonly string[];
+  readonly today: string;
+  readonly timeZone: string;
+  readonly isCurrentWeek: boolean;
+  readonly workspaceId: string | undefined;
+  readonly showVenture: boolean;
+}) {
+  const first = dates[0] ?? today;
+  const last = dates[dates.length - 1] ?? today;
+  const { state } = useResource(
+    useCallback(
+      (signal: AbortSignal) => {
+        const range = zonedDateRange(first, last, timeZone);
+        return listCalendar(
+          {
+            from: range.from.toISOString(),
+            to: range.to.toISOString(),
+            ...(workspaceId === undefined ? {} : { workspaceId }),
+          },
+          signal,
+        );
+      },
+      [first, last, timeZone, workspaceId],
+    ),
+  );
+
+  return (
+    <section aria-labelledby="going-out-heading">
+      <h2 id="going-out-heading">
+        {isCurrentWeek ? 'Going out this week' : `Going out in the week of ${formatDayShort(first)}`}
+      </h2>
+      {state.status === 'loading' && <p role="status">Loading this week&apos;s posts.</p>}
+      {state.status === 'error' && <ErrorLine message={state.error.message} />}
+      {state.status === 'ready' && (
+        <Days
+          rows={groupEntriesByPost(state.data)}
+          dates={dates}
+          today={today}
+          timeZone={timeZone}
+          showVenture={showVenture}
+        />
+      )}
+    </section>
+  );
+}
+
+function Days({
+  rows,
+  dates,
+  today,
+  timeZone,
+  showVenture,
+}: {
+  readonly rows: readonly PostRow[];
+  readonly dates: readonly string[];
+  readonly today: string;
+  readonly timeZone: string;
+  readonly showVenture: boolean;
+}) {
+  const byDay = groupRowsByDay(rows, dates, timeZone);
+  return (
+    <div className="week-days">
+      {dates.map((date) => {
+        const dayRows = byDay.get(date) ?? [];
+        return (
+          <div key={date} className="week-day-block">
+            <h3>{date === today ? `Today, ${formatDayShort(date)}` : formatDayShort(date)}</h3>
+            {dayRows.length === 0 ? (
+              <p className="week-empty">
+                Nothing scheduled. <Link to="/posts/new">New post</Link>
+              </p>
+            ) : (
+              <ul className="week-list">
+                {dayRows.map((row) => (
+                  <PostRowItem key={row.postId} row={row} timeZone={timeZone} showVenture={showVenture} />
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PostRowItem({
+  row,
+  timeZone,
+  showVenture,
+}: {
+  readonly row: PostRow;
+  readonly timeZone: string;
+  readonly showVenture: boolean;
+}) {
+  const time = utcToZonedInput(row.at, timeZone).slice(11);
+  const others = row.otherTimes.map((instant) => utcToZonedInput(instant, timeZone).slice(11));
+  return (
+    <li className="week-row">
+      <span className="week-time">{time}</span>
+      <div className="week-main">
+        <p className="week-title">
+          <Link to={`/posts/${encodeURIComponent(row.postId)}`}>{row.label}</Link>
+        </p>
+        {(showVenture || others.length > 0) && (
+          <p className="meta">
+            {showVenture && row.workspaceName}
+            {showVenture && others.length > 0 && ' · '}
+            {others.length > 0 && `Other accounts at ${[...new Set(others)].join(', ')}`}
+          </p>
+        )}
+        <ul className="platform-list" aria-label="Platforms">
+          {row.platforms.map((platform) => (
+            <li key={platform} className="platform-chip">
+              {PLATFORM_RULES[platform].label}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="week-status">
+        {row.awaitingApproval ? (
+          <>
+            <ApprovalChip state="awaiting_approval" />
+            <span className="visually-hidden">, </span>
+            <span className="week-status-note">not scheduled yet</span>
+          </>
+        ) : (
+          <>
+            <StatusChip status={row.summary.status} />
+            {row.summary.mixed && (
+              <>
+                <span className="visually-hidden">, </span>
+                <span className="week-status-note">
+                  {row.summary.matching} of {row.summary.total} accounts
+                </span>
+              </>
+            )}
+          </>
+        )}
+      </p>
+    </li>
+  );
+}

@@ -22,11 +22,10 @@ import type { AccountChoice, WeekGroup } from '../approvals.js';
 import { ApprovalChip } from '../components/ApprovalChip.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { TextAreaField, TextField } from '../components/fields.js';
-import { formatDay, formatInZone } from '../format.js';
+import { UNTITLED_POST, formatDay, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { joinNames } from '../publishing.js';
 import { useReadyCount } from '../readyCount.js';
-import { UNTITLED_POST } from './PostsPage.js';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
 

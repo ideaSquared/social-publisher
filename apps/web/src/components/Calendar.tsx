@@ -19,8 +19,7 @@ import {
 import type { BrandDto, CalendarEntryDto, CalendarQuery, WorkspaceDto } from '@sp/contracts';
 import { listCalendar, toApiError } from '../api/client.js';
 import type { ApiError } from '../api/client.js';
-import { VARIANT_STATUS_LABELS } from '../format.js';
-import { UNTITLED_POST } from '../pages/PostsPage.js';
+import { UNTITLED_POST, VARIANT_STATUS_LABELS } from '../format.js';
 import { ApprovalChip } from './ApprovalChip.js';
 import { StatusChip } from './StatusChip.js';
 

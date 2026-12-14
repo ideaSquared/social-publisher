@@ -11,10 +11,9 @@ import {
 import type { Platform, ReadyToPostItemDto } from '@sp/contracts';
 import { getReadyToPost, markVariantPosted, toApiError, undoVariantPosted } from '../api/client.js';
 import { SelectField, TextField } from '../components/fields.js';
-import { formatInZone } from '../format.js';
+import { UNTITLED_POST, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { useReadyCount } from '../readyCount.js';
-import { UNTITLED_POST } from './PostsPage.js';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
 

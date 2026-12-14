@@ -25,11 +25,10 @@ import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { StatusChip } from '../components/StatusChip.js';
 import { useWorkspace } from '../components/WorkspaceData.js';
-import { formatInZone } from '../format.js';
+import { UNTITLED_POST, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { toApiError } from '../api/client.js';
 import { CampaignCounts } from './CampaignsPage.js';
-import { UNTITLED_POST } from './PostsPage.js';
 
 /** One campaign: what it is, the posts in it in the order they go out, and how to delete it. */
 export function CampaignPage() {

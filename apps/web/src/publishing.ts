@@ -336,15 +336,18 @@ export function offersDeleteFromAccounts(variants: readonly VariantDto[]): boole
 
 /**
  * Whether deleting the whole post needs the word DELETE typed. It does when anything has been
- * published, is being published, or was published and deleted from its platform. A post that only
- * has drafts, scheduled, ready, failed or cancelled accounts gets the lighter question.
+ * published, is being published, was published and deleted from its platform, or has an attempt
+ * whose result is unknown. A post that only has drafts, scheduled, ready, otherwise failed or
+ * cancelled accounts gets the lighter question.
  */
 export function needsTypedDeleteConfirmation(variants: readonly VariantDto[]): boolean {
   return variants.some(
     (variant) =>
       variant.status === 'published' ||
       variant.status === 'publishing' ||
-      variant.status === 'deleted',
+      variant.status === 'deleted' ||
+      // An attempt with an unknown result may be live on the platform.
+      (variant.status === 'failed' && variant.failureKind === 'uncertain'),
   );
 }
 

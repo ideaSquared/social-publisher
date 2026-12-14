@@ -4,7 +4,21 @@
  */
 import { z } from 'zod';
 
-export { InvalidLocalTimeError, utcToZonedInput, zonedInputToUtc } from './time.js';
+export {
+  InvalidLocalTimeError,
+  addDays,
+  addMonths,
+  isCalendarDate,
+  isoWeekday,
+  monthGridDates,
+  startOfWeek,
+  startOfZonedDay,
+  utcToZonedDate,
+  utcToZonedInput,
+  weekDates,
+  zonedDateRange,
+  zonedInputToUtc,
+} from './time.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -372,4 +386,57 @@ export function schedulingProblems(
     }
   }
   return problems;
+}
+
+// ---------- Calendar ----------
+
+/** The zone the organisation-wide calendar is shown in. Workspace calendars use their own. */
+export const DEFAULT_TIME_ZONE = 'Europe/London';
+
+/** The longest span one calendar request may cover. A month view shows at most six weeks. */
+export const CALENDAR_MAX_RANGE_DAYS = 45;
+
+export const calendarQuerySchema = z
+  .object({
+    /** UTC instants in ISO 8601 form. Entries at or after `from` and before `to` are returned. */
+    from: z.iso.datetime(),
+    to: z.iso.datetime(),
+    workspaceId: z.uuid().optional(),
+    brandId: z.uuid().optional(),
+  })
+  .superRefine((value, context) => {
+    const span = Date.parse(value.to) - Date.parse(value.from);
+    if (span <= 0) {
+      context.addIssue({ code: 'custom', path: ['to'], message: 'Must be after "from".' });
+    } else if (span > CALENDAR_MAX_RANGE_DAYS * 24 * 60 * 60 * 1000) {
+      context.addIssue({
+        code: 'custom',
+        path: ['to'],
+        message: `The range can cover at most ${CALENDAR_MAX_RANGE_DAYS} days.`,
+      });
+    }
+  });
+export type CalendarQuery = z.infer<typeof calendarQuerySchema>;
+
+/** One variant on the calendar: a post going to one account at one time. */
+export interface CalendarEntryDto {
+  readonly variantId: string;
+  readonly postId: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly brandId: string;
+  readonly brandName: string;
+  readonly platform: Platform;
+  readonly handle: string;
+  /** The post's internal title. May be empty. */
+  readonly title: string;
+  /** The start of the caption, at most 140 characters. */
+  readonly captionPreview: string;
+  readonly status: VariantStatus;
+  /**
+   * Where the entry sits on the calendar, as a UTC instant: when it was published if it
+   * has been, otherwise when it is scheduled.
+   */
+  readonly at: string;
+  readonly imageUrl: string | null;
 }

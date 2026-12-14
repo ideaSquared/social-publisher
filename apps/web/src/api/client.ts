@@ -1,6 +1,8 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
   BrandDto,
+  CalendarEntryDto,
+  CalendarQuery,
   CreateBrandRequest,
   CreateWorkspaceRequest,
   CreateSocialAccountRequest,
@@ -311,4 +313,17 @@ export async function updatePost(postId: string, body: SavePostRequest): Promise
 
 export async function deletePost(postId: string): Promise<void> {
   await request('DELETE', `/posts/${id(postId)}`);
+}
+
+// ---------- Calendar ----------
+
+/** The variants with a time in the range, soonest first, across the workspaces the user can see. */
+export async function listCalendar(
+  query: CalendarQuery,
+  signal?: AbortSignal,
+): Promise<readonly CalendarEntryDto[]> {
+  const params = new URLSearchParams({ from: query.from, to: query.to });
+  if (query.workspaceId !== undefined) params.set('workspaceId', query.workspaceId);
+  if (query.brandId !== undefined) params.set('brandId', query.brandId);
+  return pick(await request('GET', `/calendar?${params.toString()}`, { signal }), 'entries');
 }

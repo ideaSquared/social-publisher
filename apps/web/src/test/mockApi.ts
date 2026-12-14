@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type {
   BrandDto,
+  CalendarEntryDto,
   MediaAssetDto,
   PostDto,
   SessionDto,
@@ -41,7 +42,8 @@ export function mockApi(routes: Readonly<Record<string, Reply | Handler>>) {
       blob: init?.body instanceof Blob ? init.body : undefined,
     };
     calls.push(call);
-    const route = routes[`${method} ${path}`];
+    // A route written without a query string matches the path whatever its query.
+    const route = routes[`${method} ${path}`] ?? routes[`${method} ${path.split('?')[0] ?? path}`];
     if (route === undefined) throw new Error(`Unexpected request: ${method} ${path}`);
     const reply = typeof route === 'function' ? await route(call) : route;
     if (reply.status === 204) return new Response(null, { status: 204 });
@@ -130,6 +132,25 @@ export function variantDto(overrides: Partial<VariantDto> = {}): VariantDto {
     publishedAt: null,
     externalPostId: null,
     failureReason: null,
+    ...overrides,
+  };
+}
+
+export function calendarEntryDto(overrides: Partial<CalendarEntryDto> = {}): CalendarEntryDto {
+  return {
+    variantId: 'v1',
+    postId: 'p1',
+    workspaceId: 'w1',
+    workspaceName: 'Main workspace',
+    brandId: '7c1d2c3e-1111-4222-8333-444455556601',
+    brandName: 'Alpha',
+    platform: 'instagram',
+    handle: 'alpha_ig',
+    title: 'Launch post',
+    captionPreview: '',
+    status: 'scheduled',
+    at: '2026-12-14T09:30:00.000Z',
+    imageUrl: null,
     ...overrides,
   };
 }

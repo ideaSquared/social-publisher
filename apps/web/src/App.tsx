@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router';
 import { RequireSession } from './components/RequireSession.js';
 import { Shell } from './components/Shell.js';
 import { WorkspaceLayout } from './components/WorkspaceLayout.js';
+import { CalendarPage, WorkspaceCalendarPage } from './pages/CalendarPages.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
 import { PostComposerPage } from './pages/PostComposerPage.js';
@@ -19,10 +20,12 @@ export function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route element={<RequireSession />}>
           <Route element={<Shell />}>
-            <Route index element={<Navigate to="/workspaces" replace />} />
+            <Route index element={<Navigate to="/calendar" replace />} />
+            <Route path="calendar" element={<CalendarPage />} />
             <Route path="workspaces" element={<WorkspacesPage />} />
             <Route path="workspaces/:workspaceId" element={<WorkspaceLayout />}>
               <Route index element={<WorkspaceDetailPage />} />
+              <Route path="calendar" element={<WorkspaceCalendarPage />} />
               <Route path="posts" element={<PostsPage />} />
               <Route path="posts/new" element={<PostComposerPage />} />
               <Route path="posts/:postId" element={<PostComposerPage />} />

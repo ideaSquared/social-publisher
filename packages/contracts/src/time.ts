@@ -110,3 +110,113 @@ export function zonedInputToUtc(input: string, timeZone: string): Date {
   }
   return new Date(Math.min(...candidates));
 }
+
+// ---------- Calendar dates ----------
+//
+// A calendar date is a "YYYY-MM-DD" string with no time and no zone. Which instants fall
+// on it depends on the time zone the calendar is shown in.
+
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function dateToUtcMs(date: string): number {
+  const match = DATE_PATTERN.exec(date);
+  if (match === null) throw new InvalidLocalTimeError('That is not a valid date.');
+  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (new Date(ms).toISOString().slice(0, 10) !== date) {
+    throw new InvalidLocalTimeError('That date does not exist.');
+  }
+  return ms;
+}
+
+export function isCalendarDate(value: string): boolean {
+  try {
+    dateToUtcMs(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The date `days` after the given one. Negative moves back. */
+export function addDays(date: string, days: number): string {
+  return new Date(dateToUtcMs(date) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** The same day of the month `months` later, clamped to the end of a shorter month. */
+export function addMonths(date: string, months: number): string {
+  const ms = dateToUtcMs(date);
+  const source = new Date(ms);
+  const target = new Date(Date.UTC(source.getUTCFullYear(), source.getUTCMonth() + months, 1));
+  const lastDay = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  target.setUTCDate(Math.min(source.getUTCDate(), lastDay));
+  return target.toISOString().slice(0, 10);
+}
+
+/** 1 for Monday to 7 for Sunday. */
+export function isoWeekday(date: string): number {
+  const day = new Date(dateToUtcMs(date)).getUTCDay();
+  return day === 0 ? 7 : day;
+}
+
+/** The Monday of the week that contains the date. Weeks run Monday to Sunday. */
+export function startOfWeek(date: string): string {
+  return addDays(date, 1 - isoWeekday(date));
+}
+
+/** The seven dates of the week that contains the date, Monday first. */
+export function weekDates(date: string): string[] {
+  const monday = startOfWeek(date);
+  return Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+}
+
+/**
+ * The dates shown on a month calendar for the month that contains the date: whole weeks,
+ * Monday first, so the first and last rows may include days of the neighbouring months.
+ */
+export function monthGridDates(date: string): string[] {
+  const first = `${date.slice(0, 8)}01`;
+  const last = addDays(addMonths(first, 1), -1);
+  const start = startOfWeek(first);
+  const end = addDays(startOfWeek(last), 6);
+  const count = Math.round((dateToUtcMs(end) - dateToUtcMs(start)) / DAY_MS) + 1;
+  return Array.from({ length: count }, (_, index) => addDays(start, index));
+}
+
+/** The calendar date in `timeZone` at the given instant. */
+export function utcToZonedDate(instant: Date | string, timeZone: string): string {
+  return utcToZonedInput(instant, timeZone).slice(0, 10);
+}
+
+/**
+ * The instant at which the date begins in `timeZone`. In the rare zones where a clock
+ * change skips midnight, the day begins at the first time that exists.
+ */
+export function startOfZonedDay(date: string, timeZone: string): Date {
+  dateToUtcMs(date);
+  for (const time of ['00:00', '00:30', '01:00', '01:30', '02:00']) {
+    try {
+      return zonedInputToUtc(`${date}T${time}`, timeZone);
+    } catch (error) {
+      if (!(error instanceof InvalidLocalTimeError)) throw error;
+    }
+  }
+  throw new InvalidLocalTimeError('That date does not exist in that time zone.');
+}
+
+/**
+ * The instants that bound a run of dates in `timeZone`: from the start of the first date
+ * up to, but not including, the start of the day after the last.
+ */
+export function zonedDateRange(
+  firstDate: string,
+  lastDate: string,
+  timeZone: string,
+): { readonly from: Date; readonly to: Date } {
+  return {
+    from: startOfZonedDay(firstDate, timeZone),
+    to: startOfZonedDay(addDays(lastDate, 1), timeZone),
+  };
+}

@@ -9,6 +9,7 @@ import { accountRouter } from './accounts/routes.js';
 import { authenticate, requireSameOrigin, requireUser } from './auth/middleware.js';
 import type { AttemptLimiter } from './auth/rate-limit.js';
 import { authRouter } from './auth/routes.js';
+import { calendarRouter } from './calendar/routes.js';
 import { errorHandler } from './http/errors.js';
 import { mediaRouter } from './media/routes.js';
 import { LOCAL_MEDIA_ROUTE } from './media/storage.js';
@@ -65,6 +66,7 @@ export function createApp(deps: AppDeps): Express {
   api.use(accountRouter(deps.db));
   api.use(mediaRouter(deps.db, deps.storage));
   api.use(postRouter(deps.db, deps.storage));
+  api.use(calendarRouter(deps.db, deps.storage));
   api.use((_req, res) => {
     const body: ErrorBody = { error: { code: 'not_found', message: 'No such API route.' } };
     res.status(404).json(body);

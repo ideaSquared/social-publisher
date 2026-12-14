@@ -33,21 +33,22 @@ jobs:
       # Builds the web app, then bundles the Worker exactly as a deploy would, without deploying.
       - run: pnpm build
 
-  # Deploys to Cloudflare after the checks pass on main. Skipped until the repository has the
-  # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets. See docs/DEPLOY.md.
-  deploy:
+  # Deploys run through ideaSquared/shipper after the checks pass on main (see ship.yaml and docs/DEPLOY.md):
+  # gate, build, wrangler deploy, health check, rollback on failure, Discord message. All three jobs are
+  # skipped until the repository has the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets.
+  prepare:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     concurrency:
-      group: deploy
+      group: deploy-production
       cancel-in-progress: false
+    outputs:
+      ready: ${{ steps.secrets.outputs.ready }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
-      META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
     steps:
       - name: Check the Cloudflare secrets are set
         id: secrets
@@ -69,6 +70,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
         if: steps.secrets.outputs.ready == 'true'
+      # wrangler deploy fails if the bucket in wrangler.jsonc does not exist; shipper does not create it.
       - name: Create the image bucket if it does not exist yet
         if: steps.secrets.outputs.ready == 'true'
         run: |
@@ -77,12 +79,44 @@ jobs:
           else
             pnpm --filter @sp/api exec wrangler r2 bucket create social-publisher-media
           fi
-      - name: Build the web app and deploy the Worker
-        if: steps.secrets.outputs.ready == 'true'
-        run: pnpm run deploy
+
+  deploy:
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
+    permissions:
+      contents: read
+      checks: read
+      deployments: write # shipper creates the GitHub Deployment
+    uses: ideaSquared/shipper/.github/workflows/deploy.yml@7839bde2edef52a5e58107bbf83e9b9760d7d52a # v1.0.0
+    with:
+      environment: production
+      shipper-ref: 7839bde2edef52a5e58107bbf83e9b9760d7d52a
+    secrets: inherit
+
+  # Worker secrets are kept between deploys; this stores them again when they are given, as before.
+  worker-secrets:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
+      META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Store the set-up token, if one is given
-        if: steps.secrets.outputs.ready == 'true' && env.SETUP_TOKEN != ''
+        if: env.SETUP_TOKEN != ''
         run: printf '%s' "$SETUP_TOKEN" | pnpm --filter @sp/api exec wrangler secret put SETUP_TOKEN
       - name: Store the Meta app secret, if one is given
-        if: steps.secrets.outputs.ready == 'true' && env.META_APP_SECRET != ''
+        if: env.META_APP_SECRET != ''
         run: printf '%s' "$META_APP_SECRET" | pnpm --filter @sp/api exec wrangler secret put META_APP_SECRET

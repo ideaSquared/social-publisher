@@ -169,6 +169,15 @@ describe('images of published posts', () => {
     expect(await stored(asset.key)).toBe(true);
   });
 
+  it('keeps the image of a post with no variants: it has not been published', async () => {
+    const asset = await image(ago(90 * DAY));
+    const postId = await post(asset.id, []);
+    await run();
+    expect(await stored(asset.key)).toBe(true);
+    expect(await recorded(asset.id)).toBe(true);
+    expect(await mediaOf(postId)).toBe(asset.id);
+  });
+
   it('keeps an image shared with a post that is not finished', async () => {
     const asset = await image(ago(90 * DAY));
     await post(asset.id, [{ status: 'published', publishedAt: longAgo }]);

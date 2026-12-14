@@ -1,0 +1,266 @@
+/* The page frame: a sidebar on wide screens, a top bar on narrow ones. */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  min-height: 100vh;
+  /* Draws the sidebar's background all the way down the page. */
+  background: linear-gradient(
+    to right,
+    var(--surface) calc(var(--sidebar-width) - 1px),
+    var(--border) calc(var(--sidebar-width) - 1px),
+    var(--border) var(--sidebar-width),
+    transparent var(--sidebar-width)
+  );
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  height: 100vh;
+  padding: var(--space-4) var(--space-3);
+  overflow-y: auto;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+.app-name {
+  display: block;
+  padding: var(--space-1) var(--space-2);
+  color: var(--fg);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: var(--leading-tight);
+  text-decoration: none;
+}
+
+.app-name:hover {
+  color: var(--fg);
+}
+
+.app-header nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.app-header nav a {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  color: var(--fg);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+}
+
+.app-header nav a:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+/* The current page has a fill, a bar and heavier text, so colour is not the only cue. */
+.app-header nav a[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--accent-soft-fg);
+  border-left: 4px solid var(--accent);
+  font-weight: 700;
+}
+
+.account {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding: var(--space-3) var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.account-name {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+main {
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-6) var(--space-7);
+}
+
+main:has(.calendar) {
+  max-width: 82rem;
+}
+
+main:has(.composer) {
+  max-width: 76rem;
+}
+
+main.narrow {
+  max-width: 26rem;
+  margin: 12vh auto 0;
+  padding: var(--space-6);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+main.narrow h1 {
+  margin-bottom: var(--space-5);
+  font-size: var(--text-xl);
+}
+
+.app-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+/* Page headings and their actions. */
+
+main > h1,
+.workspace-head h1 {
+  margin-bottom: var(--space-5);
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.back-link {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.workspace-head {
+  margin-bottom: var(--space-5);
+}
+
+.workspace-head h1 {
+  margin-bottom: var(--space-4);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.tabs a {
+  margin-bottom: -1px;
+  padding: var(--space-2) var(--space-4);
+  color: var(--fg);
+  text-decoration: none;
+  border: 1px solid transparent;
+  border-bottom: 3px solid transparent;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+.tabs a:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.tabs a[aria-current='page'] {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  border-bottom-color: var(--accent);
+  border-bottom-width: 3px;
+  font-weight: 700;
+}
+
+main section:not(.panel) > h2,
+main > h2,
+.composer-main > h2 {
+  margin: var(--space-6) 0 var(--space-3);
+}
+
+.section-head h2,
+.workspace-head + h2,
+.workspace-head ~ h2:first-child {
+  margin: 0;
+}
+
+.panel {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.panel > h2,
+.panel > h3 {
+  margin: 0 0 var(--space-3);
+}
+
+.panel-danger {
+  border-color: var(--danger);
+}
+
+/* Narrow screens: the sidebar becomes a bar across the top. */
+
+@media (max-width: 52rem) {
+  .app {
+    display: block;
+    background: none;
+  }
+
+  .app-header {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    height: auto;
+    padding: var(--space-3) var(--space-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .app-header nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+  }
+
+  .app-header nav a[aria-current='page'] {
+    border-left-width: 1px;
+    border-color: var(--accent);
+    border-bottom: 4px solid var(--accent);
+  }
+
+  .account {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    flex-basis: 100%;
+    margin-top: 0;
+    padding: var(--space-2) 0 0;
+  }
+
+  main {
+    padding: var(--space-5) var(--space-4) var(--space-6);
+  }
+
+  main.narrow {
+    width: auto;
+    margin: var(--space-5) var(--space-4);
+    max-width: none;
+  }
+
+  .panel {
+    padding: var(--space-3) var(--space-4) var(--space-4);
+  }
+}

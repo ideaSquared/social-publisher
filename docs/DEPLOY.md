@@ -76,13 +76,24 @@ In the Cloudflare dashboard, open **Zero Trust > Access > Applications**. The la
 
 1. Add a **self-hosted** application for `social.ideasquared.co.uk`, with a policy that allows only
    your own email address.
-2. Add a second self-hosted application for `social.ideasquared.co.uk/media/*` with a **Bypass**
-   policy for everyone. Instagram fetches images from here and cannot sign in.
-3. Add a third for `social.ideasquared.co.uk/api/v1/oauth/*`, also **Bypass** for everyone. Meta
-   sends you back here after you connect an account. This arrives with the Instagram adapter.
+2. Add a second self-hosted application for `social.ideasquared.co.uk/media/*`. Instagram fetches
+   images from here and cannot sign in.
+3. Add a third for `social.ideasquared.co.uk/api/v1/oauth/*`. Meta sends you back here after you
+   connect an account. This arrives with the Instagram adapter.
+
+**The two extra applications (steps 2 and 3) must each have a policy with the action "Bypass" and
+"Everyone" included.** A policy with the action "Allow" is not enough: it still sends visitors to a
+login page, and Instagram cannot fetch the image. If images show as broken in the app, this is the
+first thing to check.
+
 4. Open the app in a private window. You should be asked to sign in to Cloudflare first.
-5. Check an image address still opens without signing in. Upload an image in the composer and open
-   its address in the private window.
+
+### Check it worked
+
+In the app, open a post that has an image and press **Check public access** under the image. It must
+say "Public". If it says "Not public", the Bypass rule for `/media/*` is missing, or its policy action
+is not "Bypass". The same page also shows the full address of the image, with
+a button to copy it, so you can open it in a private window as well.
 
 Once Access is on, the set-up routes in step 4 are behind it too. To use them again, add a
 temporary Bypass for `/api/v1/setup/*`, or turn the application off for a moment.

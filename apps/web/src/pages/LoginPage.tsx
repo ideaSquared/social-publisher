@@ -50,6 +50,7 @@ export function LoginPage() {
 
   return (
     <main className="narrow">
+      <p className="app-title">Social Publisher</p>
       <h1>Sign in</h1>
       <form noValidate onSubmit={handleSubmit} ref={formRef}>
         <FormError errors={form.errors} />

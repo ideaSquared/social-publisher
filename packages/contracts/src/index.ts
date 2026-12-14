@@ -304,7 +304,8 @@ export const savePostRequestSchema = z
     /** Internal name for the post. Never published. */
     title: z.string().trim().max(120),
     mediaAssetId: z.uuid().nullable(),
-    variants: z.array(variantInputSchema).min(1).max(20),
+    /** May be empty: a post with no accounts is a draft that is not going anywhere yet. */
+    variants: z.array(variantInputSchema).max(20),
   })
   .superRefine((value, context) => {
     const seen = new Set<string>();

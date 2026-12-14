@@ -15,7 +15,7 @@ export function WorkspaceDetailPage() {
 
   return (
     <>
-      <dl className="details">
+      <dl className="details panel">
         <dt>Status</dt>
         <dd>{STATUS_LABELS[workspace.status]}</dd>
         <dt>Time zone</dt>
@@ -25,7 +25,7 @@ export function WorkspaceDetailPage() {
       </dl>
 
       {workspace.canManage && (
-        <section aria-labelledby="edit-workspace-heading">
+        <section className="panel" aria-labelledby="edit-workspace-heading">
           <h2 id="edit-workspace-heading">Edit workspace</h2>
           {saved && <p role="status">Changes saved.</p>}
           <WorkspaceForm

@@ -222,6 +222,32 @@ describe('image upload', () => {
     expect(response.body.error.code).toBe('payload_too_large');
   });
 
+  it('accepts a Blob-style upload: image/jpeg exactly, and no Content-Length header', async () => {
+    // A streamed body carries no Content-Length, which is how a chunked request arrives.
+    const bytes = fakeJpeg(900, 700);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, 10));
+        controller.enqueue(bytes.slice(10));
+        controller.close();
+      },
+    });
+    const response = await alice.request('POST', `/api/v1/workspaces/${ids.a1}/media`, {
+      headers: { 'Content-Type': 'image/jpeg', Accept: 'application/json' },
+      raw: stream,
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.media).toMatchObject({ width: 900, height: 700 });
+  });
+
+  it('accepts the Content-Type with a parameter or in capitals', async () => {
+    const response = await alice.request('POST', `/api/v1/workspaces/${ids.a1}/media`, {
+      headers: { 'Content-Type': 'Image/JPEG; charset=binary' },
+      raw: fakeJpeg(50, 50),
+    });
+    expect(response.status).toBe(201);
+  });
+
   it('refuses uploads from people who cannot manage the workspace', async () => {
     const send = (agent: ContentClient) =>
       agent.request('POST', `/api/v1/workspaces/${ids.a1}/media`, {
@@ -783,6 +809,101 @@ describe('posts', () => {
       expect((await dave.get('/api/v1/publishing/summary')).body.summary).toEqual(before);
       expect((await anonymous().get('/api/v1/publishing/summary')).status).toBe(401);
     });
+  });
+
+  describe('a post with no accounts', () => {
+    const noVariants = (title = 'No accounts') => ({
+      brandId: ids.one,
+      title,
+      mediaAssetId: null,
+      variants: [],
+    });
+
+    it('is saved as a draft with an empty list of variants', async () => {
+      const response = await alice.post(`/api/v1/workspaces/${ids.a1}/posts`, noVariants());
+      expect(response.status).toBe(201);
+      expect((response.body.post as PostDto).variants).toEqual([]);
+      expect(response.body.post.title).toBe('No accounts');
+    });
+
+    it('is what an update leaves when every account is removed', async () => {
+      const post = await createDraft();
+      const response = await alice.put(`/api/v1/posts/${post.id}`, noVariants('Emptied'));
+      expect(response.status).toBe(200);
+      expect((response.body.post as PostDto).variants).toEqual([]);
+      const read = await alice.get(`/api/v1/posts/${post.id}`);
+      expect((read.body.post as PostDto).variants).toEqual([]);
+    });
+
+    it('is listed, readable, and can be deleted', async () => {
+      const created = await alice.post(`/api/v1/workspaces/${ids.a1}/posts`, noVariants('Listed'));
+      const post = created.body.post as PostDto;
+      const listed = (await alice.get(`/api/v1/workspaces/${ids.a1}/posts`)).body
+        .posts as PostDto[];
+      expect(listed.find((item) => item.id === post.id)?.variants).toEqual([]);
+      expect((await alice.get(`/api/v1/posts/${post.id}`)).status).toBe(200);
+      expect((await alice.delete(`/api/v1/posts/${post.id}`)).status).toBe(204);
+      expect((await alice.get(`/api/v1/posts/${post.id}`)).status).toBe(404);
+    });
+
+    it('keeps its image and never appears on the calendar', async () => {
+      const media = await upload(alice, ids.a1);
+      const created = await alice.post(`/api/v1/workspaces/${ids.a1}/posts`, {
+        ...noVariants('Calendar check'),
+        mediaAssetId: media.id,
+      });
+      expect(created.status).toBe(201);
+      expect((created.body.post as PostDto).media?.id).toBe(media.id);
+      // A scheduled post in the same range shows the calendar is working.
+      const scheduled = await alice.post(`/api/v1/workspaces/${ids.a1}/posts`, {
+        brandId: ids.one,
+        title: 'Scheduled beside it',
+        mediaAssetId: media.id,
+        variants: [{ socialAccountId: accountOne, caption: 'Hi', scheduledAt: FUTURE }],
+      });
+      expect(scheduled.status).toBe(201);
+      const calendar = await alice.get(
+        '/api/v1/calendar?from=2099-05-25T00:00:00.000Z&to=2099-06-10T00:00:00.000Z',
+      );
+      expect(calendar.status).toBe(200);
+      const entries = calendar.body.entries as Array<{ postId: string }>;
+      expect(entries.some((entry) => entry.postId === scheduled.body.post.id)).toBe(true);
+      expect(entries.some((entry) => entry.postId === created.body.post.id)).toBe(false);
+    });
+
+    it('cannot drop a published variant, even when asked for no variants', async () => {
+      const post = await createDraft();
+      await withDb((db) => {
+        db.update(schema.publicationVariants)
+          .set({ status: 'published', publishedAt: new Date() })
+          .where(eq(schema.publicationVariants.postId, post.id))
+          .run();
+      });
+      const response = await alice.put(`/api/v1/posts/${post.id}`, noVariants('Nope'));
+      expect(response.status).toBe(409);
+    });
+
+    it('tells the scheduler exactly once, on create and on update', async () => {
+      scheduleSpy.reset();
+      const created = await alice.post(`/api/v1/workspaces/${ids.a1}/posts`, noVariants('Spy'));
+      expect(created.status).toBe(201);
+      expect(scheduleSpy.calls).toBe(1);
+      scheduleSpy.reset();
+      const updated = await alice.put(`/api/v1/posts/${created.body.post.id}`, noVariants('Spy 2'));
+      expect(updated.status).toBe(200);
+      expect(scheduleSpy.calls).toBe(1);
+    });
+  });
+
+  it('refuses more than 20 variants', async () => {
+    const variants = Array.from({ length: 21 }, () => draft(accountOne));
+    const response = await alice.post(`/api/v1/workspaces/${ids.a1}/posts`, {
+      brandId: ids.one,
+      title: '',
+      mediaAssetId: null,
+      variants,
+    });
+    expect(response.status).toBe(400);
   });
 
   it('deletes a draft post', async () => {

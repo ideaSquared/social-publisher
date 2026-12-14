@@ -30,7 +30,7 @@ function NewWorkspace({
   const selected = organisations.find((organisation) => organisation.id === organisationId);
 
   return (
-    <section aria-labelledby="new-workspace-heading">
+    <section className="panel" aria-labelledby="new-workspace-heading">
       <h2 id="new-workspace-heading">New workspace</h2>
       {created !== undefined && <p role="status">Workspace “{created}” created.</p>}
       <WorkspaceForm
@@ -98,7 +98,7 @@ export function WorkspacesPage() {
         (state.data.length === 0 ? (
           <p>You do not have access to any workspaces yet.</p>
         ) : (
-          <ul className="item-list">
+          <ul className="item-list workspace-list">
             {state.data.map((workspace) => (
               <li key={workspace.id}>
                 <Link to={`/workspaces/${encodeURIComponent(workspace.id)}`}>{workspace.name}</Link>

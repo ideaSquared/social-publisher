@@ -34,6 +34,7 @@ import {
   uploadMedia,
 } from '../api/client.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
+import { MediaPreview } from '../components/MediaPreview.js';
 import {
   FormError,
   SelectField,
@@ -41,6 +42,7 @@ import {
   TextField,
   useFocusFirstError,
 } from '../components/fields.js';
+import { PostPreview } from '../components/PostPreview.js';
 import { PublishingBlock } from '../components/PublishingBlock.js';
 import type { PublishOutcome } from '../components/PublishingBlock.js';
 import { useWorkspace } from '../components/WorkspaceLayout.js';
@@ -139,14 +141,31 @@ function labelFor(key: string): string {
   return 'This field';
 }
 
+/** Shown when the upload never reached the app, which is what an expired Cloudflare Access sign-in looks like. */
+export const UPLOAD_NOT_REACHED_MESSAGE =
+  'The upload did not reach the app. Your Cloudflare Access sign-in may have expired. Reload the page and try again.';
+
 function describeMediaError(error: unknown): string {
   if (error instanceof ImageConversionError) return error.message;
   if (error instanceof ApiError) {
-    if (error.code === 'payload_too_large') {
+    if (error.kind === 'redirect' || error.kind === 'unreadable') return UPLOAD_NOT_REACHED_MESSAGE;
+    if (error.kind === 'network') {
+      return 'The upload could not reach the server. Check your connection and try again. If your connection is fine, your Cloudflare Access sign-in may have expired: reload the page.';
+    }
+    if (error.code === 'payload_too_large' || error.status === 413) {
       return 'The server says this image is too large. Choose a smaller image.';
     }
-    if (error.code === 'unsupported_media') {
+    if (error.code === 'unsupported_media' || error.status === 415) {
       return 'The server does not accept this type of image. Choose a JPEG, PNG, WebP or GIF file.';
+    }
+    if (error.code === 'forbidden' || error.status === 403) {
+      return 'You do not have permission to upload images to this workspace.';
+    }
+    if (error.code === 'not_found' || error.status === 404) {
+      return 'The workspace was not found, so the image could not be uploaded. Reload the page and try again.';
+    }
+    if (error.code === 'unauthenticated' || error.status === 401) {
+      return 'You are signed out, so the image could not be uploaded. Sign in and try again.';
     }
     return error.message;
   }
@@ -249,6 +268,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   const [pollRun, setPollRun] = useState(0);
   const [gaveUp, setGaveUp] = useState(false);
   const [saved, setSaved] = useState(wasJustCreated(location.state));
+  const [activeAccountId, setActiveAccountId] = useState<string | undefined>(undefined);
   const [mediaBusy, setMediaBusy] = useState<string | undefined>(undefined);
   const [mediaError, setMediaError] = useState<string | undefined>(undefined);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -444,7 +464,6 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     setSaved(false);
     const errors: Record<string, string> = {};
     if (brandId === '') errors['brandId'] = 'Choose a brand.';
-    if (variants.length === 0) errors['accounts'] = 'Select at least one account.';
 
     const now = Date.now();
     const inputs = variants.map((variant, index) => {
@@ -480,13 +499,8 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       for (const issue of parsed.error.issues) {
         const path = issue.path.join('.');
         const key = known.includes(path) ? path : FORM_KEY;
-        // Messages already set above (such as "variants" needing one entry) take priority.
-        if (
-          errors[key] === undefined &&
-          !(path === 'variants' && errors['accounts'] !== undefined)
-        ) {
-          addError(errors, key, describeIssue(issue, labelFor(path)));
-        }
+        // Messages already set above take priority.
+        if (errors[key] === undefined) addError(errors, key, describeIssue(issue, labelFor(path)));
       }
     }
     if (!parsed.success || Object.keys(errors).length > 0) return { errors };
@@ -520,6 +534,17 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     });
   }
 
+  const previewSource =
+    variants.find((variant) => variant.accountId === activeAccountId) ?? variants[0];
+  const previewVariant =
+    previewSource === undefined
+      ? undefined
+      : {
+          platform: previewSource.platform,
+          handle: previewSource.handle,
+          caption: previewSource.locked?.caption ?? previewSource.caption,
+        };
+
   if (post === undefined && brands.length === 0) {
     return (
       <>
@@ -534,176 +559,170 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   }
 
   return (
-    <>
-      <h2>{post === undefined ? 'New post' : 'Edit post'}</h2>
-      {post !== undefined && (
-        <p className="meta" aria-live="polite">
-          {awaiting
-            ? gaveUp
-              ? 'Still waiting. Reload the page to check again.'
-              : 'Checking for the result'
-            : ''}
-        </p>
-      )}
-      <form
-        noValidate
-        ref={formRef}
-        aria-label={post === undefined ? 'New post' : 'Edit post'}
-        onSubmit={handleSubmit}
-      >
-        {post === undefined ? (
-          <SelectField
-            label="Brand"
-            value={brandId}
-            onChange={(value) => {
-              setBrandId(value);
-              setVariants([]);
-            }}
-            options={brands.map((brand: BrandDto) => ({ value: brand.id, label: brand.name }))}
-            error={form.errors['brandId']}
-          />
-        ) : (
-          <p>Brand: {post.brandName}</p>
-        )}
-
-        <TextField
-          label="Internal title (optional)"
-          hint="Only used in this app to tell posts apart. It is never published."
-          value={title}
-          onChange={setTitle}
-          error={form.errors['title']}
-        />
-
-        <div className="field">
-          <label htmlFor={fileId}>Image</label>
-          <p className="hint" id={`${fileId}-hint`}>
-            Choose a JPEG, PNG, WebP or GIF file. It is converted to JPEG in your browser before it
-            is uploaded.
+    <div className="composer">
+      <div className="composer-main">
+        <h2>{post === undefined ? 'New post' : 'Edit post'}</h2>
+        {post !== undefined && (
+          <p className="meta" aria-live="polite">
+            {awaiting
+              ? gaveUp
+                ? 'Still waiting. Reload the page to check again.'
+                : 'Checking for the result'
+              : ''}
           </p>
-          <input
-            id={fileId}
-            ref={fileInput}
-            type="file"
-            accept="image/*"
-            disabled={mediaBusy !== undefined}
-            aria-describedby={`${fileId}-hint`}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (file !== undefined) void chooseImage(file);
-            }}
+        )}
+        <form
+          noValidate
+          ref={formRef}
+          aria-label={post === undefined ? 'New post' : 'Edit post'}
+          onSubmit={handleSubmit}
+        >
+          {post === undefined ? (
+            <SelectField
+              label="Brand"
+              value={brandId}
+              onChange={(value) => {
+                setBrandId(value);
+                setVariants([]);
+              }}
+              options={brands.map((brand: BrandDto) => ({ value: brand.id, label: brand.name }))}
+              error={form.errors['brandId']}
+            />
+          ) : (
+            <p>Brand: {post.brandName}</p>
+          )}
+
+          <TextField
+            label="Internal title (optional)"
+            hint="Only used in this app to tell posts apart. It is never published."
+            value={title}
+            onChange={setTitle}
+            error={form.errors['title']}
           />
-          {mediaBusy !== undefined && <p role="status">{mediaBusy}.</p>}
-          {mediaError !== undefined && (
-            <p className="field-error" role="alert">
-              <span className="error-prefix">Error: </span>
-              {mediaError}
+
+          <div className="field">
+            <label htmlFor={fileId}>Image</label>
+            <p className="hint" id={`${fileId}-hint`}>
+              Choose a JPEG, PNG, WebP or GIF file. It is converted to JPEG in your browser before
+              it is uploaded.
             </p>
-          )}
-          {form.errors['mediaAssetId'] !== undefined && (
-            <p className="field-error" role="alert">
-              <span className="error-prefix">Error: </span>
-              {form.errors['mediaAssetId']}
-            </p>
-          )}
-          {media !== null && (
-            <div className="preview">
-              <img src={media.url} alt={`Preview of ${media.filename}`} />
-              <p>
-                {media.width} x {media.height} pixels
+            <input
+              id={fileId}
+              ref={fileInput}
+              type="file"
+              accept="image/*"
+              disabled={mediaBusy !== undefined}
+              aria-describedby={`${fileId}-hint`}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file !== undefined) void chooseImage(file);
+              }}
+            />
+            {mediaBusy !== undefined && <p role="status">{mediaBusy}.</p>}
+            {mediaError !== undefined && (
+              <p className="field-error" role="alert">
+                <span className="error-prefix">Error: </span>
+                {mediaError}
               </p>
-              <button
-                type="button"
-                onClick={() => {
+            )}
+            {form.errors['mediaAssetId'] !== undefined && (
+              <p className="field-error" role="alert">
+                <span className="error-prefix">Error: </span>
+                {form.errors['mediaAssetId']}
+              </p>
+            )}
+            {media !== null && (
+              <MediaPreview
+                key={media.id}
+                media={media}
+                onRemove={() => {
                   setMedia(null);
                   setSaved(false);
                   fileInput.current?.focus();
                 }}
-              >
-                Remove image
-              </button>
-            </div>
-          )}
-        </div>
+              />
+            )}
+          </div>
 
-        <fieldset>
-          <legend>Accounts</legend>
-          {brandAccounts.length === 0 ? (
-            <p>
-              This brand has no social accounts. Add one on the{' '}
-              <Link to={`/workspaces/${encodeURIComponent(workspace.id)}`}>Overview page</Link>.
-            </p>
-          ) : (
-            brandAccounts.map((account, accountIndex) => {
-              const variant = variants.find((item) => item.accountId === account.id);
-              const locked = variant?.locked !== undefined;
-              return (
-                <label key={account.id} className="check">
-                  <input
-                    type="checkbox"
-                    checked={variant !== undefined}
-                    disabled={locked}
-                    aria-invalid={
-                      accountIndex === 0 && form.errors['accounts'] !== undefined ? true : undefined
-                    }
-                    onChange={(event) => toggleAccount(account, event.target.checked)}
-                  />
-                  <span>
-                    @{account.handle} ({PLATFORM_RULES[account.platform].label})
-                    {variant?.locked !== undefined &&
-                      `, ${VARIANT_STATUS_LABELS[variant.locked.status]}, cannot be removed`}
-                  </span>
-                </label>
-              );
-            })
-          )}
-          {form.errors['accounts'] !== undefined && (
-            <p className="field-error" role="alert">
-              <span className="error-prefix">Error: </span>
-              {form.errors['accounts']}
-            </p>
-          )}
-        </fieldset>
+          <fieldset className="accounts-picker">
+            <legend>Accounts</legend>
+            {brandAccounts.length === 0 ? (
+              <p>
+                This brand has no social accounts. Add one on the{' '}
+                <Link to={`/workspaces/${encodeURIComponent(workspace.id)}`}>Overview page</Link>.
+              </p>
+            ) : (
+              brandAccounts.map((account) => {
+                const variant = variants.find((item) => item.accountId === account.id);
+                const locked = variant?.locked !== undefined;
+                return (
+                  <label key={account.id} className="check">
+                    <input
+                      type="checkbox"
+                      checked={variant !== undefined}
+                      disabled={locked}
+                      onChange={(event) => toggleAccount(account, event.target.checked)}
+                    />
+                    <span>
+                      @{account.handle} ({PLATFORM_RULES[account.platform].label})
+                      {variant?.locked !== undefined &&
+                        `, ${VARIANT_STATUS_LABELS[variant.locked.status]}, cannot be removed`}
+                    </span>
+                  </label>
+                );
+              })
+            )}
+            {variants.length === 0 && (
+              <p className="meta">
+                No accounts selected. This will be saved as a draft that is not going anywhere yet.
+              </p>
+            )}
+          </fieldset>
 
-        {variants.map((variant, index) =>
-          variant.locked !== undefined ? (
-            <LockedVariant
-              key={variant.accountId}
-              variant={variant}
-              locked={variant.locked}
-              publishing={publishingBlock(variant.accountId)}
-            />
-          ) : (
-            <VariantFieldset
-              key={variant.accountId}
-              index={index}
-              variant={variant}
-              workspace={workspace}
-              media={media}
-              errors={form.errors}
-              publishing={publishingBlock(variant.accountId)}
-              onChange={(patch) => changeVariant(index, patch)}
-            />
-          ),
+          {variants.map((variant, index) =>
+            variant.locked !== undefined ? (
+              <LockedVariant
+                key={variant.accountId}
+                variant={variant}
+                locked={variant.locked}
+                publishing={publishingBlock(variant.accountId)}
+                onActivate={() => setActiveAccountId(variant.accountId)}
+              />
+            ) : (
+              <VariantFieldset
+                key={variant.accountId}
+                index={index}
+                variant={variant}
+                workspace={workspace}
+                media={media}
+                errors={form.errors}
+                publishing={publishingBlock(variant.accountId)}
+                onChange={(patch) => changeVariant(index, patch)}
+                onActivate={() => setActiveAccountId(variant.accountId)}
+              />
+            ),
+          )}
+
+          <FormError errors={form.errors} />
+          {saved && <p role="status">Post saved.</p>}
+          <div className="actions">
+            <button
+              type="submit"
+              className="primary"
+              disabled={form.pending || mediaBusy !== undefined}
+            >
+              Save
+            </button>
+          </div>
+        </form>
+
+        {post !== undefined && !hasLocked && (
+          <DeletePost postId={post.id} onDeleted={() => void navigate(base)} />
         )}
-
-        <FormError errors={form.errors} />
-        {saved && <p role="status">Post saved.</p>}
-        <div className="actions">
-          <button
-            type="submit"
-            className="primary"
-            disabled={form.pending || mediaBusy !== undefined}
-          >
-            Save
-          </button>
-        </div>
-      </form>
-
-      {post !== undefined && !hasLocked && (
-        <DeletePost postId={post.id} onDeleted={() => void navigate(base)} />
-      )}
-    </>
+      </div>
+      <PostPreview media={media} variant={previewVariant} />
+    </div>
   );
 }
 
@@ -728,6 +747,8 @@ interface VariantFieldsetProps {
   readonly errors: FieldErrors;
   readonly publishing: ReactNode;
   readonly onChange: (patch: Partial<Pick<VariantState, 'caption' | 'schedule'>>) => void;
+  /** The focus moved into this account's card, so the preview should show it. */
+  readonly onActivate: () => void;
 }
 
 function VariantFieldset({
@@ -738,6 +759,7 @@ function VariantFieldset({
   errors,
   publishing,
   onChange,
+  onActivate,
 }: VariantFieldsetProps) {
   const id = useId();
   const counterId = `${id}-counter`;
@@ -748,7 +770,7 @@ function VariantFieldset({
   const reasons = errors[`variants.${index}`]?.split('\n');
 
   return (
-    <fieldset className="variant">
+    <fieldset className="variant" onFocus={onActivate}>
       <legend>
         {rules.label} @{variant.handle}
       </legend>
@@ -813,13 +835,15 @@ function LockedVariant({
   variant,
   locked,
   publishing,
+  onActivate,
 }: {
   readonly variant: VariantState;
   readonly locked: VariantDto;
   readonly publishing: ReactNode;
+  readonly onActivate: () => void;
 }) {
   return (
-    <fieldset className="variant">
+    <fieldset className="variant variant-locked" onFocus={onActivate}>
       <legend>
         {PLATFORM_RULES[variant.platform].label} @{variant.handle}
       </legend>
@@ -854,7 +878,7 @@ function DeletePost({
   }, [confirming]);
 
   return (
-    <section aria-labelledby="delete-post-heading">
+    <section className="panel panel-danger" aria-labelledby="delete-post-heading">
       <h3 id="delete-post-heading">Delete post</h3>
       {confirming ? (
         <ConfirmDelete

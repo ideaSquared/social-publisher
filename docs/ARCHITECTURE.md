@@ -60,6 +60,8 @@ The other workspace roles (editor, publisher, approver, viewer) are stored but n
 - A **post** belongs to one brand and holds an internal title and at most one image.
 - A **publication variant** is the version of a post for one social account: its own caption,
   time and status. A post has one variant per account it targets, and only accounts of its own brand.
+  A post may have none: that is a draft not yet aimed at any account. It is never on the calendar,
+  and its image is kept because it has not been published.
 - A variant with no time is a **draft** and may break the platform's rules. A variant with a time
   is **scheduled**, and is only accepted if it could be published: see `schedulingProblems` in
   `packages/contracts`.

@@ -137,6 +137,7 @@ export interface SaveContext {
  * Everything the request refers to (brand, image, accounts) must belong to the workspace
  * the caller was checked against, so a request cannot reach into another workspace by ID.
  * A variant with a time is scheduled and must be publishable; one without is a draft.
+ * A post may have no variants at all: that is a draft not yet aimed at any account.
  * Variants that are being published, or have been, cannot be changed or removed.
  *
  * The transaction is synchronous, and the Durable Object runs one piece of synchronous
@@ -177,20 +178,24 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
     }
 
     // --- The accounts ---
-    const accountRows = tx
-      .select()
-      .from(socialAccounts)
-      .where(
-        and(
-          inArray(
-            socialAccounts.id,
-            body.variants.map((variant) => variant.socialAccountId),
-          ),
-          eq(socialAccounts.workspaceId, workspaceId),
-          eq(socialAccounts.brandId, body.brandId),
-        ),
-      )
-      .all();
+    // A post with no variants is a valid draft, so there may be no accounts to look up.
+    const accountRows =
+      body.variants.length === 0
+        ? []
+        : tx
+            .select()
+            .from(socialAccounts)
+            .where(
+              and(
+                inArray(
+                  socialAccounts.id,
+                  body.variants.map((variant) => variant.socialAccountId),
+                ),
+                eq(socialAccounts.workspaceId, workspaceId),
+                eq(socialAccounts.brandId, body.brandId),
+              ),
+            )
+            .all();
     const accounts = new Map(accountRows.map((account) => [account.id, account]));
     const unknownAccounts: FieldList = [];
     body.variants.forEach((variant, index) => {

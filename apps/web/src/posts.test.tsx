@@ -188,6 +188,34 @@ describe('posts list', () => {
     expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current');
   });
 
+  it('shows "No accounts yet" for a post with no variants', async () => {
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/posts': {
+        status: 200,
+        body: { posts: [savedPost({ id: 'p3', title: 'Loose idea', variants: [] })] },
+      },
+    });
+    renderApp('/workspaces/w1/posts');
+    expect(await screen.findByRole('link', { name: 'Loose idea' })).toBeInTheDocument();
+    expect(screen.getByText('No accounts yet')).toBeInTheDocument();
+  });
+
+  it('replaces a thumbnail that fails to load with an explanation', async () => {
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/posts': {
+        status: 200,
+        body: { posts: [savedPost({ title: 'Pic', media: mediaDto() })] },
+      },
+    });
+    renderApp('/workspaces/w1/posts');
+    fireEvent.error(await screen.findByAltText('Image for Pic'));
+    expect(screen.queryByAltText('Image for Pic')).not.toBeInTheDocument();
+    expect(screen.getByText('The image was uploaded but cannot be shown.')).toBeInTheDocument();
+    expect(screen.getByText(/docs\/DEPLOY\.md, section 5/)).toBeInTheDocument();
+  });
+
   it('shows an empty state and hides New post without canManage', async () => {
     mockApi({
       ...workspaceRoutes(false),
@@ -257,13 +285,49 @@ describe('post composer', () => {
     ).toBeInTheDocument();
   });
 
-  it('requires at least one account without calling the API', async () => {
+  it('says what happens when no account is ticked, and saves a post with no variants', async () => {
     const user = userEvent.setup();
-    const { calls } = mockApi(workspaceRoutes());
+    const created = savedPost({ id: 'p8', title: 'Idea', variants: [] });
+    const { calls } = mockApi({
+      ...workspaceRoutes(),
+      'POST /workspaces/w1/posts': { status: 201, body: { post: created } },
+      'GET /posts/p8': { status: 200, body: { post: created } },
+    });
     renderApp('/workspaces/w1/posts/new');
-    await user.click(await screen.findByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Select at least one account.')).toBeInTheDocument();
-    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    const sentence =
+      'No accounts selected. This will be saved as a draft that is not going anywhere yet.';
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    await user.click(screen.getByLabelText(/@alpha_ig/));
+    expect(screen.queryByText(sentence)).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText(/@alpha_ig/));
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Internal title (optional)'), 'Idea');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Post saved.')).toBeInTheDocument();
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      brandId: ALPHA,
+      title: 'Idea',
+      mediaAssetId: null,
+      variants: [],
+    });
+  });
+
+  it('saves a post with no variants even when the brand has no accounts', async () => {
+    const user = userEvent.setup();
+    const created = savedPost({ id: 'p7', variants: [] });
+    const { calls } = mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [] } },
+      'POST /workspaces/w1/posts': { status: 201, body: { post: created } },
+      'GET /posts/p7': { status: 200, body: { post: created } },
+    });
+    renderApp('/workspaces/w1/posts/new');
+    expect(await screen.findByText(/This brand has no social accounts/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Post saved.')).toBeInTheDocument();
+    expect(screen.queryByText('Select at least one account.')).not.toBeInTheDocument();
+    expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({ variants: [] });
   });
 
   it('saves a draft with scheduledAt null, then opens the saved post', async () => {
@@ -479,6 +543,252 @@ describe('post composer', () => {
       new File(['x'], 'a.png', { type: 'image/png' }),
     );
     expect(await screen.findByText('This file could not be read.')).toBeInTheDocument();
+  });
+
+  describe('upload failures', () => {
+    async function tryUpload(reply: Parameters<typeof mockApi>[0][string]) {
+      const user = userEvent.setup();
+      vi.mocked(toJpeg).mockResolvedValue({
+        blob: new Blob(['x'], { type: 'image/jpeg' }),
+        width: 10,
+        height: 10,
+      });
+      mockApi({ ...workspaceRoutes(), 'POST /workspaces/w1/media': reply });
+      renderApp('/workspaces/w1/posts/new');
+      await user.upload(
+        await screen.findByLabelText('Image'),
+        new File(['x'], 'a.png', { type: 'image/png' }),
+      );
+      const alert = await screen.findByRole('alert');
+      // The progress message is gone and nothing was attached.
+      expect(screen.queryByText(/^Uploading image/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Preparing image/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remove image' })).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Image')).toBeEnabled();
+      return alert;
+    }
+
+    it('announces a conversion failure', async () => {
+      const user = userEvent.setup();
+      const { ImageConversionError } =
+        await vi.importActual<typeof ToJpegModule>('./media/toJpeg.js');
+      vi.mocked(toJpeg).mockRejectedValue(new ImageConversionError('This file could not be read.'));
+      mockApi(workspaceRoutes());
+      renderApp('/workspaces/w1/posts/new');
+      await user.upload(
+        await screen.findByLabelText('Image'),
+        new File(['x'], 'a.png', { type: 'image/png' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('This file could not be read.');
+      expect(screen.queryByText(/^Preparing image/)).not.toBeInTheDocument();
+    });
+
+    it('announces a conversion failure that is not an ImageConversionError', async () => {
+      const user = userEvent.setup();
+      vi.mocked(toJpeg).mockRejectedValue(new Error('canvas broke'));
+      mockApi(workspaceRoutes());
+      renderApp('/workspaces/w1/posts/new');
+      await user.upload(
+        await screen.findByLabelText('Image'),
+        new File(['x'], 'a.png', { type: 'image/png' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('The image could not be added.');
+    });
+
+    it('announces 413', async () => {
+      expect(await tryUpload(errorReply(413, 'payload_too_large', 'Too big.'))).toHaveTextContent(
+        'The server says this image is too large.',
+      );
+    });
+
+    it('announces 415', async () => {
+      expect(await tryUpload(errorReply(415, 'unsupported_media', 'No.'))).toHaveTextContent(
+        'The server does not accept this type of image.',
+      );
+    });
+
+    it('announces 403', async () => {
+      expect(await tryUpload(errorReply(403, 'forbidden', 'No.'))).toHaveTextContent(
+        'You do not have permission to upload images to this workspace.',
+      );
+    });
+
+    it('announces 404', async () => {
+      expect(await tryUpload(errorReply(404, 'not_found', 'Gone.'))).toHaveTextContent(
+        'The workspace was not found, so the image could not be uploaded.',
+      );
+    });
+
+    it('announces a network failure', async () => {
+      const alert = await tryUpload(() => {
+        throw new TypeError('Failed to fetch');
+      });
+      expect(alert).toHaveTextContent('The upload could not reach the server.');
+    });
+
+    it('says the sign-in may have expired when the answer is a web page', async () => {
+      const alert = await tryUpload({
+        status: 200,
+        text: '<html>Sign in to Cloudflare Access</html>',
+        headers: { 'content-type': 'text/html' },
+      });
+      expect(alert).toHaveTextContent(
+        'The upload did not reach the app. Your Cloudflare Access sign-in may have expired. Reload the page and try again.',
+      );
+    });
+
+    it('says the sign-in may have expired when an error answer is a web page', async () => {
+      const alert = await tryUpload({ status: 403, text: '<html>Access denied</html>' });
+      expect(alert).toHaveTextContent('The upload did not reach the app.');
+    });
+
+    it('shows the server message for any other error', async () => {
+      expect(await tryUpload(errorReply(500, 'internal_error', 'It broke.'))).toHaveTextContent(
+        'It broke.',
+      );
+    });
+
+    it('clears the message when the next upload starts', async () => {
+      const user = userEvent.setup();
+      vi.mocked(toJpeg).mockResolvedValue({
+        blob: new Blob(['x'], { type: 'image/jpeg' }),
+        width: 10,
+        height: 10,
+      });
+      let attempts = 0;
+      mockApi({
+        ...workspaceRoutes(),
+        'POST /workspaces/w1/media': () => {
+          attempts += 1;
+          return attempts === 1
+            ? errorReply(413, 'payload_too_large', 'Too big.')
+            : { status: 201, body: { media: mediaDto() } };
+        },
+      });
+      renderApp('/workspaces/w1/posts/new');
+      const input = await screen.findByLabelText('Image');
+      await user.upload(input, new File(['x'], 'a.png', { type: 'image/png' }));
+      await screen.findByRole('alert');
+      await user.upload(input, new File(['x'], 'a.png', { type: 'image/png' }));
+      expect(await screen.findByAltText('Preview of photo.png')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the uploaded image', () => {
+    const withImage = () =>
+      savedPost({ title: 'Pic', media: mediaDto({ url: '/media/w1/pic.jpg' }), variants: [] });
+    const address = () => `${window.location.origin}/media/w1/pic.jpg`;
+
+    function openPost(extra: Parameters<typeof mockApi>[0] = {}) {
+      return mockApi({
+        ...workspaceRoutes(),
+        'GET /posts/p1': { status: 200, body: { post: withImage() } },
+        ...extra,
+      });
+    }
+
+    it('replaces an image that fails to load with an announced explanation, keeping the controls', async () => {
+      openPost();
+      renderApp('/workspaces/w1/posts/p1');
+      fireEvent.error(await screen.findByAltText('Preview of photo.png'));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('The image was uploaded but cannot be shown.');
+      expect(alert).toHaveTextContent(
+        'The app could not load it from its public address. If the app is behind Cloudflare Access, the path /media/* needs a Bypass rule. See docs/DEPLOY.md, section 5.',
+      );
+      expect(screen.queryByAltText('Preview of photo.png')).not.toBeInTheDocument();
+      expect(screen.getByText('1080 x 1350 pixels')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Remove image' })).toBeInTheDocument();
+    });
+
+    it('still saves the post with its image after the image failed to load', async () => {
+      const user = userEvent.setup();
+      const { calls } = openPost({
+        'PUT /posts/p1': { status: 200, body: { post: withImage() } },
+      });
+      renderApp('/workspaces/w1/posts/p1');
+      fireEvent.error(await screen.findByAltText('Preview of photo.png'));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText('Post saved.');
+      expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
+        mediaAssetId: mediaDto().id,
+      });
+    });
+
+    it('shows the full public address as text', async () => {
+      openPost();
+      renderApp('/workspaces/w1/posts/p1');
+      expect(await screen.findByText(address())).toBeInTheDocument();
+    });
+
+    it('checks the address without cookies and says Public', async () => {
+      const user = userEvent.setup();
+      const { fetchMock } = openPost({
+        [`GET ${address()}`]: { status: 200, text: 'x', headers: { 'content-type': 'image/jpeg' } },
+      });
+      renderApp('/workspaces/w1/posts/p1');
+      await user.click(await screen.findByRole('button', { name: 'Check public access' }));
+      expect(
+        await screen.findByText(
+          'Public. The address answers without signing in, so a platform can fetch the image.',
+        ),
+      ).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith(address(), {
+        credentials: 'omit',
+        redirect: 'manual',
+        cache: 'no-store',
+      });
+    });
+
+    it('says Not public when the address redirects', async () => {
+      const user = userEvent.setup();
+      openPost({
+        [`GET ${address()}`]: {
+          status: 302,
+          headers: { location: 'https://x.cloudflareaccess.com' },
+        },
+      });
+      renderApp('/workspaces/w1/posts/p1');
+      await user.click(await screen.findByRole('button', { name: 'Check public access' }));
+      const result = await screen.findByText(/^Not public\./);
+      expect(result).toHaveTextContent('Bypass rule for /media/*');
+      expect(result.closest('[aria-live="polite"]')).not.toBeNull();
+    });
+
+    it('says when the check could not run', async () => {
+      const user = userEvent.setup();
+      openPost({
+        [`GET ${address()}`]: () => {
+          throw new TypeError('Failed to fetch');
+        },
+      });
+      renderApp('/workspaces/w1/posts/p1');
+      await user.click(await screen.findByRole('button', { name: 'Check public access' }));
+      expect(await screen.findByText('Could not check. The request failed.')).toBeInTheDocument();
+    });
+
+    it('copies the address and says so', async () => {
+      const user = userEvent.setup();
+      openPost();
+      renderApp('/workspaces/w1/posts/p1');
+      await user.click(await screen.findByRole('button', { name: 'Copy address' }));
+      expect(await screen.findByText('Copied')).toBeInTheDocument();
+      expect(await navigator.clipboard.readText()).toBe(address());
+    });
+
+    it('says when the address could not be copied', async () => {
+      const user = userEvent.setup();
+      openPost();
+      renderApp('/workspaces/w1/posts/p1');
+      const button = await screen.findByRole('button', { name: 'Copy address' });
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+      });
+      await user.click(button);
+      expect(await screen.findByText('Could not copy')).toBeInTheDocument();
+    });
   });
 
   it('shows a published variant read-only and sends it back unchanged', async () => {

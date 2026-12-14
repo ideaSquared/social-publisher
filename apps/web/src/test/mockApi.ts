@@ -21,7 +21,12 @@ export interface RecordedCall {
   readonly blob: Blob | undefined;
 }
 
-type Reply = { status: number; body?: unknown; text?: string };
+type Reply = {
+  status: number;
+  body?: unknown;
+  text?: string;
+  headers?: Record<string, string>;
+};
 type Handler = (call: RecordedCall) => Reply | Promise<Reply>;
 
 /**
@@ -48,7 +53,10 @@ export function mockApi(routes: Readonly<Record<string, Reply | Handler>>) {
     const reply = typeof route === 'function' ? await route(call) : route;
     if (reply.status === 204) return new Response(null, { status: 204 });
     const text = reply.text ?? JSON.stringify(reply.body ?? {});
-    return new Response(text, { status: reply.status });
+    return new Response(text, {
+      status: reply.status,
+      ...(reply.headers === undefined ? {} : { headers: reply.headers }),
+    });
   });
   vi.stubGlobal('fetch', fetchMock);
   return { calls, fetchMock };

@@ -290,6 +290,17 @@ export const socialAccounts = sqliteTable(
     metaConnectionId: text('meta_connection_id').references(() => metaConnections.id, {
       onDelete: 'set null',
     }),
+    /**
+     * Discord only: the incoming webhook address, encrypted (see discord/webhook-crypto.ts). It
+     * is a secret and is never returned by the API. Its presence is what "linked" means for a
+     * Discord account.
+     */
+    discordWebhookCiphertext: text('discord_webhook_ciphertext'),
+    /** The webhook's own name, as Discord reported it when the webhook was saved. Not secret. */
+    discordWebhookName: text('discord_webhook_name'),
+    /** The channel and server the webhook posts to. Not secret. Used to build message links. */
+    discordChannelId: text('discord_channel_id'),
+    discordGuildId: text('discord_guild_id'),
     ...timestamps,
   },
   (table) => [

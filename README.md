@@ -10,7 +10,10 @@ caption and time for each account, see them on month and week calendars, and hav
 when they are due.
 
 Posts for X, Facebook, LinkedIn, TikTok, YouTube and Discord accounts are planned and scheduled in the
-same composer and calendar, but never sent by the app. When one is due it shows under "Ready to post".
+same composer and calendar, but are not sent by the app unless the account is linked: a Facebook Page
+assigned on the Meta accounts page, or a Discord account with a webhook (see
+[Discord webhook](docs/setup/discord-webhook.md)) is published automatically. For every other
+account, when a post is due it shows under "Ready to post".
 You post it on that platform yourself, then mark it as posted in the app. Each account can have a
 profile address, which "Open <platform>" uses. TikTok and YouTube posts need a video, which the app
 does not store, so you add it on the platform. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).

@@ -1,0 +1,202 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it } from 'vitest';
+import { App } from './App.js';
+import {
+  accountDto,
+  brandDto,
+  errorReply,
+  mockApi,
+  sessionDto,
+  workspaceDto,
+} from './test/mockApi.js';
+
+const ALPHA = '7c1d2c3e-1111-4222-8333-444455556601';
+const DISCORD = '9a1d2c3e-1111-4222-8333-444455556614';
+const TOKEN = 'SECRETtoken_0123456789-abcdefghijklmnop';
+const URL = `https://discord.com/api/webhooks/123456789012345678/${TOKEN}`;
+
+const without = accountDto({
+  id: DISCORD,
+  brandId: ALPHA,
+  platform: 'discord',
+  handle: 'Wellyboot Games',
+});
+const withWebhook = accountDto({
+  id: DISCORD,
+  brandId: ALPHA,
+  platform: 'discord',
+  handle: 'Wellyboot Games',
+  publishMode: 'automatic',
+  connectionStatus: 'connected',
+  discordWebhook: { name: 'Social Publisher', channelId: '222222222222222222' },
+});
+
+function routes(account: typeof without, canManage = true) {
+  return {
+    'GET /auth/session': { status: 200, body: sessionDto() },
+    'GET /publishing/summary': {
+      status: 200,
+      body: { summary: { scheduled: 0, readyToPost: 0, publishing: 0, published: 0, failed: 0 } },
+    },
+    'GET /workspaces/w1': { status: 200, body: { workspace: workspaceDto({ canManage }) } },
+    'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto({ id: ALPHA })] } },
+    'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [account] } },
+  };
+}
+
+function renderApp() {
+  return render(
+    <MemoryRouter initialEntries={['/workspaces/w1']}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+describe('the Discord webhook on an account', () => {
+  it('says an account with no webhook is posted by hand and offers to set one', async () => {
+    mockApi(routes(without));
+    renderApp();
+    expect(await screen.findByText(/Discord webhook:/)).toHaveTextContent(
+      'none. Posts for this account are posted by hand.',
+    );
+    expect(screen.getByText('Posted by hand')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Set webhook for Discord Wellyboot Games' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remove webhook/ })).not.toBeInTheDocument();
+  });
+
+  it('sets a webhook through a hidden field, then shows its name and channel but never the address', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...routes(without),
+      [`PUT /accounts/${DISCORD}/discord-webhook`]: {
+        status: 200,
+        body: { account: withWebhook },
+      },
+    });
+    renderApp();
+    await user.click(
+      await screen.findByRole('button', { name: 'Set webhook for Discord Wellyboot Games' }),
+    );
+    const form = screen.getByRole('form', { name: 'Set webhook for Discord Wellyboot Games' });
+    const field = within(form).getByLabelText('Discord webhook address');
+    expect(field).toHaveAttribute('type', 'password');
+    expect(form).toHaveTextContent('This address is a secret');
+    await user.type(field, URL);
+    await user.click(within(form).getByRole('button', { name: 'Save webhook' }));
+
+    expect(
+      await screen.findByText(/Social Publisher, channel 222222222222222222/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Webhook saved for Discord Wellyboot Games.',
+    );
+    expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ url: URL });
+    expect(document.body.textContent).not.toContain(TOKEN);
+    expect(screen.queryByRole('form', { name: /Set webhook/ })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Replace webhook for Discord Wellyboot Games' }),
+    ).toBeInTheDocument();
+  });
+
+  it('refuses an address of the wrong shape without sending it', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi(routes(without));
+    renderApp();
+    await user.click(
+      await screen.findByRole('button', { name: 'Set webhook for Discord Wellyboot Games' }),
+    );
+    await user.type(screen.getByLabelText('Discord webhook address'), 'https://example.com/x');
+    await user.click(screen.getByRole('button', { name: 'Save webhook' }));
+    expect(
+      await screen.findByText(/Enter the webhook address from Discord/, {
+        selector: '[id$="-error"]',
+      }),
+    ).toBeInTheDocument();
+    expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
+  });
+
+  it("shows Discord's refusal against the field", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...routes(without),
+      [`PUT /accounts/${DISCORD}/discord-webhook`]: errorReply(
+        400,
+        'validation_failed',
+        'Some fields are not valid.',
+        [
+          {
+            path: 'url',
+            message: 'Discord does not recognise this webhook. It may have been deleted.',
+          },
+        ],
+      ),
+    });
+    renderApp();
+    await user.click(
+      await screen.findByRole('button', { name: 'Set webhook for Discord Wellyboot Games' }),
+    );
+    await user.type(screen.getByLabelText('Discord webhook address'), URL);
+    await user.click(screen.getByRole('button', { name: 'Save webhook' }));
+    expect(await screen.findByText(/Discord does not recognise this webhook/)).toBeInTheDocument();
+  });
+
+  it('removes a webhook only after confirmation, and the account goes back to by hand', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...routes(withWebhook),
+      [`DELETE /accounts/${DISCORD}/discord-webhook`]: {
+        status: 200,
+        body: { account: { ...without } },
+      },
+    });
+    renderApp();
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove webhook for Discord Wellyboot Games' }),
+    );
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(0);
+    const group = screen.getByRole('group', {
+      name: 'Confirm removing the webhook for Discord Wellyboot Games',
+    });
+    await user.click(within(group).getByRole('button', { name: 'Confirm remove webhook' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Posts for it are posted by hand.');
+    expect(
+      screen.getByText(/none\. Posts for this account are posted by hand/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the reason when removing is refused', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...routes(withWebhook),
+      [`DELETE /accounts/${DISCORD}/discord-webhook`]: errorReply(
+        409,
+        'conflict',
+        'Discord Wellyboot Games has 1 post scheduled or publishing. Cancel it first.',
+      ),
+    });
+    renderApp();
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove webhook for Discord Wellyboot Games' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Confirm remove webhook' }));
+    expect(await screen.findByText(/has 1 post scheduled or publishing/)).toBeInTheDocument();
+  });
+
+  it('says a webhook that Discord rejected needs replacing', async () => {
+    mockApi(routes({ ...withWebhook, connectionStatus: 'needs_attention' }));
+    renderApp();
+    expect(await screen.findByText(/no longer accepts this account's webhook/)).toBeInTheDocument();
+    expect(screen.getByText('Reconnect needed')).toBeInTheDocument();
+  });
+
+  it('shows the state to someone who cannot manage, with no actions', async () => {
+    mockApi(routes(withWebhook, false));
+    renderApp();
+    expect(await screen.findByText(/Social Publisher, channel/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /webhook/i })).not.toBeInTheDocument();
+  });
+});

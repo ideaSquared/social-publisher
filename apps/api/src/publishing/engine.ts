@@ -228,7 +228,9 @@ function settle(
     const delay =
       RETRY_DELAYS_MS[Math.min(variant.attemptCount, RETRY_DELAYS_MS.length) - 1] ??
       RETRY_DELAYS_MS[0];
-    const nextAttemptAt = new Date(now.getTime() + delay);
+    // A platform that says how long to wait is obeyed when that is longer than the usual wait.
+    const wait = Math.max(delay, outcome.retryAfterMs ?? 0);
+    const nextAttemptAt = new Date(now.getTime() + wait);
     deps.db
       .update(publicationVariants)
       .set({

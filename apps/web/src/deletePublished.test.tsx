@@ -648,3 +648,62 @@ describe('delete from all accounts', () => {
     expect(screen.queryByRole('button', { name: 'Delete from all accounts' })).toBeNull();
   });
 });
+
+describe('a published post on a Discord account', () => {
+  const discordVariant = (linked: boolean) =>
+    variantDto({
+      id: 'v-discord',
+      socialAccountId: '9a1d2c3e-1111-4222-8333-444455556614',
+      platform: 'discord',
+      handle: 'Sample Server',
+      publishMode: linked ? 'automatic' : 'manual',
+      caption: 'Caption for discord',
+      status: 'published',
+      scheduledAt: PUBLISHED_AT,
+      publishedAt: PUBLISHED_AT,
+      externalPostId: '444444444444444444',
+    });
+
+  it('with a webhook offers Check and Delete from Discord, and deletes after asking', async () => {
+    const user = userEvent.setup();
+    const variant = discordVariant(true);
+    expect(variant.removal).toBe('api');
+    const done = { ...variant, status: 'deleted' as const, deletedAt: DELETED_AT };
+    const { calls } = mockApi({
+      ...workspaceRoutes(),
+      'GET /posts/p1': { status: 200, body: { post: postOf(variant) } },
+      'POST /variants/v-discord/delete-from-platform': {
+        status: 200,
+        body: { post: postOf(done), outcome: 'removed' },
+      },
+    });
+    renderApp('/workspaces/w1/posts/p1');
+    const block = await screen.findByRole('group', { name: 'Publishing' });
+    expect(within(block).getByRole('button', { name: 'Check if still on Discord' })).toBeVisible();
+    expect(within(block).queryByRole('button', { name: 'Mark as deleted' })).toBeNull();
+    await user.click(within(block).getByRole('button', { name: 'Delete from Discord' }));
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
+    expect(await screen.findByText('Deleted from Discord.')).toBeVisible();
+  });
+
+  it('without a webhook is posted by hand: only Mark as deleted is offered', async () => {
+    const variant = discordVariant(false);
+    expect(variant.removal).toBe('by_hand');
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /posts/p1': { status: 200, body: { post: postOf(variant) } },
+    });
+    renderApp('/workspaces/w1/posts/p1');
+    const block = await screen.findByRole('group', { name: 'Publishing' });
+    expect(within(block).queryByRole('button', { name: /Delete from Discord/ })).toBeNull();
+    expect(within(block).queryByRole('button', { name: /Check if still on/ })).toBeNull();
+    expect(within(block).getByRole('button', { name: 'Mark as deleted' })).toBeVisible();
+  });
+
+  it('is described as deleted from Discord when the post is deleted', () => {
+    const plan = planDeletePost([discordVariant(true)]);
+    expect(plan.lines).toHaveLength(1);
+    expect(plan.lines[0]).toContain('will be deleted from Discord');
+  });
+});

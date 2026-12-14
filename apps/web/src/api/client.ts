@@ -1,5 +1,6 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
+  SetDiscordWebhookRequest,
   AssignMetaAccountRequest,
   BulkAccountsRequest,
   BulkAccountsResponse,
@@ -338,6 +339,22 @@ export async function updateAccount(
 
 export async function deleteAccount(accountId: string): Promise<void> {
   await request('DELETE', `/accounts/${id(accountId)}`);
+}
+
+/** Stores or replaces the Discord webhook of an account. The address is never returned. */
+export async function setDiscordWebhook(
+  accountId: string,
+  body: SetDiscordWebhookRequest,
+): Promise<SocialAccountDto> {
+  return pick(
+    await request('PUT', `/accounts/${id(accountId)}/discord-webhook`, { body }),
+    'account',
+  );
+}
+
+/** Removes the Discord webhook, which returns the account to being posted by hand. */
+export async function removeDiscordWebhook(accountId: string): Promise<SocialAccountDto> {
+  return pick(await request('DELETE', `/accounts/${id(accountId)}/discord-webhook`), 'account');
 }
 
 // ---------- Meta connection (Instagram and Facebook) ----------

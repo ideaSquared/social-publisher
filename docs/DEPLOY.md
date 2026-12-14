@@ -41,8 +41,11 @@ as `SETUP_TOKEN`. If it is not set, that step is skipped without an error, and t
 app secret is not configured" when you try to connect Instagram. The app ID and the configuration ID
 are public and are already in `apps/api/wrangler.jsonc`. See [Set up the Meta app](setup/meta-app.md).
 
-The secret also derives the key that encrypts stored Instagram tokens. If you ever change it, every
-connected account shows "Reconnect needed" and has to be connected again.
+The secret also derives the key that encrypts stored Instagram tokens, and, unless you set
+`APP_ENCRYPTION_SECRET` as a Worker secret (`wrangler secret put APP_ENCRYPTION_SECRET`, optional),
+the key that encrypts stored Discord webhook addresses. If you ever change it, every connected
+account shows "Reconnect needed" and has to be connected again, and each Discord webhook has to be
+pasted again. See [Discord webhook](setup/discord-webhook.md).
 
 ## 3. Deploy
 

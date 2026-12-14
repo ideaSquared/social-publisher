@@ -4,6 +4,8 @@ import { secureHeaders } from 'hono/secure-headers';
 import type { ErrorBody } from '@sp/contracts';
 import { authenticate, requireSameOrigin, requireUser } from './auth/middleware.js';
 import type { AppEnv } from './auth/middleware.js';
+import { discordRoutes } from './discord/routes.js';
+import type { DiscordClient } from './discord/client.js';
 import type { AttemptLimiter } from './auth/rate-limit.js';
 import { contentRoutes } from './content-routes.js';
 import type { MediaStorage } from './media/storage.js';
@@ -34,6 +36,8 @@ export interface AppDeps {
   readonly setupToken?: string | undefined;
   /** Meta's app settings and the client used to call it. */
   readonly meta: { readonly config: MetaConfig; readonly graph: GraphClient };
+  /** Discord's webhook client, and the secret that encrypts stored webhooks (undefined when unset). */
+  readonly discord: { readonly client: DiscordClient; readonly secret: string | undefined };
 }
 
 /** The whole API, mounted under /api/v1. */
@@ -93,6 +97,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       logger: deps.logger,
       appSecret: deps.meta.config.appSecret,
       graph: deps.meta.graph,
+    }),
+  );
+  api.route(
+    '/',
+    discordRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      client: deps.discord.client,
+      secret: deps.discord.secret,
     }),
   );
 

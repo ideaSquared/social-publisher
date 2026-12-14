@@ -102,4 +102,24 @@ describe('the mock platform', () => {
     expect((await mock.exists(reference)).kind).toBe('unknown');
     expect((await mock.remove(reference)).kind).toBe('removed');
   });
+
+  it('serves a Discord account for publishing, checking and deleting', async () => {
+    const mock = createMockProvider('instagram');
+    const account = {
+      id: 'd',
+      platform: 'discord' as const,
+      handle: 'Server',
+      connectionStatus: 'connected' as const,
+    };
+    const outcome = await mock.publish(request({ account }));
+    if (outcome.kind !== 'published') throw new Error('Expected the mock to publish');
+    const reference = {
+      variantId: request().variantId,
+      account,
+      externalPostId: outcome.externalPostId,
+    };
+    expect(await mock.exists(reference)).toEqual({ kind: 'exists' });
+    expect(await mock.remove(reference)).toEqual({ kind: 'removed' });
+    expect(await mock.exists(reference)).toEqual({ kind: 'gone' });
+  });
 });

@@ -47,7 +47,7 @@ function variantCounts(db: Db, accountId: string): { active: number; all: number
   return { active: active ?? 0, all: all ?? 0 };
 }
 
-function refuseWhileActive(db: Db, account: SocialAccount, action: string): void {
+export function refuseWhileActive(db: Db, account: SocialAccount, action: string): void {
   const { active } = variantCounts(db, account.id);
   if (active > 0) {
     throw new AssignmentRefused(

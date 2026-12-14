@@ -204,8 +204,9 @@ export type Platform = (typeof PLATFORMS)[number];
  * - `automatic`: the app publishes them itself when they are due, through the platform's API.
  * - `manual`: the app only reminds. When a post is due it becomes "ready to post", and a
  *   person posts it on the platform and then ticks it off in the app.
- * - `either`: decided per account. An account that is linked to the platform through the
- *   organisation's Meta login publishes automatically, and one that is not stays manual.
+ * - `either`: decided per account. An account that is linked publishes automatically, and one
+ *   that is not stays manual. What "linked" means is the platform's `linkVia`: an assignment
+ *   through the organisation's Meta login, or a stored incoming webhook.
  *
  * An account's own mode is always `automatic` or `manual`: see `accountPublishMode`.
  */
@@ -223,9 +224,20 @@ export type AccountPublishMode = 'automatic' | 'manual';
  */
 export type AccountNameKind = 'handle' | 'display_name';
 
+/**
+ * How an account on a platform gets linked, so that the app can publish to it.
+ *
+ * - `meta_login`: it is assigned to an account of the organisation's Meta login.
+ * - `webhook`: an incoming webhook address is stored for it (Discord).
+ * - null: the platform is never linked; it is posted by hand.
+ */
+export type LinkVia = 'meta_login' | 'webhook' | null;
+
 export interface PlatformRules {
   readonly label: string;
   readonly publishMode: PublishMode;
+  /** What links an account on this platform. Only meaningful when posts can be automatic. */
+  readonly linkVia: LinkVia;
   /** A plain count of characters. Platforms count some characters differently, so it is approximate. */
   readonly captionMaxLength: number;
   /** Null when the platform sets no limit. */
@@ -269,6 +281,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   instagram: {
     label: 'Instagram',
     publishMode: 'automatic',
+    linkVia: 'meta_login',
     captionMaxLength: 2200,
     maxHashtags: 30,
     imageRequired: true,
@@ -286,6 +299,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   x: {
     label: 'X',
     publishMode: 'manual',
+    linkVia: null,
     // X counts links as a fixed length and some emoji and non-Latin characters as two.
     captionMaxLength: 280,
     maxHashtags: null,
@@ -306,6 +320,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     label: 'Facebook',
     // A Page linked through the Meta login publishes automatically; any other account is posted by hand.
     publishMode: 'either',
+    linkVia: 'meta_login',
     captionMaxLength: 63206,
     maxHashtags: null,
     imageRequired: false,
@@ -324,6 +339,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   linkedin: {
     label: 'LinkedIn',
     publishMode: 'manual',
+    linkVia: null,
     captionMaxLength: 3000,
     maxHashtags: null,
     imageRequired: false,
@@ -341,6 +357,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   tiktok: {
     label: 'TikTok',
     publishMode: 'manual',
+    linkVia: null,
     captionMaxLength: 2200,
     maxHashtags: null,
     imageRequired: false,
@@ -358,6 +375,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   youtube: {
     label: 'YouTube',
     publishMode: 'manual',
+    linkVia: null,
     captionMaxLength: 5000,
     maxHashtags: null,
     imageRequired: false,
@@ -374,7 +392,9 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   },
   discord: {
     label: 'Discord',
-    publishMode: 'manual',
+    // A channel with a stored incoming webhook publishes automatically; any other account is posted by hand.
+    publishMode: 'either',
+    linkVia: 'webhook',
     captionMaxLength: 2000,
     maxHashtags: null,
     imageRequired: false,
@@ -394,8 +414,11 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
 
 /**
  * How an account's posts go out. A platform with a fixed mode decides it. A platform that is
- * `either` publishes automatically for an account linked to it through the Meta login (`linked`),
+ * `either` publishes automatically for an account that is linked (`linked`),
  * and by hand otherwise.
+ *
+ * `linked` is the one meaning of "linked" for every platform: the account has what its
+ * platform's `linkVia` asks for. The API computes it in one place (`isLinked`).
  */
 export function accountPublishMode(platform: Platform, linked: boolean): AccountPublishMode {
   const mode = PLATFORM_RULES[platform].publishMode;
@@ -565,6 +588,60 @@ export type CreateSocialAccountRequest = z.output<typeof createSocialAccountRequ
 export const updateSocialAccountRequestSchema = z.object({ profileUrl: profileUrlInputSchema });
 export type UpdateSocialAccountRequest = z.input<typeof updateSocialAccountRequestSchema>;
 
+// ---------- Discord webhooks ----------
+
+const DISCORD_WEBHOOK_HOSTS: readonly string[] = [
+  'discord.com',
+  'discordapp.com',
+  'canary.discord.com',
+  'ptb.discord.com',
+  'canary.discordapp.com',
+  'ptb.discordapp.com',
+];
+/** https://<host>/api[/vN]/webhooks/<id>/<token>, then an optional slash, query or fragment. */
+const DISCORD_WEBHOOK_ADDRESS =
+  /^https:\/\/([^/?#@:]+)\/api(?:\/v\d{1,2})?\/webhooks\/(\d{15,25})\/([A-Za-z0-9._-]{20,200})\/?(?:[?#].*)?$/i;
+
+export interface DiscordWebhookAddress {
+  readonly id: string;
+  /** The secret part. Whoever holds it can post to the channel. */
+  readonly token: string;
+}
+
+/**
+ * Reads a pasted Discord webhook address: https, a Discord host (including the canary and ptb
+ * variants and the older discordapp.com), `/api/webhooks/<id>/<token>` with an optional
+ * `/api/v10`-style version, and no sign-in details or port. A query or fragment is ignored.
+ * Returns null for anything else. Only the shape is checked: Discord is asked separately.
+ */
+export function parseDiscordWebhookUrl(value: string): DiscordWebhookAddress | null {
+  const match = DISCORD_WEBHOOK_ADDRESS.exec(value.trim());
+  const host = match?.[1]?.toLowerCase();
+  const id = match?.[2];
+  const token = match?.[3];
+  if (host === undefined || !DISCORD_WEBHOOK_HOSTS.includes(host)) return null;
+  return id === undefined || token === undefined ? null : { id, token };
+}
+
+export const DISCORD_WEBHOOK_PROBLEM =
+  'Enter the webhook address from Discord. It starts with https://discord.com/api/webhooks/ and has two long parts after that.';
+
+/** Sets or replaces the Discord webhook of an account. The address is a secret: it is never echoed back. */
+export const setDiscordWebhookRequestSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .max(600, DISCORD_WEBHOOK_PROBLEM)
+    .refine((value) => parseDiscordWebhookUrl(value) !== null, DISCORD_WEBHOOK_PROBLEM),
+});
+export type SetDiscordWebhookRequest = z.input<typeof setDiscordWebhookRequestSchema>;
+
+export interface DiscordWebhookDto {
+  /** The name the webhook has on Discord. */
+  readonly name: string;
+  readonly channelId: string;
+}
+
 export interface SocialAccountDto {
   readonly id: string;
   readonly workspaceId: string;
@@ -588,6 +665,12 @@ export interface SocialAccountDto {
   readonly publishMode: AccountPublishMode;
   /** When the platform login stops working, if the platform said. Null when unknown or not connected. */
   readonly connectionExpiresAt: string | null;
+  /**
+   * The Discord webhook stored for this account: the webhook's own name and its channel ID. The
+   * address itself is a secret and is never returned. Null when none is stored, and for every
+   * other platform.
+   */
+  readonly discordWebhook: DiscordWebhookDto | null;
 }
 
 // ---------- Meta connection (Instagram and Facebook) ----------
@@ -748,16 +831,17 @@ export type VariantStatus = (typeof VARIANT_STATUSES)[number];
 export const LOCKED_VARIANT_STATUSES: readonly VariantStatus[] = ['publishing', 'published'];
 
 /**
- * Platforms whose API lets this app delete a post it published. Instagram is not here: Meta
+ * Platforms whose API lets this app delete a post it published: a Facebook post with the Page
+ * token, and a Discord message with the webhook that sent it. Instagram is not here: Meta
  * documents deleting media only with `instagram_manage_contents`, which this app does not
  * request. See docs/setup/meta-app.md.
  */
-export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = ['facebook'];
+export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = ['facebook', 'discord'];
 
 /**
  * What the app can do about a published post that is no longer wanted on its platform.
  *
- * - `api`: the app deletes it on the platform.
+ * - `api`: the app deletes it on the platform (Facebook linked to a Page, Discord with a webhook).
  * - `check_only`: the app can ask whether it is still there, but the person deletes it.
  * - `by_hand`: the app cannot see the platform. The person deletes it and says so.
  *

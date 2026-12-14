@@ -14,6 +14,7 @@ import {
   schedulingProblems,
   slugSchema,
   slugify,
+  variantRemoval,
   updateBrandRequestSchema,
 } from './index.js';
 import type { Platform } from './index.js';
@@ -132,7 +133,7 @@ describe('posts', () => {
 });
 
 describe('X (posted by hand)', () => {
-  it('is a manual platform, Instagram is automatic and Facebook is decided per account', async () => {
+  it('is a manual platform, Instagram is automatic and Facebook and Discord are decided per account', async () => {
     const {
       ALWAYS_AUTOMATIC_PLATFORMS,
       ALWAYS_MANUAL_PLATFORMS,
@@ -158,10 +159,10 @@ describe('X (posted by hand)', () => {
     expect(canPostByHand('instagram')).toBe(false);
     expect(canPublishAutomatically('x')).toBe(false);
     expect(MANUAL_PLATFORMS).toEqual(['x', 'facebook', 'linkedin', 'tiktok', 'youtube', 'discord']);
-    expect(AUTOMATIC_PLATFORMS).toEqual(['instagram', 'facebook']);
+    expect(AUTOMATIC_PLATFORMS).toEqual(['instagram', 'facebook', 'discord']);
     expect(ALWAYS_AUTOMATIC_PLATFORMS).toEqual(['instagram']);
-    expect(ALWAYS_MANUAL_PLATFORMS).toEqual(['x', 'linkedin', 'tiktok', 'youtube', 'discord']);
-    expect(EITHER_PLATFORMS).toEqual(['facebook']);
+    expect(ALWAYS_MANUAL_PLATFORMS).toEqual(['x', 'linkedin', 'tiktok', 'youtube']);
+    expect(EITHER_PLATFORMS).toEqual(['facebook', 'discord']);
   });
 
   it('has a ready_to_post status', async () => {
@@ -420,5 +421,20 @@ describe('platforms posted by hand', () => {
     for (const platform of MANUAL_PLATFORMS) {
       expect(platformOpenUrl(platform, 'Hi', null).startsWith('https://'), platform).toBe(true);
     }
+  });
+});
+
+describe('variantRemoval', () => {
+  it('lets the app delete from Facebook and Discord, but only for linked accounts with a post ID', () => {
+    expect(variantRemoval('facebook', 'automatic', 'id')).toBe('api');
+    expect(variantRemoval('discord', 'automatic', '444')).toBe('api');
+    expect(variantRemoval('discord', 'manual', '444')).toBe('by_hand');
+    expect(variantRemoval('discord', 'automatic', null)).toBe('by_hand');
+    expect(variantRemoval('facebook', 'manual', 'id')).toBe('by_hand');
+  });
+
+  it('can only check Instagram, and leaves every other platform to the owner', () => {
+    expect(variantRemoval('instagram', 'automatic', 'id')).toBe('check_only');
+    expect(variantRemoval('x', 'manual', 'id')).toBe('by_hand');
   });
 });

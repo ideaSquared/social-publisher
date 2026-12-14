@@ -1,15 +1,20 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import {
+  APPROVAL_STATES,
+  CAMPAIGN_STAGES,
+  CAMPAIGN_STATUSES,
   CONNECTION_STATUSES,
   FACEBOOK_PAGES_STATES,
   FAILURE_KINDS,
   ORGANISATION_ROLES,
   PLATFORMS,
+  POST_FORMATS,
   VARIANT_STATUSES,
   WORKSPACE_ROLES,
   WORKSPACE_STATUSES,
 } from '@sp/contracts';
+import type { SlotGroup, SlotRule } from '@sp/contracts';
 
 /**
  * The database is SQLite inside a Durable Object.
@@ -340,6 +345,56 @@ export const mediaAssets = sqliteTable(
   (table) => [index('media_assets_workspace_id_idx').on(table.workspaceId)],
 );
 
+/**
+ * A named group of posts for one brand. The name is unique within the brand, ignoring case.
+ * Posts point at it with `posts.campaign_id`; deleting a campaign never leaves a post pointing
+ * at nothing (the column is cleared first).
+ */
+export const campaigns = sqliteTable(
+  'campaigns',
+  {
+    id: id(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    brandId: text('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    stage: text('stage', { enum: CAMPAIGN_STAGES }),
+    /** Free text, such as "Always-on" or "Direct ask". */
+    type: text('type').notNull().default(''),
+    status: text('status', { enum: CAMPAIGN_STATUSES }).notNull().default('planned'),
+    goal: text('goal').notNull().default(''),
+    audience: text('audience').notNull().default(''),
+    callToAction: text('call_to_action').notNull().default(''),
+    watchFor: text('watch_for').notNull().default(''),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('campaigns_brand_name_nocase_unique').on(table.brandId, sql`lower(${table.name})`),
+    index('campaigns_workspace_id_idx').on(table.workspaceId),
+  ],
+);
+
+/**
+ * The rules a workspace's post times are worked out from. One row per workspace, made the first
+ * time the settings are saved. Without a row the default slots apply and week 1 is unknown.
+ */
+export const scheduleSettings = sqliteTable('schedule_settings', {
+  workspaceId: text('workspace_id')
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  /** A Monday, "YYYY-MM-DD". */
+  week1Start: text('week1_start').notNull(),
+  /** A Monday, or null for no break. */
+  breakStart: text('break_start'),
+  breakWeeks: integer('break_weeks').notNull().default(0),
+  /** The first time of day and the gap for each platform group. */
+  slots: text('slots', { mode: 'json' }).$type<Record<SlotGroup, SlotRule>>().notNull(),
+  ...timestamps,
+});
+
 /** One piece of content for a brand. What is sent to each account is a publication variant. */
 export const posts = sqliteTable(
   'posts',
@@ -348,6 +403,10 @@ export const posts = sqliteTable(
     workspaceId: text('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'restrict' }),
+    /** Copied from the workspace so a post code can be unique across the organisation. */
+    organisationId: text('organisation_id').references(() => organisations.id, {
+      onDelete: 'restrict',
+    }),
     brandId: text('brand_id')
       .notNull()
       .references(() => brands.id, { onDelete: 'restrict' }),
@@ -357,9 +416,36 @@ export const posts = sqliteTable(
     mediaAssetId: text('media_asset_id').references(() => mediaAssets.id, {
       onDelete: 'restrict',
     }),
+    campaignId: text('campaign_id').references(() => campaigns.id, { onDelete: 'set null' }),
+    /** The planning sheet's code, such as "ISQ-V00". Unique per organisation, ignoring case. */
+    postCode: text('post_code'),
+    pillar: text('pillar').notNull().default(''),
+    /** Null means the default: text without an image, card with one. */
+    format: text('format', { enum: POST_FORMATS }),
+    checkNotes: text('check_notes').notNull().default(''),
+    link: text('link'),
+    /** The planned slot: a week and weekday, or a fixed date. */
+    plannedWeek: integer('planned_week'),
+    plannedWeekday: integer('planned_weekday'),
+    plannedDate: text('planned_date'),
+    approvalState: text('approval_state', { enum: APPROVAL_STATES })
+      .notNull()
+      .default('not_needed'),
+    approvalDecidedBy: text('approval_decided_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    approvalDecidedAt: time('approval_decided_at'),
+    approvalNote: text('approval_note'),
     ...timestamps,
   },
-  (table) => [index('posts_workspace_id_idx').on(table.workspaceId)],
+  (table) => [
+    index('posts_workspace_id_idx').on(table.workspaceId),
+    index('posts_campaign_id_idx').on(table.campaignId),
+    uniqueIndex('posts_org_post_code_nocase_unique').on(
+      table.organisationId,
+      sql`lower(${table.postCode})`,
+    ),
+  ],
 );
 
 /** The version of a post that goes to one social account, with its own caption, time and status. */
@@ -379,6 +465,14 @@ export const publicationVariants = sqliteTable(
     caption: text('caption').notNull().default(''),
     status: text('status', { enum: VARIANT_STATUSES }).notNull().default('draft'),
     scheduledAt: time('scheduled_at'),
+    /**
+     * The time planned for this account. A post held for approval keeps its variants as drafts
+     * with a planned time and no scheduled time, so nothing can publish them. Approving moves
+     * the planned time into `scheduled_at`.
+     */
+    plannedAt: time('planned_at'),
+    /** `calculated` follows the schedule settings and is recalculated with them. `manual` is not. */
+    plannedAtSource: text('planned_at_source', { enum: ['calculated', 'manual'] }),
     publishedAt: time('published_at'),
     /** When the post was marked as deleted from the platform. Set only while the status is "deleted". */
     deletedAt: time('deleted_at'),
@@ -421,4 +515,6 @@ export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;
 export type MediaAsset = typeof mediaAssets.$inferSelect;
 export type Post = typeof posts.$inferSelect;
+export type Campaign = typeof campaigns.$inferSelect;
+export type ScheduleSettingsRow = typeof scheduleSettings.$inferSelect;
 export type PublicationVariant = typeof publicationVariants.$inferSelect;

@@ -8,7 +8,7 @@ import type {
   MarkDeletedResponse,
   Platform,
 } from '@sp/contracts';
-import { linkSelection, publishModeOf } from '../accounts/publish-mode.js';
+import { linkSelection, variantModeOf } from '../accounts/publish-mode.js';
 import type { Database, Post, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, notFound } from '../http/errors.js';
@@ -62,22 +62,25 @@ function loadRows(db: Database, where: ReturnType<typeof eq>): Row[] {
       handle: socialAccounts.handle,
       ...linkSelection,
       connectionStatus: socialAccounts.connectionStatus,
+      format: posts.format,
     })
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+    .innerJoin(posts, eq(posts.id, publicationVariants.postId))
     .where(where)
     .orderBy(socialAccounts.platform, socialAccounts.handle)
     .all()
-    .map(({ variant, platform, handle, connectionStatus, ...link }) => ({
+    .map(({ variant, platform, handle, connectionStatus, format, ...link }) => ({
       variant,
       platform,
       handle,
       connectionStatus,
-      // The same per-account rule as publishing: a linked account (a Meta account assigned, or a
+      // The same per-variant rule as publishing: a linked account (a Meta account assigned, or a
       // Discord webhook stored) publishes automatically, so the app can see and act on its posts.
+      // A carousel or video is by hand whatever the account.
       removal: variantRemoval(
         platform,
-        publishModeOf({ platform, ...link }),
+        variantModeOf({ platform, ...link }, format),
         variant.externalPostId,
       ),
     }));

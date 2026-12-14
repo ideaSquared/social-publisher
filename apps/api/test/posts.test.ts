@@ -833,6 +833,7 @@ describe('posts', () => {
       const aliceSummary = (await alice.get('/api/v1/publishing/summary')).body.summary;
       expect(aliceSummary.failed).toBeGreaterThanOrEqual(1);
       expect(Object.keys(aliceSummary).sort()).toEqual([
+        'awaitingApproval',
         'deleted',
         'failed',
         'published',

@@ -1,0 +1,251 @@
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import type {
+  CampaignCountsDto,
+  CampaignDeletionPreviewDto,
+  CampaignDetailDto,
+  CampaignDto,
+  DeleteCampaignPostResultDto,
+  DeleteCampaignResponse,
+  Platform,
+  PostDto,
+} from '@sp/contracts';
+import type { Campaign, Database } from '../db/index.js';
+import { schema } from '../db/index.js';
+import { HttpError } from '../http/errors.js';
+import type { MediaStorage } from '../media/storage.js';
+import { deletePostEverywhere } from '../posts/removal.js';
+import type { RemovalDeps } from '../posts/removal.js';
+import { toPostDtos } from '../posts/service.js';
+
+const { campaigns, posts, publicationVariants, brands } = schema;
+
+const IN_PROGRESS = ['scheduled', 'ready_to_post', 'publishing'];
+
+function countsFor(
+  postRows: ReadonlyArray<{ id: string; approvalState: string }>,
+  variantRows: ReadonlyArray<{ postId: string; status: string }>,
+): CampaignCountsDto {
+  const statuses = new Map<string, Set<string>>();
+  for (const variant of variantRows) {
+    const set = statuses.get(variant.postId) ?? new Set<string>();
+    set.add(variant.status);
+    statuses.set(variant.postId, set);
+  }
+  let awaitingApproval = 0;
+  let scheduled = 0;
+  let published = 0;
+  for (const post of postRows) {
+    const own = statuses.get(post.id) ?? new Set<string>();
+    if (post.approvalState === 'awaiting_approval') awaitingApproval += 1;
+    if ([...own].some((status) => IN_PROGRESS.includes(status))) scheduled += 1;
+    if (own.has('published')) published += 1;
+  }
+  return { total: postRows.length, awaitingApproval, scheduled, published };
+}
+
+/** Campaigns with the counts of their posts. `brandId` narrows the list to one brand. */
+export function listCampaigns(db: Database, workspaceId: string, brandId?: string): CampaignDto[] {
+  const rows = db
+    .select({ campaign: campaigns, brandName: brands.name })
+    .from(campaigns)
+    .innerJoin(brands, eq(brands.id, campaigns.brandId))
+    .where(
+      and(
+        eq(campaigns.workspaceId, workspaceId),
+        brandId === undefined ? undefined : eq(campaigns.brandId, brandId),
+      ),
+    )
+    .orderBy(asc(brands.name), asc(campaigns.name))
+    .all();
+  return toCampaignDtos(db, rows);
+}
+
+function toCampaignDtos(
+  db: Database,
+  rows: ReadonlyArray<{ campaign: Campaign; brandName: string }>,
+): CampaignDto[] {
+  if (rows.length === 0) return [];
+  const ids = rows.map((row) => row.campaign.id);
+  const postRows = db
+    .select({ id: posts.id, campaignId: posts.campaignId, approvalState: posts.approvalState })
+    .from(posts)
+    .where(inArray(posts.campaignId, ids))
+    .all();
+  const variantRows =
+    postRows.length === 0
+      ? []
+      : db
+          .select({ postId: publicationVariants.postId, status: publicationVariants.status })
+          .from(publicationVariants)
+          .where(
+            inArray(
+              publicationVariants.postId,
+              postRows.map((post) => post.id),
+            ),
+          )
+          .all();
+  return rows.map(({ campaign, brandName }) => {
+    const own = postRows.filter((post) => post.campaignId === campaign.id);
+    const ownIds = new Set(own.map((post) => post.id));
+    return {
+      id: campaign.id,
+      workspaceId: campaign.workspaceId,
+      brandId: campaign.brandId,
+      brandName,
+      name: campaign.name,
+      stage: campaign.stage,
+      type: campaign.type,
+      status: campaign.status,
+      goal: campaign.goal,
+      audience: campaign.audience,
+      callToAction: campaign.callToAction,
+      watchFor: campaign.watchFor,
+      counts: countsFor(
+        own,
+        variantRows.filter((variant) => ownIds.has(variant.postId)),
+      ),
+      createdAt: campaign.createdAt.toISOString(),
+      updatedAt: campaign.updatedAt.toISOString(),
+    };
+  });
+}
+
+export function findCampaign(db: Database, campaignId: string): Campaign | undefined {
+  return db.select().from(campaigns).where(eq(campaigns.id, campaignId)).get();
+}
+
+export function getCampaignDto(db: Database, campaign: Campaign): CampaignDto {
+  const brand = db
+    .select({ name: brands.name })
+    .from(brands)
+    .where(eq(brands.id, campaign.brandId))
+    .get();
+  const dto = toCampaignDtos(db, [{ campaign, brandName: brand?.name ?? '' }])[0];
+  if (dto === undefined) throw new Error('Campaign vanished while being read');
+  return dto;
+}
+
+/** The earliest time a post has anywhere: published, scheduled or planned. */
+function earliestTime(post: PostDto): number | null {
+  const times = post.variants
+    .flatMap((variant) => [variant.publishedAt, variant.scheduledAt, variant.plannedAt])
+    .filter((time): time is string => time !== null)
+    .map((time) => Date.parse(time));
+  if (times.length > 0) return Math.min(...times);
+  return post.plannedOn === null ? null : Date.parse(post.plannedOn);
+}
+
+/** Posts in schedule order: soonest first, posts with no time last, then by when they were made. */
+export function inScheduleOrder(dtos: readonly PostDto[]): PostDto[] {
+  return [...dtos].sort((a, b) => {
+    const left = earliestTime(a);
+    const right = earliestTime(b);
+    if (left !== right) {
+      if (left === null) return 1;
+      if (right === null) return -1;
+      return left - right;
+    }
+    return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1;
+  });
+}
+
+function deletionPreview(dtos: readonly PostDto[]): CampaignDeletionPreviewDto {
+  const accounts = new Map<Platform, number>();
+  let publishedPosts = 0;
+  for (const post of dtos) {
+    const live = post.variants.filter(
+      (variant) => variant.status === 'published' || variant.status === 'publishing',
+    );
+    if (live.length > 0 || post.variants.some((variant) => variant.status === 'deleted')) {
+      publishedPosts += 1;
+    }
+    for (const variant of live) {
+      accounts.set(variant.platform, (accounts.get(variant.platform) ?? 0) + 1);
+    }
+  }
+  return {
+    posts: dtos.length,
+    publishedPosts,
+    publishedOn: [...accounts.entries()]
+      .map(([platform, count]) => ({ platform, accounts: count }))
+      .sort((a, b) => (a.platform < b.platform ? -1 : 1)),
+  };
+}
+
+export function getCampaignDetail(
+  db: Database,
+  storage: MediaStorage,
+  campaign: Campaign,
+): CampaignDetailDto {
+  const rows = db.select().from(posts).where(eq(posts.campaignId, campaign.id)).all();
+  const dtos = inScheduleOrder(toPostDtos(db, storage, rows));
+  return { ...getCampaignDto(db, campaign), posts: dtos, deletion: deletionPreview(dtos) };
+}
+
+/**
+ * Deletes a campaign together with its posts. Each post goes through the whole-post deletion
+ * rules (`deletePostEverywhere`): what is on a platform the app can reach is deleted there
+ * first, and a post that cannot be deleted (still live where the app can check, being published,
+ * a platform refusing) is reported and kept. The campaign is removed only when no post is left
+ * in it; otherwise it stays with the remaining posts. Running it again carries on with those.
+ */
+export async function deleteCampaignWithPosts(
+  deps: RemovalDeps,
+  campaign: Campaign,
+): Promise<DeleteCampaignResponse> {
+  const { db } = deps;
+  const rows = db
+    .select()
+    .from(posts)
+    .where(eq(posts.campaignId, campaign.id))
+    .orderBy(asc(posts.createdAt), asc(posts.id))
+    .all();
+  const results: DeleteCampaignPostResultDto[] = [];
+  for (const post of rows) {
+    const base = { postId: post.id, title: post.title, postCode: post.postCode };
+    try {
+      await deletePostEverywhere(deps, post);
+      results.push({ ...base, outcome: 'deleted', message: null });
+    } catch (error) {
+      if (!(error instanceof HttpError)) {
+        deps.logger.warn('Deleting a campaign post failed', { postId: post.id, error });
+      }
+      results.push({
+        ...base,
+        outcome: 'kept',
+        message:
+          error instanceof HttpError
+            ? error.message
+            : 'This post could not be deleted. Try again later.',
+      });
+    }
+  }
+  // Only when nothing is left, checked together with the removal so a post added meanwhile
+  // keeps the campaign.
+  const campaignDeleted = db.transaction((tx) => {
+    const remaining = tx
+      .select({ id: posts.id })
+      .from(posts)
+      .where(eq(posts.campaignId, campaign.id))
+      .limit(1)
+      .get();
+    if (remaining !== undefined) return false;
+    tx.delete(campaigns).where(eq(campaigns.id, campaign.id)).run();
+    return true;
+  });
+  return { campaignDeleted, results };
+}
+
+/** Removes the campaign and keeps its posts, which are then in no campaign. */
+export function deleteCampaignKeepingPosts(db: Database, campaign: Campaign): number {
+  return db.transaction((tx) => {
+    const kept = tx
+      .update(posts)
+      .set({ campaignId: null })
+      .where(eq(posts.campaignId, campaign.id))
+      .returning({ id: posts.id })
+      .all();
+    tx.delete(campaigns).where(eq(campaigns.id, campaign.id)).run();
+    return kept.length;
+  });
+}

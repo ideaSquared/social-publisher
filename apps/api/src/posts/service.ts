@@ -1,30 +1,48 @@
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import {
   LOCKED_VARIANT_STATUSES,
   MANUAL_PLATFORMS,
   PUBLISHABLE_NOW_STATUSES,
   canPostByHand,
+  effectivePostFormat,
+  formatIsByHand,
+  isHeldForApproval,
+  plannedDateOf,
+  plannedSlotOf,
   platformUrlProblem,
   schedulingProblems,
   variantRemoval,
 } from '@sp/contracts';
 import type {
+  ApprovalState,
   ErrorBody,
   Platform,
   PostDto,
+  PostFormat,
   PublishPostNowAccountDto,
   ReadyToPostItemDto,
   SavePostRequest,
+  ScheduleSettings,
   VariantDto,
 } from '@sp/contracts';
-import { linkSelection, publishModeOf } from '../accounts/publish-mode.js';
+import { linkSelection, variantHasByHandFormat, variantModeOf } from '../accounts/publish-mode.js';
 import type { Database, MediaAsset, Post, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
-import { HttpError, conflict, invalid } from '../http/errors.js';
+import { HttpError, conflict, invalid, isUniqueViolation } from '../http/errors.js';
 import { toMediaDto } from '../media/routes.js';
 import type { MediaStorage } from '../media/storage.js';
+import { loadSlotSettings, recalculateCalculatedTimes } from '../schedule/service.js';
 
-const { posts, publicationVariants, socialAccounts, brands, mediaAssets, workspaces } = schema;
+const {
+  posts,
+  publicationVariants,
+  socialAccounts,
+  brands,
+  mediaAssets,
+  workspaces,
+  campaigns,
+  users,
+} = schema;
 
 type Fields = NonNullable<ErrorBody['error']['fields']>;
 type FieldList = Array<Fields[number]>;
@@ -33,7 +51,7 @@ const isLocked = (variant: PublicationVariant): boolean =>
   LOCKED_VARIANT_STATUSES.includes(variant.status);
 
 /** Values that forget everything about earlier publishing attempts. */
-const FRESH_ATTEMPT = {
+export const FRESH_ATTEMPT = {
   failureReason: null,
   failureKind: null,
   attemptCount: 0,
@@ -45,7 +63,7 @@ const FRESH_ATTEMPT = {
 // ---------- Reading ----------
 
 /** Builds full post DTOs, in the order the posts are given. */
-function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]): PostDto[] {
+export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]): PostDto[] {
   if (rows.length === 0) return [];
   const postIds = rows.map((post) => post.id);
   const brandIds = [...new Set(rows.map((post) => post.brandId))];
@@ -75,29 +93,62 @@ function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]):
       ? []
       : db.select().from(mediaAssets).where(inArray(mediaAssets.id, mediaIds)).all();
 
+  const campaignIds = [
+    ...new Set(rows.map((post) => post.campaignId).filter((id): id is string => id !== null)),
+  ];
+  const campaignNames = new Map(
+    (campaignIds.length === 0
+      ? []
+      : db
+          .select({ id: campaigns.id, name: campaigns.name })
+          .from(campaigns)
+          .where(inArray(campaigns.id, campaignIds))
+          .all()
+    ).map((campaign) => [campaign.id, campaign.name]),
+  );
+  const deciderIds = [
+    ...new Set(
+      rows.map((post) => post.approvalDecidedBy).filter((id): id is string => id !== null),
+    ),
+  ];
+  const deciderNames = new Map(
+    (deciderIds.length === 0
+      ? []
+      : db
+          .select({ id: users.id, name: users.name })
+          .from(users)
+          .where(inArray(users.id, deciderIds))
+          .all()
+    ).map((user) => [user.id, user.name]),
+  );
+  const settingsByWorkspace = new Map<string, ScheduleSettings | null>();
+  for (const workspaceId of new Set(rows.map((post) => post.workspaceId))) {
+    settingsByWorkspace.set(workspaceId, loadSlotSettings(db, workspaceId));
+  }
+  const formats = new Map(rows.map((post) => [post.id, post.format]));
+
   const brandNames = new Map(brandRows.map((brand) => [brand.id, brand.name]));
   const media = new Map(mediaRows.map((asset) => [asset.id, asset]));
   const variants = new Map<string, VariantDto[]>();
   for (const { variant, platform, handle, ...link } of variantRows) {
     const list = variants.get(variant.postId) ?? [];
+    const mode = variantModeOf({ platform, ...link }, formats.get(variant.postId) ?? null);
     list.push({
       id: variant.id,
       socialAccountId: variant.socialAccountId,
       platform,
       handle,
-      publishMode: publishModeOf({ platform, ...link }),
+      publishMode: mode,
       caption: variant.caption,
       status: variant.status,
       scheduledAt: variant.scheduledAt?.toISOString() ?? null,
+      plannedAt: variant.plannedAt?.toISOString() ?? null,
+      plannedAtSource: variant.plannedAtSource,
       publishedAt: variant.publishedAt?.toISOString() ?? null,
       deletedAt: variant.deletedAt?.toISOString() ?? null,
       externalPostId: variant.externalPostId,
       externalUrl: variant.externalUrl,
-      removal: variantRemoval(
-        platform,
-        publishModeOf({ platform, ...link }),
-        variant.externalPostId,
-      ),
+      removal: variantRemoval(platform, mode, variant.externalPostId),
       failureReason: variant.failureReason,
       failureKind: variant.failureKind,
     });
@@ -106,6 +157,8 @@ function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]):
 
   return rows.map((post) => {
     const asset = post.mediaAssetId === null ? undefined : media.get(post.mediaAssetId);
+    const slot = plannedSlotOf(post);
+    const settings = settingsByWorkspace.get(post.workspaceId) ?? null;
     return {
       id: post.id,
       workspaceId: post.workspaceId,
@@ -114,6 +167,30 @@ function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]):
       title: post.title,
       media: asset === undefined ? null : toMediaDto(asset, storage),
       variants: variants.get(post.id) ?? [],
+      campaignId: post.campaignId,
+      campaignName: post.campaignId === null ? null : (campaignNames.get(post.campaignId) ?? null),
+      postCode: post.postCode,
+      pillar: post.pillar,
+      format: post.format,
+      effectiveFormat: effectivePostFormat(post.format, asset !== undefined),
+      checkNotes: post.checkNotes,
+      link: post.link,
+      plannedWeek: post.plannedWeek,
+      plannedWeekday: post.plannedWeekday,
+      plannedDate: post.plannedDate,
+      plannedOn:
+        slot === null
+          ? null
+          : slot.kind === 'date'
+            ? slot.date
+            : settings === null
+              ? null
+              : plannedDateOf(slot, settings),
+      approvalState: post.approvalState,
+      approvalDecidedByName:
+        post.approvalDecidedBy === null ? null : (deciderNames.get(post.approvalDecidedBy) ?? null),
+      approvalDecidedAt: post.approvalDecidedAt?.toISOString() ?? null,
+      approvalNote: post.approvalNote,
       createdAt: post.createdAt.toISOString(),
       updatedAt: post.updatedAt.toISOString(),
     };
@@ -182,6 +259,95 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
     if (brandRow === undefined) {
       throw invalid([{ path: 'brandId', message: 'That brand is not in this workspace.' }]);
     }
+    const workspaceRow = tx
+      .select({ organisationId: workspaces.organisationId })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .get();
+    if (workspaceRow === undefined) throw invalid([{ path: 'brandId', message: 'No workspace.' }]);
+
+    // --- The details: what the request leaves out, the post keeps ---
+    const details = {
+      campaignId: body.campaignId === undefined ? (existing?.campaignId ?? null) : body.campaignId,
+      postCode: body.postCode === undefined ? (existing?.postCode ?? null) : body.postCode,
+      pillar: body.pillar ?? existing?.pillar ?? '',
+      format: body.format === undefined ? (existing?.format ?? null) : body.format,
+      checkNotes: body.checkNotes ?? existing?.checkNotes ?? '',
+      link: body.link === undefined ? (existing?.link ?? null) : body.link,
+      plannedWeek:
+        body.plannedWeek === undefined ? (existing?.plannedWeek ?? null) : body.plannedWeek,
+      plannedWeekday:
+        body.plannedWeekday === undefined
+          ? (existing?.plannedWeekday ?? null)
+          : body.plannedWeekday,
+      plannedDate:
+        body.plannedDate === undefined ? (existing?.plannedDate ?? null) : body.plannedDate,
+    };
+    // A request that sets one way of planning replaces the other, so changing from a week to a
+    // fixed date (or back) does not need the old one cleared first.
+    if (body.plannedDate != null && body.plannedWeek === undefined) {
+      details.plannedWeek = null;
+      details.plannedWeekday = null;
+    }
+    if (body.plannedWeek != null && body.plannedDate === undefined) details.plannedDate = null;
+    if ((details.plannedWeek === null) !== (details.plannedWeekday === null)) {
+      throw invalid([
+        { path: 'plannedWeek', message: 'Give both the week and the weekday, or neither.' },
+      ]);
+    }
+    if (details.plannedDate !== null && details.plannedWeek !== null) {
+      throw invalid([
+        { path: 'plannedDate', message: 'Use a week and weekday, or a fixed date, not both.' },
+      ]);
+    }
+    if (details.campaignId !== null) {
+      const campaign = tx
+        .select({ id: campaigns.id })
+        .from(campaigns)
+        .where(
+          and(
+            eq(campaigns.id, details.campaignId),
+            eq(campaigns.workspaceId, workspaceId),
+            eq(campaigns.brandId, body.brandId),
+          ),
+        )
+        .get();
+      if (campaign === undefined) {
+        throw invalid([
+          { path: 'campaignId', message: 'That campaign is not in this workspace and brand.' },
+        ]);
+      }
+    }
+    if (details.postCode !== null) {
+      const taken = tx
+        .select({ id: posts.id })
+        .from(posts)
+        .where(
+          and(
+            eq(posts.organisationId, workspaceRow.organisationId),
+            sql`lower(${posts.postCode}) = lower(${details.postCode})`,
+            existing === undefined ? undefined : ne(posts.id, existing.id),
+          ),
+        )
+        .get();
+      if (taken !== undefined) {
+        throw invalid([{ path: 'postCode', message: 'Another post already uses that code.' }]);
+      }
+    }
+
+    // --- Approval ---
+    const before: ApprovalState = existing?.approvalState ?? 'not_needed';
+    const approvalState: ApprovalState =
+      body.holdForApproval === true
+        ? 'awaiting_approval'
+        : body.holdForApproval === false
+          ? isHeldForApproval(before)
+            ? 'not_needed'
+            : before
+          : before;
+    const held = isHeldForApproval(approvalState);
+    const decisionKept =
+      approvalState === before && (before === 'approved' || before === 'rejected');
 
     // --- The image ---
     let media: MediaAsset | null = null;
@@ -246,6 +412,11 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
     if (hasLocked && existing !== undefined && body.mediaAssetId !== existing.mediaAssetId) {
       throw conflict('The image cannot be changed once the post has been published anywhere.');
     }
+    if (hasLocked && held && !isHeldForApproval(before)) {
+      throw conflict(
+        'This post has been published, or is being published, so it cannot be held for approval.',
+      );
+    }
     for (const variant of current) {
       if (isLocked(variant) && !requested.has(variant.socialAccountId)) {
         throw conflict('A published variant cannot be removed from its post.');
@@ -257,7 +428,10 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
     const writes: Array<{
       readonly socialAccountId: string;
       readonly caption: string;
+      /** When a held post's variant is a draft, this is the time it is planned for. */
       readonly scheduledAt: Date | null;
+      readonly plannedAt: Date | null;
+      readonly plannedAtSource: 'calculated' | 'manual' | null;
       readonly currentId: string | undefined;
       /** Saved again with the same time: it stays ready to post instead of waiting a turn. */
       readonly keepReady: boolean;
@@ -272,21 +446,21 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
     body.variants.forEach((variant, index) => {
       const account = accounts.get(variant.socialAccountId);
       if (account === undefined) return;
-      const before = currentByAccount.get(variant.socialAccountId);
+      const previous = currentByAccount.get(variant.socialAccountId);
       const scheduledAt = variant.scheduledAt === null ? null : new Date(variant.scheduledAt);
       const sameTime =
-        (before?.scheduledAt?.getTime() ?? null) === (scheduledAt?.getTime() ?? null);
+        (previous?.scheduledAt?.getTime() ?? null) === (scheduledAt?.getTime() ?? null);
 
-      if (before !== undefined && isLocked(before)) {
-        if (variant.caption !== before.caption || !sameTime) {
+      if (previous !== undefined && isLocked(previous)) {
+        if (variant.caption !== previous.caption || !sameTime) {
           throw conflict('A variant that is publishing or published cannot be changed.');
         }
         return;
       }
       // A deleted variant is a record of what was published. It is not rescheduled: remove it
       // from the post, save, and add the account again to post to it anew.
-      if (before?.status === 'deleted') {
-        if (variant.caption !== before.caption || !sameTime) {
+      if (previous?.status === 'deleted') {
+        if (variant.caption !== previous.caption || !sameTime) {
           throw conflict(
             'A deleted post cannot be changed. Remove the account from this post, save, then add it again to post to it anew.',
           );
@@ -294,15 +468,37 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
         return;
       }
 
-      const keepUncertain = before?.status === 'failed' && before.failureKind === 'uncertain';
+      const keepUncertain = previous?.status === 'failed' && previous.failureKind === 'uncertain';
       if (keepUncertain) {
         writes.push({
           socialAccountId: variant.socialAccountId,
           caption: variant.caption,
-          scheduledAt: before.scheduledAt,
-          currentId: before.id,
+          scheduledAt: previous.scheduledAt,
+          plannedAt: previous.plannedAt,
+          plannedAtSource: previous.plannedAtSource,
+          currentId: previous.id,
           keepReady: false,
           keepUncertain: true,
+        });
+        return;
+      }
+
+      if (held) {
+        // Nothing is scheduled while a post waits for approval, so the checks that stop a
+        // schedule (a time in the past, a platform rule) wait for approval too.
+        const keepsCalculated =
+          scheduledAt !== null &&
+          previous?.plannedAtSource === 'calculated' &&
+          previous.plannedAt?.getTime() === scheduledAt.getTime();
+        writes.push({
+          socialAccountId: variant.socialAccountId,
+          caption: variant.caption,
+          scheduledAt: null,
+          plannedAt: scheduledAt,
+          plannedAtSource: scheduledAt === null ? null : keepsCalculated ? 'calculated' : 'manual',
+          currentId: previous?.id,
+          keepReady: false,
+          keepUncertain: false,
         });
         return;
       }
@@ -311,11 +507,16 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
         // A variant already scheduled for a time that has just passed is left alone;
         // any newly chosen time must be ahead.
         const unchangedSchedule =
-          (before?.status === 'scheduled' || before?.status === 'ready_to_post') && sameTime;
+          (previous?.status === 'scheduled' || previous?.status === 'ready_to_post') && sameTime;
         if (!unchangedSchedule && scheduledAt.getTime() <= now.getTime()) {
           problems.push({ path: `variants.${index}`, message: 'The time is in the past.' });
         }
-        for (const message of schedulingProblems(account.platform, variant, media)) {
+        for (const message of schedulingProblems(
+          account.platform,
+          variant,
+          media,
+          details.format,
+        )) {
           problems.push({ path: `variants.${index}`, message });
         }
       }
@@ -323,8 +524,10 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
         socialAccountId: variant.socialAccountId,
         caption: variant.caption,
         scheduledAt,
-        currentId: before?.id,
-        keepReady: before?.status === 'ready_to_post' && sameTime && scheduledAt !== null,
+        plannedAt: null,
+        plannedAtSource: null,
+        currentId: previous?.id,
+        keepReady: previous?.status === 'ready_to_post' && sameTime && scheduledAt !== null,
         keepUncertain: false,
       });
     });
@@ -338,26 +541,46 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
     }
 
     // --- Write ---
+    const postValues = {
+      title: body.title,
+      mediaAssetId: body.mediaAssetId,
+      ...details,
+      approvalState,
+      approvalDecidedBy: decisionKept ? (existing?.approvalDecidedBy ?? null) : null,
+      approvalDecidedAt: decisionKept ? (existing?.approvalDecidedAt ?? null) : null,
+      approvalNote: decisionKept ? (existing?.approvalNote ?? null) : null,
+    };
     let post: Post | undefined;
-    if (existing === undefined) {
-      post = tx
-        .insert(posts)
-        .values({
-          workspaceId,
-          brandId: body.brandId,
-          createdBy: context.userId,
-          title: body.title,
-          mediaAssetId: body.mediaAssetId,
-        })
-        .returning()
-        .get();
-    } else {
-      post = tx
-        .update(posts)
-        .set({ title: body.title, mediaAssetId: body.mediaAssetId, updatedAt: now })
-        .where(and(eq(posts.id, existing.id), eq(posts.workspaceId, workspaceId)))
-        .returning()
-        .get();
+    try {
+      if (existing === undefined) {
+        post = tx
+          .insert(posts)
+          .values({
+            workspaceId,
+            organisationId: workspaceRow.organisationId,
+            brandId: body.brandId,
+            createdBy: context.userId,
+            ...postValues,
+          })
+          .returning()
+          .get();
+      } else {
+        post = tx
+          .update(posts)
+          .set({
+            ...postValues,
+            organisationId: workspaceRow.organisationId,
+            updatedAt: now,
+          })
+          .where(and(eq(posts.id, existing.id), eq(posts.workspaceId, workspaceId)))
+          .returning()
+          .get();
+      }
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw invalid([{ path: 'postCode', message: 'Another post already uses that code.' }]);
+      }
+      throw error;
     }
     if (post === undefined) throw new Error('Post write returned no row');
 
@@ -380,6 +603,8 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
       const values = {
         caption: write.caption,
         scheduledAt: write.scheduledAt,
+        plannedAt: write.plannedAt,
+        plannedAtSource: write.plannedAtSource,
         status: write.keepReady
           ? ('ready_to_post' as const)
           : write.scheduledAt === null
@@ -405,6 +630,8 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
           .run();
       }
     }
+    // Times that follow the schedule are filled in, or moved, for the posts waiting for approval.
+    recalculateCalculatedTimes(tx, workspaceId);
     return post;
   });
 }
@@ -413,6 +640,20 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
 
 export function findVariant(db: Database, variantId: string): PublicationVariant | undefined {
   return db.select().from(publicationVariants).where(eq(publicationVariants.id, variantId)).get();
+}
+
+/**
+ * Why nothing may be published for a post in this approval state, or null when it may. A post
+ * waiting for approval, or rejected, is held: its accounts stay drafts until it is approved.
+ */
+export function heldReasonOf(state: ApprovalState): string | null {
+  if (state === 'awaiting_approval') {
+    return 'This post is waiting for approval, so nothing can be published yet. Approve it first.';
+  }
+  if (state === 'rejected') {
+    return 'This post was rejected, so nothing can be published. Reopen it for approval first.';
+  }
+  return null;
 }
 
 /**
@@ -433,6 +674,8 @@ export function publishNow(
         variant: publicationVariants,
         platform: socialAccounts.platform,
         media: mediaAssets,
+        format: posts.format,
+        approvalState: posts.approvalState,
       })
       .from(publicationVariants)
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
@@ -442,6 +685,8 @@ export function publishNow(
       .get();
     if (row === undefined) throw new HttpError(404, 'not_found', 'Post not found.');
     const { variant } = row;
+    const heldReason = heldReasonOf(row.approvalState);
+    if (heldReason !== null) throw conflict(heldReason);
 
     if (!PUBLISHABLE_NOW_STATUSES.includes(variant.status)) {
       throw conflict(
@@ -461,7 +706,7 @@ export function publishNow(
         'The last attempt may have been published. Check the account first. If the post is not there, confirm that and try again.',
       );
     }
-    const problems = schedulingProblems(row.platform, variant, row.media);
+    const problems = schedulingProblems(row.platform, variant, row.media, row.format);
     if (problems.length > 0) {
       throw new HttpError(
         422,
@@ -503,6 +748,8 @@ export function publishPostNow(
         handle: socialAccounts.handle,
         ...linkSelection,
         media: mediaAssets,
+        format: posts.format,
+        approvalState: posts.approvalState,
       })
       .from(publicationVariants)
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
@@ -512,58 +759,73 @@ export function publishPostNow(
       .orderBy(socialAccounts.platform, socialAccounts.handle)
       .all();
 
-    return rows.map(({ variant, platform, handle, media, ...link }): PublishPostNowAccountDto => {
-      const base = {
-        variantId: variant.id,
-        socialAccountId: variant.socialAccountId,
+    return rows.map(
+      ({
+        variant,
         platform,
         handle,
-      };
-      const skip = (...reasons: string[]): PublishPostNowAccountDto => ({
-        ...base,
-        outcome: 'skipped',
-        reasons,
-      });
+        media,
+        format,
+        approvalState,
+        ...link
+      }): PublishPostNowAccountDto => {
+        const base = {
+          variantId: variant.id,
+          socialAccountId: variant.socialAccountId,
+          platform,
+          handle,
+        };
+        const skip = (...reasons: string[]): PublishPostNowAccountDto => ({
+          ...base,
+          outcome: 'skipped',
+          reasons,
+        });
 
-      switch (variant.status) {
-        case 'published':
-          return skip('This has already been published.');
-        case 'publishing':
-          return skip('This is being published now.');
-        case 'deleted':
-          return skip('This has been deleted from the platform.');
-        case 'ready_to_post':
-          return skip('This is already ready to be posted by hand.');
-        default:
-          break;
-      }
-      if (variant.failureKind === 'uncertain' || uncertainBeforeSave.has(variant.socialAccountId)) {
-        return skip(
-          'The last attempt may have been published. Check the account, then use Publish now for this account and confirm.',
-        );
-      }
-      if (
-        variant.status === 'scheduled' &&
-        variant.scheduledAt !== null &&
-        variant.scheduledAt.getTime() <= now.getTime()
-      ) {
-        return skip('This is already due and is being handled.');
-      }
-      const problems = schedulingProblems(platform, variant, media);
-      if (problems.length > 0) return skip(...problems);
+        const heldReason = heldReasonOf(approvalState);
+        if (heldReason !== null) return skip(heldReason);
+        switch (variant.status) {
+          case 'published':
+            return skip('This has already been published.');
+          case 'publishing':
+            return skip('This is being published now.');
+          case 'deleted':
+            return skip('This has been deleted from the platform.');
+          case 'ready_to_post':
+            return skip('This is already ready to be posted by hand.');
+          default:
+            break;
+        }
+        if (
+          variant.failureKind === 'uncertain' ||
+          uncertainBeforeSave.has(variant.socialAccountId)
+        ) {
+          return skip(
+            'The last attempt may have been published. Check the account, then use Publish now for this account and confirm.',
+          );
+        }
+        if (
+          variant.status === 'scheduled' &&
+          variant.scheduledAt !== null &&
+          variant.scheduledAt.getTime() <= now.getTime()
+        ) {
+          return skip('This is already due and is being handled.');
+        }
+        const problems = schedulingProblems(platform, variant, media, format);
+        if (problems.length > 0) return skip(...problems);
 
-      const manual = publishModeOf({ platform, ...link }) === 'manual';
-      tx.update(publicationVariants)
-        .set({
-          status: manual ? 'ready_to_post' : 'scheduled',
-          scheduledAt: now,
-          ...FRESH_ATTEMPT,
-          updatedAt: now,
-        })
-        .where(eq(publicationVariants.id, variant.id))
-        .run();
-      return { ...base, outcome: manual ? 'ready_to_post' : 'publishing', reasons: [] };
-    });
+        const manual = variantModeOf({ platform, ...link }, format) === 'manual';
+        tx.update(publicationVariants)
+          .set({
+            status: manual ? 'ready_to_post' : 'scheduled',
+            scheduledAt: now,
+            ...FRESH_ATTEMPT,
+            updatedAt: now,
+          })
+          .where(eq(publicationVariants.id, variant.id))
+          .run();
+        return { ...base, outcome: manual ? 'ready_to_post' : 'publishing', reasons: [] };
+      },
+    );
   });
 }
 
@@ -590,15 +852,25 @@ export function cancelVariant(db: Database, variantId: string, now = new Date())
 
 // ---------- Posts made by hand ----------
 
-/** The platform of a variant's account, or a 404 if the variant is gone. */
-function platformOf(db: Database, variantId: string): Platform {
+/**
+ * The platform of a variant's account, or a 404 if the variant is gone. Throws a conflict when
+ * the variant is one the app publishes itself: an account on a platform that is never posted by
+ * hand, and a post whose format is one the app can send.
+ */
+function platformPostedByHand(db: Database, variantId: string): Platform {
   const row = db
-    .select({ platform: socialAccounts.platform })
+    .select({ platform: socialAccounts.platform, format: posts.format })
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+    .innerJoin(posts, eq(posts.id, publicationVariants.postId))
     .where(eq(publicationVariants.id, variantId))
     .get();
   if (row === undefined) throw new HttpError(404, 'not_found', 'Post not found.');
+  // Instagram is never posted by hand, except for a carousel or video, which the app cannot send.
+  // A Facebook account can be, even if it has been linked to a Page since the post became ready.
+  if (!canPostByHand(row.platform) && !formatIsByHand(row.format)) {
+    throw conflict('This account is published to by the app, not by hand.');
+  }
   return row.platform;
 }
 
@@ -612,12 +884,7 @@ export function markPosted(
   options: { readonly postUrl: string | null; readonly now?: Date },
 ): void {
   const now = options.now ?? new Date();
-  const platform = platformOf(db, variantId);
-  // Instagram is never posted by hand. A Facebook account can be, even if it has been linked
-  // to a Page since the post became ready.
-  if (!canPostByHand(platform)) {
-    throw conflict('This account is published to by the app, not by hand.');
-  }
+  const platform = platformPostedByHand(db, variantId);
   if (options.postUrl !== null) {
     const problem = platformUrlProblem(platform, options.postUrl);
     if (problem !== null) throw invalid([{ path: 'postUrl', message: problem }]);
@@ -645,9 +912,7 @@ export function markPosted(
 
 /** Puts a variant marked as posted by mistake back on the ready-to-post list. */
 export function undoPosted(db: Database, variantId: string, now = new Date()): void {
-  if (!canPostByHand(platformOf(db, variantId))) {
-    throw conflict('This account is published to by the app, not by hand.');
-  }
+  platformPostedByHand(db, variantId);
   const changed = db
     .update(publicationVariants)
     .set({
@@ -690,6 +955,8 @@ export function listReadyToPost(
       handle: socialAccounts.handle,
       profileUrl: socialAccounts.profileUrl,
       title: posts.title,
+      postCode: posts.postCode,
+      format: posts.format,
       caption: publicationVariants.caption,
       scheduledAt: publicationVariants.scheduledAt,
       media: mediaAssets,
@@ -704,7 +971,8 @@ export function listReadyToPost(
       and(
         inArray(publicationVariants.workspaceId, [...workspaceIds]),
         eq(publicationVariants.status, 'ready_to_post'),
-        inArray(socialAccounts.platform, [...MANUAL_PLATFORMS]),
+        // An account on a platform that can be posted by hand, or a carousel or video on any.
+        or(inArray(socialAccounts.platform, [...MANUAL_PLATFORMS]), variantHasByHandFormat(db)),
       ),
     )
     .orderBy(asc(publicationVariants.scheduledAt), asc(publicationVariants.id))
@@ -721,6 +989,8 @@ export function listReadyToPost(
       handle: row.handle,
       profileUrl: row.profileUrl,
       title: row.title,
+      postCode: row.postCode,
+      postFormat: effectivePostFormat(row.format, row.media !== null) as PostFormat,
       caption: row.caption,
       // A variant only becomes ready from a scheduled time, so this is always set.
       scheduledAt: (row.scheduledAt ?? new Date(0)).toISOString(),

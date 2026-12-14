@@ -3,12 +3,14 @@ import { bulkAccountRoutes } from './accounts/bulk.js';
 import { accountRoutes } from './accounts/routes.js';
 import type { AppEnv } from './auth/middleware.js';
 import { calendarRoutes } from './calendar/routes.js';
+import { campaignRoutes } from './campaigns/routes.js';
 import type { Database } from './db/index.js';
 import type { Logger } from './logger.js';
 import { mediaRoutes } from './media/routes.js';
 import type { MediaStorage } from './media/storage.js';
 import type { ProviderRegistry } from './publishing/provider.js';
 import { postRoutes } from './posts/routes.js';
+import { scheduleRoutes } from './schedule/routes.js';
 
 export interface ContentDeps {
   readonly db: Database;
@@ -21,7 +23,8 @@ export interface ContentDeps {
 }
 
 /**
- * Social accounts, image upload, posts, the calendar and the publishing summary.
+ * Social accounts, image upload, posts, campaigns, schedule settings, the calendar and the
+ * publishing summary.
  * Mount it behind `requireUser`: every handler assumes a signed-in user.
  */
 export function contentRoutes(deps: ContentDeps): Hono<AppEnv> {
@@ -31,5 +34,7 @@ export function contentRoutes(deps: ContentDeps): Hono<AppEnv> {
   router.route('/', mediaRoutes(deps.db, deps.storage));
   router.route('/', postRoutes(deps));
   router.route('/', calendarRoutes(deps.db, deps.storage));
+  router.route('/', campaignRoutes(deps));
+  router.route('/', scheduleRoutes(deps.db));
   return router;
 }

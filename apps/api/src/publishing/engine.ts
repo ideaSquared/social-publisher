@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Logger } from '../logger.js';
 import type { FailureKind } from '@sp/contracts';
-import { accountIsAutomatic, accountIsManual } from '../accounts/publish-mode.js';
+import { variantIsAutomatic, variantIsManual } from '../accounts/publish-mode.js';
 import type { Database, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { Checkpoint, ProviderRegistry, PublishOutcome, RecoveryOutcome } from './provider.js';
@@ -19,8 +19,8 @@ const { publicationVariants, socialAccounts, posts, mediaAssets } = schema;
  *
  * The one thing the engine never does is retry an attempt whose result is unknown.
  *
- * Accounts that are posted by hand (every account on a manual platform, and a Facebook account that
- * is not linked to a Page) never reach a provider. When one is due, it
+ * Variants that are posted by hand (every account on a manual platform, a Facebook account that
+ * is not linked to a Page, and any account of a carousel or video post) never reach a provider. When one is due, it
  * simply becomes "ready to post" and waits for a person to post it by hand and tick it off:
  *
  *   scheduled --due--> ready_to_post --marked posted--> published
@@ -38,23 +38,13 @@ export const MISSED_AFTER_MS = 6 * 60 * 60 * 1000;
 export const STALE_ATTEMPT_MS = 10 * 60 * 1000;
 
 /**
- * Variants whose account is published to by the engine. That is decided per account: Instagram
- * always, and a Facebook account only while it is linked to a Page.
+ * Variants the engine publishes: the account is published to by the app (Instagram always, a
+ * Facebook Page or Discord channel once linked) and the post's format is one the app can send.
  */
-function forAutomaticAccounts(db: Database) {
-  return inArray(
-    publicationVariants.socialAccountId,
-    db.select({ id: socialAccounts.id }).from(socialAccounts).where(accountIsAutomatic()),
-  );
-}
+const forAutomaticVariants = variantIsAutomatic;
 
-/** Variants whose account is posted to by hand. */
-function forManualAccounts(db: Database) {
-  return inArray(
-    publicationVariants.socialAccountId,
-    db.select({ id: socialAccounts.id }).from(socialAccounts).where(accountIsManual()),
-  );
-}
+/** Variants posted by hand: a manual account, or a carousel or video on any account. */
+const forManualVariants = variantIsManual;
 
 export interface EngineDeps {
   readonly db: Database;
@@ -90,7 +80,7 @@ export function findDueVariantIds(db: Database, now: Date, limit = 100): string[
         eq(publicationVariants.status, 'scheduled'),
         lte(publicationVariants.scheduledAt, now),
         or(isNull(publicationVariants.nextAttemptAt), lte(publicationVariants.nextAttemptAt, now)),
-        forAutomaticAccounts(db),
+        forAutomaticVariants(db),
       ),
     )
     .orderBy(publicationVariants.scheduledAt)
@@ -121,7 +111,7 @@ export function failMissedVariants(deps: EngineDeps): number {
         eq(publicationVariants.attemptCount, 0),
         lt(publicationVariants.scheduledAt, new Date(now.getTime() - MISSED_AFTER_MS)),
         // A post made by hand is never missed: it waits as "ready to post" however late.
-        forAutomaticAccounts(deps.db),
+        forAutomaticVariants(deps.db),
       ),
     )
     .returning({ id: publicationVariants.id })
@@ -149,7 +139,7 @@ export function markManualVariantsReady(deps: EngineDeps): number {
       and(
         eq(publicationVariants.status, 'scheduled'),
         lte(publicationVariants.scheduledAt, now),
-        forManualAccounts(deps.db),
+        forManualVariants(deps.db),
       ),
     )
     .returning({ id: publicationVariants.id })
@@ -293,7 +283,7 @@ export async function publishVariant(deps: EngineDeps, variantId: string): Promi
         lte(publicationVariants.scheduledAt, now),
         or(isNull(publicationVariants.nextAttemptAt), lte(publicationVariants.nextAttemptAt, now)),
         // Never claim a post that is made by hand: no provider is ever called for it.
-        forAutomaticAccounts(deps.db),
+        forAutomaticVariants(deps.db),
       ),
     )
     .returning()

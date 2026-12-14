@@ -3,6 +3,8 @@
  * schemas and the web app uses the same types, so the two cannot drift apart.
  */
 import { z } from 'zod';
+import { MAX_PLANNED_WEEK } from './schedule.js';
+import { isCalendarDate } from './time.js';
 
 export {
   InvalidLocalTimeError,
@@ -20,6 +22,9 @@ export {
   zonedInputToUtc,
 } from './time.js';
 export * from './bulkAccounts.js';
+export * from './schedule.js';
+export * from './campaigns.js';
+export * from './approvals.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -868,6 +873,86 @@ export const CAPTION_MAX_LENGTH = Math.max(
   ...PLATFORMS.map((platform) => PLATFORM_RULES[platform].captionMaxLength),
 );
 
+// ---------- Post details ----------
+
+/**
+ * What kind of content a post is, as the planning sheet names it.
+ *
+ * - `text`: words only. The default for a post with no image.
+ * - `card`: a single image with words, such as a text card, stat card or quote card. The default
+ *   for a post with an image.
+ * - `carousel`: several images. The app stores one JPEG only, so it cannot publish these.
+ * - `video`: a video. The app cannot store video, so it cannot publish these.
+ */
+export const POST_FORMATS = ['text', 'card', 'carousel', 'video'] as const;
+export type PostFormat = (typeof POST_FORMATS)[number];
+
+export const POST_FORMAT_LABELS: Readonly<Record<PostFormat, string>> = {
+  text: 'Text',
+  card: 'Card',
+  carousel: 'Carousel',
+  video: 'Video',
+};
+
+/** Formats whose files the app cannot store yet. Their posts are always made by hand. */
+export const BY_HAND_FORMATS: readonly PostFormat[] = ['carousel', 'video'];
+
+/** The format a post has: the one chosen, or text without an image and card with one. */
+export function effectivePostFormat(format: PostFormat | null, hasImage: boolean): PostFormat {
+  return format ?? (hasImage ? 'card' : 'text');
+}
+
+/** True for a format the app cannot store, so its posts are made by hand whatever the account. */
+export function formatIsByHand(format: PostFormat | null): boolean {
+  return format !== null && BY_HAND_FORMATS.includes(format);
+}
+
+/**
+ * How one variant goes out. This is the one place the account's own mode and the post's format
+ * are put together: a carousel or video is by hand even for an account the app publishes to.
+ * Everything that asks whether the app posts a variant goes through this, or its database form,
+ * `variantIsAutomatic` in the API.
+ */
+export function variantPublishMode(
+  accountMode: AccountPublishMode,
+  format: PostFormat | null,
+): AccountPublishMode {
+  return formatIsByHand(format) ? 'manual' : accountMode;
+}
+
+/** The sentence shown wherever a post is by hand because of its format. */
+export const BY_HAND_FORMAT_NOTICE =
+  'The app cannot store carousels or videos yet. This post is posted by hand: the files are uploaded on the platform yourself, and the caption and time here are your reminder.';
+
+/**
+ * Whether a post needs the owner's approval before anything is scheduled.
+ *
+ * - `not_needed`: the default for a post made in the composer. It is scheduled as it is saved.
+ * - `awaiting_approval`: held. Nothing is scheduled or published.
+ * - `approved`: the owner approved it, and the ticked accounts were scheduled.
+ * - `rejected`: held, and left out of the approval list until reopened.
+ */
+export const APPROVAL_STATES = ['not_needed', 'awaiting_approval', 'approved', 'rejected'] as const;
+export type ApprovalState = (typeof APPROVAL_STATES)[number];
+
+export const APPROVAL_STATE_LABELS: Readonly<Record<ApprovalState, string>> = {
+  not_needed: 'No approval needed',
+  awaiting_approval: 'Needs approval',
+  approved: 'Approved',
+  rejected: 'Rejected',
+};
+
+/** True while nothing may be scheduled or published for the post. */
+export function isHeldForApproval(state: ApprovalState): boolean {
+  return state === 'awaiting_approval' || state === 'rejected';
+}
+
+export const POST_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+export const POST_CODE_MAX_LENGTH = 40;
+const POST_CHECK_NOTES_MAX_LENGTH = 5000;
+
+const optionalTextSchema = (max: number) => z.string().trim().max(max).optional();
+
 const variantInputSchema = z.object({
   socialAccountId: z.uuid(),
   caption: z.string().max(CAPTION_MAX_LENGTH),
@@ -884,8 +969,73 @@ export const savePostRequestSchema = z
     mediaAssetId: z.uuid().nullable(),
     /** May be empty: a post with no accounts is a draft that is not going anywhere yet. */
     variants: z.array(variantInputSchema).max(20),
+    // The details below are optional. Leaving one out keeps what the post has; null clears it.
+    /** The campaign this post belongs to. It must be one of the post's brand. */
+    campaignId: z.uuid().nullable().optional(),
+    /** The post's code in the planning sheet. Unique across the organisation, ignoring case. */
+    postCode: z
+      .string()
+      .trim()
+      .max(POST_CODE_MAX_LENGTH)
+      .transform((code) => (code === '' ? null : code))
+      .pipe(
+        z
+          .string()
+          .regex(
+            POST_CODE_PATTERN,
+            'Use letters, numbers, hyphens and underscores, starting with a letter or number.',
+          )
+          .nullable(),
+      )
+      .nullable()
+      .optional(),
+    pillar: optionalTextSchema(100),
+    /** Null means the default: text without an image, card with one. */
+    format: z.enum(POST_FORMATS).nullable().optional(),
+    /** What to check before posting. Shown prominently when the post is approved. */
+    checkNotes: optionalTextSchema(POST_CHECK_NOTES_MAX_LENGTH),
+    link: z
+      .string()
+      .trim()
+      .max(500)
+      .transform((value) => (value === '' ? null : value))
+      .pipe(z.url({ protocol: /^https$/, message: 'Enter an https address.' }).nullable())
+      .nullable()
+      .optional(),
+    plannedWeek: z.number().int().min(1).max(MAX_PLANNED_WEEK).nullable().optional(),
+    /** 1 for Monday to 7 for Sunday. */
+    plannedWeekday: z.number().int().min(1).max(7).nullable().optional(),
+    /** A fixed date, "YYYY-MM-DD". Used instead of a week and weekday. */
+    plannedDate: z
+      .string()
+      .refine((value) => isCalendarDate(value), 'Enter a date.')
+      .nullable()
+      .optional(),
+    /**
+     * True puts the post (or keeps it) in "needs approval": its accounts are held as drafts with
+     * their times kept as plans. False takes it out of approval and schedules it as saved. Leave
+     * it out to keep the post's approval state as it is.
+     */
+    holdForApproval: z.boolean().optional(),
   })
   .superRefine((value, context) => {
+    const hasWeek = value.plannedWeek != null;
+    const hasWeekday = value.plannedWeekday != null;
+    const hasDate = value.plannedDate != null;
+    if (hasWeek !== hasWeekday) {
+      context.addIssue({
+        code: 'custom',
+        path: [hasWeek ? 'plannedWeekday' : 'plannedWeek'],
+        message: 'Give both the week and the weekday, or neither.',
+      });
+    }
+    if (hasDate && (hasWeek || hasWeekday)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['plannedDate'],
+        message: 'Use a week and weekday, or a fixed date, not both.',
+      });
+    }
     const seen = new Set<string>();
     value.variants.forEach((variant, index) => {
       if (seen.has(variant.socialAccountId)) {
@@ -995,6 +1145,8 @@ export interface PublishingSummaryDto {
   readonly failed: number;
   /** Published posts that have since been deleted from their platform. */
   readonly deleted: number;
+  /** Posts (not accounts) waiting for approval. */
+  readonly awaitingApproval: number;
 }
 
 export interface VariantDto {
@@ -1008,6 +1160,13 @@ export interface VariantDto {
   readonly status: VariantStatus;
   /** UTC instant in ISO 8601 form. */
   readonly scheduledAt: string | null;
+  /**
+   * The time planned for this account while the post is held for approval, or kept from before.
+   * Nothing is scheduled at this time. Approving the post schedules the account at it.
+   */
+  readonly plannedAt: string | null;
+  /** `calculated` times follow the schedule settings. `manual` times were typed in. */
+  readonly plannedAtSource: 'calculated' | 'manual' | null;
   readonly publishedAt: string | null;
   /** When the variant was marked as deleted from the platform. */
   readonly deletedAt: string | null;
@@ -1099,6 +1258,30 @@ export interface PostDto {
   readonly title: string;
   readonly media: MediaAssetDto | null;
   readonly variants: readonly VariantDto[];
+  readonly campaignId: string | null;
+  readonly campaignName: string | null;
+  readonly postCode: string | null;
+  readonly pillar: string;
+  /** The format chosen, or null for the default. */
+  readonly format: PostFormat | null;
+  /** The format in use: the one chosen, or the default for a post with or without an image. */
+  readonly effectiveFormat: PostFormat;
+  readonly checkNotes: string;
+  readonly link: string | null;
+  readonly plannedWeek: number | null;
+  readonly plannedWeekday: number | null;
+  readonly plannedDate: string | null;
+  /**
+   * The calendar date the plan falls on, as the schedule settings work it out (a week and weekday
+   * move with the break), or the fixed date. Null when there is no plan, or no week 1 yet.
+   */
+  readonly plannedOn: string | null;
+  readonly approvalState: ApprovalState;
+  /** Who approved or rejected the post, and when. Null while nobody has. */
+  readonly approvalDecidedByName: string | null;
+  readonly approvalDecidedAt: string | null;
+  /** The reason given when it was rejected. */
+  readonly approvalNote: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -1116,6 +1299,7 @@ export function schedulingProblems(
   platform: Platform,
   variant: { readonly caption: string },
   media: { readonly width: number; readonly height: number } | null,
+  format: PostFormat | null = null,
 ): string[] {
   const rules = PLATFORM_RULES[platform];
   const problems: string[] = [];
@@ -1131,6 +1315,8 @@ export function schedulingProblems(
       `The caption has ${hashtags} hashtags. ${rules.label} allows ${rules.maxHashtags}.`,
     );
   }
+  // The app does not send the files of a carousel or video, so what it would send is not checked.
+  if (formatIsByHand(format)) return problems;
   if (media === null) {
     if (rules.imageRequired) problems.push(`${rules.label} posts need an image.`);
   } else if (rules.minAspectRatio !== null && rules.maxAspectRatio !== null) {
@@ -1161,6 +1347,9 @@ export interface ReadyToPostItemDto {
   readonly profileUrl: string | null;
   /** The post's internal title. May be empty. */
   readonly title: string;
+  readonly postCode: string | null;
+  /** The format of the post. A carousel or video is on this list whatever the account. */
+  readonly postFormat: PostFormat;
   readonly caption: string;
   /** When it was due, as a UTC instant. */
   readonly scheduledAt: string;
@@ -1226,8 +1415,14 @@ export interface CalendarEntryDto {
   readonly status: VariantStatus;
   /**
    * Where the entry sits on the calendar, as a UTC instant: when it was published if it
-   * has been, otherwise when it is scheduled.
+   * has been, otherwise when it is scheduled. For a post waiting for approval it is the planned
+   * time, and `approvalState` says so.
    */
   readonly at: string;
   readonly imageUrl: string | null;
+  readonly campaignName: string | null;
+  readonly postCode: string | null;
+  readonly format: PostFormat;
+  /** `awaiting_approval` entries are plans, not scheduled posts. */
+  readonly approvalState: ApprovalState;
 }

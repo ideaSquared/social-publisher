@@ -275,7 +275,9 @@ export const META_RESULTS = [
 export type MetaResult = (typeof META_RESULTS)[number];
 
 export function isMetaResult(value: string | null | undefined): value is MetaResult {
-  return value !== null && value !== undefined && (META_RESULTS as readonly string[]).includes(value);
+  return (
+    value !== null && value !== undefined && (META_RESULTS as readonly string[]).includes(value)
+  );
 }
 
 /** An Instagram account the Meta login granted access to. */

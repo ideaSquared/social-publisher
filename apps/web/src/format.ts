@@ -20,3 +20,9 @@ export function formatInZone(instant: string, timeZone: string): string {
   const monthName = MONTHS[Number(month) - 1] ?? month;
   return `${Number(day)} ${monthName} ${year}, ${time} (${timeZone})`;
 }
+
+/** "15 Jan 2027": a UTC instant as a calendar date in UTC. Used where no workspace time zone applies. */
+export function formatUtcDate(instant: string): string {
+  const date = new Date(instant);
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()] ?? ''} ${date.getUTCFullYear()}`;
+}

@@ -10,6 +10,11 @@ import type { MediaStorage } from './media/storage.js';
 import { authRoutes } from './auth/routes.js';
 import type { Database } from './db/index.js';
 import { toErrorResponse } from './http/errors.js';
+import { metaAccountRoutes } from './meta/account-routes.js';
+import { configuredMeta } from './meta/config.js';
+import type { MetaConfig } from './meta/config.js';
+import type { GraphClient } from './meta/graph.js';
+import { metaOAuthRoutes } from './meta/oauth-routes.js';
 import type { Logger } from './logger.js';
 import { setupRoutes } from './setup-routes.js';
 import { workspaceRoutes } from './workspaces/routes.js';
@@ -25,6 +30,8 @@ export interface AppDeps {
   readonly hasPendingWake: () => Promise<boolean>;
   /** Allows the set-up routes when present. See `setup-routes.ts`. */
   readonly setupToken?: string | undefined;
+  /** Meta's app settings and the client used to call it. */
+  readonly meta: { readonly config: MetaConfig; readonly graph: GraphClient };
 }
 
 /** The whole API, mounted under /api/v1. */
@@ -48,7 +55,12 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     const status = (check: boolean): 'ok' | 'failed' => (check ? 'ok' : 'failed');
     c.header('Cache-Control', 'no-store');
     return c.json(
-      { status: status(ok), checks: { database: status(database), scheduler: status(scheduler) } },
+      {
+        status: status(ok),
+        checks: { database: status(database), scheduler: status(scheduler) },
+        // Only whether it is set. Not part of the status: the app works without it.
+        meta: { configured: configuredMeta(deps.meta.config) !== undefined },
+      },
       ok ? 200 : 503,
     );
   });
@@ -57,11 +69,22 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', setupRoutes(deps.db, deps.setupToken));
   api.use(authenticate(deps.db));
   api.route('/', authRoutes(deps));
+  // Cloudflare Access does not cover /oauth/*, so these check the session themselves.
+  api.route(
+    '/',
+    metaOAuthRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      config: deps.meta.config,
+      graph: deps.meta.graph,
+    }),
+  );
 
   // Everything mounted below this line requires a signed-in user.
   api.use(requireUser);
   api.route('/', workspaceRoutes(deps.db));
   api.route('/', contentRoutes(deps));
+  api.route('/', metaAccountRoutes(deps.db));
 
   const notFoundBody: ErrorBody = { error: { code: 'not_found', message: 'No such API route.' } };
   api.all('*', (c) => c.json(notFoundBody, 404));

@@ -1,10 +1,15 @@
 # Meta app setup (Instagram API with Unified login)
 
-Last checked: 2026-12-14
+Last checked: 2026-12-14 (Meta's pages), code written the same day
 
 This guide sets up a Meta developer app that can publish to your own Instagram accounts, using
-Meta's Unified login. The app in this repository does not use it yet: the Instagram adapter is the
-next milestone. Doing this now means the adapter can be tested as soon as it is written.
+Meta's Unified login. The app in this repository now uses it: the workspace page has a **Connect
+Instagram** button, and the Instagram adapter publishes through Meta's Graph API.
+
+**Status of the code.** The login, the account choice and publishing are built and tested against a
+fake Meta. They have not been run against a real Meta app or a real Instagram account. Every point
+below marked "unverified" is an assumption taken from Meta's documentation, or a guess where the
+documentation was silent. The first real connection will confirm or correct them.
 
 Meta changes its dashboard often. Where this guide could not confirm an exact label from Meta's
 documentation, it says "the label may differ".
@@ -57,25 +62,117 @@ Do not use the "Instagram app ID" or "Instagram app secret".
 
 ## 3. Give the values to the app
 
-These are set once the Instagram adapter exists. They will be:
+| Name              | Value              | Secret? | Where it is set                                                           |
+| ----------------- | ------------------ | ------- | ------------------------------------------------------------------------- |
+| `META_APP_ID`     | `1178866044543681` | No      | `vars` in `apps/api/wrangler.jsonc`. Already done.                        |
+| `META_CONFIG_ID`  | `1189785186925074` | No      | `vars` in `apps/api/wrangler.jsonc`. Already done.                        |
+| `META_APP_SECRET` | The App secret     | Yes     | The GitHub secret `META_APP_SECRET`, or `wrangler secret put` (see below) |
 
-| Name              | Value                | Secret? |
-| ----------------- | -------------------- | ------- |
-| `META_APP_ID`     | The App ID           | No      |
-| `META_CONFIG_ID`  | The configuration ID | No      |
-| `META_APP_SECRET` | The App secret       | Yes     |
+Add the GitHub repository secret `META_APP_SECRET` (see [Deploying](../DEPLOY.md)). The next deploy
+stores it as a Worker secret. Or set it by hand:
 
-The secret is set with `wrangler secret put META_APP_SECRET`. Never paste it into chat, a ticket or
-a document, and never commit it.
+```bash
+pnpm --filter @sp/api exec wrangler secret put META_APP_SECRET
+```
+
+For local use, put it in `apps/api/.dev.vars`, which is never committed. Never paste it into chat, a
+ticket or a document, and never commit it.
+
+The secret also derives the key that encrypts stored tokens. If you change the app secret, every
+connected account shows "Reconnect needed" and has to be connected again.
+
+## 4. Connect an account
+
+1. In the app, open a workspace and press **Connect Instagram**.
+2. Meta's login opens. Sign in, choose the business portfolio and the Instagram accounts to share,
+   and approve the permissions.
+3. Meta sends you back to the workspace page. Choose, for each shared account, whether to link it to
+   an account already in the workspace (the one with the same handle is preselected), add it to a
+   brand, or skip it. Press **Save accounts**.
+4. The account shows **Connected**, with an expiry date if Meta gave one.
+
+If the sign-in is refused or cancelled, or the secret is missing, the workspace page shows what
+happened. Use **Disconnect** on an account to remove its link and the stored token.
+
+### While the app is in development mode
+
+Meta's pages say that in development mode you need an admin role on the app, and that the Instagram
+account must be invited as an **Instagram Tester** and the invitation accepted on Instagram (web:
+**Settings > Website permissions > Apps and websites > Tester invites**). They also say test users
+are not supported. If connecting works but publishing is refused with a permissions error, check
+this first. Whether Unified login requires the Tester role for your own accounts was **not
+verified**.
+
+### Local development
+
+Meta's documentation says the redirect address must be HTTPS and must match the one saved with the
+configuration. The app builds the address from the address you open it at, so a local address
+(`http://localhost:8787/api/v1/oauth/meta/callback`) is sent to Meta unless you add it to the
+configuration. Whether Meta accepts a `localhost` address in development mode is **unverified**.
+The simplest test is on the deployed address.
+
+## How the connection works, and what is unverified
+
+What Meta's documentation states (read on the date at the top):
+
+- The login dialog takes `config_id` instead of `scope`. A configuration that returns a system-user
+  token needs `response_type=code`, and the server exchanges the code at
+  `GET /v27.0/oauth/access_token` with the app ID, app secret and code.
+- With Unified login, the exchanged token is a Business Integration System User access token that
+  belongs to the business portfolio, not the person who logged in. `/me` is the system user, so the
+  granted Instagram accounts are read from `GET /me/assigned_instagram_accounts?fields=id,username`.
+- Publishing is `POST /<id>/media`, `GET /<container>?fields=status_code`, then
+  `POST /<id>/media_publish` with `creation_id`. The status can be `IN_PROGRESS`, `FINISHED`,
+  `ERROR`, `EXPIRED` or `PUBLISHED`.
+- A long-lived user token lasts about 60 days (`fb_exchange_token`), while a system-user token
+  defaults to never expiring, with a 60 day option when it is created through the token management API.
+
+What the app assumes, **unverified**:
+
+1. **The exchange response.** Meta's page shows only the request. The app expects `access_token` and
+   an optional `expires_in` (seconds). With no `expires_in` it treats the token as having no known
+   expiry and shows no expiry date.
+2. **The upgrade to a long-lived token.** The `fb_exchange_token` page describes user tokens, and
+   the Unified login pages describe a system-user token that may not need it. The app only tries the
+   upgrade when the first response says the token lasts under 24 hours, and keeps the original
+   token if the upgrade fails.
+3. **Listing accounts.** If `/me/assigned_instagram_accounts` fails or returns nothing, the app
+   also tries `/me/accounts?fields=name,instagram_business_account{id,username}`, the Facebook Login
+   form. Whether a configuration can return a user token that works this way was not verified.
+4. **Page tokens.** Meta's content publishing table lists a Page access token for Facebook Login and
+   a system-user token for Unified login. The app publishes with the one token from the login and
+   never fetches Page tokens. If publishing is refused for a token reason on an account reached
+   through the Facebook Login fallback, that is the first thing to look at.
+5. **Token in the request.** The token is sent as the `access_token` parameter (in the query for
+   GET, in the form body for POST), which is Meta's long-standing form. The `Authorization` header
+   was not tried.
+6. **Error codes.** The app treats 190 and 102 as a bad token; 10 and 200 to 299 as a missing
+   permission; 4, 17, 32, 613 and the 80001 to 80014 range as rate limits; 1, 2, `is_transient` and
+   HTTP 5xx as temporary. Meta's error code reference was not read in full, so a code may be
+   classified differently than Meta intends. Anything else is shown as a refusal with Meta's own message.
+7. **The limit endpoint.** The app reads `data[0].quota_usage` and `data[0].config.quota_total`
+   from `GET /<id>/content_publishing_limit?fields=config,quota_usage`. Meta's publishing page does
+   not list the fields. If they are missing the limit is not enforced by the app, and Meta's own
+   refusal is handled as a rate limit.
+8. **Finding the post after an unclear publish.** After a timeout the app asks for the container's
+   `status_code`; `PUBLISHED` means it went out. It then looks for the post in the account's last 25
+   posts by caption and time, to get the post's own ID. If it finds none, it records the container
+   ID as the post ID.
+9. **The permalink.** `GET /<media-id>?fields=permalink` is a long-standing field and is used to show
+   the link to the post. It is not on the pages read.
+10. **Image address.** Meta fetches the image from `https://social.ideasquared.co.uk/media/...`, so
+    the Access bypass for `/media/*` in the deploy guide must be in place.
 
 ## What could not be confirmed from Meta's documentation
 
 - **How long the token lasts and how it is refreshed.** The documentation says it depends on the
   configuration, and that refresh uses the "Business Integration System User Access Token Management
-  API", which was not read for this guide.
+  API", which was not read for this guide. The app does not refresh tokens: it records the expiry
+  when Meta states it, and shows "Reconnect needed" once it has passed or Meta refuses the token.
 - **That no App Review is needed for your own accounts.** The documentation says Standard Access is
   for testing with people who have a role on the app. It does not say in so many words that
-  publishing to your own accounts works at that level. The first real sign-in will show it.
+  publishing to your own accounts works at that level. The first real connection will show it. No
+  App Review has been started or is assumed to be needed.
 - **Business Verification.** Meta's overview says it is required for Advanced Access. The Unified
   login pages do not mention it for an app that only serves its owner.
 - **Whether the access level changes anything about who can see the posts.**
@@ -92,13 +189,6 @@ From Meta's content publishing page:
 - **Checking an upload.** Meta recommends checking a container's status once a minute, for no more
   than five minutes.
 
-## What to send back
-
-1. The configuration ID.
-2. Whether `instagram_basic` and `instagram_content_publish` are in the configuration.
-
-Never send the App secret.
-
 ## Sources
 
 - https://developers.facebook.com/docs/instagram-platform/overview
@@ -107,3 +197,5 @@ Never send the App secret.
 - https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/authentication
 - https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/permissions
 - https://developers.facebook.com/docs/instagram-platform/content-publishing
+- https://developers.facebook.com/docs/facebook-login/facebook-login-for-business
+- https://developers.facebook.com/docs/facebook-login/guides/access-tokens/get-long-lived

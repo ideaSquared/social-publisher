@@ -7,3 +7,8 @@ SETUP_TOKEN=change-me-to-a-long-random-value
 # "true" publishes to a stand-in platform that keeps posts in memory, so the app can be tried
 # without real accounts. A caption containing [reject], [retry] or [uncertain] gets that result.
 MOCK_PUBLISHING=true
+
+# The Meta app secret, from App settings > Basic. Needed to connect Instagram. It also derives the
+# key that encrypts stored tokens, so changing it means connecting every account again.
+# META_APP_ID and META_CONFIG_ID are in wrangler.jsonc. Leave this unset when using the stand-in.
+META_APP_SECRET=replace-with-the-meta-app-secret

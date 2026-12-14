@@ -7,8 +7,10 @@ import type {
   CreateWorkspaceRequest,
   CreateSocialAccountRequest,
   ErrorCode,
+  LinkMetaAccountsRequest,
   LoginRequest,
   MediaAssetDto,
+  MetaPendingConnectionDto,
   PostDto,
   PublishNowRequest,
   PublishingSummaryDto,
@@ -310,6 +312,44 @@ export async function createAccount(
 
 export async function deleteAccount(accountId: string): Promise<void> {
   await request('DELETE', `/accounts/${id(accountId)}`);
+}
+
+// ---------- Instagram connection ----------
+
+/** Where the browser goes to start a Meta login. It is a page load, not a request from the app. */
+export function metaStartUrl(workspaceId: string): string {
+  return `${API_BASE}/oauth/meta/start?workspaceId=${id(workspaceId)}`;
+}
+
+/** Completed Meta logins whose accounts have not been assigned to the workspace yet. */
+export async function listMetaPending(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<readonly MetaPendingConnectionDto[]> {
+  return pick(
+    await request('GET', `/workspaces/${id(workspaceId)}/meta/pending`, { signal }),
+    'connections',
+  );
+}
+
+/** Assigns discovered Instagram accounts to the workspace. Returns the workspace's accounts. */
+export async function linkMetaAccounts(
+  workspaceId: string,
+  body: LinkMetaAccountsRequest,
+): Promise<readonly SocialAccountDto[]> {
+  const result = await request('POST', `/workspaces/${id(workspaceId)}/meta/link`, { body });
+  return pick(result, 'accounts');
+}
+
+export async function cancelMetaPending(workspaceId: string, connectionId: string): Promise<void> {
+  await request('DELETE', `/workspaces/${id(workspaceId)}/meta/pending/${id(connectionId)}`);
+}
+
+export async function disconnectAccount(accountId: string): Promise<SocialAccountDto> {
+  return pick(
+    await request('POST', `/accounts/${id(accountId)}/disconnect`, { body: {} }),
+    'account',
+  );
 }
 
 // ---------- Media ----------

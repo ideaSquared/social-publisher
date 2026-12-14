@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { PLATFORMS, PLATFORM_RULES, createSocialAccountRequestSchema } from '@sp/contracts';
 import type { BrandDto, ConnectionStatus, Platform, SocialAccountDto } from '@sp/contracts';
-import { createAccount, deleteAccount } from '../api/client.js';
+import {
+  toApiError,
+  createAccount,
+  deleteAccount,
+  disconnectAccount,
+  metaStartUrl,
+} from '../api/client.js';
+import { formatUtcDate } from '../format.js';
+import { ConfirmAction } from './ConfirmAction.js';
 import { ConfirmDelete } from './ConfirmDelete.js';
 import { FormError, SelectField, TextField, useFocusFirstError } from './fields.js';
 import { useFormState, validateWith } from '../forms.js';
@@ -10,8 +18,24 @@ import { useFormState, validateWith } from '../forms.js';
 export const CONNECTION_STATUS_LABELS: Readonly<Record<ConnectionStatus, string>> = {
   not_connected: 'Not connected',
   connected: 'Connected',
-  needs_attention: 'Needs attention',
+  needs_attention: 'Reconnect needed',
 };
+
+const CONNECTION_CHIP_CLASS: Readonly<Record<ConnectionStatus, string>> = {
+  connected: 'status-published',
+  needs_attention: 'status-failed',
+  not_connected: 'status-draft',
+};
+
+/** The connection state as a chip. The word carries the meaning; the shape of the marker helps scanning. */
+export function ConnectionChip({ status }: { readonly status: ConnectionStatus }) {
+  return (
+    <span className={`status-chip ${CONNECTION_CHIP_CLASS[status]}`}>
+      <span className="status-dot" aria-hidden="true" />
+      {CONNECTION_STATUS_LABELS[status]}
+    </span>
+  );
+}
 
 export function isPlatform(value: string): value is Platform {
   return (PLATFORMS as readonly string[]).includes(value);
@@ -46,6 +70,11 @@ export function AccountsSection({ brand, accounts, canManage, onChange }: Accoun
               key={account.id}
               account={account}
               canManage={canManage}
+              onUpdated={(updated) =>
+                onChange((current) =>
+                  current.map((item) => (item.id === updated.id ? updated : item)),
+                )
+              }
               onDeleted={() => {
                 onChange((current) => current.filter((item) => item.id !== account.id));
                 headingRef.current?.focus();
@@ -151,13 +180,21 @@ function AddAccountForm({
 function AccountItem({
   account,
   canManage,
+  onUpdated,
   onDeleted,
 }: {
   readonly account: SocialAccountDto;
   readonly canManage: boolean;
+  readonly onUpdated: (account: SocialAccountDto) => void;
   readonly onDeleted: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState<string | undefined>(undefined);
+  const [pending, setPending] = useState(false);
+  const disconnectButton = useRef<HTMLButtonElement | null>(null);
+  const disconnectCancel = useRef<HTMLButtonElement | null>(null);
+  const disconnectPrevious = useRef(false);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   const previous = useRef(false);
@@ -171,13 +208,68 @@ function AccountItem({
     }
   }, [confirming]);
 
+  useEffect(() => {
+    if (disconnectPrevious.current !== disconnecting) {
+      if (disconnecting) disconnectCancel.current?.focus();
+      else disconnectButton.current?.focus();
+      disconnectPrevious.current = disconnecting;
+    }
+  }, [disconnecting]);
+
+  async function handleDisconnect() {
+    setPending(true);
+    setDisconnectError(undefined);
+    try {
+      onUpdated(await disconnectAccount(account.id));
+      setDisconnecting(false);
+    } catch (error) {
+      setDisconnectError(toApiError(error).message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const connected = account.connectionStatus !== 'not_connected';
+
   return (
     <li>
       <p className="item-name">{name}</p>
       {account.displayName !== '' && <p>{account.displayName}</p>}
-      <p>Status: {CONNECTION_STATUS_LABELS[account.connectionStatus]}</p>
-      {canManage && !confirming && (
+      <p>
+        Status: <ConnectionChip status={account.connectionStatus} />
+      </p>
+      {account.connectionStatus === 'connected' && account.connectionExpiresAt !== null && (
+        <p>Connection expires on {formatUtcDate(account.connectionExpiresAt)}.</p>
+      )}
+      {account.connectionStatus === 'needs_attention' && (
+        <p>
+          Instagram no longer accepts this connection, or it has expired
+          {account.connectionExpiresAt !== null &&
+            ` (expiry date: ${formatUtcDate(account.connectionExpiresAt)})`}
+          . Connect again to publish to this account.
+        </p>
+      )}
+      {canManage && !confirming && !disconnecting && (
         <div className="actions">
+          {account.connectionStatus === 'needs_attention' && (
+            <a
+              className="button primary"
+              href={metaStartUrl(account.workspaceId)}
+              aria-label={`Reconnect ${name}`}
+            >
+              Reconnect Instagram
+            </a>
+          )}
+          {connected && (
+            <button
+              type="button"
+              ref={disconnectButton}
+              aria-label={`Disconnect ${name}`}
+              onClick={() => setDisconnecting(true)}
+            >
+              Disconnect
+            </button>
+          )}
           <button
             type="button"
             ref={deleteButton}
@@ -187,6 +279,29 @@ function AccountItem({
             Delete
           </button>
         </div>
+      )}
+      {canManage && disconnecting && (
+        <ConfirmAction
+          groupLabel={`Confirm disconnecting ${name}`}
+          question={`Disconnect ${name} from Instagram? Scheduled posts for it will fail until it is connected again.`}
+          confirmLabel="Confirm disconnect"
+          pending={pending}
+          cancelRef={disconnectCancel}
+          onConfirm={() => {
+            void handleDisconnect();
+          }}
+          onCancel={() => {
+            setDisconnecting(false);
+            setDisconnectError(undefined);
+          }}
+        >
+          {disconnectError !== undefined && (
+            <p className="form-error" role="alert">
+              <span className="error-prefix">Error: </span>
+              {disconnectError}
+            </p>
+          )}
+        </ConfirmAction>
       )}
       {canManage && confirming && (
         <ConfirmDelete

@@ -111,6 +111,7 @@ export function accountDto(overrides: Partial<SocialAccountDto> = {}): SocialAcc
     handle: 'alpha_ig',
     displayName: '',
     connectionStatus: 'not_connected',
+    connectionExpiresAt: null,
     ...overrides,
   };
 }
@@ -139,6 +140,7 @@ export function variantDto(overrides: Partial<VariantDto> = {}): VariantDto {
     scheduledAt: null,
     publishedAt: null,
     externalPostId: null,
+    externalUrl: null,
     failureReason: null,
     failureKind: null,
     ...overrides,

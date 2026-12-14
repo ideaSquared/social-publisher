@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { PUBLISHABLE_NOW_STATUSES } from '@sp/contracts';
+import { PLATFORM_RULES, PUBLISHABLE_NOW_STATUSES } from '@sp/contracts';
 import type { PublishNowRequest, VariantDto } from '@sp/contracts';
 import { formatInZone } from '../format.js';
 import { failureExplanation } from '../publishing.js';
@@ -69,6 +69,13 @@ export function PublishingBlock({
       </dl>
       {variant.status === 'published' && variant.externalPostId !== null && (
         <p>Platform post ID: {variant.externalPostId}</p>
+      )}
+      {variant.status === 'published' && variant.externalUrl !== null && (
+        <p>
+          <a href={variant.externalUrl} target="_blank" rel="noreferrer">
+            View the post on {PLATFORM_RULES[variant.platform].label}
+          </a>
+        </p>
       )}
       {variant.status === 'scheduled' && variant.failureReason !== null && (
         <p>Waiting to try again. Last error: {variant.failureReason}</p>

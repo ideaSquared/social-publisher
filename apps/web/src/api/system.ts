@@ -5,6 +5,8 @@ export interface SystemStatus {
   readonly database: CheckStatus;
   /** Whether the app has a wake-up pending to publish the next post. */
   readonly scheduler: CheckStatus;
+  /** Whether the Meta app ID, configuration ID and app secret are all set. Nothing more is shown. */
+  readonly metaConfigured: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -25,8 +27,10 @@ export async function fetchSystemStatus(signal?: AbortSignal): Promise<SystemSta
       api: 'ok',
       database: readCheck(checks, 'database'),
       scheduler: readCheck(checks, 'scheduler'),
+      metaConfigured:
+        isRecord(body) && isRecord(body['meta']) && body['meta']['configured'] === true,
     };
   } catch {
-    return { api: 'failed', database: 'failed', scheduler: 'failed' };
+    return { api: 'failed', database: 'failed', scheduler: 'failed', metaConfigured: false };
   }
 }

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { createWorkspace, listWorkspaces } from '../api/client.js';
 import { SelectField } from '../components/fields.js';
+import { MetaResultNotice } from '../components/MetaConnectSection.js';
 import {
   DEFAULT_TIME_ZONE,
   STATUS_LABELS,
@@ -87,6 +88,7 @@ export function WorkspacesPage() {
   return (
     <>
       <h1>Workspaces</h1>
+      <MetaResultNotice />
       {state.status === 'loading' && <p role="status">Loading workspaces.</p>}
       {state.status === 'error' && (
         <p className="form-error" role="alert">

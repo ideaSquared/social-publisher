@@ -31,6 +31,8 @@ export class GraphError extends Error {
     readonly code: number | undefined = undefined,
     readonly subcode: number | undefined = undefined,
     readonly isTransient: boolean = false,
+    /** Meta's text meant for the person using the app, when it gave one. */
+    readonly userMessage: string | undefined = undefined,
   ) {
     super(message);
     this.name = 'GraphError';
@@ -87,7 +89,8 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
       response = await options.fetch(url, init);
       text = await response.text();
     } catch (error) {
-      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      const timedOut =
+        error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
       throw new GraphError(
         timedOut ? 'timeout' : 'network',
         timedOut ? 'Meta did not answer in time.' : 'Could not reach Meta.',
@@ -102,7 +105,8 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
     }
     const error = isRecord(body) ? body['error'] : undefined;
     if (isRecord(error)) {
-      const message = typeof error['message'] === 'string' ? scrub(error['message']) : 'Meta reported an error.';
+      const message =
+        typeof error['message'] === 'string' ? scrub(error['message']) : 'Meta reported an error.';
       throw new GraphError(
         'api',
         message,
@@ -110,14 +114,11 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
         numberOf(error['code']),
         numberOf(error['error_subcode']),
         error['is_transient'] === true,
+        typeof error['error_user_msg'] === 'string' ? scrub(error['error_user_msg']) : undefined,
       );
     }
     if (!response.ok || body === undefined) {
-      throw new GraphError(
-        'api',
-        `Meta answered with status ${response.status}.`,
-        response.status,
-      );
+      throw new GraphError('api', `Meta answered with status ${response.status}.`, response.status);
     }
     return body;
   }
@@ -141,7 +142,9 @@ export type GraphFailure =
   | 'rejected';
 
 const TOKEN_CODES = new Set([190, 102]);
-const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014]);
+const RATE_LIMIT_CODES = new Set([
+  4, 17, 32, 613, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014,
+]);
 const PERMISSION_CODES = new Set([10, 200, 299]);
 const TRANSIENT_CODES = new Set([1, 2]);
 

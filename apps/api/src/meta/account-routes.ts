@@ -55,7 +55,9 @@ export function metaAccountRoutes(db: Database, now: () => Date = () => new Date
     const accounts = db
       .select()
       .from(socialAccounts)
-      .where(and(eq(socialAccounts.workspaceId, workspaceId), eq(socialAccounts.platform, 'instagram')))
+      .where(
+        and(eq(socialAccounts.workspaceId, workspaceId), eq(socialAccounts.platform, 'instagram')),
+      )
       .all();
     const connections: MetaPendingConnectionDto[] = pending.map((connection) => ({
       id: connection.id,
@@ -86,7 +88,12 @@ export function metaAccountRoutes(db: Database, now: () => Date = () => new Date
     const connection = db
       .select()
       .from(metaConnections)
-      .where(and(eq(metaConnections.id, body.connectionId), eq(metaConnections.workspaceId, workspaceId)))
+      .where(
+        and(
+          eq(metaConnections.id, body.connectionId),
+          eq(metaConnections.workspaceId, workspaceId),
+        ),
+      )
       .get();
     if (connection === undefined || connection.discovered === null) {
       throw notFound('That Instagram login is no longer available. Connect Instagram again.');
@@ -95,7 +102,9 @@ export function metaAccountRoutes(db: Database, now: () => Date = () => new Date
     const seen = new Set<string>();
     for (const link of body.links) {
       if (!offered.has(link.instagramUserId)) {
-        throw invalid([{ path: 'links', message: 'That Instagram account was not part of this login.' }]);
+        throw invalid([
+          { path: 'links', message: 'That Instagram account was not part of this login.' },
+        ]);
       }
       if (seen.has(link.instagramUserId)) {
         throw invalid([{ path: 'links', message: 'Each Instagram account can be chosen once.' }]);
@@ -116,7 +125,10 @@ export function metaAccountRoutes(db: Database, now: () => Date = () => new Date
               .select()
               .from(socialAccounts)
               .where(
-                and(eq(socialAccounts.id, link.accountId), eq(socialAccounts.workspaceId, workspaceId)),
+                and(
+                  eq(socialAccounts.id, link.accountId),
+                  eq(socialAccounts.workspaceId, workspaceId),
+                ),
               )
               .get();
             if (existing === undefined || existing.platform !== 'instagram') {
@@ -138,7 +150,8 @@ export function metaAccountRoutes(db: Database, now: () => Date = () => new Date
               .from(brands)
               .where(and(eq(brands.id, link.brandId), eq(brands.workspaceId, workspaceId)))
               .get();
-            if (brand === undefined) throw new LinkProblem('One of the chosen brands does not exist.');
+            if (brand === undefined)
+              throw new LinkProblem('One of the chosen brands does not exist.');
             if (!PLATFORM_RULES.instagram.handlePattern.test(found.username)) {
               throw new LinkProblem(`@${found.username} is not a handle this app can store.`);
             }
@@ -211,7 +224,9 @@ export function metaAccountRoutes(db: Database, now: () => Date = () => new Date
     const accountId = uuidParam(c, 'accountId');
     const account = db.select().from(socialAccounts).where(eq(socialAccounts.id, accountId)).get();
     const access =
-      account === undefined ? undefined : getWorkspaceAccess(db, currentUser(c).id, account.workspaceId);
+      account === undefined
+        ? undefined
+        : getWorkspaceAccess(db, currentUser(c).id, account.workspaceId);
     if (account === undefined || access === undefined) throw notFound('Account not found.');
     if (!access.canManage) throw forbidden('You cannot disconnect this account.');
     db.transaction((tx) => {
@@ -233,4 +248,3 @@ export function metaAccountRoutes(db: Database, now: () => Date = () => new Date
 
   return router;
 }
-

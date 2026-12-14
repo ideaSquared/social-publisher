@@ -128,13 +128,75 @@ Trying again after `uncertain` needs an explicit confirmation that the account w
 ### Platform adapters
 
 Each platform implements `SocialProvider` (`apps/api/src/publishing/provider.ts`): `publish` and
-`recover`. There is no real adapter yet, so a due variant fails as `not_connected`. With
-`MOCK_PUBLISHING` set to `true` the app uses a stand-in that keeps posts in memory.
+`recover`. With `MOCK_PUBLISHING` set to `true` the app uses a stand-in that keeps posts in memory.
+Otherwise Instagram uses the real adapter, `publishing/instagram-provider.ts`.
+
+The Instagram adapter publishes in four calls and records a checkpoint before each risky one:
+
+1. check `content_publishing_limit` (a full allowance is a temporary error with a plain message);
+2. checkpoint `creating`, then `POST /<id>/media` with the image address and caption;
+3. checkpoint `container`, then poll `GET /<container>?fields=status_code` until `FINISHED`;
+4. checkpoint `publishing`, then `POST /<id>/media_publish`, then read the post's `permalink`.
+
+Before step 4 nothing is public, so every failure is safe to try again. If step 4 ends unclearly (a
+timeout, a network failure, a server error), the adapter asks Instagram about the container and
+never sends again blindly. `recover` does the same from the checkpoint, and answers `uncertain`
+only when Instagram cannot be asked.
+
+| Meta's answer                                                   | Outcome                                                   |
+| --------------------------------------------------------------- | --------------------------------------------------------- |
+| Code 190 or 102 (token invalid, expired, revoked)               | `not_connected`, and the account shows "Reconnect needed" |
+| Codes 10 and 200 to 299 (permission missing)                    | `not_connected`, and the account shows "Reconnect needed" |
+| Codes 4, 17, 32, 613, 80001 to 80014 (rate limits), HTTP 429    | Temporary: try again later                                |
+| Code 1 or 2, `is_transient`, HTTP 5xx, timeout, network failure | Temporary: try again later                                |
+| Any other API error (bad image, caption, format, policy)        | `rejected`, with Meta's own message shown                 |
+
+All Graph calls go through one client (`meta/graph.ts`) with a 15 second timeout per call and an
+injectable `fetch`, so tests use a fake Meta.
 
 ## Social accounts
 
 An account is added to a brand by its handle and starts as "not connected". Posts can be drafted
-and scheduled for it. Publishing needs it connected, which arrives with the Instagram adapter.
+and scheduled for it. Publishing needs it connected to Instagram.
+
+## Instagram connection
+
+Instagram is connected with Meta's Unified login (a Facebook Login for Business configuration).
+Code is in `apps/api/src/meta`.
+
+1. **Start.** `GET /api/v1/oauth/meta/start?workspaceId=...` needs a signed-in user who can manage
+   the workspace. It stores a random single-use `state` (only its SHA-256 hash, bound to the user
+   and workspace, valid for 10 minutes) and redirects to Meta's login dialog with the configuration
+   ID. The redirect address is built from the request's own origin.
+2. **Callback.** `GET /api/v1/oauth/meta/callback` is a top-level navigation, so it carries the
+   `SameSite=Lax` session cookie. It checks the session, uses up the state (another user's state is
+   refused and not used up), then exchanges the code, upgrades a short-lived token to a long-lived
+   one, lists the Instagram accounts the login granted, stores the encrypted token with that list,
+   and redirects to the workspace page with `?meta=<result>`. The result is one of a fixed list of
+   words (`META_RESULTS` in `packages/contracts`); nothing from Meta is put in the address.
+3. **Choose.** The workspace page shows the discovered accounts. For each one the user links it to
+   an existing Instagram account of the workspace (the one with the same handle is preselected),
+   adds it to a brand as a new account, or skips it. One request saves the whole choice in one
+   transaction, then the unchosen accounts are forgotten. A login nobody chose from is deleted
+   after 24 hours.
+
+Cloudflare Access is bypassed for `/api/v1/oauth/*`, so these two routes check the session
+themselves, answer only with redirects, and say nothing to someone who is not signed in.
+
+**Token storage.** `meta_connections` holds one row per login, shared by all the accounts chosen
+from it. The token is encrypted with AES-GCM using a key derived with HKDF from `META_APP_SECRET`,
+with the row's ID as additional data. No API returns a token and none is logged. Changing the app
+secret makes stored tokens unreadable: the affected accounts show "Reconnect needed" and have to be
+connected again. `social_accounts.instagram_user_id` is unique, so one Instagram account belongs to
+one account row.
+
+**State of an account.** "Connected", "Not connected", or "Reconnect needed" (stored as
+`needs_attention`). A connection past its expiry shows as "Reconnect needed" without anything having
+to change it. Disconnecting clears the link and deletes the token if no other account uses it.
+
+**Without the secret.** If `META_APP_SECRET` is missing, connecting shows "Meta app secret is not
+configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready` reports
+`meta.configured`, a boolean only. It does not affect the readiness status. The System page shows it.
 
 ## Images
 
@@ -154,11 +216,14 @@ and scheduled for it. Publishing needs it connected, which arrives with the Inst
 
 Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 
-| Route                      | Answers                                                    |
-| -------------------------- | ---------------------------------------------------------- |
-| `GET /api/v1/health`       | The app is up.                                             |
-| `GET /api/v1/health/ready` | The database answers and a wake-up is pending. 503 if not. |
+| Route                             | Answers                                                    |
+| --------------------------------- | ---------------------------------------------------------- |
+| `GET /api/v1/health`              | The app is up.                                             |
+| `GET /api/v1/health/ready`        | The database answers and a wake-up is pending. 503 if not. |
+| `GET /api/v1/oauth/meta/start`    | Starts the Instagram login. Redirects.                     |
+| `GET /api/v1/oauth/meta/callback` | Ends the Instagram login. Redirects.                       |
 
 ## Not built yet
 
-The Instagram adapter, and posting to X by hand (planned in the app, published by you).
+Posting to X by hand (planned in the app, published by you). Refreshing Instagram connections
+automatically: when one expires, the account shows "Reconnect needed" and the user connects again.

@@ -33,6 +33,10 @@
   "vars": {
     // "true" publishes to a stand-in platform instead of real accounts. See README.
     "MOCK_PUBLISHING": "false",
+    // Public identifiers of the Meta app and its Unified login configuration. The app secret is
+    // not here: it is the Worker secret META_APP_SECRET. See docs/setup/meta-app.md.
+    "META_APP_ID": "1178866044543681",
+    "META_CONFIG_ID": "1189785186925074",
   },
 
   "observability": { "enabled": true },

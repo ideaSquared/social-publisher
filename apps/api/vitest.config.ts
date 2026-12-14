@@ -7,7 +7,11 @@ export default defineConfig({
       wrangler: { configPath: './wrangler.jsonc' },
       miniflare: {
         // Secrets the deployed app gets from `wrangler secret put`.
-        bindings: { SETUP_TOKEN: 'test-setup-token-0123456789abcdef', MOCK_PUBLISHING: 'true' },
+        bindings: {
+          SETUP_TOKEN: 'test-setup-token-0123456789abcdef',
+          MOCK_PUBLISHING: 'true',
+          META_APP_SECRET: 'test-meta-app-secret-not-real',
+        },
       },
     }),
   ],

@@ -81,6 +81,8 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
       const outcome = step ?? fromCaption(request.caption);
       if (outcome !== undefined && outcome.kind !== 'published') return outcome;
       await request.saveCheckpoint({ stage: 'sending' });
+      // A scripted success is reported as given, such as one that carries a post address.
+      if (outcome !== undefined) return outcome;
       return { kind: 'published', externalPostId: doPublish(request.variantId) };
     },
 

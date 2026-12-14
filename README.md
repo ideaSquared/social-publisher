@@ -9,19 +9,21 @@ You can sign in, manage workspaces, brands and social accounts, upload an image,
 caption and time for each account, see them on month and week calendars, and have them published
 when they are due.
 
-There is no Instagram adapter yet. Until there is, a due post fails as "not connected", unless the
-stand-in platform is turned on with `MOCK_PUBLISHING`.
+Instagram accounts are connected through Meta's Unified login and published to through Meta's
+Graph API. This has been tested only against a fake Meta, not a real account: see
+[Set up the Meta app](docs/setup/meta-app.md). The stand-in platform can be turned on with
+`MOCK_PUBLISHING` to try the app without real accounts.
 
-| #   | Milestone                                        | State   |
-| --- | ------------------------------------------------ | ------- |
-| 0   | Foundation                                       | Built   |
-| 1   | Sign-in, organisation, workspaces and brands     | Built   |
-| 2   | Composer: posts, per-account captions, one image | Built   |
-| 3   | Calendar: month and week views                   | Built   |
-| 4   | Publishing engine against a mock platform        | Built   |
-| 5   | Move to Cloudflare                               | Built   |
-| 6   | Instagram adapter (Meta Unified login)           | Next    |
-| 7   | Deploy and start the four-week trial             | Planned |
+| #   | Milestone                                        | State                                  |
+| --- | ------------------------------------------------ | -------------------------------------- |
+| 0   | Foundation                                       | Built                                  |
+| 1   | Sign-in, organisation, workspaces and brands     | Built                                  |
+| 2   | Composer: posts, per-account captions, one image | Built                                  |
+| 3   | Calendar: month and week views                   | Built                                  |
+| 4   | Publishing engine against a mock platform        | Built                                  |
+| 5   | Move to Cloudflare                               | Built                                  |
+| 6   | Instagram adapter (Meta Unified login)           | Built, untested against a real account |
+| 7   | Deploy and start the four-week trial             | Planned                                |
 
 ## Run it on your machine
 
@@ -36,7 +38,8 @@ pnpm install
 cp apps/api/.dev.vars.example apps/api/.dev.vars
 ```
 
-Edit `apps/api/.dev.vars` and set `SETUP_TOKEN` to a long random value. Then build the web app and
+Edit `apps/api/.dev.vars` and set `SETUP_TOKEN` to a long random value. To connect Instagram
+locally, also set `META_APP_SECRET` and turn `MOCK_PUBLISHING` off. Then build the web app and
 start the Worker:
 
 ```bash

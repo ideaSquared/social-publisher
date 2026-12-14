@@ -60,7 +60,8 @@ export async function exchangeCode(
     }),
     now,
   );
-  const remaining = first.expiresAt === null ? undefined : first.expiresAt.getTime() - now.getTime();
+  const remaining =
+    first.expiresAt === null ? undefined : first.expiresAt.getTime() - now.getTime();
   if (remaining === undefined || remaining >= SHORT_LIVED_BELOW_SECONDS * 1000) return first;
   try {
     return readToken(

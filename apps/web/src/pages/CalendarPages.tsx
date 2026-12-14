@@ -8,26 +8,21 @@ export function CalendarPage() {
   const { state } = useResource(listWorkspaces);
   useDocumentTitle('Calendar');
 
-  if (state.status === 'loading') {
-    return (
-      <>
-        <h1>Calendar</h1>
-        <p role="status">Loading calendar.</p>
-      </>
-    );
-  }
-  if (state.status === 'error') {
-    return (
-      <>
-        <h1>Calendar</h1>
+  // The heading is drawn once, outside the loading, error and loaded states, so it is the
+  // same element throughout.
+  return (
+    <>
+      <h1>Calendar</h1>
+      {state.status === 'loading' && <p role="status">Loading calendar.</p>}
+      {state.status === 'error' && (
         <p className="form-error" role="alert">
           <span className="error-prefix">Error: </span>
           {state.error.message}
         </p>
-      </>
-    );
-  }
-  return <Calendar kind="organisation" workspaces={state.data} />;
+      )}
+      {state.status === 'ready' && <Calendar kind="organisation" workspaces={state.data} />}
+    </>
+  );
 }
 
 /** The Calendar tab of a workspace, shown in the workspace's own time zone. */

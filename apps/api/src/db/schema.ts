@@ -1,0 +1,264 @@
+import { index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import {
+  CONNECTION_STATUSES,
+  FAILURE_KINDS,
+  ORGANISATION_ROLES,
+  PLATFORMS,
+  VARIANT_STATUSES,
+  WORKSPACE_ROLES,
+  WORKSPACE_STATUSES,
+} from '@sp/contracts';
+
+/**
+ * The database is SQLite inside a Durable Object.
+ *
+ * - IDs are UUIDs stored as text, made by the app.
+ * - Times are stored as whole milliseconds since 1970 (UTC) and read back as Date objects.
+ * - A column with a fixed set of values is text, limited by the lists in the API contract.
+ */
+const id = () =>
+  text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID());
+const time = (name: string) => integer(name, { mode: 'timestamp_ms' });
+const createdAt = () =>
+  time('created_at')
+    .notNull()
+    .$defaultFn(() => new Date());
+const timestamps = {
+  createdAt: createdAt(),
+  updatedAt: time('updated_at')
+    .notNull()
+    .$defaultFn(() => new Date()),
+};
+
+/** Top-level tenant. Slice 0 has exactly one: ideaSquared. */
+export const organisations = sqliteTable('organisations', {
+  id: id(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  ...timestamps,
+});
+
+export const users = sqliteTable('users', {
+  id: id(),
+  /** Always stored lowercase. */
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  ...timestamps,
+});
+
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    /** SHA-256 of the cookie token, so a database leak does not hand out live sessions. */
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: time('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('sessions_user_id_idx').on(table.userId)],
+);
+
+export const organisationMemberships = sqliteTable(
+  'organisation_memberships',
+  {
+    id: id(),
+    organisationId: text('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ORGANISATION_ROLES }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    unique('organisation_memberships_org_user_unique').on(table.organisationId, table.userId),
+    index('organisation_memberships_user_id_idx').on(table.userId),
+  ],
+);
+
+/** A venture or a client. Everything a workspace owns carries its ID. */
+export const workspaces = sqliteTable(
+  'workspaces',
+  {
+    id: id(),
+    organisationId: text('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description').notNull().default(''),
+    timezone: text('timezone').notNull().default('Europe/London'),
+    status: text('status', { enum: WORKSPACE_STATUSES }).notNull().default('active'),
+    ...timestamps,
+  },
+  (table) => [unique('workspaces_org_slug_unique').on(table.organisationId, table.slug)],
+);
+
+export const workspaceMemberships = sqliteTable(
+  'workspace_memberships',
+  {
+    id: id(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: WORKSPACE_ROLES }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    unique('workspace_memberships_workspace_user_unique').on(table.workspaceId, table.userId),
+    index('workspace_memberships_user_id_idx').on(table.userId),
+  ],
+);
+
+/** A public-facing identity inside a workspace. Social accounts belong to a brand. */
+export const brands = sqliteTable(
+  'brands',
+  {
+    id: id(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description').notNull().default(''),
+    ...timestamps,
+  },
+  (table) => [unique('brands_workspace_slug_unique').on(table.workspaceId, table.slug)],
+);
+
+/**
+ * A social media identity that belongs to a brand. It can be added by handle before it is
+ * connected, so posts can be drafted for it; publishing needs it connected.
+ */
+export const socialAccounts = sqliteTable(
+  'social_accounts',
+  {
+    id: id(),
+    /** Copied from the brand, so isolation checks need no join. */
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    brandId: text('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'restrict' }),
+    platform: text('platform', { enum: PLATFORMS }).notNull(),
+    /** Without the leading @, stored lowercase. */
+    handle: text('handle').notNull(),
+    displayName: text('display_name').notNull().default(''),
+    connectionStatus: text('connection_status', { enum: CONNECTION_STATUSES })
+      .notNull()
+      .default('not_connected'),
+    ...timestamps,
+  },
+  (table) => [
+    // One handle on one platform is one real account, so it belongs to one brand only.
+    unique('social_accounts_platform_handle_unique').on(table.platform, table.handle),
+    index('social_accounts_workspace_id_idx').on(table.workspaceId),
+    index('social_accounts_brand_id_idx').on(table.brandId),
+  ],
+);
+
+export const mediaAssets = sqliteTable(
+  'media_assets',
+  {
+    id: id(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+    filename: text('filename').notNull(),
+    /** Where the file is in R2. Random, so the public address cannot be guessed. */
+    storageKey: text('storage_key').notNull().unique(),
+    mimeType: text('mime_type').notNull(),
+    fileSize: integer('file_size').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('media_assets_workspace_id_idx').on(table.workspaceId)],
+);
+
+/** One piece of content for a brand. What is sent to each account is a publication variant. */
+export const posts = sqliteTable(
+  'posts',
+  {
+    id: id(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    brandId: text('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'restrict' }),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    /** Internal name. Never published. */
+    title: text('title').notNull().default(''),
+    mediaAssetId: text('media_asset_id').references(() => mediaAssets.id, {
+      onDelete: 'restrict',
+    }),
+    ...timestamps,
+  },
+  (table) => [index('posts_workspace_id_idx').on(table.workspaceId)],
+);
+
+/** The version of a post that goes to one social account, with its own caption, time and status. */
+export const publicationVariants = sqliteTable(
+  'publication_variants',
+  {
+    id: id(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    postId: text('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    socialAccountId: text('social_account_id')
+      .notNull()
+      .references(() => socialAccounts.id, { onDelete: 'restrict' }),
+    caption: text('caption').notNull().default(''),
+    status: text('status', { enum: VARIANT_STATUSES }).notNull().default('draft'),
+    scheduledAt: time('scheduled_at'),
+    publishedAt: time('published_at'),
+    /** The platform's own ID for the published post. */
+    externalPostId: text('external_post_id'),
+    failureReason: text('failure_reason'),
+    failureKind: text('failure_kind', { enum: FAILURE_KINDS }),
+    /** How many times publishing has been started since the variant was last scheduled. */
+    attemptCount: integer('attempt_count').notNull().default(0),
+    /** Set after a temporary error: the variant is not tried again before this time. */
+    nextAttemptAt: time('next_attempt_at'),
+    /** When the current attempt began. Only meaningful while the status is "publishing". */
+    publishStartedAt: time('publish_started_at'),
+    /**
+     * What the platform adapter has done so far in the current attempt, such as the ID of
+     * an upload it created. Lets an interrupted attempt be checked instead of repeated.
+     */
+    providerCheckpoint: text('provider_checkpoint', { mode: 'json' }).$type<
+      Record<string, string>
+    >(),
+    ...timestamps,
+  },
+  (table) => [
+    unique('publication_variants_post_account_unique').on(table.postId, table.socialAccountId),
+    index('publication_variants_workspace_scheduled_idx').on(table.workspaceId, table.scheduledAt),
+    // The scheduler looks up what is due by status and time.
+    index('publication_variants_status_scheduled_idx').on(table.status, table.scheduledAt),
+  ],
+);
+
+export type Organisation = typeof organisations.$inferSelect;
+export type User = typeof users.$inferSelect;
+export type Workspace = typeof workspaces.$inferSelect;
+export type Brand = typeof brands.$inferSelect;
+export type SocialAccount = typeof socialAccounts.$inferSelect;
+export type MediaAsset = typeof mediaAssets.$inferSelect;
+export type Post = typeof posts.$inferSelect;
+export type PublicationVariant = typeof publicationVariants.$inferSelect;

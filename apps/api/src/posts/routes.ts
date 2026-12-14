@@ -1,0 +1,178 @@
+import { inArray, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { publishNowRequestSchema, savePostRequestSchema } from '@sp/contracts';
+import type { PublishingSummaryDto } from '@sp/contracts';
+import { currentUser } from '../auth/middleware.js';
+import type { AppContext, AppEnv } from '../auth/middleware.js';
+import type { Database, Post } from '../db/index.js';
+import { schema } from '../db/index.js';
+import { forbidden, notFound, parseBody, uuidParam } from '../http/errors.js';
+import type { Logger } from '../logger.js';
+import type { MediaStorage } from '../media/storage.js';
+import { getWorkspaceAccess, listAccessibleWorkspaces } from '../workspaces/access.js';
+import type { WorkspaceAccess } from '../workspaces/access.js';
+import {
+  cancelVariant,
+  deletePost,
+  findPost,
+  findVariant,
+  getPostDto,
+  listPosts,
+  publishNow,
+  savePost,
+} from './service.js';
+
+const { publicationVariants } = schema;
+
+export interface PostRouteDeps {
+  readonly db: Database;
+  readonly storage: MediaStorage;
+  readonly logger: Logger;
+  /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
+  readonly onScheduleChanged: () => Promise<void>;
+}
+
+/** Counts of variants by where they are in publishing, for a set of workspaces. */
+export function summarisePublishing(
+  db: Database,
+  workspaceIds: readonly string[],
+): PublishingSummaryDto {
+  const summary = { scheduled: 0, publishing: 0, published: 0, failed: 0 };
+  if (workspaceIds.length === 0) return summary;
+  const rows = db
+    .select({ status: publicationVariants.status, count: sql<number>`count(*)` })
+    .from(publicationVariants)
+    .where(inArray(publicationVariants.workspaceId, [...workspaceIds]))
+    .groupBy(publicationVariants.status)
+    .all();
+  for (const row of rows) {
+    if (row.status in summary) summary[row.status as keyof typeof summary] = row.count;
+  }
+  return summary;
+}
+
+/** Mounted behind `requireUser`. */
+export function postRoutes({
+  db,
+  storage,
+  logger,
+  onScheduleChanged,
+}: PostRouteDeps): Hono<AppEnv> {
+  const router = new Hono<AppEnv>();
+
+  /**
+   * Tells the scheduler something changed. The change is already saved, so a failure here
+   * must not fail the request: the scheduler also re-plans on its own.
+   */
+  const scheduleChanged = async (): Promise<void> => {
+    try {
+      await onScheduleChanged();
+    } catch (error) {
+      logger.warn('Could not tell the scheduler about a change; it will re-plan on its own', {
+        error,
+      });
+    }
+  };
+
+  /** The variant, its post, and the caller's access, or a 404 if any is absent. */
+  const variantAccess = (c: AppContext) => {
+    const variant = findVariant(db, uuidParam(c, 'variantId'));
+    const access =
+      variant === undefined
+        ? undefined
+        : getWorkspaceAccess(db, currentUser(c).id, variant.workspaceId);
+    const post = variant === undefined ? undefined : findPost(db, variant.postId);
+    if (variant === undefined || access === undefined || post === undefined) {
+      throw notFound('Post not found.');
+    }
+    return { variant, post, access };
+  };
+
+  const workspaceAccess = (c: AppContext): WorkspaceAccess => {
+    const access = getWorkspaceAccess(db, currentUser(c).id, uuidParam(c, 'workspaceId'));
+    if (access === undefined) throw notFound('Workspace not found.');
+    return access;
+  };
+
+  /** The post and the caller's access to its workspace, or a 404 for either being absent. */
+  const postAccess = (c: AppContext): { post: Post; access: WorkspaceAccess } => {
+    const post = findPost(db, uuidParam(c, 'postId'));
+    const access =
+      post === undefined ? undefined : getWorkspaceAccess(db, currentUser(c).id, post.workspaceId);
+    if (post === undefined || access === undefined) throw notFound('Post not found.');
+    return { post, access };
+  };
+
+  router.get('/workspaces/:workspaceId/posts', (c) => {
+    const access = workspaceAccess(c);
+    return c.json({ posts: listPosts(db, storage, access.workspace.id) });
+  });
+
+  router.post('/workspaces/:workspaceId/posts', async (c) => {
+    const access = workspaceAccess(c);
+    if (!access.canManage) throw forbidden('You cannot create posts in this workspace.');
+    const body = await parseBody(savePostRequestSchema, c);
+    const post = savePost(db, body, {
+      workspaceId: access.workspace.id,
+      userId: currentUser(c).id,
+    });
+    await scheduleChanged();
+    return c.json({ post: getPostDto(db, storage, post) }, 201);
+  });
+
+  router.get('/posts/:postId', (c) => {
+    const { post } = postAccess(c);
+    return c.json({ post: getPostDto(db, storage, post) });
+  });
+
+  router.put('/posts/:postId', async (c) => {
+    const { post, access } = postAccess(c);
+    if (!access.canManage) throw forbidden('You cannot change this post.');
+    const body = await parseBody(savePostRequestSchema, c);
+    const saved = savePost(db, body, {
+      workspaceId: post.workspaceId,
+      userId: currentUser(c).id,
+      existing: post,
+    });
+    await scheduleChanged();
+    return c.json({ post: getPostDto(db, storage, saved) });
+  });
+
+  router.delete('/posts/:postId', async (c) => {
+    const { post, access } = postAccess(c);
+    if (!access.canManage) throw forbidden('You cannot delete this post.');
+    deletePost(db, post);
+    await scheduleChanged();
+    return c.body(null, 204);
+  });
+
+  router.post('/variants/:variantId/publish-now', async (c) => {
+    const { variant, post, access } = variantAccess(c);
+    if (!access.canManage) throw forbidden('You cannot publish this post.');
+    const body = await parseBody(publishNowRequestSchema, c);
+    publishNow(db, variant.id, { confirmNotPublished: body.confirmNotPublished === true });
+    await scheduleChanged();
+    return c.json({ post: getPostDto(db, storage, post) }, 202);
+  });
+
+  router.post('/variants/:variantId/cancel', async (c) => {
+    const { variant, post, access } = variantAccess(c);
+    if (!access.canManage) throw forbidden('You cannot cancel this post.');
+    cancelVariant(db, variant.id);
+    await scheduleChanged();
+    return c.json({ post: getPostDto(db, storage, post) });
+  });
+
+  router.get('/publishing/summary', (c) => {
+    const accessible = listAccessibleWorkspaces(db, currentUser(c).id);
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      summary: summarisePublishing(
+        db,
+        accessible.map(({ workspace }) => workspace.id),
+      ),
+    });
+  });
+
+  return router;
+}

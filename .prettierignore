@@ -1,4 +1,6 @@
 pnpm-lock.yaml
 dist
 .turbo
-packages/database/migrations
+.wrangler
+apps/api/migrations
+worker-configuration.d.ts

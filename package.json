@@ -10,13 +10,12 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "typecheck": "turbo run typecheck",
-    "test": "turbo run test",
+    "test": "turbo run test --concurrency=1",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "db:generate": "pnpm --filter @sp/database generate",
-    "db:migrate": "pnpm --filter @sp/database migrate",
-    "test:integration": "turbo run test:integration --concurrency=1"
+    "db:generate": "pnpm --filter @sp/api db:generate",
+    "deploy": "pnpm build && pnpm --filter @sp/api run deploy"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -24,8 +23,6 @@
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "prettier": "^3.10.3",
-    "tsup": "^9.0.0",
-    "tsx": "^4.23.16",
     "turbo": "^2.11.14",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.75.0",

@@ -12,10 +12,6 @@
     "dev": {
       "cache": false,
       "persistent": true
-    },
-    "test:integration": {
-      "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "REDIS_URL"]
     }
   }
 }

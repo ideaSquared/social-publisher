@@ -1,0 +1,125 @@
+import { DurableObject } from 'cloudflare:workers';
+import { drizzle } from 'drizzle-orm/durable-sqlite';
+import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
+import type { Hono } from 'hono';
+import migrations from '../migrations/migrations.js';
+import { createApp } from './app.js';
+import type { AppEnv } from './auth/middleware.js';
+import { createAttemptLimiter } from './auth/rate-limit.js';
+import { schema } from './db/index.js';
+import type { Database } from './db/index.js';
+import { createLogger } from './logger.js';
+import { cleanUpMedia } from './media/cleanup.js';
+import { serveMedia } from './media/serve.js';
+import { MEDIA_ROUTE, createR2Storage } from './media/storage.js';
+import { createMockProvider } from './publishing/mock-provider.js';
+import type { MockProvider } from './publishing/mock-provider.js';
+import type { SocialProvider } from './publishing/provider.js';
+import { createScheduler } from './publishing/scheduler.js';
+import type { Scheduler } from './publishing/scheduler.js';
+import type { Platform } from '@sp/contracts';
+
+export interface Env {
+  APP: DurableObjectNamespace<AppObject>;
+  MEDIA: R2Bucket;
+  /** The built web app. Absent in tests. */
+  ASSETS?: Fetcher;
+  /** Secret. Allows the account set-up routes when set. */
+  SETUP_TOKEN?: string;
+  /**
+   * "true" publishes to a stand-in platform that keeps posts in memory, for trying the app
+   * without real accounts. Never set where real posts are expected.
+   */
+  MOCK_PUBLISHING?: string;
+}
+
+/** The one Durable Object every request goes to. Its name never changes. */
+const APP_OBJECT_NAME = 'main';
+
+/**
+ * The app's single Durable Object. It holds the SQLite database and serves the whole API,
+ * so every read and write happens in one place, one at a time.
+ */
+export class AppObject extends DurableObject<Env> {
+  /** Public so tests can prepare and inspect data directly. */
+  readonly db: Database;
+  private readonly app: Hono<AppEnv>;
+  /** Public so tests can run and inspect it. */
+  readonly scheduler: Scheduler;
+  /** The stand-in platform, when MOCK_PUBLISHING is on. Public so tests can script it. */
+  readonly mockProvider: MockProvider | undefined;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.db = drizzle(ctx.storage, { schema });
+    // No request is handled until the schema is up to date.
+    void ctx.blockConcurrencyWhile(async () => {
+      migrate(this.db, migrations);
+    });
+    const logger = createLogger('api');
+    const providers = new Map<Platform, SocialProvider>();
+    if (env.MOCK_PUBLISHING === 'true') {
+      this.mockProvider = createMockProvider('instagram');
+      providers.set('instagram', this.mockProvider);
+      logger.warn('MOCK_PUBLISHING is on. Posts go to a stand-in platform, not to real accounts.');
+    }
+    const storage = createR2Storage(env.MEDIA);
+    this.scheduler = createScheduler({
+      logger,
+      alarms: ctx.storage,
+      housekeeping: async () => {
+        const removed = await cleanUpMedia(this.db, storage);
+        if (removed.abandoned + removed.published > 0)
+          logger.info('Removed old images', { ...removed });
+      },
+      engine: {
+        db: this.db,
+        providers,
+        logger,
+        // Images are served by this app itself, at /media/<key> on its public address.
+        media: { publicUrl: (key) => storage.publicUrl(key), publiclyReachable: true },
+      },
+    });
+    // Make sure a wake-up is always pending, including the first time the app runs.
+    void ctx.blockConcurrencyWhile(async () => {
+      if ((await ctx.storage.getAlarm()) === null) await this.scheduler.plan();
+    });
+
+    this.app = createApp({
+      db: this.db,
+      logger,
+      // Kept in memory: a restart clearing the counts is acceptable.
+      loginLimiter: createAttemptLimiter({ maxFailures: 10, windowMs: 15 * 60 * 1000 }),
+      setupToken: env.SETUP_TOKEN,
+      storage,
+      onScheduleChanged: () => this.scheduler.plan(),
+      hasPendingWake: async () => (await ctx.storage.getAlarm()) !== null,
+    });
+  }
+
+  override fetch(request: Request): Response | Promise<Response> {
+    return this.app.fetch(request);
+  }
+
+  /** Runs when the next variant is due. See `publishing/scheduler.ts`. */
+  override async alarm(): Promise<void> {
+    await this.scheduler.wake();
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith('/api/')) {
+      return env.APP.getByName(APP_OBJECT_NAME).fetch(request);
+    }
+    // Images are public by address, so that a social platform can fetch them. They are
+    // served straight from R2 and never touch the database.
+    if (pathname === MEDIA_ROUTE || pathname.startsWith(`${MEDIA_ROUTE}/`)) {
+      return serveMedia(request, env.MEDIA);
+    }
+    // Everything else is the web app, served from static assets.
+    if (env.ASSETS !== undefined) return env.ASSETS.fetch(request);
+    return new Response('Not found', { status: 404 });
+  },
+} satisfies ExportedHandler<Env>;

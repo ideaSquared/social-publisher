@@ -7,8 +7,7 @@ import { useDocumentTitle, useResource } from '../hooks.js';
 const ROWS: ReadonlyArray<{ key: keyof SystemStatus; label: string }> = [
   { key: 'api', label: 'API' },
   { key: 'database', label: 'Database' },
-  { key: 'redis', label: 'Queue (Redis)' },
-  { key: 'worker', label: 'Worker' },
+  { key: 'scheduler', label: 'Scheduler' },
 ];
 
 function StatusBadge({ status }: { status: CheckStatus | undefined }) {

@@ -1,0 +1,76 @@
+import type { Logger } from '../logger.js';
+import { nextWakeTime, runTick } from './engine.js';
+import type { EngineDeps } from './engine.js';
+
+/** The part of a Durable Object's storage the scheduler needs: its single alarm. */
+export interface AlarmStorage {
+  getAlarm(): Promise<number | null>;
+  setAlarm(scheduledTime: number | Date): Promise<void>;
+  deleteAlarm(): Promise<void>;
+}
+
+/** If a wake-up fails, try again this soon, so one bad run never stops publishing. */
+export const RETRY_WAKE_MS = 60_000;
+/**
+ * The scheduler wakes at least this often even with nothing scheduled, so that housekeeping
+ * runs and a missed re-plan cannot leave a post waiting for long.
+ */
+export const MAX_SLEEP_MS = 60 * 60 * 1000;
+
+export interface Scheduler {
+  /** Sets the alarm for the next thing due. Call after anything that changes a variant's time or status. */
+  plan(): Promise<void>;
+  /** What the Durable Object's alarm handler runs. Never throws. */
+  wake(): Promise<void>;
+}
+
+/**
+ * Publishes on time without a queue or a polling timer: the Durable Object's alarm is always
+ * set to the moment the next variant is due, and each wake-up publishes what is due and then
+ * sets the alarm again.
+ */
+export function createScheduler(options: {
+  readonly engine: EngineDeps;
+  readonly alarms: AlarmStorage;
+  readonly logger: Logger;
+  /** Extra work to do on each wake-up, such as removing old images. Failures are logged. */
+  readonly housekeeping?: () => Promise<void>;
+}): Scheduler {
+  const { engine, alarms, logger } = options;
+  const now = (): number => (engine.now?.() ?? new Date()).getTime();
+
+  const plan = async (): Promise<void> => {
+    const next = nextWakeTime(engine.db);
+    const latest = now() + MAX_SLEEP_MS;
+    // Never in the past: an alarm set for a past time runs at once, which is what is wanted.
+    await alarms.setAlarm(Math.min(next?.getTime() ?? latest, latest));
+  };
+
+  return {
+    plan,
+    async wake() {
+      try {
+        const result = await runTick(engine);
+        if (result.recovered + result.missed + result.results.length > 0) {
+          logger.info('Scheduler ran', {
+            recovered: result.recovered,
+            missed: result.missed,
+            published: result.results.filter((r) => r.kind === 'published').length,
+            failed: result.results.filter((r) => r.kind === 'failed').length,
+            retrying: result.results.filter((r) => r.kind === 'retry_scheduled').length,
+          });
+        }
+        if (options.housekeeping !== undefined) {
+          await options
+            .housekeeping()
+            .catch((error: unknown) => logger.error('Housekeeping failed', { error }));
+        }
+        await plan();
+      } catch (error) {
+        // Do not rely on the platform's limited automatic retries: schedule the next run here.
+        logger.error('Scheduler run failed', { error });
+        await alarms.setAlarm(now() + RETRY_WAKE_MS).catch(() => undefined);
+      }
+    },
+  };
+}

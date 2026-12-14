@@ -1,0 +1,108 @@
+import { and, eq } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { createSocialAccountRequestSchema } from '@sp/contracts';
+import type { SocialAccountDto } from '@sp/contracts';
+import { currentUser } from '../auth/middleware.js';
+import type { AppEnv } from '../auth/middleware.js';
+import type { Database, SocialAccount } from '../db/index.js';
+import { schema } from '../db/index.js';
+import {
+  conflict,
+  forbidden,
+  isForeignKeyViolation,
+  isUniqueViolation,
+  notFound,
+  parseBody,
+  uuidParam,
+} from '../http/errors.js';
+import { getBrandAccess, getWorkspaceAccess } from '../workspaces/access.js';
+
+const { socialAccounts, brands } = schema;
+
+export function toAccountDto(account: SocialAccount, brandName: string): SocialAccountDto {
+  return {
+    id: account.id,
+    workspaceId: account.workspaceId,
+    brandId: account.brandId,
+    brandName,
+    platform: account.platform,
+    handle: account.handle,
+    displayName: account.displayName,
+    connectionStatus: account.connectionStatus,
+  };
+}
+
+/** Mounted behind `requireUser`. */
+export function accountRoutes(db: Database): Hono<AppEnv> {
+  const router = new Hono<AppEnv>();
+
+  router.get('/workspaces/:workspaceId/accounts', (c) => {
+    const access = getWorkspaceAccess(db, currentUser(c).id, uuidParam(c, 'workspaceId'));
+    if (access === undefined) throw notFound('Workspace not found.');
+    const rows = db
+      .select({ account: socialAccounts, brandName: brands.name })
+      .from(socialAccounts)
+      .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
+      .where(eq(socialAccounts.workspaceId, access.workspace.id))
+      .orderBy(brands.name, socialAccounts.platform, socialAccounts.handle)
+      .all();
+    return c.json({ accounts: rows.map((row) => toAccountDto(row.account, row.brandName)) });
+  });
+
+  router.post('/brands/:brandId/accounts', async (c) => {
+    const access = getBrandAccess(db, currentUser(c).id, uuidParam(c, 'brandId'));
+    if (access === undefined) throw notFound('Brand not found.');
+    if (!access.canManage) throw forbidden('You cannot add accounts to this brand.');
+    const body = await parseBody(createSocialAccountRequestSchema, c);
+    try {
+      const account = db
+        .insert(socialAccounts)
+        .values({
+          // Both IDs come from the access check, never from the request body.
+          workspaceId: access.workspace.id,
+          brandId: access.brand.id,
+          platform: body.platform,
+          handle: body.handle.toLowerCase(),
+          displayName: body.displayName ?? '',
+        })
+        .returning()
+        .get();
+      return c.json({ account: toAccountDto(account, access.brand.name) }, 201);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        // Deliberately does not say where: it may be in a workspace this user cannot see.
+        throw conflict('That account has already been added.');
+      }
+      throw error;
+    }
+  });
+
+  router.delete('/accounts/:accountId', (c) => {
+    const accountId = uuidParam(c, 'accountId');
+    const account = db.select().from(socialAccounts).where(eq(socialAccounts.id, accountId)).get();
+    const access =
+      account === undefined
+        ? undefined
+        : getWorkspaceAccess(db, currentUser(c).id, account.workspaceId);
+    if (account === undefined || access === undefined) throw notFound('Account not found.');
+    if (!access.canManage) throw forbidden('You cannot remove this account.');
+    try {
+      db.delete(socialAccounts)
+        .where(
+          and(
+            eq(socialAccounts.id, account.id),
+            eq(socialAccounts.workspaceId, account.workspaceId),
+          ),
+        )
+        .run();
+    } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        throw conflict('Posts still target this account. Remove it from those posts first.');
+      }
+      throw error;
+    }
+    return c.body(null, 204);
+  });
+
+  return router;
+}

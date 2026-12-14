@@ -1,0 +1,106 @@
+# Deploying to Cloudflare
+
+The app deploys by itself: every merge to `main` runs the checks and then deploys. This needs three
+repository secrets, set once. Until they exist, the deploy step is skipped.
+
+A first deploy has not happened yet. These steps are written from Cloudflare's documentation and
+the project's configuration, and have not been run against the real account.
+
+The app's address is `https://social.ideasquared.co.uk`. The domain is already in the Cloudflare
+account. Deploying creates the DNS record.
+
+## 1. Create a Cloudflare API token
+
+1. In the Cloudflare dashboard, go to **My Profile > API Tokens > Create Token**. The labels may differ.
+2. Start from the **Edit Cloudflare Workers** template.
+3. Under account resources, choose your account. Under zone resources, choose `ideasquared.co.uk`.
+4. Check the token includes these permissions, and add any that are missing:
+   - Account: Workers Scripts (Edit)
+   - Account: Workers R2 Storage (Edit)
+   - Zone: Workers Routes (Edit)
+5. Create the token and copy it. It is shown once.
+
+The template's exact contents were not checked against the account. If the deploy fails with a
+permission error, the message names what is missing.
+
+## 2. Add the repository secrets
+
+In GitHub, open the repository's **Settings > Secrets and variables > Actions** and add:
+
+| Name                    | Value                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`  | The token from step 1.                                                                      |
+| `CLOUDFLARE_ACCOUNT_ID` | Your account ID. It is on the right of the Workers overview page.                           |
+| `SETUP_TOKEN`           | A long random value you make up, at least 24 characters. Keep a copy: you use it in step 4. |
+
+## 3. Deploy
+
+Merge a pull request into `main`, or re-run the latest CI run on `main`. The `deploy` job:
+
+1. creates the image bucket `social-publisher-media` if it does not exist;
+2. builds the web app and uploads the Worker;
+3. stores `SETUP_TOKEN` as a secret of the Worker.
+
+The bucket stays private. The app serves the images itself.
+
+## 4. Create your account
+
+Do this before turning on Cloudflare Access in step 5, or Access will block the request.
+
+Replace the token, email, name and password (at least 12 characters):
+
+```bash
+curl -X POST https://social.ideasquared.co.uk/api/v1/setup/owner \
+  -H "Authorization: Bearer YOUR_SETUP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","name":"Your Name","password":"a-long-password"}'
+```
+
+It creates the organisation, its four workspaces and your account. Open
+https://social.ideasquared.co.uk and sign in.
+
+To change a forgotten password later:
+
+```bash
+curl -X POST https://social.ideasquared.co.uk/api/v1/setup/password \
+  -H "Authorization: Bearer YOUR_SETUP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"a-new-long-password"}'
+```
+
+## 5. Put Cloudflare Access in front
+
+Access makes Cloudflare ask who you are before anyone reaches the app's own sign-in page.
+
+In the Cloudflare dashboard, open **Zero Trust > Access > Applications**. The labels may differ.
+
+1. Add a **self-hosted** application for `social.ideasquared.co.uk`, with a policy that allows only
+   your own email address.
+2. Add a second self-hosted application for `social.ideasquared.co.uk/media/*` with a **Bypass**
+   policy for everyone. Instagram fetches images from here and cannot sign in.
+3. Add a third for `social.ideasquared.co.uk/api/v1/oauth/*`, also **Bypass** for everyone. Meta
+   sends you back here after you connect an account. This arrives with the Instagram adapter.
+4. Open the app in a private window. You should be asked to sign in to Cloudflare first.
+5. Check an image address still opens without signing in. Upload an image in the composer and open
+   its address in the private window.
+
+Once Access is on, the set-up routes in step 4 are behind it too. To use them again, add a
+temporary Bypass for `/api/v1/setup/*`, or turn the application off for a moment.
+
+How many users Cloudflare's free Zero Trust plan allows was not confirmed. This app needs one.
+
+## Trying it without real accounts
+
+Set `MOCK_PUBLISHING` to `"true"` in the `vars` of `apps/api/wrangler.jsonc`, and merge. Posts then
+go to a stand-in that keeps them in memory. A caption containing `[reject]`, `[retry]` or
+`[uncertain]` gets that result. Set it back to `"false"` before connecting real accounts.
+
+## Deploying by hand
+
+From a machine signed in with `wrangler login`:
+
+```bash
+pnpm run deploy
+```
+
+Data is kept between deploys. Database changes are applied when the app next starts.

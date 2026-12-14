@@ -245,8 +245,13 @@ describe('other routes', () => {
       'GET /calendar': { status: 200, body: { entries: [] } },
     });
     renderApp('/');
-    expect(await screen.findByRole('heading', { name: 'Calendar' })).toBeInTheDocument();
+    const heading = await screen.findByRole('heading', { name: 'Calendar' });
     expect(document.title).toBe('Calendar - Social Publisher');
+    // The heading is the same element before and after the calendar loads. Replacing it
+    // would lose a screen reader's place on the page.
+    await screen.findByRole('button', { name: 'Today' });
+    expect(heading).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { name: 'Calendar' })).toEqual([heading]);
   });
 
   it('signs out and returns to the login page', async () => {

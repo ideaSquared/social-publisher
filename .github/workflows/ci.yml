@@ -16,26 +16,6 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: social
-          POSTGRES_PASSWORD: ci-password
-          POSTGRES_DB: social
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U social -d social"
-          --health-interval 5s --health-timeout 3s --health-retries 10
-      redis:
-        image: redis:7-alpine
-        ports: ['6379:6379']
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s --health-timeout 3s --health-retries 10
-    env:
-      DATABASE_URL: postgres://social:ci-password@localhost:5432/social
-      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -44,84 +24,61 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Check the Dockerfile lists every workspace package
-        run: |
-          for manifest in apps/*/package.json packages/*/package.json; do
-            grep -q "COPY $manifest " Dockerfile || { echo "Dockerfile does not copy $manifest"; exit 1; }
-          done
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
+      # The API tests run in the Cloudflare Workers runtime, with a real Durable Object,
+      # SQLite database and local R2. They need no outside services.
       - run: pnpm test
-      - run: pnpm test:integration
+      # Builds the web app, then bundles the Worker exactly as a deploy would, without deploying.
       - run: pnpm build
 
-  image:
+  # Deploys to Cloudflare after the checks pass on main. Skipped until the repository has the
+  # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets. See docs/DEPLOY.md.
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
     steps:
+      - name: Check the Cloudflare secrets are set
+        id: secrets
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Not deploying: add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets. See docs/DEPLOY.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
-      - name: Build the image and start the stack
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        if: steps.secrets.outputs.ready == 'true'
+      - name: Create the image bucket if it does not exist yet
+        if: steps.secrets.outputs.ready == 'true'
         run: |
-          echo "POSTGRES_PASSWORD=ci-password" > .env
-          # The checks below use plain HTTP, so the session cookie must not be HTTPS-only.
-          echo "SESSION_COOKIE_SECURE=false" >> .env
-          # Publish to the stand-in platform, and look for due posts every second.
-          echo "MOCK_PUBLISHING=true" >> .env
-          echo "PUBLISH_TICK_SECONDS=1" >> .env
-          docker compose up -d --build
-      - name: Check the API, database, queue and worker answer
-        run: |
-          curl --fail --silent --retry 20 --retry-delay 3 --retry-all-errors \
-            http://localhost:3000/api/v1/health/ready
-          curl --fail --silent --retry 5 --retry-delay 3 --retry-all-errors \
-            -X POST http://localhost:3000/api/v1/health/worker
-      - name: Create the owner account and sign in
-        run: |
-          docker compose run --rm -T -e ADMIN_PASSWORD=ci-owner-password server \
-            node cli.cjs setup --email owner@example.test --name "CI Owner"
-          curl --fail --silent --cookie-jar cookies.txt \
-            -H 'Content-Type: application/json' \
-            -d '{"email":"owner@example.test","password":"ci-owner-password"}' \
-            http://localhost:3000/api/v1/auth/login
-          curl --fail --silent --cookie cookies.txt http://localhost:3000/api/v1/workspaces \
-            | grep -q 'Wellyboot Games'
-      - name: Upload an image and fetch it back
-        run: |
-          WORKSPACE=$(curl --fail --silent --cookie cookies.txt \
-            http://localhost:3000/api/v1/workspaces | jq -r '.workspaces[0].id')
-          # The smallest JPEG header set that declares a 2 x 2 image.
-          printf '\xff\xd8\xff\xc0\x00\x0b\x08\x00\x02\x00\x02\x01\x01\x11\x00\xff\xd9' > tiny.jpg
-          URL=$(curl --fail --silent --cookie cookies.txt \
-            -H 'Content-Type: image/jpeg' --data-binary @tiny.jpg \
-            "http://localhost:3000/api/v1/workspaces/$WORKSPACE/media" | jq -r '.media.url')
-          curl --fail --silent --output fetched.jpg "http://localhost:3000$URL"
-          cmp tiny.jpg fetched.jpg
-      - name: Write a post, publish it now, and wait for the worker to publish it
-        run: |
-          API=http://localhost:3000/api/v1
-          call() { curl --fail --silent --cookie cookies.txt -H 'Content-Type: application/json' "$@"; }
-          WORKSPACE=$(call "$API/workspaces" | jq -r '.workspaces[0].id')
-          BRAND=$(call "$API/workspaces/$WORKSPACE/brands" | jq -r '.brands[0].id')
-          ACCOUNT=$(call -d '{"platform":"instagram","handle":"ci_account"}' \
-            "$API/brands/$BRAND/accounts" | jq -r '.account.id')
-          MEDIA=$(curl --fail --silent --cookie cookies.txt -H 'Content-Type: image/jpeg' \
-            --data-binary @tiny.jpg "$API/workspaces/$WORKSPACE/media" | jq -r '.media.id')
-          POST=$(call -d "{\"brandId\":\"$BRAND\",\"title\":\"CI\",\"mediaAssetId\":\"$MEDIA\",\"variants\":[{\"socialAccountId\":\"$ACCOUNT\",\"caption\":\"From CI\",\"scheduledAt\":null}]}" \
-            "$API/workspaces/$WORKSPACE/posts")
-          POST_ID=$(echo "$POST" | jq -r '.post.id')
-          VARIANT=$(echo "$POST" | jq -r '.post.variants[0].id')
-          call -d '{}' "$API/variants/$VARIANT/publish-now" > /dev/null
-          for attempt in $(seq 1 30); do
-            STATUS=$(call "$API/posts/$POST_ID" | jq -r '.post.variants[0].status')
-            echo "Attempt $attempt: $STATUS"
-            if [ "$STATUS" = "published" ]; then exit 0; fi
-            sleep 1
-          done
-          echo "The post was not published within 30 seconds."
-          exit 1
-      - name: Check the web app is served
-        run: curl --fail --silent http://localhost:3000/ | grep -q '<div id="root">'
-      - name: Show logs on failure
-        if: failure()
-        run: docker compose logs
+          if pnpm --filter @sp/api exec wrangler r2 bucket list | grep -q 'social-publisher-media'; then
+            echo "The bucket exists."
+          else
+            pnpm --filter @sp/api exec wrangler r2 bucket create social-publisher-media
+          fi
+      - name: Build the web app and deploy the Worker
+        if: steps.secrets.outputs.ready == 'true'
+        run: pnpm run deploy
+      - name: Store the set-up token, if one is given
+        if: steps.secrets.outputs.ready == 'true' && env.SETUP_TOKEN != ''
+        run: printf '%s' "$SETUP_TOKEN" | pnpm --filter @sp/api exec wrangler secret put SETUP_TOKEN

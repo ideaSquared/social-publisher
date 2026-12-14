@@ -369,6 +369,8 @@ export const publicationVariants = sqliteTable(
     status: text('status', { enum: VARIANT_STATUSES }).notNull().default('draft'),
     scheduledAt: time('scheduled_at'),
     publishedAt: time('published_at'),
+    /** When the post was marked as deleted from the platform. Set only while the status is "deleted". */
+    deletedAt: time('deleted_at'),
     /** The platform's own ID for the published post. */
     externalPostId: text('external_post_id'),
     /** The post's public address on the platform, when the platform gave one. */

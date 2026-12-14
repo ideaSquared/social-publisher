@@ -8,6 +8,8 @@ import { schema } from '../src/db/index.js';
 import { toErrorResponse } from '../src/http/errors.js';
 import { silentLogger } from '../src/logger.js';
 import { createR2Storage } from '../src/media/storage.js';
+import type { ProviderRegistry } from '../src/publishing/provider.js';
+import type { Database } from '../src/db/index.js';
 import { workspaceRoutes } from '../src/workspaces/routes.js';
 import { ORIGIN, inApp } from './helpers.js';
 import type { TestResponse } from './helpers.js';
@@ -42,6 +44,9 @@ export const scheduleSpy = new ScheduleSpy();
  */
 export class ContentClient {
   private userId: string | undefined;
+
+  /** Builds the platform adapters inside the Durable Object. None unless a test sets this. */
+  providers: (db: Database) => ProviderRegistry = () => new Map();
 
   constructor(
     private readonly onScheduleChanged: () => Promise<void> = scheduleSpy.onScheduleChanged,
@@ -78,6 +83,7 @@ export class ContentClient {
           db: app.db,
           storage: createR2Storage(env.MEDIA),
           logger: silentLogger,
+          providers: this.providers(app.db),
           onScheduleChanged,
         }),
       );

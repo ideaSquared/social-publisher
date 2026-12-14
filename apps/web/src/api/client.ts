@@ -6,13 +6,17 @@ import type {
   BrandDto,
   CalendarEntryDto,
   CalendarQuery,
+  CheckPresenceResponse,
   CreateBrandRequest,
   CreateWorkspaceRequest,
   CreateSocialAccountRequest,
+  DeleteFromAllResponse,
+  DeleteFromPlatformResponse,
   ErrorCode,
   FacebookPageDto,
   InstagramAccountDto,
   LoginRequest,
+  MarkDeletedResponse,
   MarkPostedRequest,
   MediaAssetDto,
   MetaOverviewDto,
@@ -496,6 +500,38 @@ export async function undoVariantPosted(variantId: string): Promise<PostDto> {
     await request('POST', `/variants/${id(variantId)}/undo-posted`, { body: {} }),
     'post',
   );
+}
+
+/** Asks the platform whether a published post is still there. Changes nothing. */
+export async function checkVariantPresence(variantId: string): Promise<CheckPresenceResponse> {
+  const result = await request('POST', `/variants/${id(variantId)}/check`, { body: {} });
+  return {
+    post: pick(result, 'post'),
+    presence: pick(result, 'presence'),
+    message: pick(result, 'message'),
+  };
+}
+
+/** Deletes every published post of a post from its platform, keeping the post. One request. */
+export async function deletePostFromAllAccounts(postId: string): Promise<DeleteFromAllResponse> {
+  const result = await request('POST', `/posts/${id(postId)}/delete-from-all`, { body: {} });
+  return { post: pick(result, 'post'), results: pick(result, 'results') };
+}
+
+/** Deletes a published post on its platform. Repeating it is safe. */
+export async function deleteVariantFromPlatform(
+  variantId: string,
+): Promise<DeleteFromPlatformResponse> {
+  const result = await request('POST', `/variants/${id(variantId)}/delete-from-platform`, {
+    body: {},
+  });
+  return { post: pick(result, 'post'), outcome: pick(result, 'outcome') };
+}
+
+/** Records that a published post has been deleted on its platform. The server checks where it can. */
+export async function markVariantDeleted(variantId: string): Promise<MarkDeletedResponse> {
+  const result = await request('POST', `/variants/${id(variantId)}/mark-deleted`, { body: {} });
+  return { post: pick(result, 'post'), checked: pick(result, 'checked') };
 }
 
 /** Counts of variants by publishing state, across every workspace the user can see. */

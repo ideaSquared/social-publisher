@@ -6,7 +6,15 @@ import {
   publishPostNowRequestSchema,
   savePostRequestSchema,
 } from '@sp/contracts';
-import type { PublishPostNowResponse, PublishingSummaryDto, ReadyToPostDto } from '@sp/contracts';
+import type {
+  CheckPresenceResponse,
+  DeleteFromAllResponse,
+  DeleteFromPlatformResponse,
+  MarkDeletedResponse,
+  PublishPostNowResponse,
+  PublishingSummaryDto,
+  ReadyToPostDto,
+} from '@sp/contracts';
 import { currentUser } from '../auth/middleware.js';
 import type { AppContext, AppEnv } from '../auth/middleware.js';
 import type { Database, Post } from '../db/index.js';
@@ -14,11 +22,11 @@ import { schema } from '../db/index.js';
 import { forbidden, notFound, parseBody, uuidParam } from '../http/errors.js';
 import type { Logger } from '../logger.js';
 import type { MediaStorage } from '../media/storage.js';
+import type { ProviderRegistry } from '../publishing/provider.js';
 import { getWorkspaceAccess, listAccessibleWorkspaces } from '../workspaces/access.js';
 import type { WorkspaceAccess } from '../workspaces/access.js';
 import {
   cancelVariant,
-  deletePost,
   findPost,
   findVariant,
   getPostDto,
@@ -30,6 +38,13 @@ import {
   savePost,
   undoPosted,
 } from './service.js';
+import {
+  checkPresence,
+  deleteFromAllAccounts,
+  deleteFromPlatform,
+  deletePostEverywhere,
+  markDeleted,
+} from './removal.js';
 
 const { publicationVariants } = schema;
 
@@ -37,6 +52,8 @@ export interface PostRouteDeps {
   readonly db: Database;
   readonly storage: MediaStorage;
   readonly logger: Logger;
+  /** What can be asked to delete or look up a published post. */
+  readonly providers: ProviderRegistry;
   /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
   readonly onScheduleChanged: () => Promise<void>;
 }
@@ -46,7 +63,14 @@ export function summarisePublishing(
   db: Database,
   workspaceIds: readonly string[],
 ): PublishingSummaryDto {
-  const summary = { scheduled: 0, readyToPost: 0, publishing: 0, published: 0, failed: 0 };
+  const summary = {
+    scheduled: 0,
+    readyToPost: 0,
+    publishing: 0,
+    published: 0,
+    failed: 0,
+    deleted: 0,
+  };
   if (workspaceIds.length === 0) return summary;
   const rows = db
     .select({ status: publicationVariants.status, count: sql<number>`count(*)` })
@@ -66,6 +90,7 @@ export function postRoutes({
   db,
   storage,
   logger,
+  providers,
   onScheduleChanged,
 }: PostRouteDeps): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
@@ -151,7 +176,7 @@ export function postRoutes({
   router.delete('/posts/:postId', async (c) => {
     const { post, access } = postAccess(c);
     if (!access.canManage) throw forbidden('You cannot delete this post.');
-    deletePost(db, post);
+    await deletePostEverywhere({ db, providers, logger }, post);
     await scheduleChanged();
     return c.body(null, 204);
   });
@@ -200,6 +225,38 @@ export function postRoutes({
     undoPosted(db, variant.id);
     await scheduleChanged();
     return c.json({ post: getPostDto(db, storage, post) });
+  });
+
+  router.post('/posts/:postId/delete-from-all', async (c) => {
+    const { post, access } = postAccess(c);
+    if (!access.canManage) throw forbidden('You cannot delete posts from their platforms.');
+    const results = await deleteFromAllAccounts({ db, providers, logger }, post.id);
+    const body: DeleteFromAllResponse = { post: getPostDto(db, storage, post), results };
+    return c.json(body);
+  });
+
+  router.post('/variants/:variantId/check', async (c) => {
+    const { variant, post, access } = variantAccess(c);
+    if (!access.canManage) throw forbidden('You cannot check this post.');
+    const result = await checkPresence({ db, providers, logger }, variant.id);
+    const body: CheckPresenceResponse = { post: getPostDto(db, storage, post), ...result };
+    return c.json(body);
+  });
+
+  router.post('/variants/:variantId/delete-from-platform', async (c) => {
+    const { variant, post, access } = variantAccess(c);
+    if (!access.canManage) throw forbidden('You cannot delete this post from its platform.');
+    const result = await deleteFromPlatform({ db, providers, logger }, variant.id);
+    const body: DeleteFromPlatformResponse = { post: getPostDto(db, storage, post), ...result };
+    return c.json(body);
+  });
+
+  router.post('/variants/:variantId/mark-deleted', async (c) => {
+    const { variant, post, access } = variantAccess(c);
+    if (!access.canManage) throw forbidden('You cannot mark this post as deleted.');
+    const result = await markDeleted({ db, providers, logger }, variant.id);
+    const body: MarkDeletedResponse = { post: getPostDto(db, storage, post), ...result };
+    return c.json(body);
   });
 
   /** Posts waiting to be made by hand, oldest first, in every workspace the user can see. */

@@ -131,6 +131,30 @@ describe('images of published posts', () => {
     expect(await mediaOf(postId)).toBeNull();
   });
 
+  it('counts a deleted variant as finished, and keeps its publish time', async () => {
+    const asset = await image(ago(60 * DAY));
+    const postId = await post(asset.id, [
+      { status: 'deleted', publishedAt: longAgo },
+      { status: 'published', publishedAt: longAgo },
+      { status: 'cancelled' },
+    ]);
+    await run();
+    expect(await stored(asset.key)).toBe(false);
+    expect(await mediaOf(postId)).toBeNull();
+
+    // A post whose every published variant has been deleted follows the same 30 days.
+    const recent = await image(ago(60 * DAY));
+    await post(recent.id, [
+      { status: 'deleted', publishedAt: ago(PUBLISHED_RETENTION_MS - 60_000) },
+    ]);
+    await run();
+    expect(await stored(recent.key)).toBe(true);
+    const old = await image(ago(60 * DAY));
+    await post(old.id, [{ status: 'deleted', publishedAt: longAgo }]);
+    await run();
+    expect(await stored(old.key)).toBe(false);
+  });
+
   it('keeps the image while the last publication is under 30 days old', async () => {
     const asset = await image(ago(60 * DAY));
     await post(asset.id, [

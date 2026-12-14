@@ -9,6 +9,7 @@ export const VARIANT_STATUS_LABELS: Readonly<Record<VariantStatus, string>> = {
   published: 'Published',
   failed: 'Failed',
   cancelled: 'Cancelled',
+  deleted: 'Deleted',
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

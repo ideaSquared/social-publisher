@@ -2,7 +2,7 @@
 
 /* Status chips. The word always carries the meaning. The marker's shape also differs:
    ring for draft, half disc for ready to post, diamond for failed, square for cancelled,
-   disc for the rest. */
+   bar for deleted, disc for the rest. */
 
 .status-chip {
   display: inline-flex;
@@ -55,6 +55,10 @@
   --chip-fg: var(--st-cancelled-fg);
   --chip-bg: var(--st-cancelled-bg);
 }
+.status-deleted {
+  --chip-fg: var(--st-deleted-fg);
+  --chip-bg: var(--st-deleted-bg);
+}
 
 .status-draft .status-dot {
   background: transparent;
@@ -73,6 +77,12 @@
 
 .status-cancelled .status-dot {
   border-radius: 1px;
+}
+
+/* A bar, the one marker that is neither a disc, a ring nor a square. */
+.status-deleted .status-dot {
+  border-radius: 1px;
+  height: 0.2rem;
 }
 
 /* Lists. */

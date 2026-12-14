@@ -59,12 +59,44 @@ export type RecoveryOutcome =
   | { readonly kind: 'not_published' }
   | { readonly kind: 'uncertain'; readonly message: string };
 
+/** A published post, named so it can be looked up or deleted on the platform. */
+export interface PostReference {
+  readonly variantId: string;
+  readonly account: PublishRequest['account'];
+  /** The platform's own ID for the post, as recorded when it was published. */
+  readonly externalPostId: string;
+}
+
+/** How asking a platform to delete a post ended. Deleting something already gone is a success. */
+export type RemoveOutcome =
+  | { readonly kind: 'removed' }
+  /** The platform did not have it any more. */
+  | { readonly kind: 'already_gone' }
+  /** This platform's API, or this app's permissions, cannot delete posts. Nothing was sent. */
+  | { readonly kind: 'not_supported' }
+  /** The account cannot be reached until it is connected again. Nothing was deleted. */
+  | { readonly kind: 'not_connected'; readonly message: string }
+  /** A temporary problem. It may be tried again. */
+  | { readonly kind: 'retry'; readonly message: string }
+  /** The platform refused, and trying again unchanged would fail the same way. */
+  | { readonly kind: 'failed'; readonly message: string };
+
+/** Whether a published post is still on its platform. `unknown` means it could not be asked. */
+export type ExistsOutcome =
+  | { readonly kind: 'exists' }
+  | { readonly kind: 'gone' }
+  | { readonly kind: 'unknown'; readonly message: string };
+
 /** One social platform. Everything platform-specific lives behind this. */
 export interface SocialProvider {
   readonly platform: Platform;
   publish(request: PublishRequest): Promise<PublishOutcome>;
   /** Called for an attempt that started but never finished, with whatever it recorded. */
   recover(request: Omit<PublishRequest, 'saveCheckpoint'>): Promise<RecoveryOutcome>;
+  /** Deletes a published post from the platform. Absent when the platform cannot. */
+  remove?(request: PostReference): Promise<RemoveOutcome>;
+  /** Asks whether a published post is still on the platform. Absent when it cannot be asked. */
+  exists?(request: PostReference): Promise<ExistsOutcome>;
 }
 
 export type ProviderRegistry = ReadonlyMap<Platform, SocialProvider>;

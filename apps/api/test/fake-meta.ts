@@ -19,7 +19,7 @@ export class FakeMeta {
   readonly calls: FakeCall[] = [];
   private readonly routes = new Map<string, Responder>();
 
-  on(method: 'GET' | 'POST', path: string, reply: Responder): this {
+  on(method: 'GET' | 'POST' | 'DELETE', path: string, reply: Responder): this {
     this.routes.set(`${method} ${path}`, reply);
     return this;
   }
@@ -56,7 +56,7 @@ export class FakeMeta {
     const url = new URL(input);
     const method = init?.method ?? 'GET';
     const params =
-      method === 'GET'
+      method === 'GET' || method === 'DELETE'
         ? url.searchParams
         : new URLSearchParams(typeof init?.body === 'string' ? init.body : '');
     const path = url.pathname.replace(/^\/v[\d.]+\//, '');

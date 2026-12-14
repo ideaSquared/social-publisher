@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { accountPublishMode } from '@sp/contracts';
+import { accountPublishMode, variantRemoval } from '@sp/contracts';
 import type {
   BrandDto,
   CalendarEntryDto,
@@ -135,8 +135,11 @@ export function mediaDto(overrides: Partial<MediaAssetDto> = {}): MediaAssetDto 
 }
 
 export function variantDto(overrides: Partial<VariantDto> = {}): VariantDto {
+  const platform = overrides.platform ?? 'instagram';
+  const publishMode = overrides.publishMode ?? accountPublishMode(platform, false);
   return {
-    publishMode: accountPublishMode(overrides.platform ?? 'instagram', false),
+    publishMode,
+    removal: variantRemoval(platform, publishMode, overrides.externalPostId ?? null),
     id: 'v1',
     socialAccountId: '9a1d2c3e-1111-4222-8333-444455556601',
     platform: 'instagram',
@@ -145,6 +148,7 @@ export function variantDto(overrides: Partial<VariantDto> = {}): VariantDto {
     status: 'draft',
     scheduledAt: null,
     publishedAt: null,
+    deletedAt: null,
     externalPostId: null,
     externalUrl: null,
     failureReason: null,

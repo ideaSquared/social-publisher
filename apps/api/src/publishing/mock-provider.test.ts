@@ -69,4 +69,37 @@ describe('the mock platform', () => {
       externalPostId: mock.published[0]?.externalPostId,
     });
   });
+
+  it('deletes a post once, then reports it gone, and can be told a post was deleted elsewhere', async () => {
+    const mock = createMockProvider();
+    const reference = {
+      variantId: request().variantId,
+      account: request().account,
+      externalPostId: 'mock_1',
+    };
+    expect(await mock.exists(reference)).toEqual({ kind: 'exists' });
+    expect(await mock.remove(reference)).toEqual({ kind: 'removed' });
+    expect(await mock.remove(reference)).toEqual({ kind: 'already_gone' });
+    expect(await mock.exists(reference)).toEqual({ kind: 'gone' });
+    mock.deleteExternally('mock_2');
+    expect(await mock.exists({ ...reference, externalPostId: 'mock_2' })).toEqual({
+      kind: 'gone',
+    });
+    expect(mock.removeCalls(reference.variantId)).toBe(2);
+    expect(mock.existsCalls(reference.variantId)).toBe(3);
+  });
+
+  it('follows scripts for deleting and checking', async () => {
+    const mock = createMockProvider();
+    const reference = {
+      variantId: request().variantId,
+      account: request().account,
+      externalPostId: 'mock_1',
+    };
+    mock.scriptRemove(reference.variantId, [{ kind: 'retry', message: 'Busy' }]);
+    mock.scriptExists(reference.variantId, [{ kind: 'unknown', message: 'Busy' }]);
+    expect((await mock.remove(reference)).kind).toBe('retry');
+    expect((await mock.exists(reference)).kind).toBe('unknown');
+    expect((await mock.remove(reference)).kind).toBe('removed');
+  });
 });

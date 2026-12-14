@@ -7,12 +7,15 @@ import type { Database } from './db/index.js';
 import type { Logger } from './logger.js';
 import { mediaRoutes } from './media/routes.js';
 import type { MediaStorage } from './media/storage.js';
+import type { ProviderRegistry } from './publishing/provider.js';
 import { postRoutes } from './posts/routes.js';
 
 export interface ContentDeps {
   readonly db: Database;
   readonly storage: MediaStorage;
   readonly logger: Logger;
+  /** The platform adapters, asked to delete or look up published posts. */
+  readonly providers: ProviderRegistry;
   /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
   readonly onScheduleChanged: () => Promise<void>;
 }

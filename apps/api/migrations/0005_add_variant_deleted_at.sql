@@ -1,0 +1,1 @@
+ALTER TABLE `publication_variants` ADD `deleted_at` integer;

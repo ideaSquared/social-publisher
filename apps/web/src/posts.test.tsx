@@ -815,7 +815,8 @@ describe('post composer', () => {
     expect(within(group).queryByLabelText('Caption')).not.toBeInTheDocument();
     expect(screen.getByLabelText(/@alpha_ig/)).toBeDisabled();
     expect(screen.getByLabelText(/@alpha_ig/)).toBeChecked();
-    expect(screen.queryByRole('button', { name: 'Delete post' })).not.toBeInTheDocument();
+    // A published post can be deleted too, after the question says what will happen.
+    expect(screen.getByRole('button', { name: 'Delete post' })).toBeVisible();
 
     await user.type(screen.getByLabelText('Internal title (optional)'), ' now');
     await user.click(screen.getByRole('button', { name: 'Save' }));

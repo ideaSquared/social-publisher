@@ -95,8 +95,10 @@ optionally Profile URL and Account status). The web app splits the text with `pa
   Facebook account that is not linked to a Page) is never published by the app. It has the status
   `ready_to_post` once its time has come, and is published when the owner ticks it off: see
   "Posts made by hand".
-- A variant that is publishing or published is locked. It cannot be changed or removed, its post
-  cannot be deleted, and the post's image cannot be changed.
+- A variant that is publishing or published is locked. It cannot be changed or removed, and the
+  post's image cannot be changed. A published post can be deleted: see "Deleting published posts".
+- A variant that was published and has been deleted from its platform has the status `deleted`. It
+  is terminal and not locked: see "Deleting published posts".
 - Times are stored in UTC. The web app shows and reads them in the workspace's time zone
   (`packages/contracts/src/time.ts`), including across clock changes.
 
@@ -213,7 +215,7 @@ scheduled --due--> ready_to_post --"Mark as posted"--> published
 - Saving a ready item again with the same time keeps it ready. Choosing a new time schedules it
   again.
 - A ready item keeps its post's image in storage, because the image is only removed once every
-  variant is published or cancelled. After 30 days from the last publish the image is removed, and
+  variant is published, cancelled or deleted. After 30 days from the last publish the image is removed, and
   an undo after that brings the post back without its image.
 - `GET /api/v1/ready-to-post` lists ready items, oldest first, for every workspace the user can
   see. The publishing summary has a `readyToPost` count, which the menu shows.
@@ -258,7 +260,7 @@ Trying again after `uncertain` needs an explicit confirmation that the account w
 ### Platform adapters
 
 Each platform implements `SocialProvider` (`apps/api/src/publishing/provider.ts`): `publish` and
-`recover`. With `MOCK_PUBLISHING` set to `true` the app uses a stand-in that keeps posts in memory.
+`recover`, and optionally `remove` and `exists` (see "Deleting published posts"). With `MOCK_PUBLISHING` set to `true` the app uses a stand-in that keeps posts in memory.
 Otherwise Instagram uses `publishing/instagram-provider.ts` and Facebook Pages use
 `publishing/facebook-provider.ts`. In mock mode the same stand-in serves both.
 
@@ -329,6 +331,66 @@ for Instagram.
 
 All Graph calls go through one client (`meta/graph.ts`) with a 15 second timeout per call and an
 injectable `fetch`, so tests use a fake Meta.
+
+### Deleting published posts
+
+Code: `apps/api/src/posts/removal.ts`. Every step can be repeated: a post a platform no longer has
+counts as deleted, and each change of status is a guarded update (`published` to `deleted`, once).
+The platform calls are awaited, so other requests can run between them; nothing is assumed across
+one.
+
+What the app can do about a published post is `variantRemoval` in `packages/contracts`, sent with
+each variant as `removal`:
+
+| `removal`    | When                                                              | The app can                           |
+| ------------ | ----------------------------------------------------------------- | ------------------------------------- |
+| `api`        | Facebook linked to a Page, and the app holds the post's ID        | Check, and delete on Facebook         |
+| `check_only` | Instagram, and the app holds the post's ID                        | Check. The owner deletes it           |
+| `by_hand`    | Every other platform, and any post the app did not publish itself | Nothing. The owner says it is deleted |
+
+Provider capabilities are optional. `remove(request)` answers `removed`, `already_gone`,
+`not_supported`, `not_connected`, `retry` or `failed` (the last three with a message).
+`exists(request)` answers `exists`, `gone` or `unknown` (with a message). The Facebook adapter
+implements both, with the same login and Page token handling and error classification as
+publishing, and never logs a token. The Instagram adapter implements `exists` only. The stand-in
+platform implements both, and can be told a post was deleted elsewhere.
+
+- **Facebook delete:** `DELETE /<post_id>` with the Page token. Error 100 with subcode 33 is
+  `already_gone`. No answer at all is settled by asking `exists` before saying anything.
+- **Exists:** `GET /<id>?fields=id`. Only error 100 with subcode 33 is `gone`. Any other error is
+  `unknown`, never `gone`.
+- `POST /variants/:id/check` asks once and changes nothing. The web app never asks by itself when a
+  post page loads, because of Meta's rate limits.
+- `POST /variants/:id/delete-from-platform` (`api` only) deletes, then marks the variant `deleted`
+  with the time. A failure leaves it `published` and says why.
+- `POST /variants/:id/mark-deleted` asks the platform where it can (`api` and `check_only`). If
+  the post exists it answers 409 `still_on_platform`: "This post is still on <platform>. Delete it
+  there first." If it cannot be asked, the owner's word is taken. `by_hand` is never asked.
+- `POST /posts/:id/delete-from-all` ("Delete from all accounts") does the per-account work for
+  every published variant in one call and **keeps the post**. Each account is handled on its own,
+  so one failing never stops the others. It answers one result per account that was published,
+  being published or already deleted: `removed` (deleted on the platform), `already_gone` (the
+  platform no longer had it, or it was already deleted; marked deleted), `must_delete_yourself`
+  (the app cannot delete it, or could not tell it is gone; left published, with the post's address
+  when known), `still_on_platform` (left published), `failed` (with the reason) or `skipped` (being
+  published). It never takes the owner's word: marking a by-hand account is a separate step. It is
+  safe to repeat.
+- `DELETE /posts/:id` works for posts with published variants:
+  1. refuse while any variant is `publishing`;
+  2. ask each `check_only` post whether it is still there, and refuse with `still_on_platform`
+     before deleting anything if one is;
+  3. delete each `api` post from Facebook. If any fails, refuse, keep what was deleted marked as
+     `deleted`, and delete nothing else. Repeating carries on;
+  4. in one transaction, check again that nothing started publishing, then remove the post and its
+     variants. `by_hand` posts are removed from the app only.
+- The post's image is not deleted at once. No post uses it afterwards, so the clean-up of unused
+  uploads removes it.
+- **A deleted variant** is terminal, like `cancelled`. It is not published, retried, cancelled or
+  posted by "Save and post now", and is not on the ready list. A save that leaves it unchanged keeps
+  it; one that changes its caption or time is refused. To post to the account again, remove it from
+  the post, save, and add the account again. The calendar, the post list and the counts show it as
+  "Deleted". The publishing summary has a `deleted` count.
+- All of it needs a manager of the workspace, like other changes to a post.
 
 ## Social accounts
 
@@ -503,7 +565,10 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
   nothing private belongs there.
 - **Clean-up** runs on every wake-up of the scheduler:
   - an upload not used by any post is removed after 24 hours;
-  - a post's image is removed 30 days after the last account it was going to has published.
+  - a post's image is removed 30 days after the last account it was going to has published (a
+    deleted variant counts as published, from the time it was published);
+  - the image of a post that has been deleted is no longer used by any post, so the first rule
+    removes it.
 
   After that the post has no image in the app. The platform keeps its own copy.
 
@@ -528,6 +593,11 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                                 |
 | `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                                           |
 | `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                            |
+| `POST /api/v1/variants/:id/check`                                    | Asks the platform whether a published post is still there. Changes nothing.     |
+| `POST /api/v1/variants/:id/delete-from-platform`                     | Deletes a published post on its platform, then marks it deleted.                |
+| `POST /api/v1/variants/:id/mark-deleted`                             | Marks a published post as deleted, after asking the platform where it can.      |
+| `POST /api/v1/posts/:id/delete-from-all`                             | Deletes every published account's post from its platform. The post stays.       |
+| `DELETE /api/v1/posts/:id`                                           | Deletes a post, from the platforms first where the app can.                     |
 
 ## Not built yet
 

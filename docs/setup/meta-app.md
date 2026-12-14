@@ -300,6 +300,53 @@ What the app assumes, **unverified**:
   login pages do not mention it for an app that only serves its owner.
 - **Whether the access level changes anything about who can see the posts.**
 
+## Deleting posts
+
+Researched on 14 December 2026 from Meta's documentation (v27.0 era). What was read, and what was
+not:
+
+**Instagram.** The `IG Media` reference documents `DELETE /<IG_MEDIA_ID>` ("Delete Instagram
+Media"): it needs `instagram_basic` and **`instagram_manage_contents`**, a Facebook user access
+token, and access to the Page connected to the Instagram professional account. It supports non-ad
+posts, Stories, Reels and whole carousels (not single carousel items). The success answer holds
+`success` and `deleted_id`. The permissions page says `instagram_content_publish` "does not cover
+deletion" and that `instagram_manage_contents` is the permission for deleting an Instagram post,
+story or reel. The app requests `instagram_basic` and `instagram_content_publish` only, so
+**Instagram posts are not deleted by the app**. It can ask whether a post still exists, and the
+owner deletes it on Instagram. To change this later, request `instagram_manage_contents` in the
+Meta login configuration, add an Instagram `remove`, and add `instagram` to
+`REMOVABLE_VIA_API_PLATFORMS` in `packages/contracts`. The same reference's Deleting section shows
+`POST` in its request syntax and `DELETE` in its heading and example, and does not explain the
+difference. Not tested.
+
+**Facebook Pages.** The Page post reference documents `DELETE /<page-post-id>` (example path
+`/<page-id>_<post-id>`), no parameters, answering `{success}`. Its error list is 100, 200, 368,
+190 and 80001. It names no permission for this call, and says "Only select developers can perform
+this operation using the API", which was not explained. Meta's permissions page lists
+`pages_manage_posts` as the permission that "creates, edits, and deletes posts, photos, and videos
+on a Facebook Page", with `pages_read_engagement` and `pages_show_list`. The app deletes with the
+Page token, as it posts.
+
+**Photo posts.** The Photo reference documents `DELETE /<photo-id>` only, with a Page access token
+(it names `publish_pages`, an old permission name). It does not mention `post_id` for deleting. The
+app stores the feed post's `post_id`, which is what Facebook shows, and deletes that.
+**UNVERIFIED:** whether `DELETE /<post_id>` of a photo post also removes the photo. If it does not,
+the post is gone from the Page feed, and the photo may remain in the Page's photos. Check after the
+first real delete.
+
+**Checking that a post still exists.** The app asks `GET /<id>?fields=id`. It treats error code 100
+with subcode 33 as "gone". **UNVERIFIED:** Meta's error reference does not list subcode 33, and
+searches found it described only as the general "Unsupported get request. Object with ID does not
+exist, cannot be loaded due to missing permissions, or does not support this operation". That means
+a missing permission can look the same as a deleted post. Any other error is treated as "could not
+be asked", never as "gone". If this proves unreliable on a real account, the effect is that a
+post may show "could not be checked" where "gone" was expected, or in the worst case that a
+post the Page token cannot read is taken as gone. Check after the first real delete on each platform.
+
+**Also unverified:** that deleting an already-deleted Facebook post answers 100 with subcode 33
+(the app counts that as success, and so does any later check that says gone); and that the Page
+token from `GET /<page>?fields=access_token` is accepted for deleting (as for posting).
+
 ## Limits worth knowing
 
 From Meta's content publishing page:
@@ -322,6 +369,11 @@ From Meta's content publishing page:
 - https://developers.facebook.com/docs/instagram-platform/content-publishing
 - https://developers.facebook.com/docs/facebook-login/facebook-login-for-business
 - https://developers.facebook.com/docs/facebook-login/guides/access-tokens/get-long-lived
+- https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-media
+- https://developers.facebook.com/docs/graph-api/reference/page-post/
+- https://developers.facebook.com/docs/graph-api/reference/photo/
+- https://developers.facebook.com/docs/permissions/
+- https://developers.facebook.com/docs/graph-api/guides/error-handling/
 
 The Facebook Page details (endpoints, fields, permissions and error codes) were supplied from Meta's
 v27.0 documentation by the owner. They were not re-read for this guide.

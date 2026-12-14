@@ -44,6 +44,8 @@ export type Params = Readonly<Record<string, string | undefined>>;
 export interface GraphClient {
   get(path: string, params: Params, token?: string): Promise<unknown>;
   post(path: string, params: Params, token?: string): Promise<unknown>;
+  /** `DELETE /<path>`. The parameters travel in the query string, as Meta documents. */
+  delete(path: string, params: Params, token?: string): Promise<unknown>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -63,7 +65,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   async function call(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     params: Params,
     token: string | undefined,
@@ -76,7 +78,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
     const base = `${GRAPH_ORIGIN}/${GRAPH_VERSION}/${path.replace(/^\/+/, '')}`;
     const init: RequestInit = { method, signal: AbortSignal.timeout(timeoutMs) };
     let url = base;
-    if (method === 'GET') {
+    if (method === 'GET' || method === 'DELETE') {
       url = `${base}?${search.toString()}`;
     } else {
       init.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
@@ -126,6 +128,7 @@ export function createGraphClient(options: GraphClientOptions): GraphClient {
   return {
     get: (path, params, token) => call('GET', path, params, token),
     post: (path, params, token) => call('POST', path, params, token),
+    delete: (path, params, token) => call('DELETE', path, params, token),
   };
 }
 
@@ -162,4 +165,19 @@ export function classifyGraphError(error: GraphError): GraphFailure {
   if (code !== undefined && TRANSIENT_CODES.has(code)) return 'transient';
   if (httpStatus !== undefined && httpStatus >= 500) return 'transient';
   return 'rejected';
+}
+
+/**
+ * True when Meta says the object no longer exists: error 100 with subcode 33 ("Unsupported get
+ * request. Object with ID ... does not exist, cannot be loaded due to missing permissions, or does
+ * not support this operation"). Meta does not document this pair as "deleted", and it is also
+ * what a missing permission can look like, so it is UNVERIFIED. See docs/setup/meta-app.md.
+ */
+export function isObjectGone(error: unknown): boolean {
+  return (
+    error instanceof GraphError &&
+    error.kind === 'api' &&
+    error.code === 100 &&
+    error.subcode === 33
+  );
 }

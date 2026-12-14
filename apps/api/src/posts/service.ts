@@ -6,6 +6,7 @@ import {
   canPostByHand,
   platformUrlProblem,
   schedulingProblems,
+  variantRemoval,
 } from '@sp/contracts';
 import type {
   ErrorBody,
@@ -89,8 +90,14 @@ function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]):
       status: variant.status,
       scheduledAt: variant.scheduledAt?.toISOString() ?? null,
       publishedAt: variant.publishedAt?.toISOString() ?? null,
+      deletedAt: variant.deletedAt?.toISOString() ?? null,
       externalPostId: variant.externalPostId,
       externalUrl: variant.externalUrl,
+      removal: variantRemoval(
+        platform,
+        publishModeOf({ platform, metaConnectionId }),
+        variant.externalPostId,
+      ),
       failureReason: variant.failureReason,
       failureKind: variant.failureKind,
     });
@@ -276,6 +283,16 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
         }
         return;
       }
+      // A deleted variant is a record of what was published. It is not rescheduled: remove it
+      // from the post, save, and add the account again to post to it anew.
+      if (before?.status === 'deleted') {
+        if (variant.caption !== before.caption || !sameTime) {
+          throw conflict(
+            'A deleted post cannot be changed. Remove the account from this post, save, then add it again to post to it anew.',
+          );
+        }
+        return;
+      }
 
       const keepUncertain = before?.status === 'failed' && before.failureKind === 'uncertain';
       if (keepUncertain) {
@@ -344,6 +361,7 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
     }
     if (post === undefined) throw new Error('Post write returned no row');
 
+    // Deleted variants are not locked, so leaving one out of the save removes it.
     const removed = current
       .filter((variant) => !isLocked(variant) && !requested.has(variant.socialAccountId))
       .map((variant) => variant.id);
@@ -391,23 +409,6 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
   });
 }
 
-/** Deletes a post and its variants, unless any of them has reached a platform. */
-export function deletePost(db: Database, post: Post): void {
-  db.transaction((tx) => {
-    const current = tx
-      .select()
-      .from(publicationVariants)
-      .where(eq(publicationVariants.postId, post.id))
-      .all();
-    if (current.some(isLocked)) {
-      throw conflict('This post has been published, or is being published, and cannot be deleted.');
-    }
-    tx.delete(posts)
-      .where(and(eq(posts.id, post.id), eq(posts.workspaceId, post.workspaceId)))
-      .run();
-  });
-}
-
 // ---------- Publishing actions ----------
 
 export function findVariant(db: Database, variantId: string): PublicationVariant | undefined {
@@ -446,9 +447,11 @@ export function publishNow(
       throw conflict(
         variant.status === 'published'
           ? 'This has already been published.'
-          : variant.status === 'ready_to_post'
-            ? 'This is ready to be posted by hand.'
-            : 'This is being published now.',
+          : variant.status === 'deleted'
+            ? 'This has been deleted from the platform. Remove the account from the post and add it again to post to it anew.'
+            : variant.status === 'ready_to_post'
+              ? 'This is ready to be posted by hand.'
+              : 'This is being published now.',
       );
     }
     if (variant.failureKind === 'uncertain' && !options.confirmNotPublished) {
@@ -528,6 +531,8 @@ export function publishPostNow(
             return skip('This has already been published.');
           case 'publishing':
             return skip('This is being published now.');
+          case 'deleted':
+            return skip('This has been deleted from the platform.');
           case 'ready_to_post':
             return skip('This is already ready to be posted by hand.');
           default:

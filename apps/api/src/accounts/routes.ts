@@ -1,6 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { createSocialAccountRequestSchema } from '@sp/contracts';
+import {
+  createSocialAccountRequestSchema,
+  platformUrlProblem,
+  updateSocialAccountRequestSchema,
+} from '@sp/contracts';
 import type { SocialAccountDto } from '@sp/contracts';
 import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
@@ -9,6 +13,7 @@ import { schema } from '../db/index.js';
 import {
   conflict,
   forbidden,
+  invalid,
   isForeignKeyViolation,
   isUniqueViolation,
   notFound,
@@ -47,6 +52,7 @@ export function toAccountDto(
     brandName,
     platform: account.platform,
     handle: account.handle,
+    profileUrl: account.profileUrl,
     displayName: account.displayName,
     connectionStatus: effectiveConnectionStatus(account.connectionStatus, connectionExpiresAt),
     connectionExpiresAt: connected ? (connectionExpiresAt?.toISOString() ?? null) : null,
@@ -106,7 +112,9 @@ export function accountRoutes(db: Database): Hono<AppEnv> {
           workspaceId: access.workspace.id,
           brandId: access.brand.id,
           platform: body.platform,
-          handle: body.handle.toLowerCase(),
+          // Already tidied by the schema: lower case for handles, as written for display names.
+          handle: body.handle,
+          profileUrl: body.profileUrl,
           displayName: body.displayName ?? '',
         })
         .returning()
@@ -119,6 +127,28 @@ export function accountRoutes(db: Database): Hono<AppEnv> {
       }
       throw error;
     }
+  });
+
+  router.patch('/accounts/:accountId', async (c) => {
+    const accountId = uuidParam(c, 'accountId');
+    const account = db.select().from(socialAccounts).where(eq(socialAccounts.id, accountId)).get();
+    const access =
+      account === undefined
+        ? undefined
+        : getWorkspaceAccess(db, currentUser(c).id, account.workspaceId);
+    if (account === undefined || access === undefined) throw notFound('Account not found.');
+    if (!access.canManage) throw forbidden('You cannot change this account.');
+    const body = await parseBody(updateSocialAccountRequestSchema, c);
+    const profileUrl = body.profileUrl ?? null;
+    const problem = profileUrl === null ? null : platformUrlProblem(account.platform, profileUrl);
+    if (problem !== null) throw invalid([{ path: 'profileUrl', message: problem }]);
+    db.update(socialAccounts)
+      .set({ profileUrl, updatedAt: new Date() })
+      .where(eq(socialAccounts.id, account.id))
+      .run();
+    const updated = getAccountDto(db, account.id);
+    if (updated === undefined) throw notFound('Account not found.');
+    return c.json({ account: updated });
   });
 
   router.delete('/accounts/:accountId', (c) => {

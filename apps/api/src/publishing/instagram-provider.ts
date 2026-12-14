@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { formatAccountName } from '@sp/contracts';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { Logger } from '../logger.js';
@@ -95,7 +96,7 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
       .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
       .where(eq(socialAccounts.id, request.account.id))
       .get();
-    const handle = request.account.handle;
+    const handle = formatAccountName(request.account.platform, request.account.handle);
     if (
       row === undefined ||
       row.instagramUserId === null ||
@@ -105,7 +106,7 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     ) {
       return {
         kind: 'not_connected',
-        message: `@${handle} is not connected to Instagram. Connect it on the Instagram accounts page.`,
+        message: `${handle} is not connected to Instagram. Connect it on the Instagram accounts page.`,
       };
     }
     if (options.appSecret === undefined || options.appSecret === '') {
@@ -117,13 +118,13 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     if (row.status === 'needs_attention') {
       return {
         kind: 'not_connected',
-        message: `The Instagram connection for @${handle} needs to be made again. Connect it on the Instagram accounts page.`,
+        message: `The Instagram connection for ${handle} needs to be made again. Connect it on the Instagram accounts page.`,
       };
     }
     if (row.expiresAt !== null && row.expiresAt.getTime() <= now().getTime()) {
       return needsReconnect(
         row.connectionId,
-        `The Instagram connection for @${handle} has expired. Connect it again on the Instagram accounts page.`,
+        `The Instagram connection for ${handle} has expired. Connect it again on the Instagram accounts page.`,
       );
     }
     try {
@@ -132,7 +133,7 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     } catch {
       return needsReconnect(
         row.connectionId,
-        `The stored Instagram login for @${handle} could not be read. This happens after the Meta app secret changes. Connect it again.`,
+        `The stored Instagram login for ${handle} could not be read. This happens after the Meta app secret changes. Connect it again.`,
       );
     }
   }
@@ -309,7 +310,7 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
         if (await quotaFull(creds)) {
           return {
             kind: 'retry',
-            message: `@${request.account.handle} has reached Instagram's limit of API-published posts for the last 24 hours. It will be tried again later.`,
+            message: `${formatAccountName(request.account.platform, request.account.handle)} has reached Instagram's limit of API-published posts for the last 24 hours. It will be tried again later.`,
           };
         }
       } catch (error) {

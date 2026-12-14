@@ -185,7 +185,15 @@ export interface ErrorBody {
 
 // ---------- Platforms ----------
 
-export const PLATFORMS = ['instagram', 'x'] as const;
+export const PLATFORMS = [
+  'instagram',
+  'x',
+  'facebook',
+  'linkedin',
+  'tiktok',
+  'youtube',
+  'discord',
+] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 /**
@@ -197,9 +205,19 @@ export type Platform = (typeof PLATFORMS)[number];
  */
 export type PublishMode = 'automatic' | 'manual';
 
+/**
+ * What an account is called on a platform.
+ *
+ * - `handle`: a short, unique @name. Stored without the @ and in lower case, shown with an @.
+ * - `display_name`: a page or server name such as "Adopt Dont Shop". It may contain spaces and
+ *   capitals. Stored and shown as written, never with an @.
+ */
+export type AccountNameKind = 'handle' | 'display_name';
+
 export interface PlatformRules {
   readonly label: string;
   readonly publishMode: PublishMode;
+  /** A plain count of characters. Platforms count some characters differently, so it is approximate. */
   readonly captionMaxLength: number;
   /** Null when the platform sets no limit. */
   readonly maxHashtags: number | null;
@@ -210,13 +228,31 @@ export interface PlatformRules {
    */
   readonly minAspectRatio: number | null;
   readonly maxAspectRatio: number | null;
-  /** Allowed characters and length of an account handle, without the leading @. */
-  readonly handlePattern: RegExp;
+  readonly nameKind: AccountNameKind;
+  /** Allowed characters and length of an account name, after it has been trimmed. */
+  readonly namePattern: RegExp;
+  /** Said when a name does not match `namePattern`. */
+  readonly nameProblem: string;
+  /** The platform's own domains, without `www.`, `m.` or `mobile.`. Addresses must be on one of these. */
+  readonly hosts: readonly string[];
+  /** Where "Open <platform>" goes when the account has no profile address. */
+  readonly homeUrl: string;
+  /** Opens the platform's composer with the caption filled in, for platforms that have one. */
+  readonly captionUrl: ((caption: string) => string) | null;
+  /** True when posts here are normally video, which this app does not store. */
+  readonly videoFirst: boolean;
 }
+
+const DISPLAY_NAME_PATTERN = /^[^\p{Cc}]{1,100}$/u;
+const DISPLAY_NAME_PROBLEM = 'Use 1 to 100 characters, with no line breaks or control characters.';
 
 /**
  * What each platform accepts. The composer and the server both check posts against this,
  * so a post that cannot be published is caught when it is scheduled, not when it is sent.
+ *
+ * Whether a platform is automatic or manual is only this data: the engine, the API and the
+ * web app all read `publishMode`. To make a platform automatic, change it here and register
+ * a provider for it.
  */
 export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   instagram: {
@@ -227,20 +263,113 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     imageRequired: true,
     minAspectRatio: 4 / 5,
     maxAspectRatio: 1.91,
-    handlePattern: /^[A-Za-z0-9._]{1,30}$/,
+    nameKind: 'handle',
+    namePattern: /^[A-Za-z0-9._]{1,30}$/,
+    nameProblem: 'Use 1 to 30 letters, numbers, full stops or underscores.',
+    hosts: ['instagram.com'],
+    homeUrl: 'https://www.instagram.com/',
+    captionUrl: null,
+    videoFirst: false,
   },
   x: {
     label: 'X',
     publishMode: 'manual',
-    // A plain count of characters. X counts links as a fixed length and some emoji and
-    // non-Latin characters as two, so this is approximate.
+    // X counts links as a fixed length and some emoji and non-Latin characters as two.
     captionMaxLength: 280,
     maxHashtags: null,
     // The post model keeps one optional image for every account, so X does not insist on one.
     imageRequired: false,
     minAspectRatio: null,
     maxAspectRatio: null,
-    handlePattern: /^[A-Za-z0-9_]{1,15}$/,
+    nameKind: 'handle',
+    namePattern: /^[A-Za-z0-9_]{1,15}$/,
+    nameProblem: 'Use 1 to 15 letters, numbers or underscores.',
+    hosts: ['x.com', 'twitter.com'],
+    homeUrl: 'https://x.com/home',
+    captionUrl: (caption) => `https://x.com/intent/post?text=${encodeURIComponent(caption)}`,
+    videoFirst: false,
+  },
+  facebook: {
+    label: 'Facebook',
+    publishMode: 'manual',
+    captionMaxLength: 63206,
+    maxHashtags: null,
+    imageRequired: false,
+    minAspectRatio: null,
+    maxAspectRatio: null,
+    // A Facebook Page is known by its name, which may have spaces and capitals.
+    nameKind: 'display_name',
+    namePattern: DISPLAY_NAME_PATTERN,
+    nameProblem: DISPLAY_NAME_PROBLEM,
+    hosts: ['facebook.com', 'fb.com', 'fb.me'],
+    homeUrl: 'https://www.facebook.com/',
+    captionUrl: null,
+    videoFirst: false,
+  },
+  linkedin: {
+    label: 'LinkedIn',
+    publishMode: 'manual',
+    captionMaxLength: 3000,
+    maxHashtags: null,
+    imageRequired: false,
+    minAspectRatio: null,
+    maxAspectRatio: null,
+    nameKind: 'handle',
+    namePattern: /^[A-Za-z0-9-]{3,100}$/,
+    nameProblem: 'Use 3 to 100 letters, numbers or hyphens, as in the page address.',
+    hosts: ['linkedin.com', 'lnkd.in'],
+    homeUrl: 'https://www.linkedin.com/feed/',
+    captionUrl: null,
+    videoFirst: false,
+  },
+  tiktok: {
+    label: 'TikTok',
+    publishMode: 'manual',
+    captionMaxLength: 2200,
+    maxHashtags: null,
+    imageRequired: false,
+    minAspectRatio: null,
+    maxAspectRatio: null,
+    nameKind: 'handle',
+    namePattern: /^[A-Za-z0-9._]{2,24}$/,
+    nameProblem: 'Use 2 to 24 letters, numbers, full stops or underscores.',
+    hosts: ['tiktok.com'],
+    homeUrl: 'https://www.tiktok.com/upload',
+    captionUrl: null,
+    videoFirst: true,
+  },
+  youtube: {
+    label: 'YouTube',
+    publishMode: 'manual',
+    captionMaxLength: 5000,
+    maxHashtags: null,
+    imageRequired: false,
+    minAspectRatio: null,
+    maxAspectRatio: null,
+    nameKind: 'handle',
+    namePattern: /^[A-Za-z0-9._-]{3,30}$/,
+    nameProblem: 'Use 3 to 30 letters, numbers, full stops, hyphens or underscores.',
+    hosts: ['youtube.com', 'youtu.be'],
+    homeUrl: 'https://studio.youtube.com/',
+    captionUrl: null,
+    videoFirst: true,
+  },
+  discord: {
+    label: 'Discord',
+    publishMode: 'manual',
+    captionMaxLength: 2000,
+    maxHashtags: null,
+    imageRequired: false,
+    minAspectRatio: null,
+    maxAspectRatio: null,
+    // A Discord server is known by its name, which may have spaces and capitals.
+    nameKind: 'display_name',
+    namePattern: DISPLAY_NAME_PATTERN,
+    nameProblem: DISPLAY_NAME_PROBLEM,
+    hosts: ['discord.gg', 'discord.com'],
+    homeUrl: 'https://discord.com/channels/@me',
+    captionUrl: null,
+    videoFirst: false,
   },
 };
 
@@ -255,19 +384,88 @@ export const AUTOMATIC_PLATFORMS: readonly Platform[] = PLATFORMS.filter(
   (platform) => !isManualPlatform(platform),
 );
 
-const xPostUrlSchema = z
-  .url({ protocol: /^https$/, hostname: /^(?:www\.|mobile\.)?(?:x|twitter)\.com$/i })
-  // Reject sign-in details in the address, such as https://name@x.com/.
-  .refine((value) => !/^https:\/\/[^/?#]*@/i.test(value));
-
-/** True for an https address on x.com or twitter.com, with no sign-in details in it. */
-export function isXPostUrl(value: string): boolean {
-  return xPostUrlSchema.safeParse(value).success;
+/**
+ * An account's name as it should be shown: "@alpha" for a handle, "Adopt Dont Shop" for a
+ * display name. Every place that shows an account name goes through this.
+ */
+export function formatAccountName(platform: Platform, name: string): string {
+  return PLATFORM_RULES[platform].nameKind === 'handle' ? `@${name}` : name;
 }
 
-/** The address that opens X's composer with the text filled in. */
-export function xIntentUrl(caption: string): string {
-  return `https://x.com/intent/post?text=${encodeURIComponent(caption)}`;
+/** The platform, then the account: "X @alpha", "Facebook Adopt Dont Shop". */
+export function formatPlatformAccount(platform: Platform, name: string): string {
+  return `${PLATFORM_RULES[platform].label} ${formatAccountName(platform, name)}`;
+}
+
+/** The account, then the platform: "@alpha (X)", "Adopt Dont Shop (Facebook)". */
+export function formatAccountWithPlatform(platform: Platform, name: string): string {
+  return `${formatAccountName(platform, name)} (${PLATFORM_RULES[platform].label})`;
+}
+
+/** What a person typed for an account name, tidied: trimmed, and for handles without @ or capitals. */
+export function normaliseAccountName(platform: Platform, input: string): string {
+  const trimmed = input.trim();
+  if (PLATFORM_RULES[platform].nameKind === 'handle') {
+    return trimmed.replace(/^@/, '').toLowerCase();
+  }
+  return trimmed.replace(/ {2,}/g, ' ');
+}
+
+/** Why an account name is not valid for the platform, or null when it is. Pass the normalised name. */
+export function accountNameProblem(platform: Platform, name: string): string | null {
+  const rules = PLATFORM_RULES[platform];
+  if (rules.namePattern.test(name)) return null;
+  return `That is not a valid ${rules.label} ${rules.nameKind === 'handle' ? 'handle' : 'name'}. ${rules.nameProblem}`;
+}
+
+const ADDRESS_MAX_LENGTH = 500;
+
+/** Accepts a prefix on the platform's own domain, so `www.x.com` and `mobile.x.com` count as `x.com`. */
+const httpsUrlSchema = z.url({ protocol: /^https$/ });
+const HOST_PREFIX = /^(?:www\.|m\.|mobile\.)/;
+
+/** True for an https address on one of the platform's own domains, with no sign-in details or port. */
+export function isPlatformUrl(platform: Platform, value: string): boolean {
+  if (!httpsUrlSchema.safeParse(value).success) return false;
+  // The part between "https://" and the first / ? or #. Sign-in details (@) and ports (:) are refused.
+  const authority = /^https:\/\/([^/?#]*)/i.exec(value)?.[1];
+  if (authority === undefined || /[@:]/.test(authority)) return false;
+  const host = authority.toLowerCase().replace(HOST_PREFIX, '');
+  return PLATFORM_RULES[platform].hosts.includes(host);
+}
+
+/** "x.com or twitter.com", "facebook.com, fb.com or fb.me". */
+export function allowedSitesText(platform: Platform): string {
+  const hosts = PLATFORM_RULES[platform].hosts;
+  if (hosts.length === 1) return hosts[0] ?? '';
+  return `${hosts.slice(0, -1).join(', ')} or ${hosts[hosts.length - 1] ?? ''}`;
+}
+
+/**
+ * Why an optional address is not acceptable for the platform, or null when it is empty or fine.
+ * `what` names the address in the message: "post address", "profile address".
+ */
+export function platformUrlProblem(platform: Platform, value: string): string | null {
+  const text = value.trim();
+  if (text === '' || (text.length <= ADDRESS_MAX_LENGTH && isPlatformUrl(platform, text))) {
+    return null;
+  }
+  return `Enter an https address on ${allowedSitesText(platform)}, or leave this empty.`;
+}
+
+/**
+ * Where "Open <platform>" goes for a post waiting to be made by hand. X opens its composer
+ * with the caption in it. Others open the account's profile address when it has one, and
+ * otherwise the platform's own home or compose page.
+ */
+export function platformOpenUrl(
+  platform: Platform,
+  caption: string,
+  profileUrl: string | null,
+): string {
+  const rules = PLATFORM_RULES[platform];
+  if (rules.captionUrl !== null) return rules.captionUrl(caption);
+  return profileUrl ?? rules.homeUrl;
 }
 
 // ---------- Social accounts ----------
@@ -275,27 +473,46 @@ export function xIntentUrl(caption: string): string {
 export const CONNECTION_STATUSES = ['not_connected', 'connected', 'needs_attention'] as const;
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
 
+const profileUrlInputSchema = z
+  .string()
+  .trim()
+  .max(ADDRESS_MAX_LENGTH)
+  .transform((value) => (value === '' ? null : value))
+  .nullish();
+
 export const createSocialAccountRequestSchema = z
   .object({
     platform: z.enum(PLATFORMS),
-    /** With or without a leading @. Stored without it. */
-    handle: z
-      .string()
-      .trim()
-      .transform((value) => value.replace(/^@/, ''))
-      .pipe(z.string().min(1).max(60)),
+    /**
+     * The account's name on the platform. For a handle platform this may have a leading @,
+     * which is dropped. For a display-name platform (Facebook, Discord) it is the page or
+     * server name as written. The field is called `handle` for every platform.
+     */
+    handle: z.string().trim().min(1).max(100),
     displayName: z.string().trim().max(100).optional(),
+    /** The address of the account's page on the platform. Must be on the platform's own domains. */
+    profileUrl: profileUrlInputSchema,
   })
-  .superRefine((value, context) => {
-    if (!PLATFORM_RULES[value.platform].handlePattern.test(value.handle)) {
-      context.addIssue({
-        code: 'custom',
-        path: ['handle'],
-        message: `That is not a valid ${PLATFORM_RULES[value.platform].label} handle.`,
-      });
+  .transform((value, context) => {
+    const handle = normaliseAccountName(value.platform, value.handle);
+    const nameProblem = accountNameProblem(value.platform, handle);
+    if (nameProblem !== null) {
+      context.addIssue({ code: 'custom', path: ['handle'], message: nameProblem });
     }
+    const profileUrl = value.profileUrl ?? null;
+    if (profileUrl !== null) {
+      const urlProblem = platformUrlProblem(value.platform, profileUrl);
+      if (urlProblem !== null) {
+        context.addIssue({ code: 'custom', path: ['profileUrl'], message: urlProblem });
+      }
+    }
+    return { platform: value.platform, handle, displayName: value.displayName, profileUrl };
   });
-export type CreateSocialAccountRequest = z.infer<typeof createSocialAccountRequestSchema>;
+export type CreateSocialAccountRequest = z.output<typeof createSocialAccountRequestSchema>;
+
+/** Changes an account's profile address. Null or empty clears it. The server checks it against the platform. */
+export const updateSocialAccountRequestSchema = z.object({ profileUrl: profileUrlInputSchema });
+export type UpdateSocialAccountRequest = z.input<typeof updateSocialAccountRequestSchema>;
 
 export interface SocialAccountDto {
   readonly id: string;
@@ -303,9 +520,14 @@ export interface SocialAccountDto {
   readonly brandId: string;
   readonly brandName: string;
   readonly platform: Platform;
-  /** Without the leading @. */
+  /**
+   * The account's name on the platform. Without a leading @ for a handle platform, and as
+   * written for a display-name platform. Show it with `formatAccountName`.
+   */
   readonly handle: string;
   readonly displayName: string;
+  /** The address of the account's page on the platform, when one was saved. */
+  readonly profileUrl: string | null;
   /** Posts can be drafted and scheduled for any account, but only published to a connected one. */
   readonly connectionStatus: ConnectionStatus;
   /** When the platform login stops working, if the platform said. Null when unknown or not connected. */
@@ -532,16 +754,15 @@ export interface PublishPostNowResponse {
 
 /**
  * Marks a ready-to-post variant as posted. The person has posted it on the platform by hand.
- * The address of the post is optional and, when given, must be an https x.com or twitter.com one.
+ * The address of the post is optional and, when given, must be an https address on the
+ * platform's own domains. The server checks that against the variant's platform
+ * (`platformUrlProblem`).
  */
 export const markPostedRequestSchema = z.object({
   postUrl: z
     .string()
     .trim()
-    .max(500)
-    .refine((value) => value === '' || isXPostUrl(value), {
-      message: 'Enter an https address on x.com or twitter.com, or leave this empty.',
-    })
+    .max(ADDRESS_MAX_LENGTH)
     .transform((value) => (value === '' ? null : value))
     .nullish(),
 });
@@ -639,6 +860,8 @@ export interface ReadyToPostItemDto {
   readonly brandName: string;
   readonly platform: Platform;
   readonly handle: string;
+  /** The account's profile address, when one was saved. */
+  readonly profileUrl: string | null;
   /** The post's internal title. May be empty. */
   readonly title: string;
   readonly caption: string;

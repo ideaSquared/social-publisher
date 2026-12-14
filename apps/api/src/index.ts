@@ -15,6 +15,9 @@ import { serveMedia } from './media/serve.js';
 import { MEDIA_ROUTE, createR2Storage } from './media/storage.js';
 import { createGraphClient } from './meta/graph.js';
 import type { FetchLike } from './meta/graph.js';
+import { createDiscordClient } from './discord/client.js';
+import { webhookSecret } from './discord/webhook-crypto.js';
+import { createDiscordProvider } from './publishing/discord-provider.js';
 import { createFacebookProvider } from './publishing/facebook-provider.js';
 import { createInstagramProvider } from './publishing/instagram-provider.js';
 import { createMockProvider } from './publishing/mock-provider.js';
@@ -47,6 +50,11 @@ export interface Env {
   META_CONFIG_ID?: string;
   /** Secret. Also the source of the key that encrypts stored Meta tokens. */
   META_APP_SECRET?: string;
+  /**
+   * Secret, optional. Encrypts stored Discord webhook addresses. When it is not set,
+   * META_APP_SECRET is used. See docs/DECISIONS.md.
+   */
+  APP_ENCRYPTION_SECRET?: string;
 }
 
 /** The one Durable Object every request goes to. Its name never changes. */
@@ -66,6 +74,8 @@ export class AppObject extends DurableObject<Env> {
   readonly mockProvider: MockProvider | undefined;
   /** What calls Meta. Public so tests can put a fake Meta in its place. */
   metaFetch: FetchLike = (input, init) => fetch(input, init);
+  /** What calls Discord. Public so tests can put a fake Discord in its place. */
+  discordFetch: FetchLike = (input, init) => fetch(input, init);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -76,11 +86,17 @@ export class AppObject extends DurableObject<Env> {
     });
     const logger = createLogger('api');
     const graph = createGraphClient({ fetch: (input, init) => this.metaFetch(input, init) });
+    const discord = createDiscordClient({ fetch: (input, init) => this.discordFetch(input, init) });
+    const encryptionSecret = webhookSecret({
+      appEncryptionSecret: env.APP_ENCRYPTION_SECRET,
+      metaAppSecret: env.META_APP_SECRET,
+    });
     const providers = new Map<Platform, SocialProvider>();
     if (env.MOCK_PUBLISHING === 'true') {
       this.mockProvider = createMockProvider('instagram');
       providers.set('instagram', this.mockProvider);
       providers.set('facebook', this.mockProvider);
+      providers.set('discord', this.mockProvider);
       logger.warn('MOCK_PUBLISHING is on. Posts go to a stand-in platform, not to real accounts.');
     } else {
       providers.set(
@@ -90,6 +106,10 @@ export class AppObject extends DurableObject<Env> {
       providers.set(
         'facebook',
         createFacebookProvider({ db: this.db, appSecret: env.META_APP_SECRET, graph, logger }),
+      );
+      providers.set(
+        'discord',
+        createDiscordProvider({ db: this.db, secret: encryptionSecret, client: discord, logger }),
       );
     }
     const storage = createR2Storage(env.MEDIA);
@@ -129,6 +149,7 @@ export class AppObject extends DurableObject<Env> {
         },
         graph,
       },
+      discord: { client: discord, secret: encryptionSecret },
       storage,
       providers,
       onScheduleChanged: () => this.scheduler.plan(),

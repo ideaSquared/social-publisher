@@ -166,26 +166,31 @@ manager of the workspace and does everything in one transaction (`publishPostNow
 ### Publish mode: per platform, resolved per account
 
 Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram), `manual` (X,
-LinkedIn, TikTok, YouTube and Discord) or `either` (Facebook). An account's own mode is only ever
+LinkedIn, TikTok and YouTube) or `either` (Facebook and Discord). An account's own mode is only ever
 `automatic` or `manual`, and is resolved in one place, `accountPublishMode(platform, linked)` in
 `packages/contracts`:
 
-| Platform mode | Account is...           | Posts go out                     |
-| ------------- | ----------------------- | -------------------------------- |
-| `automatic`   | any                     | by the app                       |
-| `manual`      | any                     | by hand                          |
-| `either`      | linked to a Meta object | by the app                       |
-| `either`      | not linked              | by hand, exactly as for `manual` |
+| Platform mode | Account is... | Posts go out                     |
+| ------------- | ------------- | -------------------------------- |
+| `automatic`   | any           | by the app                       |
+| `manual`      | any           | by hand                          |
+| `either`      | linked        | by the app                       |
+| `either`      | not linked    | by hand, exactly as for `manual` |
 
-An account is **linked** when `social_accounts.meta_connection_id` is set, which assignment on the
-Meta accounts page does and "Do not use" undoes. Nothing else unlinks it. A linked account whose
+What "linked" means is the platform's `linkVia` in `PLATFORM_RULES`: `meta_login` (Instagram,
+Facebook) or `webhook` (Discord). One predicate decides it, `isLinked` in
+`apps/api/src/accounts/publish-mode.ts`: an account is **linked** when `social_accounts.meta_connection_id`
+is set, which assignment on the Meta accounts page does and "Do not use" undoes, or when
+`social_accounts.discord_webhook_ciphertext` is set, which "Set webhook" does and "Remove webhook"
+undoes. Nothing else unlinks it. A linked account whose
 login was disconnected, has expired or lost a permission keeps its link, shows "Reconnect needed"
 or "Not connected", and its posts fail as `not_connected`. They are never quietly turned into
 by-hand posts.
 
 The code that decides is `apps/api/src/accounts/publish-mode.ts`: `publishModeOf(account)` for
-code that has the row, and `accountIsAutomatic()` and `accountIsManual()` as database conditions
-for the engine's queries. The engine, the API and the web app name no platform: the account list,
+code that has the row (select `linkSelection` to get the columns it needs), and `accountIsAutomatic()`
+and `accountIsManual()` as database conditions for the engine's queries. All three use the same
+test, so a new way of linking is added in that file and nowhere else. The engine, the API and the web app name no platform: the account list,
 the post (`VariantDto.publishMode`) and the composer all carry the account's resolved mode.
 Making another platform automatic later is a change of `publishMode` and a provider.
 
@@ -262,7 +267,9 @@ Trying again after `uncertain` needs an explicit confirmation that the account w
 Each platform implements `SocialProvider` (`apps/api/src/publishing/provider.ts`): `publish` and
 `recover`, and optionally `remove` and `exists` (see "Deleting published posts"). With `MOCK_PUBLISHING` set to `true` the app uses a stand-in that keeps posts in memory.
 Otherwise Instagram uses `publishing/instagram-provider.ts` and Facebook Pages use
-`publishing/facebook-provider.ts`. In mock mode the same stand-in serves both.
+`publishing/facebook-provider.ts`, and Discord uses `publishing/discord-provider.ts`. In mock mode
+the same stand-in serves all three. A temporary-error outcome (`retry`) may carry `retryAfterMs`,
+and the engine waits at least that long.
 
 The Instagram adapter publishes in four calls and records a checkpoint before each risky one:
 
@@ -392,15 +399,69 @@ platform implements both, and can be told a post was deleted elsewhere.
   "Deleted". The publishing summary has a `deleted` count.
 - All of it needs a manager of the workspace, like other changes to a post.
 
+#### The Discord adapter
+
+An account on a Discord server is posted to a single channel through an incoming webhook that the
+owner creates in Discord and pastes into the app: see [Discord webhook](setup/discord-webhook.md).
+`createDiscordProvider` sends one request,
+`POST https://discord.com/api/webhooks/{id}/{token}?wait=true`, with `content` (the caption),
+`embeds: [{ image: { url } }]` when there is an image (the engine's public https address, which
+Discord fetches) and always `allowed_mentions: { parse: [] }`, so a caption cannot ping `@everyone`,
+a role or a person. `wait=true` returns the message, and its `id` is the external ID. The post's
+address is `https://discord.com/channels/{guild_id}/{channel_id}/{message_id}`, built from the
+server ID saved with the webhook.
+
+A webhook send has no idempotency key, and a webhook cannot list or search its messages. So the
+checkpoint is written before the request, and after the request has gone out nothing can be asked:
+
+| Discord's answer                                 | Outcome                                                              |
+| ------------------------------------------------ | -------------------------------------------------------------------- |
+| 2xx with a message `id` and `channel_id`         | `published`                                                          |
+| 2xx without them                                 | `uncertain`                                                          |
+| Timeout, network failure, no answer              | `uncertain`. Never retried.                                          |
+| 5xx without a Discord error body                 | `uncertain`                                                          |
+| 5xx with a Discord error body (a numeric `code`) | `retry`                                                              |
+| 429                                              | `retry`, after at least `retry_after` (or `Retry-After`)             |
+| 404, 401, code 10015 or 50027                    | `not_connected`; the account shows "Reconnect needed". Never retried |
+| 403                                              | `not_connected`                                                      |
+| 400 or 413, codes 50006, 50035, 40005            | `rejected`, with Discord's message                                   |
+| Any other 4xx                                    | `rejected`                                                           |
+
+Before sending, a post with no text and no image, a caption over 2000 characters, or an image that
+is not publicly reachable is `rejected`. `recover` answers `not_published` when no checkpoint was
+written and `uncertain` after one, because nothing can be asked. An `uncertain` post is resolved by
+the owner looking in the channel.
+
+Setting the webhook (`PUT /api/v1/accounts/:id/discord-webhook`, managers only): the address is
+checked for shape (`parseDiscordWebhookUrl` in `packages/contracts`: https, `discord.com`,
+`discordapp.com` or their `canary.` and `ptb.` forms, `/api/webhooks/{id}/{token}` with an optional
+`/api/vN`), then `GET /webhooks/{id}/{token}` confirms it and returns its `name`, `channel_id` and
+`guild_id`. The address is stored encrypted in `social_accounts.discord_webhook_ciphertext`; the name,
+channel and server IDs are stored in plain columns. The API returns only
+`discordWebhook: { name, channelId }`. The address is never returned, logged or put in an error
+message, and the web field is a password field that is cleared once saved. Removing it
+(`DELETE` on the same path) clears all four columns and returns the account to by hand. It is
+refused with 409 while posts are scheduled or publishing for the account, the same rule as
+unassigning a Facebook Page (`refuseWhileActive`).
+
+**Encryption key.** The key comes from `APP_ENCRYPTION_SECRET` when that Worker secret is set, and
+otherwise from `META_APP_SECRET`, which the deployed app already has. It is derived with HKDF using
+its own salt and info strings, so the webhook key is not the Meta token key even when both come from
+the same secret, and the account's ID is bound to each value as AES-GCM additional data. If neither
+secret is set, "Set webhook" is refused with a message saying so. If the secret changes, stored
+webhooks become unreadable: posts fail as `not_connected` with a message saying so, and each webhook
+is pasted again. See decision 103.
+
 ## Social accounts
 
 An account is added to a brand by its handle and starts as "not connected". Posts can be drafted
 and scheduled for it. Publishing needs it linked to a Meta account (an Instagram account or a
 Facebook Page), which is done for the whole organisation on the Meta accounts page: see "Meta
-connection".
+connection". A Discord account is published to once it has a webhook, which a manager sets on the
+account in the workspace's accounts section.
 
-An account that is posted by hand (any account on a manual platform, and a Facebook account that is
-not linked) has no connection to show: the app shows it as "Posted by hand" instead of "Not
+An account that is posted by hand (any account on a manual platform, and a Facebook or Discord
+account that is not linked) has no connection to show: the app shows it as "Posted by hand" instead of "Not
 connected", and scheduling does not look at connections for any platform, so it is never blocked.
 Its stored connection status stays `not_connected` and means nothing. A Facebook account becomes
 automatic when it is assigned a Page and goes back to by hand when it is unassigned.
@@ -590,6 +651,8 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `POST /api/v1/organisations/:id/instagram/refresh`                   | Reads the accounts and Pages from Meta again.                                   |
 | `DELETE /api/v1/organisations/:id/instagram/connection`              | Deletes the stored login. Assignments are kept.                                 |
 | `PATCH /api/v1/accounts/:id`                                         | Changes an account's profile address.                                           |
+| `PUT /api/v1/accounts/:id/discord-webhook`                           | Checks, encrypts and stores a Discord account's webhook. Managers only.         |
+| `DELETE /api/v1/accounts/:id/discord-webhook`                        | Removes it: the account is posted by hand again. Refused while posts wait.      |
 | `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                                 |
 | `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                                           |
 | `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                            |

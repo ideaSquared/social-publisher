@@ -11,6 +11,7 @@ import {
 import type { BrandDto, ConnectionStatus, Platform, SocialAccountDto } from '@sp/contracts';
 import { createAccount, deleteAccount, toApiError, updateAccount } from '../api/client.js';
 import { formatUtcDate } from '../format.js';
+import { DiscordWebhookControls } from './DiscordWebhookControls.js';
 import { ConfirmDelete } from './ConfirmDelete.js';
 import { FormError, SelectField, TextField, useFocusFirstError } from './fields.js';
 import { useFormState, validateWith } from '../forms.js';
@@ -66,7 +67,9 @@ const KNOWN_FIELDS = ['platform', 'handle', 'displayName', 'profileUrl'];
 function platformOptionLabel(platform: Platform): string {
   const rules = PLATFORM_RULES[platform];
   if (rules.publishMode === 'manual') return `${rules.label} (posted by hand)`;
-  if (rules.publishMode === 'either') return `${rules.label} (posted by hand unless linked)`;
+  if (rules.publishMode === 'either') {
+    return `${rules.label} (posted by hand unless ${rules.linkVia === 'webhook' ? 'a webhook is set' : 'linked'})`;
+  }
   return rules.label;
 }
 
@@ -75,7 +78,9 @@ function publishModeHint(platform: Platform): string {
   const rules = PLATFORM_RULES[platform];
   if (rules.publishMode === 'manual') return ` ${rules.label} is posted to by hand.`;
   if (rules.publishMode === 'either') {
-    return ` ${rules.label} is posted to by hand until you link it to a Page on the Meta accounts page.`;
+    return rules.linkVia === 'webhook'
+      ? ` ${rules.label} is posted to by hand until you set a webhook for the account here, after adding it.`
+      : ` ${rules.label} is posted to by hand until you link it to a Page on the Meta accounts page.`;
   }
   return '';
 }
@@ -287,17 +292,35 @@ function AccountItem({
         account.connectionExpiresAt !== null && (
           <p>Connection expires on {formatUtcDate(account.connectionExpiresAt)}.</p>
         )}
-      {!byHand && account.connectionStatus === 'needs_attention' && (
-        <p>
-          {label} no longer accepts this connection, or it has expired
-          {account.connectionExpiresAt !== null &&
-            ` (expiry date: ${formatUtcDate(account.connectionExpiresAt)})`}
-          .{' '}
-          {account.platform === 'instagram'
-            ? 'Connect Instagram again'
-            : 'Reconnect Meta on the Meta accounts page'}{' '}
-          to publish to this account.
-        </p>
+      {!byHand &&
+        account.connectionStatus === 'needs_attention' &&
+        account.platform === 'discord' && (
+          <p>
+            Discord no longer accepts this account's webhook. It may have been deleted. Replace it
+            to publish to this account.
+          </p>
+        )}
+      {!byHand &&
+        account.connectionStatus === 'needs_attention' &&
+        account.platform !== 'discord' && (
+          <p>
+            {label} no longer accepts this connection, or it has expired
+            {account.connectionExpiresAt !== null &&
+              ` (expiry date: ${formatUtcDate(account.connectionExpiresAt)})`}
+            .{' '}
+            {account.platform === 'instagram'
+              ? 'Connect Instagram again'
+              : 'Reconnect Meta on the Meta accounts page'}{' '}
+            to publish to this account.
+          </p>
+        )}
+      {PLATFORM_RULES[account.platform].linkVia === 'webhook' && (
+        <DiscordWebhookControls
+          account={account}
+          name={name}
+          canManage={canManage && !confirming}
+          onUpdated={onUpdated}
+        />
       )}
       {canManage && !confirming && (
         <ProfileAddressForm account={account} name={name} onUpdated={onUpdated} />

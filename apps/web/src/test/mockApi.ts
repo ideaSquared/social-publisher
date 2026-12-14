@@ -117,6 +117,7 @@ export function accountDto(overrides: Partial<SocialAccountDto> = {}): SocialAcc
     profileUrl: null,
     connectionStatus: 'not_connected',
     connectionExpiresAt: null,
+    discordWebhook: null,
     ...overrides,
   };
 }

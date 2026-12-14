@@ -58,6 +58,14 @@ export function toAccountDto(
     connectionStatus: effectiveConnectionStatus(account.connectionStatus, connectionExpiresAt),
     publishMode: publishModeOf(account),
     connectionExpiresAt: connected ? (connectionExpiresAt?.toISOString() ?? null) : null,
+    // The name and channel only. The address is a secret and has no place in a response.
+    discordWebhook:
+      account.discordWebhookCiphertext === null
+        ? null
+        : {
+            name: account.discordWebhookName ?? '',
+            channelId: account.discordChannelId ?? '',
+          },
   };
 }
 

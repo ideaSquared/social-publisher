@@ -41,7 +41,12 @@ export type PublishOutcome =
       readonly permalink?: string | undefined;
     }
   /** Definitely not published, and worth trying again later (a temporary error). */
-  | { readonly kind: 'retry'; readonly message: string }
+  | {
+      readonly kind: 'retry';
+      readonly message: string;
+      /** The least time to wait, when the platform said how long (a rate limit). */
+      readonly retryAfterMs?: number | undefined;
+    }
   /** Definitely not published, and trying again unchanged would fail the same way. */
   | { readonly kind: 'rejected'; readonly message: string }
   /** Definitely not published: the account cannot be published to. */

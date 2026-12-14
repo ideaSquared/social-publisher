@@ -7,8 +7,6 @@ import {
   effectivePostFormat,
   formatIsByHand,
   isHeldForApproval,
-  plannedDateOf,
-  plannedSlotOf,
   platformUrlProblem,
   schedulingProblems,
   variantRemoval,
@@ -19,10 +17,10 @@ import type {
   Platform,
   PostDto,
   PostFormat,
+  PlanCalendar,
   PublishPostNowAccountDto,
   ReadyToPostItemDto,
   SavePostRequest,
-  ScheduleSettings,
   VariantDto,
 } from '@sp/contracts';
 import { linkSelection, variantHasByHandFormat, variantModeOf } from '../accounts/publish-mode.js';
@@ -31,7 +29,12 @@ import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, isUniqueViolation } from '../http/errors.js';
 import { toMediaDto } from '../media/routes.js';
 import type { MediaStorage } from '../media/storage.js';
-import { loadSlotSettings, recalculateCalculatedTimes } from '../schedule/service.js';
+import {
+  loadPlanCalendar,
+  plannedDayOf,
+  recalculateCalculatedTimes,
+  recalculatePostTimes,
+} from '../schedule/service.js';
 
 const {
   posts,
@@ -121,9 +124,9 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
           .all()
     ).map((user) => [user.id, user.name]),
   );
-  const settingsByWorkspace = new Map<string, ScheduleSettings | null>();
+  const calendarByWorkspace = new Map<string, PlanCalendar | null>();
   for (const workspaceId of new Set(rows.map((post) => post.workspaceId))) {
-    settingsByWorkspace.set(workspaceId, loadSlotSettings(db, workspaceId));
+    calendarByWorkspace.set(workspaceId, loadPlanCalendar(db, workspaceId));
   }
   const formats = new Map(rows.map((post) => [post.id, post.format]));
 
@@ -157,8 +160,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
 
   return rows.map((post) => {
     const asset = post.mediaAssetId === null ? undefined : media.get(post.mediaAssetId);
-    const slot = plannedSlotOf(post);
-    const settings = settingsByWorkspace.get(post.workspaceId) ?? null;
+    const calendar = calendarByWorkspace.get(post.workspaceId) ?? null;
     return {
       id: post.id,
       workspaceId: post.workspaceId,
@@ -178,14 +180,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       plannedWeek: post.plannedWeek,
       plannedWeekday: post.plannedWeekday,
       plannedDate: post.plannedDate,
-      plannedOn:
-        slot === null
-          ? null
-          : slot.kind === 'date'
-            ? slot.date
-            : settings === null
-              ? null
-              : plannedDateOf(slot, settings),
+      plannedOn: plannedDayOf(post, calendar),
       approvalState: post.approvalState,
       approvalDecidedByName:
         post.approvalDecidedBy === null ? null : (deciderNames.get(post.approvalDecidedBy) ?? null),
@@ -630,8 +625,18 @@ export function savePost(db: Database, body: SavePostRequest, context: SaveConte
           .run();
       }
     }
-    // Times that follow the schedule are filled in, or moved, for the posts waiting for approval.
-    recalculateCalculatedTimes(tx, workspaceId);
+    // A held post whose planned day changed gets its calculated times worked out again. Then any
+    // account of a held post that has a planned day and no time gets one. No other time changes.
+    if (held && existing !== undefined) {
+      const calendar = loadPlanCalendar(tx, workspaceId);
+      const dayChanged =
+        plannedDayOf(existing, calendar) !== plannedDayOf(post, calendar) ||
+        existing.plannedWeek !== post.plannedWeek ||
+        existing.plannedWeekday !== post.plannedWeekday ||
+        existing.plannedDate !== post.plannedDate;
+      if (dayChanged) recalculatePostTimes(tx, post.id, now);
+    }
+    recalculateCalculatedTimes(tx, workspaceId, now);
     return post;
   });
 }

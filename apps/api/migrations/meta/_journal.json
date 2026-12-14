@@ -57,6 +57,13 @@
       "when": 1797281858365,
       "tag": "0007_add_campaigns_post_details_approval_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797285805816,
+      "tag": "0008_add_campaign_period_and_posting_times",
+      "breakpoints": true
     }
   ]
 }

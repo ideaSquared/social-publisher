@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import {
   APPROVAL_STATES,
+  CAMPAIGN_PACINGS,
   CAMPAIGN_STAGES,
   CAMPAIGN_STATUSES,
   CONNECTION_STATUSES,
@@ -14,7 +15,7 @@ import {
   WORKSPACE_ROLES,
   WORKSPACE_STATUSES,
 } from '@sp/contracts';
-import type { SlotGroup, SlotRule } from '@sp/contracts';
+import type { PostingTimesByGroup, SlotGroup, SlotRule } from '@sp/contracts';
 
 /**
  * The database is SQLite inside a Durable Object.
@@ -364,7 +365,16 @@ export const campaigns = sqliteTable(
     stage: text('stage', { enum: CAMPAIGN_STAGES }),
     /** Free text, such as "Always-on" or "Direct ask". */
     type: text('type').notNull().default(''),
+    /**
+     * The stored note. For a campaign with dates the API returns the status the dates give
+     * (`effectiveCampaignStatus`); only `paused` is still read from here.
+     */
     status: text('status', { enum: CAMPAIGN_STATUSES }).notNull().default('planned'),
+    /** Inclusive calendar dates "YYYY-MM-DD" in the workspace time zone. Both or neither. */
+    startDate: text('start_date'),
+    endDate: text('end_date'),
+    /** How the campaign's posts are spread over its dates. */
+    pacing: text('pacing', { enum: CAMPAIGN_PACINGS }).notNull().default('even'),
     goal: text('goal').notNull().default(''),
     audience: text('audience').notNull().default(''),
     callToAction: text('call_to_action').notNull().default(''),
@@ -390,8 +400,14 @@ export const scheduleSettings = sqliteTable('schedule_settings', {
   /** A Monday, or null for no break. */
   breakStart: text('break_start'),
   breakWeeks: integer('break_weeks').notNull().default(0),
-  /** The first time of day and the gap for each platform group. */
+  /**
+   * The first time of day and the gap for each platform group, as saved before posting times
+   * existed. Still written, because the column is NOT NULL, but read only to derive posting times
+   * for a row whose `posting_times` is null.
+   */
   slots: text('slots', { mode: 'json' }).$type<Record<SlotGroup, SlotRule>>().notNull(),
+  /** Recommended windows and cadence for each platform group. Null for a row saved earlier. */
+  postingTimes: text('posting_times', { mode: 'json' }).$type<PostingTimesByGroup>(),
   ...timestamps,
 });
 

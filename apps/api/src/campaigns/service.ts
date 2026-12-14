@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
+import { effectiveCampaignStatus, utcToZonedDate } from '@sp/contracts';
 import type {
   CampaignCountsDto,
   CampaignDeletionPreviewDto,
@@ -17,7 +18,7 @@ import { deletePostEverywhere } from '../posts/removal.js';
 import type { RemovalDeps } from '../posts/removal.js';
 import { toPostDtos } from '../posts/service.js';
 
-const { campaigns, posts, publicationVariants, brands } = schema;
+const { campaigns, posts, publicationVariants, brands, workspaces } = schema;
 
 const IN_PROGRESS = ['scheduled', 'ready_to_post', 'publishing'];
 
@@ -43,8 +44,16 @@ function countsFor(
   return { total: postRows.length, awaitingApproval, scheduled, published };
 }
 
-/** Campaigns with the counts of their posts. `brandId` narrows the list to one brand. */
-export function listCampaigns(db: Database, workspaceId: string, brandId?: string): CampaignDto[] {
+/**
+ * Campaigns with the counts of their posts. `brandId` narrows the list to one brand. `now` is
+ * the moment "today" is taken from, for the status that follows a campaign's dates.
+ */
+export function listCampaigns(
+  db: Database,
+  workspaceId: string,
+  brandId?: string,
+  now: Date = new Date(),
+): CampaignDto[] {
   const rows = db
     .select({ campaign: campaigns, brandName: brands.name })
     .from(campaigns)
@@ -57,14 +66,23 @@ export function listCampaigns(db: Database, workspaceId: string, brandId?: strin
     )
     .orderBy(asc(brands.name), asc(campaigns.name))
     .all();
-  return toCampaignDtos(db, rows);
+  return toCampaignDtos(db, rows, now);
 }
 
 function toCampaignDtos(
   db: Database,
   rows: ReadonlyArray<{ campaign: Campaign; brandName: string }>,
+  now: Date,
 ): CampaignDto[] {
   if (rows.length === 0) return [];
+  const timeZones = new Map(
+    db
+      .select({ id: workspaces.id, timezone: workspaces.timezone })
+      .from(workspaces)
+      .where(inArray(workspaces.id, [...new Set(rows.map((row) => row.campaign.workspaceId))]))
+      .all()
+      .map((workspace) => [workspace.id, workspace.timezone]),
+  );
   const ids = rows.map((row) => row.campaign.id);
   const postRows = db
     .select({ id: posts.id, campaignId: posts.campaignId, approvalState: posts.approvalState })
@@ -87,6 +105,8 @@ function toCampaignDtos(
   return rows.map(({ campaign, brandName }) => {
     const own = postRows.filter((post) => post.campaignId === campaign.id);
     const ownIds = new Set(own.map((post) => post.id));
+    const today = utcToZonedDate(now, timeZones.get(campaign.workspaceId) ?? 'Europe/London');
+    const dated = campaign.startDate !== null && campaign.endDate !== null;
     return {
       id: campaign.id,
       workspaceId: campaign.workspaceId,
@@ -95,7 +115,12 @@ function toCampaignDtos(
       name: campaign.name,
       stage: campaign.stage,
       type: campaign.type,
-      status: campaign.status,
+      status: effectiveCampaignStatus(campaign.status, campaign.startDate, campaign.endDate, today),
+      statusSource: dated ? 'dates' : 'manual',
+      paused: campaign.status === 'paused',
+      startDate: campaign.startDate,
+      endDate: campaign.endDate,
+      pacing: campaign.pacing,
       goal: campaign.goal,
       audience: campaign.audience,
       callToAction: campaign.callToAction,
@@ -114,13 +139,17 @@ export function findCampaign(db: Database, campaignId: string): Campaign | undef
   return db.select().from(campaigns).where(eq(campaigns.id, campaignId)).get();
 }
 
-export function getCampaignDto(db: Database, campaign: Campaign): CampaignDto {
+export function getCampaignDto(
+  db: Database,
+  campaign: Campaign,
+  now: Date = new Date(),
+): CampaignDto {
   const brand = db
     .select({ name: brands.name })
     .from(brands)
     .where(eq(brands.id, campaign.brandId))
     .get();
-  const dto = toCampaignDtos(db, [{ campaign, brandName: brand?.name ?? '' }])[0];
+  const dto = toCampaignDtos(db, [{ campaign, brandName: brand?.name ?? '' }], now)[0];
   if (dto === undefined) throw new Error('Campaign vanished while being read');
   return dto;
 }
@@ -176,10 +205,11 @@ export function getCampaignDetail(
   db: Database,
   storage: MediaStorage,
   campaign: Campaign,
+  now: Date = new Date(),
 ): CampaignDetailDto {
   const rows = db.select().from(posts).where(eq(posts.campaignId, campaign.id)).all();
   const dtos = inScheduleOrder(toPostDtos(db, storage, rows));
-  return { ...getCampaignDto(db, campaign), posts: dtos, deletion: deletionPreview(dtos) };
+  return { ...getCampaignDto(db, campaign, now), posts: dtos, deletion: deletionPreview(dtos) };
 }
 
 /**

@@ -1,5 +1,11 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { nextFreeSlot, schedulingProblems, slotGroupOf, utcToZonedInput } from '@sp/contracts';
+import {
+  addDays,
+  planPosts,
+  schedulingProblems,
+  utcToZonedDate,
+  utcToZonedInput,
+} from '@sp/contracts';
 import type {
   ApprovalFilter,
   ApprovalItemDto,
@@ -11,15 +17,15 @@ import type { Database, Post } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, notFound } from '../http/errors.js';
 import type { MediaStorage } from '../media/storage.js';
-import { loadScheduleSettings } from '../schedule/service.js';
+import { loadPostingTimes, loadTakenTimes } from '../schedule/service.js';
 import { FRESH_ATTEMPT, toPostDtos } from './service.js';
 
 const { posts, publicationVariants, socialAccounts, mediaAssets, workspaces } = schema;
 
 type FieldList = Array<NonNullable<ErrorBody['error']['fields']>[number]>;
 
-/** Statuses of other variants whose time a new post should not share. */
-const TIME_TAKEN_STATUSES = ['scheduled', 'ready_to_post', 'publishing', 'published'] as const;
+/** How far ahead "move to the next free slot" looks for a recommended time. */
+const NEXT_FREE_SLOT_DAYS = 60;
 
 export interface ApproveOptions extends ApprovePostRequest {
   readonly userId: string;
@@ -111,31 +117,41 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       ]);
     }
 
-    // Times other posts already use, per platform group, for "next free slot".
-    const taken = new Map<string, Set<number>>();
-    const takeTime = (group: string, at: Date): void => {
-      const set = taken.get(group) ?? new Set<number>();
-      set.add(at.getTime());
-      taken.set(group, set);
-    };
-    const others = tx
-      .select({
-        scheduledAt: publicationVariants.scheduledAt,
-        platform: socialAccounts.platform,
-      })
-      .from(publicationVariants)
-      .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
-      .where(
-        and(
-          eq(publicationVariants.workspaceId, post.workspaceId),
-          inArray(publicationVariants.status, [...TIME_TAKEN_STATUSES]),
-        ),
-      )
-      .all();
-    for (const other of others) {
-      if (other.scheduledAt !== null) takeTime(slotGroupOf(other.platform), other.scheduledAt);
+    // "Move to the next free slot": one recommendation for the post's accounts whose time is in
+    // the past, from today for 60 days, away from every other time on those accounts.
+    const moves = new Map<string, Date | null>();
+    const pastRows = ticked.filter((row) => {
+      const given = options.times?.[row.variant.id];
+      const at = given === undefined ? row.variant.plannedAt : new Date(given);
+      return at !== null && at.getTime() <= now.getTime();
+    });
+    if (options.useNextFreeSlot === true && pastRows.length > 0) {
+      const today = utcToZonedDate(now, timeZone);
+      const planned = planPosts({
+        posts: [
+          {
+            key: post.id,
+            accounts: pastRows.map((row) => ({
+              accountId: row.variant.socialAccountId,
+              platform: row.platform,
+            })),
+            plannedDate: null,
+          },
+        ],
+        period: { startDate: today, endDate: addDays(today, NEXT_FREE_SLOT_DAYS) },
+        pacing: 'even',
+        now,
+        timeZone,
+        times: loadPostingTimes(tx, post.workspaceId),
+        taken: loadTakenTimes(tx, post.workspaceId, [post.id]),
+      })[0];
+      for (const row of pastRows) {
+        const slot = planned?.accounts.find(
+          (entry) => entry.accountId === row.variant.socialAccountId,
+        )?.slots[0];
+        moves.set(row.variant.id, slot?.at ?? null);
+      }
     }
-    const slots = loadScheduleSettings(tx, post.workspaceId).slots;
 
     const problems: FieldList = [];
     const chosen: Array<{ id: string; at: Date; moved: boolean; typed: boolean }> = [];
@@ -151,16 +167,12 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       if (at.getTime() <= now.getTime()) {
         const local = utcToZonedInput(at, timeZone).replace('T', ' ');
         if (options.useNextFreeSlot === true) {
-          const group = slotGroupOf(row.platform);
-          const free = nextFreeSlot({
-            platform: row.platform,
-            after: now,
-            taken: taken.get(group) ?? new Set<number>(),
-            slots,
-            timeZone,
-          });
+          const free = moves.get(row.variant.id) ?? null;
           if (free === null) {
-            problems.push({ path, message: 'There is no free slot in the next 60 days.' });
+            problems.push({
+              path,
+              message: 'There is no free recommended time in the next 60 days.',
+            });
             continue;
           }
           at = free;
@@ -176,7 +188,6 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       for (const message of schedulingProblems(row.platform, row.variant, row.media, post.format)) {
         problems.push({ path, message });
       }
-      takeTime(slotGroupOf(row.platform), at);
       chosen.push({ id: row.variant.id, at, moved, typed: typedTime !== undefined });
     }
     if (problems.length > 0) {

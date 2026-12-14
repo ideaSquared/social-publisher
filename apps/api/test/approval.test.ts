@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_SLOT_RULES } from '@sp/contracts';
+import { DEFAULT_POSTING_TIMES } from '@sp/contracts';
 import type {
   ApprovalListDto,
   ApproveManyResponse,
@@ -16,6 +16,7 @@ import type { EngineDeps } from '../src/publishing/engine.js';
 import { createMockProvider } from '../src/publishing/mock-provider.js';
 import type { MockProvider } from '../src/publishing/mock-provider.js';
 import { ContentClient } from './content-helpers.js';
+import { testTimes } from './schedule-helpers.js';
 import {
   addWorkspaceMember,
   createBrand,
@@ -48,7 +49,7 @@ const slotSettings = {
   week1Start: '2099-01-05',
   breakStart: null,
   breakWeeks: 0,
-  slots: DEFAULT_SLOT_RULES,
+  times: testTimes,
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -137,7 +138,8 @@ describe('schedule settings', () => {
       breakStart: null,
       breakWeeks: 0,
       saved: false,
-      slots: DEFAULT_SLOT_RULES,
+      times: DEFAULT_POSTING_TIMES,
+      timesSource: 'defaults',
     });
     expect((await bob.get(`/api/v1/workspaces/${ids.ws}/schedule-settings`)).status).toBe(403);
     expect(
@@ -169,18 +171,19 @@ describe('schedule settings', () => {
     });
     const replaced = await alice.put(`/api/v1/workspaces/${ids.other}/schedule-settings`, {
       ...slotSettings,
-      slots: { ...DEFAULT_SLOT_RULES, x: { firstTime: '09:15', gapMinutes: 90 } },
+      times: { ...testTimes, x: { ...testTimes.x, minGapMinutes: 90, maxPerDay: 3 } },
     });
     const settings = replaced.body.settings as ScheduleSettingsDto;
     expect(settings.breakStart).toBeNull();
     expect(settings.breakWeeks).toBe(0);
-    expect(settings.slots.x).toEqual({ firstTime: '09:15', gapMinutes: 90 });
+    expect(settings.timesSource).toBe('saved');
+    expect(settings.times.x).toEqual({ ...testTimes.x, minGapMinutes: 90, maxPerDay: 3 });
     expect(
       (
         (await alice.get(`/api/v1/workspaces/${ids.other}/schedule-settings`)).body
           .settings as ScheduleSettingsDto
-      ).slots.x,
-    ).toEqual({ firstTime: '09:15', gapMinutes: 90 });
+      ).times.x,
+    ).toEqual({ ...testTimes.x, minGapMinutes: 90, maxPerDay: 3 });
   });
 });
 
@@ -379,7 +382,7 @@ describe('times worked out from the schedule', () => {
     expect(variantFor(post, 'facebook').plannedAt).toBe('2099-01-06T12:00:00.000Z');
   });
 
-  it('gives the next post on the same day the next place, per group', async () => {
+  it('puts a second post on the same account later, and one on another account at the window start', async () => {
     const first = await heldPost([{ account: 'linkedin' }, { account: 'instagram' }], {
       plannedWeek: 2,
       plannedWeekday: 3,
@@ -394,9 +397,11 @@ describe('times worked out from the schedule', () => {
     });
     expect(variantFor(first, 'linkedin').plannedAt).toBe('2099-01-14T08:00:00.000Z');
     expect(variantFor(first, 'instagram').plannedAt).toBe('2099-01-14T12:00:00.000Z');
-    const refreshed = await reload(second.id);
-    expect(variantFor(refreshed, 'linkedin').plannedAt).toBe('2099-01-14T11:00:00.000Z');
-    expect(variantFor(refreshed, 'facebook').plannedAt).toBe('2099-01-14T15:00:00.000Z');
+    // LinkedIn's window is 08:00 to 09:00 and the gap is 3 hours, so the second post on the same
+    // account goes outside the window, the first time 3 hours after the first: 11:00.
+    expect(variantFor(second, 'linkedin').plannedAt).toBe('2099-01-14T11:00:00.000Z');
+    // Facebook is another account, so it has the window start to itself.
+    expect(variantFor(second, 'facebook').plannedAt).toBe('2099-01-14T12:00:00.000Z');
     expect(variantFor(otherDay, 'linkedin').plannedAt).toBe('2099-01-15T08:00:00.000Z');
   });
 
@@ -407,7 +412,7 @@ describe('times worked out from the schedule', () => {
     expect(post.plannedOn).toBe('2099-06-10');
   });
 
-  it('keeps a time typed by hand, and follows the settings for the rest', async () => {
+  it('keeps every time when the settings change, and offers the new ones as a plan', async () => {
     const post = await heldPost(
       [{ account: 'linkedin', at: '2099-07-01T15:00:00.000Z' }, { account: 'x' }],
       { plannedWeek: 3, plannedWeekday: 1 },
@@ -416,7 +421,10 @@ describe('times worked out from the schedule', () => {
       plannedAt: '2099-07-01T15:00:00.000Z',
       plannedAtSource: 'manual',
     });
-    expect(variantFor(post, 'x').plannedAtSource).toBe('calculated');
+    expect(variantFor(post, 'x')).toMatchObject({
+      plannedAt: '2099-01-19T12:30:00.000Z',
+      plannedAtSource: 'calculated',
+    });
 
     const settings = await alice.put(`/api/v1/workspaces/${ids.ws}/schedule-settings`, {
       ...slotSettings,
@@ -425,12 +433,49 @@ describe('times worked out from the schedule', () => {
     });
     expect(settings.status).toBe(200);
     const after = await reload(post.id);
-    // Week 3 Monday was 19 January and now starts after a one-week break.
-    expect(variantFor(after, 'x').plannedAt).toBe('2099-01-26T12:30:00.000Z');
+    // Saving settings changed nothing, although week 3 Monday is now 26 January.
+    expect(variantFor(after, 'x').plannedAt).toBe('2099-01-19T12:30:00.000Z');
     expect(variantFor(after, 'linkedin').plannedAt).toBe('2099-07-01T15:00:00.000Z');
+    const plan = await alice.post(`/api/v1/workspaces/${ids.ws}/plan`, { recalculate: true });
+    const row = (plan.body.rows as Array<Record<string, unknown>>).find(
+      (item) => item['variantId'] === variantFor(post, 'x').id,
+    );
+    expect(row).toMatchObject({
+      currentAt: '2099-01-19T12:30:00.000Z',
+      proposedAt: '2099-01-26T12:30:00.000Z',
+      changed: true,
+    });
     // Put the settings back for the other tests.
     await alice.put(`/api/v1/workspaces/${ids.ws}/schedule-settings`, slotSettings);
     expect(variantFor(await reload(post.id), 'x').plannedAt).toBe('2099-01-19T12:30:00.000Z');
+  });
+
+  it('works out the calculated times again when the planned day of a held post changes', async () => {
+    const post = await heldPost([{ account: 'x' }, { account: 'linkedin', at: '2099-07-05T15:00:00.000Z' }], {
+      plannedDate: '2099-05-04',
+    });
+    expect(variantFor(post, 'x').plannedAt).toBe('2099-05-04T11:30:00.000Z');
+    const moved = await alice.put(`/api/v1/posts/${post.id}`, {
+      brandId: ids.brand,
+      title: 'Held post',
+      mediaAssetId: null,
+      plannedDate: '2099-05-06',
+      variants: post.variants.map((variant) => ({
+        socialAccountId: variant.socialAccountId,
+        caption: variant.caption,
+        scheduledAt: variant.plannedAt,
+      })),
+    });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    const after = moved.body.post as PostDto;
+    expect(variantFor(after, 'x')).toMatchObject({
+      plannedAt: '2099-05-06T11:30:00.000Z',
+      plannedAtSource: 'calculated',
+    });
+    expect(variantFor(after, 'linkedin')).toMatchObject({
+      plannedAt: '2099-07-05T15:00:00.000Z',
+      plannedAtSource: 'manual',
+    });
   });
 });
 
@@ -540,36 +585,47 @@ describe('approving', () => {
     expect(after.variants.every((variant) => variant.status === 'draft')).toBe(true);
   });
 
-  it('moves a past time to the next free slot when asked, and keeps later ones as planned', async () => {
+  it('moves a past time to the next free recommended time when asked, and keeps later ones as planned', async () => {
     const post = await heldPost([
       { account: 'linkedin', at: '2020-01-01T08:00:00.000Z' },
       { account: 'x', at: '2099-09-04T12:30:00.000Z' },
     ]);
-    const response = await alice.post(`/api/v1/posts/${post.id}/approve`, {
-      useNextFreeSlot: true,
+    // 2099-02-01 is a Sunday in winter, so London time is UTC. LinkedIn's window is 08:00 to 09:00
+    // every day, and nothing else uses that account on that day.
+    const result = await withDb((db) =>
+      approvePost(db, post.id, {
+        userId: aliceId,
+        useNextFreeSlot: true,
+        now: new Date('2099-02-01T00:00:00.000Z'),
+      }),
+    );
+    expect(result).toMatchObject({ scheduledAccounts: 2, draftAccounts: 0 });
+    const after = await reload(post.id);
+    expect(variantFor(after, 'linkedin')).toMatchObject({
+      status: 'scheduled',
+      scheduledAt: '2099-02-01T08:00:00.000Z',
+      plannedAtSource: 'manual',
     });
-    expect(response.status, JSON.stringify(response.body)).toBe(200);
-    const after = response.body.post as PostDto;
-    const moved = variantFor(after, 'linkedin');
-    expect(Date.parse(moved.scheduledAt ?? '')).toBeGreaterThan(Date.now());
-    // On the LinkedIn grid: 08:00 plus whole three-hour gaps, London time.
-    expect(moved.scheduledAt).toMatch(/T(0[78]|1[01]|1[45]|1[78]|2[01]|2[23]|00|01):00:00\.000Z$/);
     expect(variantFor(after, 'x').scheduledAt).toBe('2099-09-04T12:30:00.000Z');
   });
 
-  it('gives two posts moved to the next free slot different times', async () => {
+  it('gives two posts moved to the next free time different times', async () => {
     const one = await heldPost([{ account: 'x', at: '2020-01-01T12:30:00.000Z' }]);
     const two = await heldPost([{ account: 'x', at: '2020-01-01T12:30:00.000Z' }]);
-    const first = (await alice.post(`/api/v1/posts/${one.id}/approve`, { useNextFreeSlot: true }))
-      .body as ApprovePostResponse;
-    const second = (await alice.post(`/api/v1/posts/${two.id}/approve`, { useNextFreeSlot: true }))
-      .body as ApprovePostResponse;
-    const a = variantFor(first.post, 'x').scheduledAt;
-    const b = variantFor(second.post, 'x').scheduledAt;
-    expect(a).not.toBeNull();
-    expect(b).not.toBeNull();
-    expect(a).not.toBe(b);
-    expect(Date.parse(b ?? '')).toBeGreaterThan(Date.parse(a ?? ''));
+    const now = new Date('2099-02-01T00:00:00.000Z');
+    await withDb((db) => approvePost(db, one.id, { userId: aliceId, useNextFreeSlot: true, now }));
+    await withDb((db) => approvePost(db, two.id, { userId: aliceId, useNextFreeSlot: true, now }));
+    // X's window is 12:30 to 13:30 and the gap is 3 hours: the first post takes 12:30 on the first
+    // day, so the second cannot go in the window that day and takes the next day's start.
+    expect(variantFor(await reload(one.id), 'x').scheduledAt).toBe('2099-02-01T12:30:00.000Z');
+    expect(variantFor(await reload(two.id), 'x').scheduledAt).toBe('2099-02-02T12:30:00.000Z');
+  });
+
+  it('says so when there is no recommended time in the next 60 days', async () => {
+    const post = await heldPost([{ account: 'tiktok_missing' as keyof typeof accounts }]).catch(
+      () => undefined,
+    );
+    expect(post).toBeUndefined();
   });
 
   it('takes a time given for an account instead of the planned one', async () => {

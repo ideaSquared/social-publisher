@@ -803,9 +803,11 @@ describe('the platform adapters', () => {
   });
 });
 
-describe('deleting from all accounts of a post', () => {
+describe('deleting from accounts of a post', () => {
   beforeEach(useMock);
-  const all = (postId: string) => alice.post(`/api/v1/posts/${postId}/delete-from-all`);
+  const all = (postId: string) => alice.post(`/api/v1/posts/${postId}/delete-from-accounts`);
+  const some = (postId: string, variantIds: readonly string[]) =>
+    alice.post(`/api/v1/posts/${postId}/delete-from-accounts`, { variantIds });
   const resultFor = (
     body: {
       results: Array<{
@@ -904,6 +906,78 @@ describe('deleting from all accounts of a post', () => {
     ).toBe(true);
   });
 
+  it('deletes only the chosen accounts, and leaves the others published and untouched', async () => {
+    const one = await made('facebook');
+    const two = await made('facebook', 'published', {
+      postId: one.postId,
+      externalPostId: '5550001_9990011',
+    });
+    const three = await made('facebook', 'published', {
+      postId: one.postId,
+      externalPostId: '5550001_9990012',
+    });
+    const response = await some(one.postId, [one.variantId, three.variantId]);
+    expect(response.status).toBe(200);
+    expect(
+      response.body.results.map((item: { variantId: string }) => item.variantId).sort(),
+    ).toEqual([one.variantId, three.variantId].sort());
+    expect(resultFor(response.body, one.variantId)?.outcome).toBe('removed');
+    expect(resultFor(response.body, three.variantId)?.outcome).toBe('removed');
+    expect((await read(one.variantId)).status).toBe('deleted');
+    expect((await read(two.variantId)).status).toBe('published');
+    expect((await read(three.variantId)).status).toBe('deleted');
+    expect(mock.removeCalls(two.variantId)).toBe(0);
+    expect(await postExists(one.postId)).toBe(true);
+  });
+
+  it('treats an omitted list as every account', async () => {
+    const one = await made('facebook');
+    const two = await made('facebook', 'published', {
+      postId: one.postId,
+      externalPostId: '5550001_9990013',
+    });
+    const response = await alice.post(`/api/v1/posts/${one.postId}/delete-from-accounts`, {});
+    expect(response.status).toBe(200);
+    expect(response.body.results).toHaveLength(2);
+    expect((await read(one.variantId)).status).toBe('deleted');
+    expect((await read(two.variantId)).status).toBe('deleted');
+  });
+
+  it('refuses ids that are not published accounts of this post, before touching any platform', async () => {
+    const one = await made('facebook');
+    const draft = await made('facebook', 'draft', { postId: one.postId });
+    const other = await made('facebook');
+    for (const ids of [
+      [one.variantId, crypto.randomUUID()],
+      [one.variantId, other.variantId],
+      [one.variantId, draft.variantId],
+    ]) {
+      const response = await some(one.postId, ids);
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('validation_failed');
+    }
+    expect((await some(one.postId, ['not-an-id'])).status).toBe(400);
+    expect((await some(one.postId, [])).status).toBe(400);
+    expect((await read(one.variantId)).status).toBe('published');
+    expect(mock.removeCalls(one.variantId)).toBe(0);
+    expect(mock.removeCalls(other.variantId)).toBe(0);
+  });
+
+  it('is safe to repeat with the same chosen accounts', async () => {
+    const one = await made('facebook');
+    const two = await made('facebook', 'published', {
+      postId: one.postId,
+      externalPostId: '5550001_9990014',
+    });
+    expect((await some(one.postId, [one.variantId])).body.results[0].outcome).toBe('removed');
+    const again = await some(one.postId, [one.variantId]);
+    expect(again.status).toBe(200);
+    expect(again.body.results).toHaveLength(1);
+    expect(again.body.results[0].outcome).toBe('already_gone');
+    expect(mock.removeCalls(one.variantId)).toBe(1);
+    expect((await read(two.variantId)).status).toBe('published');
+  });
+
   it('leaves a variant that is publishing alone', async () => {
     const publishing = await made('facebook', 'publishing');
     const published = await made('facebook', 'published', { postId: publishing.postId });
@@ -924,14 +998,14 @@ describe('deleting from all accounts of a post', () => {
 
   it('needs permission to manage the workspace', async () => {
     const one = await made('facebook');
-    expect((await bob.post(`/api/v1/posts/${one.postId}/delete-from-all`)).status).toBe(403);
-    expect((await dave.post(`/api/v1/posts/${one.postId}/delete-from-all`)).status).toBe(404);
+    expect((await bob.post(`/api/v1/posts/${one.postId}/delete-from-accounts`)).status).toBe(403);
+    expect((await dave.post(`/api/v1/posts/${one.postId}/delete-from-accounts`)).status).toBe(404);
     expect(
-      (await new ContentClient().post(`/api/v1/posts/${one.postId}/delete-from-all`)).status,
+      (await new ContentClient().post(`/api/v1/posts/${one.postId}/delete-from-accounts`)).status,
     ).toBe(401);
-    expect((await alice.post(`/api/v1/posts/${crypto.randomUUID()}/delete-from-all`)).status).toBe(
-      404,
-    );
+    expect(
+      (await alice.post(`/api/v1/posts/${crypto.randomUUID()}/delete-from-accounts`)).status,
+    ).toBe(404);
     expect(mock.removeCalls(one.variantId)).toBe(0);
   });
 });
@@ -1110,8 +1184,8 @@ describe('deleting from Discord', () => {
     });
   });
 
-  describe('all accounts of a post', () => {
-    const all = (postId: string) => alice.post(`/api/v1/posts/${postId}/delete-from-all`);
+  describe('accounts of a post', () => {
+    const all = (postId: string) => alice.post(`/api/v1/posts/${postId}/delete-from-accounts`);
     const resultFor = (
       body: { results: Array<{ variantId: string; outcome: string; message: string | null }> },
       variantId: string,
@@ -1167,14 +1241,14 @@ describe('Discord messages sent by another webhook', () => {
     const checked = await check(one.variantId);
     expect(checked.body.presence).toBe('unknown');
 
-    // Delete from all accounts: left published, listed for the owner with the reason.
+    // Delete from accounts: left published, listed for the owner with the reason.
     const second = await made('discord', 'published', {
       linked: true,
       postId: one.postId,
       externalPostId: `${WEBHOOK_ID}:5555`,
     });
     discord.nextDeleted();
-    const all = await alice.post(`/api/v1/posts/${one.postId}/delete-from-all`);
+    const all = await alice.post(`/api/v1/posts/${one.postId}/delete-from-accounts`);
     const result = (variantId: string) =>
       all.body.results.find((item: { variantId: string }) => item.variantId === variantId);
     expect(result(one.variantId)).toMatchObject({ outcome: 'must_delete_yourself' });

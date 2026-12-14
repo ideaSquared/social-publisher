@@ -3,7 +3,7 @@ import { PLATFORM_RULES, formatAccountName, variantRemoval } from '@sp/contracts
 import type {
   CheckPresenceResponse,
   ConnectionStatus,
-  DeleteFromAllAccountDto,
+  DeleteFromAccountsAccountDto,
   DeleteFromPlatformResponse,
   MarkDeletedResponse,
   Platform,
@@ -11,7 +11,7 @@ import type {
 import { linkSelection, publishModeOf } from '../accounts/publish-mode.js';
 import type { Database, Post, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
-import { HttpError, conflict, notFound } from '../http/errors.js';
+import { HttpError, conflict, invalid, notFound } from '../http/errors.js';
 import type { Logger } from '../logger.js';
 import type {
   ExistsOutcome,
@@ -336,22 +336,44 @@ export async function deletePostEverywhere(deps: RemovalDeps, post: Post): Promi
 }
 
 /**
- * Deletes every published post of a post from its platform, in one call, and keeps the post.
+ * Deletes a post from the platforms of some or all of its accounts, in one call, and keeps the
+ * post. `variantIds` names the accounts (variants of this post); leave it out for every account
+ * that is published, being published or already deleted.
+ *
+ * Named variants must belong to the post and be published, being published or already deleted
+ * (an account already deleted is reported as gone, so repeating a request is safe). Anything else
+ * is refused before any platform is asked.
  *
  * Each account is handled on its own, so one failing never stops the others. The app deletes
  * where it can (`api`). Where it can only ask (`check_only`), it marks the variant deleted if the
  * platform says it is gone, and says so if it is still there. Where it cannot see the platform,
  * or could not get an answer, it takes nobody's word: the account stays published and is listed
- * for the owner to delete and mark. Repeating it is safe: deleted accounts are reported as gone.
+ * for the owner to delete and mark.
  */
-export async function deleteFromAllAccounts(
+export async function deleteFromAccounts(
   deps: RemovalDeps,
   postId: string,
-): Promise<DeleteFromAllAccountDto[]> {
-  const rows = loadRows(deps.db, eq(publicationVariants.postId, postId)).filter((row) =>
+  variantIds?: readonly string[],
+): Promise<DeleteFromAccountsAccountDto[]> {
+  const eligible = loadRows(deps.db, eq(publicationVariants.postId, postId)).filter((row) =>
     ['published', 'publishing', 'deleted'].includes(row.variant.status),
   );
-  const results: DeleteFromAllAccountDto[] = [];
+  let rows = eligible;
+  if (variantIds !== undefined) {
+    const wanted = new Set(variantIds);
+    const known = new Set(eligible.map((row) => row.variant.id));
+    const unknown = [...wanted].filter((variantId) => !known.has(variantId));
+    if (unknown.length > 0) {
+      throw invalid(
+        unknown.map((variantId) => ({
+          path: 'variantIds',
+          message: `${variantId} is not a published account of this post.`,
+        })),
+      );
+    }
+    rows = eligible.filter((row) => wanted.has(row.variant.id));
+  }
+  const results: DeleteFromAccountsAccountDto[] = [];
   for (const row of rows) {
     const base = {
       variantId: row.variant.id,
@@ -360,7 +382,7 @@ export async function deleteFromAllAccounts(
       handle: row.handle,
     };
     const done = (
-      outcome: DeleteFromAllAccountDto['outcome'],
+      outcome: DeleteFromAccountsAccountDto['outcome'],
       message: string | null = null,
       url: string | null = null,
     ): void => {

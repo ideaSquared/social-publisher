@@ -17,7 +17,7 @@ import {
 import type {
   AccountPublishMode,
   BrandDto,
-  DeleteFromAllAccountDto,
+  DeleteFromAccountsAccountDto,
   MediaAssetDto,
   Platform,
   PostDto,
@@ -32,7 +32,7 @@ import {
   ApiError,
   cancelVariant,
   checkVariantPresence,
-  deletePostFromAllAccounts,
+  deletePostFromAccounts,
   deleteVariantFromPlatform,
   markVariantDeleted,
   undoVariantPosted,
@@ -70,8 +70,11 @@ import {
   isPostNowResults,
   distinctAccountNames,
   joinNames,
-  describeDeleteFromAll,
-  planDeleteFromAll,
+  DELETE_CONFIRMATION_WORD,
+  describeDeleteFromAccounts,
+  needsTypedDeleteConfirmation,
+  offersDeleteFromAccounts,
+  planDeleteFromAccounts,
   planDeletePost,
   planPostNow,
   postNowQuestion,
@@ -333,7 +336,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   const postNowWasOpen = useRef(false);
   const [activeAccountId, setActiveAccountId] = useState<string | undefined>(undefined);
   const [deletingAll, setDeletingAll] = useState(false);
-  const [allResults, setAllResults] = useState<readonly DeleteFromAllAccountDto[] | undefined>(
+  const [allResults, setAllResults] = useState<readonly DeleteFromAccountsAccountDto[] | undefined>(
     undefined,
   );
   const [allProblem, setAllProblem] = useState<string | undefined>(undefined);
@@ -533,14 +536,14 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     );
   }
 
-  /** One request that deletes from every published account. The post stays. */
-  async function deleteFromAll(): Promise<void> {
+  /** One request that deletes from the chosen published accounts. The post stays. */
+  async function deleteFromAccounts(variantIds: readonly string[]): Promise<void> {
     setDeletingAll(true);
     setAllResults(undefined);
     setAllProblem(undefined);
     setOutcome(undefined);
     try {
-      const result = await deletePostFromAllAccounts(post?.id ?? '');
+      const result = await deletePostFromAccounts(post?.id ?? '', variantIds);
       applySaved(result.post);
       setSaved(false);
       setAllResults(result.results);
@@ -1013,14 +1016,14 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
           <PostNowResult results={nowResults} problem={nowProblem} />
         </form>
 
-        {post !== undefined && (serverPost?.variants ?? post.variants).length > 0 && (
-          <DeleteFromAll
+        {post !== undefined && (
+          <DeleteFromAccounts
             variants={serverPost?.variants ?? post.variants}
             dirty={dirty}
             busy={deletingAll || busyVariant !== undefined}
             results={allResults}
             problem={allProblem}
-            onRun={deleteFromAll}
+            onRun={deleteFromAccounts}
           />
         )}
         {post !== undefined && (
@@ -1237,7 +1240,7 @@ function LockedVariant({
   );
 }
 
-function DeleteFromAll({
+function DeleteFromAccounts({
   variants,
   dirty,
   busy,
@@ -1248,15 +1251,16 @@ function DeleteFromAll({
   readonly variants: readonly VariantDto[];
   readonly dirty: boolean;
   readonly busy: boolean;
-  readonly results: readonly DeleteFromAllAccountDto[] | undefined;
+  readonly results: readonly DeleteFromAccountsAccountDto[] | undefined;
   readonly problem: string | undefined;
-  readonly onRun: () => Promise<void>;
+  readonly onRun: (variantIds: readonly string[]) => Promise<void>;
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const button = useRef<HTMLButtonElement | null>(null);
   const cancel = useRef<HTMLButtonElement | null>(null);
   const previous = useRef(false);
-  const lines = planDeleteFromAll(variants);
+  const rows = planDeleteFromAccounts(variants);
   const names = distinctAccountNames(
     variants.map((variant) => ({
       accountId: variant.socialAccountId,
@@ -1266,49 +1270,102 @@ function DeleteFromAll({
   );
 
   useEffect(() => {
-    if (previous.current !== confirming) {
-      if (confirming) cancel.current?.focus();
+    if (previous.current !== choosing) {
+      if (choosing) cancel.current?.focus();
       else button.current?.focus();
-      previous.current = confirming;
+      previous.current = choosing;
     }
-  }, [confirming]);
+  }, [choosing]);
 
-  // Nothing to delete from until something has been published.
-  if (lines.length === 0 && results === undefined) return null;
+  // Only the accounts still published can be chosen, whatever was ticked before a refresh.
+  const ticked = rows.filter((row) => selected.has(row.variantId));
+  const count = ticked.length;
+  const offered = offersDeleteFromAccounts(variants);
+
+  function open(): void {
+    setSelected(new Set(rows.map((row) => row.variantId)));
+    setChoosing(true);
+  }
+
+  function toggle(variantId: string, on: boolean): void {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (on) next.add(variantId);
+      else next.delete(variantId);
+      return next;
+    });
+  }
+
+  // Nothing to choose between with fewer than two published accounts. The result of a run stays
+  // visible even when it leaves fewer than two.
+  if (!offered && results === undefined) return null;
   return (
-    <section className="panel panel-danger" aria-labelledby="delete-all-heading">
-      <h3 id="delete-all-heading">Delete from all accounts</h3>
-      <p>
-        Deletes every published post of this post from its platform, where the app can. The post
-        stays in this app, and each account shows as Deleted. To remove the post from this app
-        instead, use Delete post below. To delete from one account only, use the buttons in that
-        account's section above.
+    <section className="panel" aria-labelledby="delete-accounts-heading">
+      <h3 id="delete-accounts-heading">Delete from accounts</h3>
+      <p className="hint">
+        Deletes this post on the platforms of the accounts you choose. The post stays in this app
+        and each of those accounts shows as Deleted.
       </p>
-      {dirty ? (
-        <p>Save your changes before deleting.</p>
-      ) : confirming ? (
-        <ConfirmAction
-          groupLabel="Confirm deleting from all accounts"
-          question="Delete this post from all its accounts? This cannot be undone. The post stays in this app."
-          confirmLabel="Confirm delete from all accounts"
-          pending={busy}
-          cancelRef={cancel}
-          onConfirm={() => void onRun().then(() => setConfirming(false))}
-          onCancel={() => setConfirming(false)}
-        >
-          <ul>
-            {lines.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </ConfirmAction>
-      ) : (
-        lines.length > 0 && (
-          <button type="button" ref={button} disabled={busy} onClick={() => setConfirming(true)}>
-            Delete from all accounts
+      {offered &&
+        (dirty ? (
+          <p>Save your changes before deleting.</p>
+        ) : choosing ? (
+          <ConfirmAction
+            groupLabel="Confirm deleting from accounts"
+            question="Choose the accounts to delete this post from. This cannot be undone. The post stays in this app."
+            confirmLabel={`Delete from ${count} ${count === 1 ? 'account' : 'accounts'}`}
+            confirmDisabled={count === 0}
+            pending={busy}
+            cancelRef={cancel}
+            onConfirm={() =>
+              void onRun(ticked.map((row) => row.variantId)).then(() => setChoosing(false))
+            }
+            onCancel={() => setChoosing(false)}
+          >
+            <fieldset className="accounts-picker">
+              <legend>Accounts to delete from</legend>
+              <div className="actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setSelected(new Set(rows.map((row) => row.variantId)))}
+                >
+                  Select all
+                </button>
+                <button type="button" disabled={busy} onClick={() => setSelected(new Set())}>
+                  Select none
+                </button>
+              </div>
+              {rows.map((row) => (
+                <label key={row.variantId} className="check">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(row.variantId)}
+                    disabled={busy}
+                    onChange={(event) => toggle(row.variantId, event.target.checked)}
+                  />
+                  <span>
+                    {row.name}
+                    <br />
+                    <span className="meta">{row.text}</span>
+                    {row.url !== null && (
+                      <>
+                        {' '}
+                        <a href={row.url} target="_blank" rel="noreferrer">
+                          Open the post
+                        </a>
+                      </>
+                    )}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          </ConfirmAction>
+        ) : (
+          <button type="button" ref={button} disabled={busy} onClick={open}>
+            Delete from accounts…
           </button>
-        )
-      )}
+        ))}
       {problem !== undefined && (
         <p className="field-error" role="alert">
           <span className="error-prefix">Error: </span>
@@ -1320,7 +1377,7 @@ function DeleteFromAll({
           <h4>Result</h4>
           <ul>
             {results.map((result) => {
-              const line = describeDeleteFromAll(
+              const line = describeDeleteFromAccounts(
                 result,
                 `${names.get(result.socialAccountId) ?? result.handle} (${PLATFORM_RULES[result.platform].label})`,
               );
@@ -1368,17 +1425,25 @@ function DeletePost({
     }
   }, [confirming]);
 
+  const typed = needsTypedDeleteConfirmation(variants);
   return (
-    <section className="panel panel-danger" aria-labelledby="delete-post-heading">
+    <section className="danger-zone" aria-labelledby="delete-post-heading">
+      <p className="danger-zone-label">Danger area</p>
       <h3 id="delete-post-heading">Delete post</h3>
       <p>
-        Removes this post from this app, with its history. Published posts are deleted from their
-        platforms first where the app can. Use Delete from all accounts to keep the post here.
+        Deletes the whole post: every account it was published to, where the app can, and then the
+        post itself, with its captions and schedule, from this app. This cannot be undone.
       </p>
       {confirming ? (
         <ConfirmDelete
           groupLabel="Confirm deleting this post"
-          question="Delete this post? This cannot be undone."
+          question={
+            typed
+              ? 'Delete this whole post? This cannot be undone.'
+              : 'Delete this post? This cannot be undone.'
+          }
+          confirmLabel={typed ? 'Delete post and everything on it' : 'Confirm delete'}
+          requireWord={typed ? DELETE_CONFIRMATION_WORD : undefined}
           cancelRef={cancelButton}
           remove={() => deletePost(postId)}
           onCancel={() => setConfirming(false)}
@@ -1386,7 +1451,7 @@ function DeletePost({
         >
           {plan.lines.length > 0 && (
             <>
-              <p>What will happen to the posts already published:</p>
+              <p>What will happen to each account:</p>
               <ul>
                 {plan.lines.map((line) => (
                   <li key={line}>{line}</li>
@@ -1394,9 +1459,20 @@ function DeletePost({
               </ul>
             </>
           )}
+          {typed && (
+            <p>
+              The post, its captions and its schedule will be removed from this app. This cannot be
+              undone.
+            </p>
+          )}
         </ConfirmDelete>
       ) : (
-        <button type="button" ref={deleteButton} onClick={() => setConfirming(true)}>
+        <button
+          type="button"
+          className="danger"
+          ref={deleteButton}
+          onClick={() => setConfirming(true)}
+        >
           Delete post
         </button>
       )}

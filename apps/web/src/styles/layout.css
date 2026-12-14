@@ -264,3 +264,30 @@ main > h2,
     padding: var(--space-3) var(--space-4) var(--space-4);
   }
 }
+
+/* The most destructive action on a page, kept apart from the others. */
+.danger-zone {
+  margin: var(--space-6, 2rem) 0 var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  background: var(--danger-soft);
+  border: 2px solid var(--danger);
+  border-radius: var(--radius-lg);
+}
+
+.danger-zone > h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--danger);
+}
+
+.danger-zone-label {
+  margin: 0 0 var(--space-1);
+  color: var(--danger);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.danger-zone .confirm {
+  background: var(--surface);
+}

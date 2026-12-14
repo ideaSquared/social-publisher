@@ -1046,7 +1046,17 @@ export interface MarkDeletedResponse {
 }
 
 /**
- * What "Delete from all accounts" did for one account.
+ * Which accounts "Delete from accounts" acts on. `variantIds` are variant IDs of this post.
+ * Leave it out to act on every published account. Each must belong to the post and be published
+ * (an account already deleted is accepted and reported as gone, so repeating a request is safe).
+ */
+export const deleteFromAccountsRequestSchema = z.object({
+  variantIds: z.array(z.uuid()).min(1).max(50).optional(),
+});
+export type DeleteFromAccountsRequest = z.infer<typeof deleteFromAccountsRequestSchema>;
+
+/**
+ * What "Delete from accounts" did for one account.
  *
  * - `removed`: the app deleted it on the platform.
  * - `already_gone`: the platform no longer had it. It is marked as deleted.
@@ -1056,26 +1066,29 @@ export interface MarkDeletedResponse {
  * - `failed`: the app tried to delete it and the platform said no, or could not be reached.
  * - `skipped`: it was not touched, for the reason given.
  */
-export type DeleteFromAllOutcome =
+export type DeleteFromAccountsOutcome =
   'removed' | 'already_gone' | 'must_delete_yourself' | 'still_on_platform' | 'failed' | 'skipped';
 
-export interface DeleteFromAllAccountDto {
+export interface DeleteFromAccountsAccountDto {
   readonly variantId: string;
   readonly socialAccountId: string;
   readonly platform: Platform;
   readonly handle: string;
-  readonly outcome: DeleteFromAllOutcome;
+  readonly outcome: DeleteFromAccountsOutcome;
   /** Why, for every outcome but `removed` and `already_gone`. */
   readonly message: string | null;
   /** The post's address on the platform, when known and the owner has to delete it. */
   readonly url: string | null;
 }
 
-export interface DeleteFromAllResponse {
+export interface DeleteFromAccountsResponse {
   /** The post, which stays in the app. */
   readonly post: PostDto;
-  /** One entry for each account that was published, being published, or already deleted. */
-  readonly results: readonly DeleteFromAllAccountDto[];
+  /**
+   * One entry for each account asked about: every account that was published, being published or
+   * already deleted when no `variantIds` were sent, otherwise the accounts named.
+   */
+  readonly results: readonly DeleteFromAccountsAccountDto[];
 }
 
 export interface PostDto {

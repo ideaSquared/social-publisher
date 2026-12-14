@@ -33,3 +33,45 @@ describe('loadServerEnv', () => {
     }
   });
 });
+
+describe('r2ConfigFrom', () => {
+  const r2 = {
+    R2_ACCOUNT_ID: 'abc123',
+    R2_ACCESS_KEY_ID: 'key-id',
+    R2_SECRET_ACCESS_KEY: 'very-secret-value',
+    R2_BUCKET: 'media',
+    R2_PUBLIC_BASE_URL: 'https://media.example.com/',
+  };
+
+  it('is undefined when no R2 setting is present, including empty strings', async () => {
+    const { r2ConfigFrom } = await import('./env.js');
+    expect(r2ConfigFrom(loadServerEnv(valid))).toBeUndefined();
+    expect(
+      r2ConfigFrom(loadServerEnv({ ...valid, R2_BUCKET: '', R2_ACCOUNT_ID: ' ' })),
+    ).toBeUndefined();
+  });
+
+  it('returns the settings, without a trailing slash on the public address', async () => {
+    const { r2ConfigFrom } = await import('./env.js');
+    expect(r2ConfigFrom(loadServerEnv({ ...valid, ...r2 }))).toEqual({
+      accountId: 'abc123',
+      accessKeyId: 'key-id',
+      secretAccessKey: 'very-secret-value',
+      bucket: 'media',
+      publicBaseUrl: 'https://media.example.com',
+    });
+  });
+
+  it('names what is missing when only some settings are present, without leaking values', async () => {
+    const { r2ConfigFrom } = await import('./env.js');
+    const partial: Record<string, string> = { ...r2 };
+    delete partial['R2_BUCKET'];
+    try {
+      r2ConfigFrom(loadServerEnv({ ...valid, ...partial }));
+      expect.unreachable();
+    } catch (error) {
+      expect((error as Error).message).toContain('R2_BUCKET');
+      expect((error as Error).message).not.toContain('very-secret-value');
+    }
+  });
+});

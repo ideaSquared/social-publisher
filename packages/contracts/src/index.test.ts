@@ -43,3 +43,66 @@ describe('request schemas', () => {
     expect(updateBrandRequestSchema.safeParse({}).success).toBe(false);
   });
 });
+
+describe('posts', () => {
+  const account = '11111111-1111-4111-8111-111111111111';
+  const base = { brandId: account, title: '', mediaAssetId: null };
+
+  it('rejects the same account twice in one post', async () => {
+    const { savePostRequestSchema } = await import('./index.js');
+    const variant = { socialAccountId: account, caption: 'x', scheduledAt: null };
+    expect(savePostRequestSchema.safeParse({ ...base, variants: [variant, variant] }).success).toBe(
+      false,
+    );
+  });
+
+  it('strips the @ from a handle and rejects invalid ones', async () => {
+    const { createSocialAccountRequestSchema } = await import('./index.js');
+    expect(
+      createSocialAccountRequestSchema.parse({
+        platform: 'instagram',
+        handle: ' @wellyboot.games ',
+      }).handle,
+    ).toBe('wellyboot.games');
+    expect(
+      createSocialAccountRequestSchema.safeParse({ platform: 'instagram', handle: 'has spaces' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('counts hashtags, ignoring a # inside a word or an HTML entity', async () => {
+    const { countHashtags } = await import('./index.js');
+    expect(countHashtags('#one two #three_3 a#b &#39; # alone #café')).toBe(3);
+  });
+
+  it('reports why an Instagram variant cannot be scheduled', async () => {
+    const { schedulingProblems } = await import('./index.js');
+    const square = { width: 1080, height: 1080 };
+    expect(schedulingProblems('instagram', { caption: 'ok' }, square)).toEqual([]);
+    expect(
+      schedulingProblems('instagram', { caption: 'ok' }, { width: 1080, height: 566 }),
+    ).toEqual([]);
+    expect(
+      schedulingProblems('instagram', { caption: 'ok' }, { width: 1080, height: 1350 }),
+    ).toEqual([]);
+    expect(schedulingProblems('instagram', { caption: 'ok' }, null)).toHaveLength(1);
+    expect(
+      schedulingProblems('instagram', { caption: 'ok' }, { width: 1080, height: 1920 }),
+    ).toHaveLength(1);
+    expect(schedulingProblems('instagram', { caption: 'x'.repeat(2201) }, square)).toHaveLength(1);
+    expect(
+      schedulingProblems(
+        'instagram',
+        { caption: Array.from({ length: 31 }, (_, i) => `#t${i}`).join(' ') },
+        square,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('counts an emoji as one character of the caption limit', async () => {
+    const { schedulingProblems } = await import('./index.js');
+    expect(
+      schedulingProblems('instagram', { caption: '🐶'.repeat(2200) }, { width: 1, height: 1 }),
+    ).toEqual([]);
+  });
+});

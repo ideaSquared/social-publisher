@@ -23,7 +23,7 @@ export interface Schema<T> {
   safeParse(input: unknown): ParseResult<T>;
 }
 
-function describeIssue(issue: IssueLike, label: string): string {
+export function describeIssue(issue: IssueLike, label: string): string {
   if (issue.code === 'too_small' && issue.minimum === 1) return `${label} is required.`;
   if (issue.code === 'too_big' && typeof issue.maximum === 'number') {
     return `${label} must be at most ${issue.maximum} characters.`;
@@ -65,6 +65,8 @@ export interface SubmitOptions<T> {
   readonly send: (data: T) => Promise<void>;
   /** Shown against a field when the server answers `conflict`. */
   readonly conflict?: { readonly field: string; readonly message: string };
+  /** Turns a failed request into errors itself. Return nothing to use the default handling. */
+  readonly onError?: (error: ApiError) => FieldErrors | undefined;
 }
 
 export interface FormState {
@@ -99,7 +101,10 @@ export function useFormState(knownFields: readonly string[]): FormState {
         return true;
       } catch (error) {
         if (error instanceof ApiError) {
-          if (error.code === 'validation_failed' && error.fields.length > 0) {
+          const custom = options.onError?.(error);
+          if (custom !== undefined) {
+            setErrors(custom);
+          } else if (error.code === 'validation_failed' && error.fields.length > 0) {
             setErrors(errorsFromServer(error.fields, knownKey.split('|')));
           } else if (error.code === 'conflict' && options.conflict !== undefined) {
             setErrors({ [options.conflict.field]: options.conflict.message });

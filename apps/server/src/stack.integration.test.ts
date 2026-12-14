@@ -1,7 +1,6 @@
 import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Logger } from '@sp/config';
 import { loadBaseEnv } from '@sp/config';
 import { createDatabase, runMigrations, schema } from '@sp/database';
 import type { DatabaseHandle } from '@sp/database';
@@ -15,7 +14,7 @@ import {
 import type { Redis } from '@sp/queue';
 import { processSystemJob } from '../../worker/src/processors.js';
 import { createApp } from './app.js';
-import { createAttemptLimiter } from './auth/rate-limit.js';
+import { testAppDeps } from './test/app.js';
 
 /**
  * Runs against a real PostgreSQL and Redis (DATABASE_URL and REDIS_URL must be set).
@@ -23,11 +22,6 @@ import { createAttemptLimiter } from './auth/rate-limit.js';
  * and a worker processes a job sent through the queue.
  */
 const env = loadBaseEnv();
-const silentLogger: Logger = {
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 const migrationsFolder = path.resolve(import.meta.dirname, '../../../packages/database/migrations');
 
 describe('server, database, queue and worker together', () => {
@@ -56,19 +50,17 @@ describe('server, database, queue and worker together', () => {
     await Promise.all([events.waitUntilReady(), worker.waitUntilReady()]);
 
     const pingConnection = connect();
-    app = createApp({
-      logger: silentLogger,
-      db: database.db,
-      loginLimiter: createAttemptLimiter({ maxFailures: 10, windowMs: 60_000 }),
-      secureCookies: false,
-      trustProxyHops: 0,
-      pingDatabase: () => database.ping(),
-      pingRedis: async () => (await pingConnection.ping()) === 'PONG',
-      pingWorker: async (timeoutMs) => {
-        const job = await queue.add(PING_JOB, { requestedAt: new Date().toISOString() });
-        return job.waitUntilFinished(events, timeoutMs);
-      },
-    });
+    app = createApp(
+      testAppDeps({
+        db: database.db,
+        pingDatabase: () => database.ping(),
+        pingRedis: async () => (await pingConnection.ping()) === 'PONG',
+        pingWorker: async (timeoutMs) => {
+          const job = await queue.add(PING_JOB, { requestedAt: new Date().toISOString() });
+          return job.waitUntilFinished(events, timeoutMs);
+        },
+      }),
+    );
   });
 
   afterAll(async () => {

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import { createBrandRequestSchema, updateBrandRequestSchema } from '@sp/contracts';
-import type { BrandDto } from '@sp/contracts';
+import type { BrandDto, SocialAccountDto } from '@sp/contracts';
+import { AccountsSection } from './AccountsSection.js';
 import { createBrand, deleteBrand, updateBrand } from '../api/client.js';
 import { FormError, TextAreaField, TextField, useFocusFirstError } from './fields.js';
 import { useFormState, validateWith } from '../forms.js';
@@ -10,15 +11,25 @@ const LABELS = { name: 'Name', description: 'Description' };
 const KNOWN_FIELDS = ['name', 'description', 'slug'];
 
 type Change = (brands: readonly BrandDto[]) => readonly BrandDto[];
+type AccountsChange = (accounts: readonly SocialAccountDto[]) => readonly SocialAccountDto[];
 
 interface BrandsSectionProps {
   readonly workspaceId: string;
   readonly brands: readonly BrandDto[];
+  readonly accounts: readonly SocialAccountDto[];
   readonly canManage: boolean;
   readonly onChange: (change: Change) => void;
+  readonly onAccountsChange: (change: AccountsChange) => void;
 }
 
-export function BrandsSection({ workspaceId, brands, canManage, onChange }: BrandsSectionProps) {
+export function BrandsSection({
+  workspaceId,
+  brands,
+  accounts,
+  canManage,
+  onChange,
+  onAccountsChange,
+}: BrandsSectionProps) {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   return (
@@ -26,6 +37,12 @@ export function BrandsSection({ workspaceId, brands, canManage, onChange }: Bran
       <h2 id="brands-heading" tabIndex={-1} ref={headingRef}>
         Brands
       </h2>
+      {brands.length > 0 && (
+        <p className="hint">
+          Posts can be drafted and scheduled for an account that is not connected yet, and
+          connecting accounts comes in a later version.
+        </p>
+      )}
       {brands.length === 0 ? (
         <p>This workspace has no brands yet.</p>
       ) : (
@@ -34,7 +51,9 @@ export function BrandsSection({ workspaceId, brands, canManage, onChange }: Bran
             <BrandItem
               key={brand.id}
               brand={brand}
+              accounts={accounts.filter((account) => account.brandId === brand.id)}
               canManage={canManage}
+              onAccountsChange={onAccountsChange}
               onUpdated={(updated) =>
                 onChange((current) =>
                   current.map((item) => (item.id === updated.id ? updated : item)),
@@ -136,12 +155,21 @@ type Mode = 'view' | 'edit' | 'confirm-delete';
 
 interface BrandItemProps {
   readonly brand: BrandDto;
+  readonly accounts: readonly SocialAccountDto[];
   readonly canManage: boolean;
+  readonly onAccountsChange: (change: AccountsChange) => void;
   readonly onUpdated: (brand: BrandDto) => void;
   readonly onDeleted: () => void;
 }
 
-function BrandItem({ brand, canManage, onUpdated, onDeleted }: BrandItemProps) {
+function BrandItem({
+  brand,
+  accounts,
+  canManage,
+  onAccountsChange,
+  onUpdated,
+  onDeleted,
+}: BrandItemProps) {
   const [mode, setMode] = useState<Mode>('view');
   const editButton = useRef<HTMLButtonElement | null>(null);
   const cancelDeleteButton = useRef<HTMLButtonElement | null>(null);
@@ -202,6 +230,12 @@ function BrandItem({ brand, canManage, onUpdated, onDeleted }: BrandItemProps) {
           onDeleted={onDeleted}
         />
       )}
+      <AccountsSection
+        brand={brand}
+        accounts={accounts}
+        canManage={canManage}
+        onChange={onAccountsChange}
+      />
     </li>
   );
 }

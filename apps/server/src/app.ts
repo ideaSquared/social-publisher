@@ -5,10 +5,15 @@ import helmet from 'helmet';
 import type { ErrorBody } from '@sp/contracts';
 import type { Logger } from '@sp/config';
 import type { Database } from '@sp/database';
+import { accountRouter } from './accounts/routes.js';
 import { authenticate, requireSameOrigin, requireUser } from './auth/middleware.js';
 import type { AttemptLimiter } from './auth/rate-limit.js';
 import { authRouter } from './auth/routes.js';
 import { errorHandler } from './http/errors.js';
+import { mediaRouter } from './media/routes.js';
+import { LOCAL_MEDIA_ROUTE } from './media/storage.js';
+import type { MediaStorage } from './media/storage.js';
+import { postRouter } from './posts/routes.js';
 import { healthRouter } from './routes/health.js';
 import type { HealthDeps } from './routes/health.js';
 import { workspaceRouter } from './workspaces/routes.js';
@@ -17,6 +22,11 @@ export interface AppDeps extends HealthDeps {
   readonly logger: Logger;
   readonly db: Database;
   readonly loginLimiter: AttemptLimiter;
+  readonly storage: MediaStorage;
+  /** Directory served at /media when images are stored locally. */
+  readonly localMediaDir?: string | undefined;
+  /** Origin that images are served from when they are not on this server, for the CSP. */
+  readonly mediaOrigin?: string | undefined;
   readonly secureCookies: boolean;
   /** How many reverse proxies sit in front of the server. 0 when reached directly. */
   readonly trustProxyHops: number;
@@ -33,7 +43,11 @@ export function createApp(deps: AppDeps): Express {
       contentSecurityPolicy: {
         // TLS ends at the reverse proxy. Upgrading requests here would break plain-HTTP
         // access on the server itself, such as the container health check.
-        directives: { upgradeInsecureRequests: null },
+        directives: {
+          upgradeInsecureRequests: null,
+          // blob: is for previews of images chosen in the browser before upload.
+          imgSrc: ["'self'", 'data:', 'blob:', ...(deps.mediaOrigin ? [deps.mediaOrigin] : [])],
+        },
       },
     }),
   );
@@ -48,6 +62,9 @@ export function createApp(deps: AppDeps): Express {
   // Everything mounted below this line requires a signed-in user.
   api.use(requireUser);
   api.use(workspaceRouter(deps.db));
+  api.use(accountRouter(deps.db));
+  api.use(mediaRouter(deps.db, deps.storage));
+  api.use(postRouter(deps.db, deps.storage));
   api.use((_req, res) => {
     const body: ErrorBody = { error: { code: 'not_found', message: 'No such API route.' } };
     res.status(404).json(body);
@@ -58,6 +75,21 @@ export function createApp(deps: AppDeps): Express {
     const body: ErrorBody = { error: { code: 'not_found', message: 'No such API route.' } };
     res.status(404).json(body);
   });
+
+  if (deps.localMediaDir !== undefined) {
+    // Stands in for the public bucket: like it, these files need no sign-in.
+    app.use(
+      LOCAL_MEDIA_ROUTE,
+      express.static(path.resolve(deps.localMediaDir), {
+        index: false,
+        dotfiles: 'deny',
+        fallthrough: false,
+        immutable: true,
+        maxAge: '365d',
+        setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
+      }),
+    );
+  }
 
   if (deps.webDistDir !== undefined) {
     const webDistDir = path.resolve(deps.webDistDir);

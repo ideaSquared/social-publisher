@@ -1,0 +1,688 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import {
+  InvalidLocalTimeError,
+  LOCKED_VARIANT_STATUSES,
+  PLATFORM_RULES,
+  countHashtags,
+  savePostRequestSchema,
+  schedulingProblems,
+  utcToZonedInput,
+  zonedInputToUtc,
+} from '@sp/contracts';
+import type {
+  BrandDto,
+  MediaAssetDto,
+  Platform,
+  PostDto,
+  SavePostRequest,
+  SocialAccountDto,
+  VariantDto,
+  WorkspaceDto,
+} from '@sp/contracts';
+import {
+  ApiError,
+  createPost,
+  deletePost,
+  getPost,
+  updatePost,
+  uploadMedia,
+} from '../api/client.js';
+import { ConfirmDelete } from '../components/ConfirmDelete.js';
+import {
+  FormError,
+  SelectField,
+  TextAreaField,
+  TextField,
+  useFocusFirstError,
+} from '../components/fields.js';
+import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { VARIANT_STATUS_LABELS, formatInZone } from '../format.js';
+import { FORM_KEY, describeIssue, useFormState } from '../forms.js';
+import type { FieldErrors } from '../forms.js';
+import { useDocumentTitle, useResource } from '../hooks.js';
+import { ImageConversionError, toJpeg } from '../media/toJpeg.js';
+
+const NUMBER = new Intl.NumberFormat('en-GB');
+
+interface VariantState {
+  readonly accountId: string;
+  readonly platform: Platform;
+  readonly handle: string;
+  readonly caption: string;
+  /** The "Schedule for" input value, in the workspace's time zone. Empty means draft. */
+  readonly schedule: string;
+  /** Set for variants that are publishing or published. They are sent back unchanged. */
+  readonly locked: VariantDto | undefined;
+}
+
+function isLocked(variant: VariantDto): boolean {
+  return LOCKED_VARIANT_STATUSES.includes(variant.status);
+}
+
+function variantFromDto(variant: VariantDto, timeZone: string): VariantState {
+  return {
+    accountId: variant.socialAccountId,
+    platform: variant.platform,
+    handle: variant.handle,
+    caption: variant.caption,
+    schedule:
+      variant.scheduledAt === null || isLocked(variant)
+        ? ''
+        : utcToZonedInput(variant.scheduledAt, timeZone),
+    locked: isLocked(variant) ? variant : undefined,
+  };
+}
+
+function variantFromAccount(account: SocialAccountDto): VariantState {
+  return {
+    accountId: account.id,
+    platform: account.platform,
+    handle: account.handle,
+    caption: '',
+    schedule: '',
+    locked: undefined,
+  };
+}
+
+function addError(errors: Record<string, string>, key: string, message: string): void {
+  const existing = errors[key];
+  errors[key] = existing === undefined ? message : `${existing} ${message}`;
+}
+
+/** The field keys the composer can show an error against. */
+function knownKeys(variantCount: number): string[] {
+  const keys = ['title', 'brandId', 'mediaAssetId'];
+  for (let index = 0; index < variantCount; index += 1) {
+    keys.push(`variants.${index}.caption`, `variants.${index}.scheduledAt`);
+  }
+  return keys;
+}
+
+function labelFor(key: string): string {
+  if (key === 'title') return 'Internal title';
+  if (key.endsWith('.caption')) return 'Caption';
+  return 'This field';
+}
+
+function describeMediaError(error: unknown): string {
+  if (error instanceof ImageConversionError) return error.message;
+  if (error instanceof ApiError) {
+    if (error.code === 'payload_too_large') {
+      return 'The server says this image is too large. Choose a smaller image.';
+    }
+    if (error.code === 'unsupported_media') {
+      return 'The server does not accept this type of image. Choose a JPEG, PNG, WebP or GIF file.';
+    }
+    return error.message;
+  }
+  return 'The image could not be added. Try again.';
+}
+
+/** The page for both /posts/new and /posts/:postId. */
+export function PostComposerPage() {
+  const { postId } = useParams();
+  // The key makes React start from a clean state when moving between posts, or from new to saved.
+  return <ComposerPage key={postId ?? 'new'} postId={postId} />;
+}
+
+function ComposerPage({ postId }: { readonly postId: string | undefined }) {
+  const { workspace } = useWorkspace();
+  const base = `/workspaces/${encodeURIComponent(workspace.id)}/posts`;
+  const existing = postId !== undefined;
+  useDocumentTitle(`${existing ? 'Edit post' : 'New post'} - ${workspace.name}`);
+
+  if (!workspace.canManage) {
+    return (
+      <>
+        <h2>{existing ? 'Edit post' : 'New post'}</h2>
+        <p>You do not have permission to change posts in this workspace.</p>
+        <p>
+          <Link to={base}>Back to posts</Link>
+        </p>
+      </>
+    );
+  }
+  return postId === undefined ? <ComposerForm post={undefined} /> : <LoadPost postId={postId} />;
+}
+
+function LoadPost({ postId }: { readonly postId: string }) {
+  const { workspace } = useWorkspace();
+  const { state } = useResource(
+    useCallback((signal: AbortSignal) => getPost(postId, signal), [postId]),
+  );
+  const base = `/workspaces/${encodeURIComponent(workspace.id)}/posts`;
+
+  if (state.status === 'loading') {
+    return (
+      <>
+        <h2>Edit post</h2>
+        <p role="status">Loading post.</p>
+      </>
+    );
+  }
+  if (state.status === 'error') {
+    return (
+      <>
+        <h2>{state.error.code === 'not_found' ? 'Post not found' : 'Edit post'}</h2>
+        {state.error.code === 'not_found' ? (
+          <p>This post does not exist, or you do not have access to it.</p>
+        ) : (
+          <p className="form-error" role="alert">
+            <span className="error-prefix">Error: </span>
+            {state.error.message}
+          </p>
+        )}
+        <p>
+          <Link to={base}>Back to posts</Link>
+        </p>
+      </>
+    );
+  }
+  return <ComposerForm post={state.data} />;
+}
+
+function wasJustCreated(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && 'saved' in state && state.saved === true;
+}
+
+function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
+  const { workspace, brands, accounts } = useWorkspace();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const timeZone = workspace.timezone;
+  const base = `/workspaces/${encodeURIComponent(workspace.id)}/posts`;
+
+  const [brandId, setBrandId] = useState(post?.brandId ?? brands[0]?.id ?? '');
+  const [title, setTitle] = useState(post?.title ?? '');
+  const [media, setMedia] = useState<MediaAssetDto | null>(post?.media ?? null);
+  const [variants, setVariants] = useState<readonly VariantState[]>(
+    () => post?.variants.map((variant) => variantFromDto(variant, timeZone)) ?? [],
+  );
+  const [saved, setSaved] = useState(wasJustCreated(location.state));
+  const [mediaBusy, setMediaBusy] = useState<string | undefined>(undefined);
+  const [mediaError, setMediaError] = useState<string | undefined>(undefined);
+  const fileInput = useRef<HTMLInputElement | null>(null);
+  const fileId = useId();
+
+  const form = useFormState(knownKeys(variants.length));
+  const formRef = useFocusFirstError(form.errors);
+
+  const known = knownKeys(variants.length);
+  const hasLocked = variants.some((variant) => variant.locked !== undefined);
+  const brandAccounts = accounts.filter((account) => account.brandId === brandId);
+
+  async function chooseImage(file: File) {
+    setMediaError(undefined);
+    setMediaBusy('Preparing image');
+    try {
+      const jpeg = await toJpeg(file);
+      setMediaBusy('Uploading image');
+      setMedia(await uploadMedia(workspace.id, jpeg.blob, file.name));
+      setSaved(false);
+    } catch (error) {
+      setMediaError(describeMediaError(error));
+    } finally {
+      setMediaBusy(undefined);
+    }
+  }
+
+  function changeVariant(
+    index: number,
+    patch: Partial<Pick<VariantState, 'caption' | 'schedule'>>,
+  ) {
+    setVariants((current) =>
+      current.map((variant, position) => (position === index ? { ...variant, ...patch } : variant)),
+    );
+  }
+
+  function toggleAccount(account: SocialAccountDto, ticked: boolean) {
+    setVariants((current) =>
+      ticked
+        ? [...current, variantFromAccount(account)]
+        : current.filter((variant) => variant.accountId !== account.id),
+    );
+  }
+
+  function applySaved(updated: PostDto) {
+    setBrandId(updated.brandId);
+    setTitle(updated.title);
+    setMedia(updated.media);
+    setVariants(updated.variants.map((variant) => variantFromDto(variant, timeZone)));
+  }
+
+  function buildRequest(): { data: SavePostRequest } | { errors: FieldErrors } {
+    setSaved(false);
+    const errors: Record<string, string> = {};
+    if (brandId === '') errors['brandId'] = 'Choose a brand.';
+    if (variants.length === 0) errors['accounts'] = 'Select at least one account.';
+
+    const now = Date.now();
+    const inputs = variants.map((variant, index) => {
+      if (variant.locked !== undefined) {
+        return {
+          socialAccountId: variant.accountId,
+          caption: variant.locked.caption,
+          scheduledAt: variant.locked.scheduledAt,
+        };
+      }
+      let scheduledAt: string | null = null;
+      if (variant.schedule.trim() !== '') {
+        const key = `variants.${index}.scheduledAt`;
+        try {
+          const at = zonedInputToUtc(variant.schedule, timeZone);
+          if (at.getTime() <= now) errors[key] = 'Choose a time in the future.';
+          else scheduledAt = at.toISOString();
+        } catch (error) {
+          if (!(error instanceof InvalidLocalTimeError)) throw error;
+          errors[key] = error.message;
+        }
+      }
+      return { socialAccountId: variant.accountId, caption: variant.caption, scheduledAt };
+    });
+
+    const parsed = savePostRequestSchema.safeParse({
+      brandId,
+      title,
+      mediaAssetId: media?.id ?? null,
+      variants: inputs,
+    });
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const path = issue.path.join('.');
+        const key = known.includes(path) ? path : FORM_KEY;
+        // Messages already set above (such as "variants" needing one entry) take priority.
+        if (
+          errors[key] === undefined &&
+          !(path === 'variants' && errors['accounts'] !== undefined)
+        ) {
+          addError(errors, key, describeIssue(issue, labelFor(path)));
+        }
+      }
+    }
+    if (!parsed.success || Object.keys(errors).length > 0) return { errors };
+    return { data: parsed.data };
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void form.submit({
+      validate: buildRequest,
+      send: async (data) => {
+        if (post === undefined) {
+          const created = await createPost(workspace.id, data);
+          void navigate(`${base}/${encodeURIComponent(created.id)}`, { state: { saved: true } });
+        } else {
+          applySaved(await updatePost(post.id, data));
+          setSaved(true);
+        }
+      },
+      onError: (error) => {
+        if (error.code !== 'cannot_schedule') return undefined;
+        const errors: Record<string, string> = {};
+        for (const field of error.fields) {
+          const key = /^variants\.\d+$/.test(field.path) ? field.path : FORM_KEY;
+          const existing = errors[key];
+          errors[key] = existing === undefined ? field.message : `${existing}\n${field.message}`;
+        }
+        if (Object.keys(errors).length === 0) errors[FORM_KEY] = error.message;
+        return errors;
+      },
+    });
+  }
+
+  if (post === undefined && brands.length === 0) {
+    return (
+      <>
+        <h2>New post</h2>
+        <p>
+          This workspace has no brands. Add a brand on the{' '}
+          <Link to={`/workspaces/${encodeURIComponent(workspace.id)}`}>Overview page</Link> before
+          writing a post.
+        </p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h2>{post === undefined ? 'New post' : 'Edit post'}</h2>
+      <form
+        noValidate
+        ref={formRef}
+        aria-label={post === undefined ? 'New post' : 'Edit post'}
+        onSubmit={handleSubmit}
+      >
+        {post === undefined ? (
+          <SelectField
+            label="Brand"
+            value={brandId}
+            onChange={(value) => {
+              setBrandId(value);
+              setVariants([]);
+            }}
+            options={brands.map((brand: BrandDto) => ({ value: brand.id, label: brand.name }))}
+            error={form.errors['brandId']}
+          />
+        ) : (
+          <p>Brand: {post.brandName}</p>
+        )}
+
+        <TextField
+          label="Internal title (optional)"
+          hint="Only used in this app to tell posts apart. It is never published."
+          value={title}
+          onChange={setTitle}
+          error={form.errors['title']}
+        />
+
+        <div className="field">
+          <label htmlFor={fileId}>Image</label>
+          <p className="hint" id={`${fileId}-hint`}>
+            Choose a JPEG, PNG, WebP or GIF file. It is converted to JPEG in your browser before it
+            is uploaded.
+          </p>
+          <input
+            id={fileId}
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            disabled={mediaBusy !== undefined}
+            aria-describedby={`${fileId}-hint`}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file !== undefined) void chooseImage(file);
+            }}
+          />
+          {mediaBusy !== undefined && <p role="status">{mediaBusy}.</p>}
+          {mediaError !== undefined && (
+            <p className="field-error" role="alert">
+              <span className="error-prefix">Error: </span>
+              {mediaError}
+            </p>
+          )}
+          {form.errors['mediaAssetId'] !== undefined && (
+            <p className="field-error" role="alert">
+              <span className="error-prefix">Error: </span>
+              {form.errors['mediaAssetId']}
+            </p>
+          )}
+          {media !== null && (
+            <div className="preview">
+              <img src={media.url} alt={`Preview of ${media.filename}`} />
+              <p>
+                {media.width} x {media.height} pixels
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setMedia(null);
+                  setSaved(false);
+                  fileInput.current?.focus();
+                }}
+              >
+                Remove image
+              </button>
+            </div>
+          )}
+        </div>
+
+        <fieldset>
+          <legend>Accounts</legend>
+          {brandAccounts.length === 0 ? (
+            <p>
+              This brand has no social accounts. Add one on the{' '}
+              <Link to={`/workspaces/${encodeURIComponent(workspace.id)}`}>Overview page</Link>.
+            </p>
+          ) : (
+            brandAccounts.map((account, accountIndex) => {
+              const variant = variants.find((item) => item.accountId === account.id);
+              const locked = variant?.locked !== undefined;
+              return (
+                <label key={account.id} className="check">
+                  <input
+                    type="checkbox"
+                    checked={variant !== undefined}
+                    disabled={locked}
+                    aria-invalid={
+                      accountIndex === 0 && form.errors['accounts'] !== undefined ? true : undefined
+                    }
+                    onChange={(event) => toggleAccount(account, event.target.checked)}
+                  />
+                  <span>
+                    @{account.handle} ({PLATFORM_RULES[account.platform].label})
+                    {variant?.locked !== undefined &&
+                      `, ${VARIANT_STATUS_LABELS[variant.locked.status]}, cannot be removed`}
+                  </span>
+                </label>
+              );
+            })
+          )}
+          {form.errors['accounts'] !== undefined && (
+            <p className="field-error" role="alert">
+              <span className="error-prefix">Error: </span>
+              {form.errors['accounts']}
+            </p>
+          )}
+        </fieldset>
+
+        {variants.map((variant, index) =>
+          variant.locked !== undefined ? (
+            <LockedVariant
+              key={variant.accountId}
+              variant={variant}
+              locked={variant.locked}
+              timeZone={timeZone}
+            />
+          ) : (
+            <VariantFieldset
+              key={variant.accountId}
+              index={index}
+              variant={variant}
+              workspace={workspace}
+              media={media}
+              errors={form.errors}
+              onChange={(patch) => changeVariant(index, patch)}
+            />
+          ),
+        )}
+
+        <FormError errors={form.errors} />
+        {saved && <p role="status">Post saved.</p>}
+        <div className="actions">
+          <button
+            type="submit"
+            className="primary"
+            disabled={form.pending || mediaBusy !== undefined}
+          >
+            Save
+          </button>
+        </div>
+      </form>
+
+      {post !== undefined && !hasLocked && (
+        <DeletePost postId={post.id} onDeleted={() => void navigate(base)} />
+      )}
+    </>
+  );
+}
+
+function counterText(caption: string, platform: Platform): string {
+  const rules = PLATFORM_RULES[platform];
+  const length = [...caption].length;
+  const hashtags = countHashtags(caption);
+  const lengthText = `${NUMBER.format(length)} of ${NUMBER.format(rules.captionMaxLength)} characters${
+    length > rules.captionMaxLength ? ' (over the limit)' : ''
+  }`;
+  const hashtagText = `${hashtags} of ${rules.maxHashtags} hashtags${
+    hashtags > rules.maxHashtags ? ' (over the limit)' : ''
+  }`;
+  return `${lengthText}, ${hashtagText}`;
+}
+
+interface VariantFieldsetProps {
+  readonly index: number;
+  readonly variant: VariantState;
+  readonly workspace: WorkspaceDto;
+  readonly media: MediaAssetDto | null;
+  readonly errors: FieldErrors;
+  readonly onChange: (patch: Partial<Pick<VariantState, 'caption' | 'schedule'>>) => void;
+}
+
+function VariantFieldset({
+  index,
+  variant,
+  workspace,
+  media,
+  errors,
+  onChange,
+}: VariantFieldsetProps) {
+  const id = useId();
+  const counterId = `${id}-counter`;
+  const problemsId = `${id}-problems`;
+  const rules = PLATFORM_RULES[variant.platform];
+  const scheduling = variant.schedule.trim() !== '';
+  const problems = schedulingProblems(variant.platform, { caption: variant.caption }, media);
+  const reasons = errors[`variants.${index}`]?.split('\n');
+
+  return (
+    <fieldset className="variant">
+      <legend>
+        {rules.label} @{variant.handle}
+      </legend>
+      {reasons !== undefined && (
+        <div className="field-error" role="alert">
+          <p>
+            <span className="error-prefix">Error: </span>
+            This post cannot be scheduled for this account:
+          </p>
+          <ul>
+            {reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <TextAreaField
+        label="Caption"
+        rows={6}
+        value={variant.caption}
+        onChange={(caption) => onChange({ caption })}
+        error={errors[`variants.${index}.caption`]}
+        describedById={counterId}
+      />
+      <p className="meta" id={counterId}>
+        {counterText(variant.caption, variant.platform)}
+      </p>
+      <TextField
+        label={`Schedule for (${workspace.timezone} time)`}
+        hint="Leave empty to keep this as a draft."
+        type="datetime-local"
+        value={variant.schedule}
+        onChange={(schedule) => onChange({ schedule })}
+        error={errors[`variants.${index}.scheduledAt`]}
+        {...(problems.length > 0 ? { describedById: problemsId } : {})}
+      />
+      {problems.length > 0 && (
+        <div id={problemsId} className={scheduling ? 'field-error' : 'meta'}>
+          <p>
+            {scheduling ? (
+              <>
+                <span className="error-prefix">Error: </span>
+                This cannot be scheduled yet:
+              </>
+            ) : (
+              'This cannot be scheduled until these are fixed:'
+            )}
+          </p>
+          <ul>
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+function LockedVariant({
+  variant,
+  locked,
+  timeZone,
+}: {
+  readonly variant: VariantState;
+  readonly locked: VariantDto;
+  readonly timeZone: string;
+}) {
+  return (
+    <fieldset className="variant">
+      <legend>
+        {PLATFORM_RULES[variant.platform].label} @{variant.handle}
+      </legend>
+      <p>This account cannot be changed because it is publishing or has been published.</p>
+      <dl className="details">
+        <dt>Status</dt>
+        <dd>{VARIANT_STATUS_LABELS[locked.status]}</dd>
+        {locked.scheduledAt !== null && (
+          <>
+            <dt>Scheduled for</dt>
+            <dd>{formatInZone(locked.scheduledAt, timeZone)}</dd>
+          </>
+        )}
+        {locked.publishedAt !== null && (
+          <>
+            <dt>Published at</dt>
+            <dd>{formatInZone(locked.publishedAt, timeZone)}</dd>
+          </>
+        )}
+        <dt>Caption</dt>
+        <dd className="caption-text">{locked.caption === '' ? 'No caption.' : locked.caption}</dd>
+      </dl>
+    </fieldset>
+  );
+}
+
+function DeletePost({
+  postId,
+  onDeleted,
+}: {
+  readonly postId: string;
+  readonly onDeleted: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const deleteButton = useRef<HTMLButtonElement | null>(null);
+  const cancelButton = useRef<HTMLButtonElement | null>(null);
+  const previous = useRef(false);
+
+  useEffect(() => {
+    if (previous.current !== confirming) {
+      if (confirming) cancelButton.current?.focus();
+      else deleteButton.current?.focus();
+      previous.current = confirming;
+    }
+  }, [confirming]);
+
+  return (
+    <section aria-labelledby="delete-post-heading">
+      <h3 id="delete-post-heading">Delete post</h3>
+      {confirming ? (
+        <ConfirmDelete
+          groupLabel="Confirm deleting this post"
+          question="Delete this post? This cannot be undone."
+          conflictMessage="A variant of this post is publishing or published, so the post cannot be deleted."
+          cancelRef={cancelButton}
+          remove={() => deletePost(postId)}
+          onCancel={() => setConfirming(false)}
+          onDeleted={onDeleted}
+        />
+      ) : (
+        <button type="button" ref={deleteButton} onClick={() => setConfirming(true)}>
+          Delete post
+        </button>
+      )}
+    </section>
+  );
+}

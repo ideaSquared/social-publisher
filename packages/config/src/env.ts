@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+/** An unset variable and an empty one mean the same thing. */
+const optionalString = z
+  .string()
+  .trim()
+  .transform((value) => (value === '' ? undefined : value))
+  .optional();
+
 const baseSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.url(),
@@ -17,7 +24,51 @@ const serverSchema = baseSchema.extend({
   SESSION_COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   /** How many reverse proxies sit in front of the server. */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+  /** Where uploaded images are kept when Cloudflare R2 is not configured. */
+  MEDIA_DIR: z.string().min(1).default('./data/media'),
+  R2_ACCOUNT_ID: optionalString,
+  R2_ACCESS_KEY_ID: optionalString,
+  R2_SECRET_ACCESS_KEY: optionalString,
+  R2_BUCKET: optionalString,
+  /** Public address of the bucket, without a trailing slash. */
+  R2_PUBLIC_BASE_URL: optionalString.pipe(z.url().optional()),
 });
+
+export interface R2Config {
+  readonly accountId: string;
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+  readonly bucket: string;
+  readonly publicBaseUrl: string;
+}
+
+/**
+ * The R2 settings when all five are present, or undefined when none are.
+ * Some but not all is a mistake, and is reported by name.
+ */
+export function r2ConfigFrom(env: ServerEnv): R2Config | undefined {
+  const values = {
+    R2_ACCOUNT_ID: env.R2_ACCOUNT_ID,
+    R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
+    R2_BUCKET: env.R2_BUCKET,
+    R2_PUBLIC_BASE_URL: env.R2_PUBLIC_BASE_URL,
+  };
+  const missing = Object.entries(values)
+    .filter(([, value]) => value === undefined)
+    .map(([name]) => name);
+  if (missing.length === Object.keys(values).length) return undefined;
+  if (missing.length > 0) {
+    throw new EnvError(missing.map((name) => `${name}: required when any R2 setting is present`));
+  }
+  return {
+    accountId: values.R2_ACCOUNT_ID ?? '',
+    accessKeyId: values.R2_ACCESS_KEY_ID ?? '',
+    secretAccessKey: values.R2_SECRET_ACCESS_KEY ?? '',
+    bucket: values.R2_BUCKET ?? '',
+    publicBaseUrl: (values.R2_PUBLIC_BASE_URL ?? '').replace(/\/+$/, ''),
+  };
+}
 
 export type BaseEnv = z.infer<typeof baseSchema>;
 export type ServerEnv = z.infer<typeof serverSchema>;

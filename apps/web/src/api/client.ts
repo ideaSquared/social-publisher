@@ -1,11 +1,16 @@
-import { ERROR_CODES } from '@sp/contracts';
+import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
   BrandDto,
   CreateBrandRequest,
   CreateWorkspaceRequest,
+  CreateSocialAccountRequest,
   ErrorCode,
   LoginRequest,
+  MediaAssetDto,
+  PostDto,
+  SavePostRequest,
   SessionDto,
+  SocialAccountDto,
   UpdateBrandRequest,
   UpdateWorkspaceRequest,
   WorkspaceDto,
@@ -95,7 +100,12 @@ export function setUnauthenticatedHandler(handler: (() => void) | undefined): vo
 }
 
 interface RequestOptions {
+  /** Sent as JSON. */
   readonly body?: unknown;
+  /** Sent as it is (for uploads). Use `headers` to say what it is. */
+  readonly blob?: Blob;
+  /** Extra headers, added after the defaults. */
+  readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal | undefined;
   /** For requests where a 401 is an expected answer (login, the first session check). */
   readonly ignoreUnauthenticated?: boolean;
@@ -111,7 +121,10 @@ async function request(
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(options.body);
+  } else if (options.blob !== undefined) {
+    init.body = options.blob;
   }
+  Object.assign(headers, options.headers);
   if (options.signal !== undefined) init.signal = options.signal;
 
   let response: Response;
@@ -231,4 +244,71 @@ export async function updateBrand(brandId: string, body: UpdateBrandRequest): Pr
 
 export async function deleteBrand(brandId: string): Promise<void> {
   await request('DELETE', `/brands/${id(brandId)}`);
+}
+
+// ---------- Social accounts ----------
+
+export async function listAccounts(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<readonly SocialAccountDto[]> {
+  return pick(
+    await request('GET', `/workspaces/${id(workspaceId)}/accounts`, { signal }),
+    'accounts',
+  );
+}
+
+export async function createAccount(
+  brandId: string,
+  body: CreateSocialAccountRequest,
+): Promise<SocialAccountDto> {
+  const result = await request('POST', `/brands/${id(brandId)}/accounts`, { body });
+  return pick(result, 'account');
+}
+
+export async function deleteAccount(accountId: string): Promise<void> {
+  await request('DELETE', `/accounts/${id(accountId)}`);
+}
+
+// ---------- Media ----------
+
+/** Uploads JPEG bytes. The file name is sent encoded in the `X-Filename` header. */
+export async function uploadMedia(
+  workspaceId: string,
+  image: Blob,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<MediaAssetDto> {
+  const result = await request('POST', `/workspaces/${id(workspaceId)}/media`, {
+    blob: image,
+    headers: { 'Content-Type': MEDIA_MIME_TYPE, 'X-Filename': encodeURIComponent(filename) },
+    signal,
+  });
+  return pick(result, 'media');
+}
+
+// ---------- Posts ----------
+
+export async function listPosts(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<readonly PostDto[]> {
+  return pick(await request('GET', `/workspaces/${id(workspaceId)}/posts`, { signal }), 'posts');
+}
+
+export async function createPost(workspaceId: string, body: SavePostRequest): Promise<PostDto> {
+  const result = await request('POST', `/workspaces/${id(workspaceId)}/posts`, { body });
+  return pick(result, 'post');
+}
+
+export async function getPost(postId: string, signal?: AbortSignal): Promise<PostDto> {
+  return pick(await request('GET', `/posts/${id(postId)}`, { signal }), 'post');
+}
+
+export async function updatePost(postId: string, body: SavePostRequest): Promise<PostDto> {
+  return pick(await request('PUT', `/posts/${id(postId)}`, { body }), 'post');
+}
+
+export async function deletePost(postId: string): Promise<void> {
+  await request('DELETE', `/posts/${id(postId)}`);
 }

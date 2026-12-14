@@ -15,6 +15,13 @@
       "when": 1797255561966,
       "tag": "0001_auth_workspaces_brands",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797256519387,
+      "tag": "0002_accounts_media_posts",
+      "breakpoints": true
     }
   ]
 }

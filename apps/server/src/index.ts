@@ -1,13 +1,21 @@
-import { createLogger, loadServerEnv } from '@sp/config';
+import { createLogger, loadServerEnv, r2ConfigFrom } from '@sp/config';
 import { createDatabase } from '@sp/database';
 import { PING_JOB, createRedis, createSystemQueue, createSystemQueueEvents } from '@sp/queue';
 import { createApp } from './app.js';
 import { createAttemptLimiter } from './auth/rate-limit.js';
+import { createLocalStorage, createR2Storage } from './media/storage.js';
 
 const logger = createLogger('server');
 
 function main(): void {
   const env = loadServerEnv();
+  const r2 = r2ConfigFrom(env);
+  const storage = r2 === undefined ? createLocalStorage(env.MEDIA_DIR) : createR2Storage(r2);
+  if (r2 === undefined) {
+    logger.warn('R2 is not configured. Images are stored on this server and cannot be published.', {
+      directory: env.MEDIA_DIR,
+    });
+  }
   const database = createDatabase(env.DATABASE_URL);
   const queueConnection = createRedis(env.REDIS_URL);
   const eventsConnection = createRedis(env.REDIS_URL);
@@ -27,6 +35,9 @@ function main(): void {
         ? env.NODE_ENV === 'production'
         : env.SESSION_COOKIE_SECURE === 'true',
     trustProxyHops: env.TRUST_PROXY_HOPS,
+    storage,
+    localMediaDir: r2 === undefined ? env.MEDIA_DIR : undefined,
+    mediaOrigin: r2 === undefined ? undefined : new URL(r2.publicBaseUrl).origin,
     webDistDir: env.WEB_DIST_DIR,
     pingDatabase: () => database.ping(),
     pingRedis: async () => {

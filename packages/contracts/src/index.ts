@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+export { InvalidLocalTimeError, utcToZonedInput, zonedInputToUtc } from './time.js';
+
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
 export const WORKSPACE_STATUSES = ['active', 'planned', 'archived'] as const;
@@ -149,6 +151,9 @@ export const ERROR_CODES = [
   'not_found',
   'conflict',
   'bad_origin',
+  'cannot_schedule',
+  'payload_too_large',
+  'unsupported_media',
   'worker_unavailable',
   'internal_error',
 ] as const;
@@ -161,4 +166,210 @@ export interface ErrorBody {
     /** Present for validation_failed: one entry per rejected field. */
     readonly fields?: ReadonlyArray<{ readonly path: string; readonly message: string }>;
   };
+}
+
+// ---------- Platforms ----------
+
+export const PLATFORMS = ['instagram'] as const;
+export type Platform = (typeof PLATFORMS)[number];
+
+export interface PlatformRules {
+  readonly label: string;
+  readonly captionMaxLength: number;
+  readonly maxHashtags: number;
+  readonly imageRequired: boolean;
+  /** Width divided by height. Images outside this range are rejected by the platform. */
+  readonly minAspectRatio: number;
+  readonly maxAspectRatio: number;
+  /** Allowed characters and length of an account handle, without the leading @. */
+  readonly handlePattern: RegExp;
+}
+
+/**
+ * What each platform accepts. The composer and the server both check posts against this,
+ * so a post that cannot be published is caught when it is scheduled, not when it is sent.
+ */
+export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
+  instagram: {
+    label: 'Instagram',
+    captionMaxLength: 2200,
+    maxHashtags: 30,
+    imageRequired: true,
+    minAspectRatio: 4 / 5,
+    maxAspectRatio: 1.91,
+    handlePattern: /^[A-Za-z0-9._]{1,30}$/,
+  },
+};
+
+// ---------- Social accounts ----------
+
+export const CONNECTION_STATUSES = ['not_connected', 'connected', 'needs_attention'] as const;
+export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
+
+export const createSocialAccountRequestSchema = z
+  .object({
+    platform: z.enum(PLATFORMS),
+    /** With or without a leading @. Stored without it. */
+    handle: z
+      .string()
+      .trim()
+      .transform((value) => value.replace(/^@/, ''))
+      .pipe(z.string().min(1).max(60)),
+    displayName: z.string().trim().max(100).optional(),
+  })
+  .superRefine((value, context) => {
+    if (!PLATFORM_RULES[value.platform].handlePattern.test(value.handle)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['handle'],
+        message: `That is not a valid ${PLATFORM_RULES[value.platform].label} handle.`,
+      });
+    }
+  });
+export type CreateSocialAccountRequest = z.infer<typeof createSocialAccountRequestSchema>;
+
+export interface SocialAccountDto {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly brandId: string;
+  readonly brandName: string;
+  readonly platform: Platform;
+  /** Without the leading @. */
+  readonly handle: string;
+  readonly displayName: string;
+  /** Posts can be drafted and scheduled for any account, but only published to a connected one. */
+  readonly connectionStatus: ConnectionStatus;
+}
+
+// ---------- Media ----------
+
+/** Uploads are JPEG only: the web app converts other formats before sending. */
+export const MEDIA_MIME_TYPE = 'image/jpeg';
+export const MEDIA_MAX_BYTES = 8 * 1024 * 1024;
+
+export interface MediaAssetDto {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly filename: string;
+  /** Public address of the image. */
+  readonly url: string;
+  readonly fileSize: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+// ---------- Posts ----------
+
+export const VARIANT_STATUSES = [
+  'draft',
+  'scheduled',
+  'publishing',
+  'published',
+  'failed',
+  'cancelled',
+] as const;
+export type VariantStatus = (typeof VARIANT_STATUSES)[number];
+
+/** Statuses in which a variant has reached, or is reaching, the platform and cannot be edited. */
+export const LOCKED_VARIANT_STATUSES: readonly VariantStatus[] = ['publishing', 'published'];
+
+export const CAPTION_MAX_LENGTH = 5000;
+
+const variantInputSchema = z.object({
+  socialAccountId: z.uuid(),
+  caption: z.string().max(CAPTION_MAX_LENGTH),
+  /** UTC instant in ISO 8601 form. Null keeps the variant a draft. */
+  scheduledAt: z.iso.datetime().nullable(),
+});
+export type VariantInput = z.infer<typeof variantInputSchema>;
+
+export const savePostRequestSchema = z
+  .object({
+    brandId: z.uuid(),
+    /** Internal name for the post. Never published. */
+    title: z.string().trim().max(120),
+    mediaAssetId: z.uuid().nullable(),
+    variants: z.array(variantInputSchema).min(1).max(20),
+  })
+  .superRefine((value, context) => {
+    const seen = new Set<string>();
+    value.variants.forEach((variant, index) => {
+      if (seen.has(variant.socialAccountId)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['variants', index, 'socialAccountId'],
+          message: 'Each account can appear only once in a post.',
+        });
+      }
+      seen.add(variant.socialAccountId);
+    });
+  });
+export type SavePostRequest = z.infer<typeof savePostRequestSchema>;
+
+export interface VariantDto {
+  readonly id: string;
+  readonly socialAccountId: string;
+  readonly platform: Platform;
+  readonly handle: string;
+  readonly caption: string;
+  readonly status: VariantStatus;
+  /** UTC instant in ISO 8601 form. */
+  readonly scheduledAt: string | null;
+  readonly publishedAt: string | null;
+  readonly externalPostId: string | null;
+  readonly failureReason: string | null;
+}
+
+export interface PostDto {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly brandId: string;
+  readonly brandName: string;
+  readonly title: string;
+  readonly media: MediaAssetDto | null;
+  readonly variants: readonly VariantDto[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** Counts hashtags the way platforms do: a # followed by letters, digits or underscores. */
+export function countHashtags(caption: string): number {
+  return caption.match(/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu)?.length ?? 0;
+}
+
+/**
+ * Why a variant cannot be scheduled yet. An empty list means it can.
+ * Drafts are allowed to fail these checks; scheduled variants are not.
+ */
+export function schedulingProblems(
+  platform: Platform,
+  variant: { readonly caption: string },
+  media: { readonly width: number; readonly height: number } | null,
+): string[] {
+  const rules = PLATFORM_RULES[platform];
+  const problems: string[] = [];
+  const length = [...variant.caption].length;
+  if (length > rules.captionMaxLength) {
+    problems.push(
+      `The caption is ${length} characters. ${rules.label} allows ${rules.captionMaxLength}.`,
+    );
+  }
+  const hashtags = countHashtags(variant.caption);
+  if (hashtags > rules.maxHashtags) {
+    problems.push(
+      `The caption has ${hashtags} hashtags. ${rules.label} allows ${rules.maxHashtags}.`,
+    );
+  }
+  if (media === null) {
+    if (rules.imageRequired) problems.push(`${rules.label} posts need an image.`);
+  } else {
+    const ratio = media.width / media.height;
+    // A small tolerance, because 1080 x 566 (the usual "1.91:1") is 1.908.
+    if (ratio < rules.minAspectRatio - 0.005 || ratio > rules.maxAspectRatio + 0.005) {
+      problems.push(
+        `The image is ${media.width} x ${media.height}. ${rules.label} needs a shape between 4:5 (tall) and 1.91:1 (wide).`,
+      );
+    }
+  }
+  return problems;
 }

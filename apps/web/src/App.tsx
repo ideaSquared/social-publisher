@@ -1,8 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router';
 import { RequireSession } from './components/RequireSession.js';
 import { Shell } from './components/Shell.js';
+import { WorkspaceLayout } from './components/WorkspaceLayout.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
+import { PostComposerPage } from './pages/PostComposerPage.js';
+import { PostsPage } from './pages/PostsPage.js';
 import { SystemPage } from './pages/SystemPage.js';
 import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage.js';
 import { WorkspacesPage } from './pages/WorkspacesPage.js';
@@ -18,7 +21,12 @@ export function App() {
           <Route element={<Shell />}>
             <Route index element={<Navigate to="/workspaces" replace />} />
             <Route path="workspaces" element={<WorkspacesPage />} />
-            <Route path="workspaces/:workspaceId" element={<WorkspaceDetailPage />} />
+            <Route path="workspaces/:workspaceId" element={<WorkspaceLayout />}>
+              <Route index element={<WorkspaceDetailPage />} />
+              <Route path="posts" element={<PostsPage />} />
+              <Route path="posts/new" element={<PostComposerPage />} />
+              <Route path="posts/:postId" element={<PostComposerPage />} />
+            </Route>
             <Route path="system" element={<SystemPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

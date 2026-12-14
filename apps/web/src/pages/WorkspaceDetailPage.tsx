@@ -1,18 +1,22 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { updateWorkspaceRequestSchema } from '@sp/contracts';
 import { updateWorkspace } from '../api/client.js';
-import { MetaConnectSection } from '../components/MetaConnectSection.js';
 import { BrandsSection } from '../components/BrandsSection.js';
 import { STATUS_LABELS, WORKSPACE_LABELS, WorkspaceForm } from '../components/WorkspaceForm.js';
 import { useWorkspace } from '../components/WorkspaceLayout.js';
 import { validateWith } from '../forms.js';
 import { useDocumentTitle } from '../hooks.js';
+import { useManagedOrganisations } from '../session.js';
 
 /** The Overview tab: workspace details, brands and their social accounts. */
 export function WorkspaceDetailPage() {
   const { workspace, brands, accounts, update } = useWorkspace();
   const [saved, setSaved] = useState(false);
   useDocumentTitle(workspace.name);
+  const managesOrganisation = useManagedOrganisations().some(
+    (organisation) => organisation.id === workspace.organisationId,
+  );
 
   return (
     <>
@@ -50,13 +54,11 @@ export function WorkspaceDetailPage() {
         </section>
       )}
 
-      {workspace.canManage && (
-        <MetaConnectSection
-          workspaceId={workspace.id}
-          brands={brands}
-          accounts={accounts}
-          onAccountsChange={(next) => update((previous) => ({ ...previous, accounts: next }))}
-        />
+      {managesOrganisation && (
+        <p>
+          Instagram accounts are connected and assigned to workspaces on the{' '}
+          <Link to="/instagram-accounts">Instagram accounts</Link> page.
+        </p>
       )}
 
       <BrandsSection

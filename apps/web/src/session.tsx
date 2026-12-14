@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { SessionDto } from '@sp/contracts';
+import type { OrganisationDto, SessionDto } from '@sp/contracts';
 import { getSession, login, logout, setUnauthenticatedHandler } from './api/client.js';
 
 export type SessionState =
@@ -60,4 +60,13 @@ export function useSession(): SessionContextValue {
   const value = useContext(SessionContext);
   if (value === undefined) throw new Error('useSession must be used inside SessionProvider');
   return value;
+}
+
+/** The organisations the signed-in user is an owner or admin of. Empty while loading or signed out. */
+export function useManagedOrganisations(): readonly OrganisationDto[] {
+  const { state } = useSession();
+  if (state.status !== 'signed-in') return [];
+  return state.session.organisations.filter(
+    (organisation) => organisation.role === 'owner' || organisation.role === 'admin',
+  );
 }

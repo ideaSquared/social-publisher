@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import type { MetaPendingConnectionDto } from '@sp/contracts';
+import type { InstagramAccountDto, InstagramOverviewDto } from '@sp/contracts';
 import { App } from './App.js';
 import {
   accountDto,
@@ -14,8 +14,6 @@ import {
 } from './test/mockApi.js';
 
 const ALPHA = '7c1d2c3e-1111-4222-8333-444455556601';
-const ALPHA_ACCOUNT = '9a1d2c3e-1111-4222-8333-444455556601';
-const CONNECTION = '5a1d2c3e-1111-4222-8333-444455556609';
 
 function renderApp(path: string) {
   return render(
@@ -25,57 +23,192 @@ function renderApp(path: string) {
   );
 }
 
-function routes(options: {
-  canManage?: boolean;
-  accounts?: unknown[];
-  pending?: MetaPendingConnectionDto[];
-}) {
+const PAGE = 'GET /organisations/o1/instagram';
+
+function instagramAccount(overrides: Partial<InstagramAccountDto> = {}): InstagramAccountDto {
   return {
-    'GET /auth/session': { status: 200, body: sessionDto() },
-    'GET /workspaces/w1': {
-      status: 200,
-      body: { workspace: workspaceDto({ canManage: options.canManage ?? true }) },
-    },
-    'GET /workspaces/w1/brands': {
-      status: 200,
-      body: { brands: [brandDto({ id: ALPHA, name: 'Alpha' })] },
-    },
-    'GET /workspaces/w1/accounts': { status: 200, body: { accounts: options.accounts ?? [] } },
-    'GET /workspaces/w1/meta/pending': {
-      status: 200,
-      body: { connections: options.pending ?? [] },
-    },
+    id: 'ig1',
+    username: 'alpha_ig',
+    available: true,
+    unavailableSince: null,
+    assignment: null,
+    ...overrides,
   };
 }
 
-const pendingConnection: MetaPendingConnectionDto = {
-  id: CONNECTION,
-  createdAt: '2026-12-14T12:00:00.000Z',
-  expiresAt: '2027-02-12T12:00:00.000Z',
-  accounts: [
-    {
-      instagramUserId: '101',
-      username: 'alpha_ig',
-      linkedAccountId: null,
-      matchingAccountId: ALPHA_ACCOUNT,
+function overview(overrides: Partial<InstagramOverviewDto> = {}): InstagramOverviewDto {
+  return {
+    organisationId: 'o1',
+    connection: {
+      id: 'c1',
+      state: 'connected',
+      expiresAt: '2027-02-12T12:00:00.000Z',
+      refreshedAt: '2026-12-14T12:00:00.000Z',
     },
-    { instagramUserId: '102', username: 'beta_ig', linkedAccountId: null, matchingAccountId: null },
-  ],
-};
+    accounts: [],
+    workspaces: [
+      {
+        id: 'w1',
+        name: 'Main workspace',
+        brands: [
+          { id: 'b1', name: 'Alpha' },
+          { id: 'b2', name: 'Beta' },
+        ],
+      },
+      { id: 'w2', name: 'Second workspace', brands: [{ id: 'b3', name: 'Gamma' }] },
+    ],
+    ...overrides,
+  };
+}
 
-describe('connecting Instagram', () => {
-  it('offers a Connect Instagram link that starts the login for this workspace', async () => {
-    mockApi(routes({}));
-    renderApp('/workspaces/w1');
-    const link = await screen.findByRole('link', { name: 'Connect Instagram' });
-    expect(link).toHaveAttribute('href', '/api/v1/oauth/meta/start?workspaceId=w1');
+const assigned = instagramAccount({
+  id: 'ig1',
+  username: 'alpha_ig',
+  assignment: {
+    accountId: 'a1',
+    workspaceId: 'w1',
+    workspaceName: 'Main workspace',
+    brandId: 'b1',
+    brandName: 'Alpha',
+    connectionStatus: 'connected',
+  },
+});
+
+describe('the Instagram accounts page', () => {
+  it('is in the menu for an organisation owner or admin, and not for a member', async () => {
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto('admin') },
+      'GET /workspaces': { status: 200, body: { workspaces: [workspaceDto()] } },
+    });
+    const first = renderApp('/workspaces');
+    expect(await screen.findByRole('link', { name: 'Instagram accounts' })).toHaveAttribute(
+      'href',
+      '/instagram-accounts',
+    );
+    first.unmount();
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto('member') },
+      'GET /workspaces': { status: 200, body: { workspaces: [workspaceDto()] } },
+    });
+    renderApp('/workspaces');
+    await screen.findByRole('heading', { name: 'Workspaces' });
+    expect(screen.queryByRole('link', { name: 'Instagram accounts' })).not.toBeInTheDocument();
   });
 
-  it('does not offer it to someone who cannot manage the workspace', async () => {
-    mockApi(routes({ canManage: false }));
-    renderApp('/workspaces/w1');
-    await screen.findByRole('heading', { name: 'Brands' });
-    expect(screen.queryByRole('link', { name: 'Connect Instagram' })).not.toBeInTheDocument();
+  it('tells a member the page is not for them, without asking the API', async () => {
+    const { calls } = mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto('member') },
+    });
+    renderApp('/instagram-accounts');
+    expect(await screen.findByText(/Only an organisation owner or admin/)).toBeInTheDocument();
+    expect(calls.some((call) => call.path.startsWith('/organisations'))).toBe(false);
+  });
+
+  it('offers to connect when nothing is connected', async () => {
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: { status: 200, body: { overview: overview({ connection: null }) } },
+    });
+    renderApp('/instagram-accounts');
+    expect(await screen.findByText('Not connected')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Connect Instagram' })).toHaveAttribute(
+      'href',
+      '/api/v1/oauth/meta/start?organisationId=o1',
+    );
+    expect(screen.getByText(/No accounts yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh accounts' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disconnect' })).not.toBeInTheDocument();
+  });
+
+  it('shows a working login with its expiry, and every account Meta returned', async () => {
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: {
+        status: 200,
+        body: {
+          overview: overview({
+            accounts: [
+              assigned,
+              instagramAccount({ id: 'ig2', username: 'beta_ig' }),
+              instagramAccount({
+                id: 'ig3',
+                username: 'old_ig',
+                available: false,
+                unavailableSince: '2026-12-01T00:00:00.000Z',
+              }),
+            ],
+          }),
+        },
+      },
+    });
+    renderApp('/instagram-accounts');
+    expect(await screen.findByText('Instagram is connected.')).toBeInTheDocument();
+    expect(screen.getByText('12 Feb 2027')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reconnect Instagram' })).toBeInTheDocument();
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0] as HTMLElement).getByText('@alpha_ig')).toBeInTheDocument();
+    expect(within(rows[0] as HTMLElement).getByText(/Main workspace, Alpha/)).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText('Not used')).toBeInTheDocument();
+    expect(
+      within(rows[2] as HTMLElement).getByText(/No longer available from Meta since 1 Dec 2026/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save assignment for @old_ig' })).toBeDisabled();
+  });
+
+  it('asks to reconnect when Meta no longer accepts the login', async () => {
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: {
+        status: 200,
+        body: {
+          overview: overview({
+            connection: {
+              id: 'c1',
+              state: 'needs_attention',
+              expiresAt: null,
+              refreshedAt: null,
+            },
+            accounts: [
+              {
+                ...assigned,
+                assignment: {
+                  ...(assigned.assignment as NonNullable<InstagramAccountDto['assignment']>),
+                  connectionStatus: 'needs_attention',
+                },
+              },
+            ],
+          }),
+        },
+      },
+    });
+    renderApp('/instagram-accounts');
+    expect(await screen.findByText(/no longer accepts this login/)).toBeInTheDocument();
+    expect(screen.getAllByText('Reconnect needed')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Reconnect Instagram' })).toHaveAttribute(
+      'href',
+      '/api/v1/oauth/meta/start?organisationId=o1',
+    );
+    expect(screen.queryByRole('button', { name: 'Refresh accounts' })).not.toBeInTheDocument();
+  });
+
+  it('explains a deleted login, and keeps the assignments visible', async () => {
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: {
+        status: 200,
+        body: {
+          overview: overview({
+            connection: { id: 'c1', state: 'not_connected', expiresAt: null, refreshedAt: null },
+            accounts: [assigned],
+          }),
+        },
+      },
+    });
+    renderApp('/instagram-accounts');
+    expect(await screen.findByText(/stored login was deleted/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Connect Instagram' })).toBeInTheDocument();
+    expect(screen.getByText(/Main workspace, Alpha/)).toBeInTheDocument();
   });
 
   it.each([
@@ -86,19 +219,26 @@ describe('connecting Instagram', () => {
     ['no_accounts', /did not share any Instagram/, 'alert'],
     ['connected', /login is complete/, 'status'],
   ] as const)('shows a clear message for the result %s', async (result, text, role) => {
-    mockApi(routes({}));
-    renderApp(`/workspaces/w1?meta=${result}`);
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: { status: 200, body: { overview: overview() } },
+    });
+    renderApp(`/instagram-accounts?meta=${result}`);
     expect(await screen.findByText(text)).toHaveAttribute('role', role);
   });
 
   it('ignores a result word it does not know and can dismiss one it does', async () => {
     const user = userEvent.setup();
-    mockApi(routes({}));
-    const first = renderApp('/workspaces/w1?meta=<script>');
-    await screen.findByRole('heading', { name: 'Instagram connection' });
+    const routes = {
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: { status: 200, body: { overview: overview() } },
+    };
+    mockApi(routes);
+    const first = renderApp('/instagram-accounts?meta=<script>');
+    await screen.findByRole('heading', { name: 'Instagram login' });
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
     first.unmount();
-    renderApp('/workspaces/w1?meta=denied');
+    renderApp('/instagram-accounts?meta=denied');
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/cancelled/)).not.toBeInTheDocument();
   });
@@ -111,111 +251,278 @@ describe('connecting Instagram', () => {
     renderApp('/workspaces?meta=state_invalid');
     expect(await screen.findByText(/not valid or had expired/)).toBeInTheDocument();
   });
+
+  it('shows the server message when the page cannot be loaded', async () => {
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: errorReply(403, 'forbidden', 'Only an organisation owner or admin can do that.'),
+    });
+    renderApp('/instagram-accounts');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Only an organisation owner/);
+  });
 });
 
-describe('choosing accounts', () => {
-  const existing = accountDto({ id: ALPHA_ACCOUNT, brandId: ALPHA, handle: 'alpha_ig' });
+describe('assigning an account', () => {
+  const unassigned = instagramAccount({ id: 'ig2', username: 'beta_ig' });
 
-  it('suggests the account with the same handle and links the choices in one request', async () => {
+  function setup(extra: Record<string, unknown> = {}) {
+    return mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: { status: 200, body: { overview: overview({ accounts: [assigned, unassigned] }) } },
+      ...extra,
+    } as Parameters<typeof mockApi>[0]);
+  }
+
+  it('lists the brands of the chosen workspace, and saves once both are chosen', async () => {
+    const user = userEvent.setup();
+    const saved = instagramAccount({
+      id: 'ig2',
+      username: 'beta_ig',
+      assignment: {
+        accountId: 'a2',
+        workspaceId: 'w2',
+        workspaceName: 'Second workspace',
+        brandId: 'b3',
+        brandName: 'Gamma',
+        connectionStatus: 'connected',
+      },
+    });
+    const { calls } = setup({
+      'PUT /organisations/o1/instagram/accounts/ig2/assignment': {
+        status: 200,
+        body: { account: saved },
+      },
+    });
+    renderApp('/instagram-accounts');
+    const save = await screen.findByRole('button', { name: 'Save assignment for @beta_ig' });
+    const workspace = screen.getByLabelText('Workspace for @beta_ig');
+    const brand = screen.getByLabelText('Brand for @beta_ig');
+    expect(brand).toBeDisabled();
+    expect(save).toBeDisabled();
+
+    await user.selectOptions(workspace, 'Second workspace');
+    expect(brand).toBeEnabled();
+    expect(
+      within(brand)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Choose a brand', 'Gamma']);
+    expect(save).toBeDisabled();
+    await user.selectOptions(brand, 'Gamma');
+    await user.click(save);
+
+    expect(await screen.findByRole('status')).toHaveTextContent('@beta_ig saved.');
+    expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
+      workspaceId: 'w2',
+      brandId: 'b3',
+    });
+    expect(screen.getByText(/Second workspace, Gamma/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Do not use @beta_ig' })).toBeInTheDocument();
+  });
+
+  it('starts from the current assignment, and clears the brand when the workspace changes', async () => {
+    const user = userEvent.setup();
+    setup();
+    renderApp('/instagram-accounts');
+    const workspace = await screen.findByLabelText('Workspace for @alpha_ig');
+    const brand = screen.getByLabelText('Brand for @alpha_ig');
+    expect(workspace).toHaveValue('w1');
+    expect(brand).toHaveValue('b1');
+    // Nothing has changed, so there is nothing to save.
+    expect(screen.getByRole('button', { name: 'Save assignment for @alpha_ig' })).toBeDisabled();
+    await user.selectOptions(workspace, 'Second workspace');
+    expect(brand).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Save assignment for @alpha_ig' })).toBeDisabled();
+  });
+
+  it('shows the server message when a move is refused, and leaves the row as it was', async () => {
+    const user = userEvent.setup();
+    setup({
+      'PUT /organisations/o1/instagram/accounts/ig1/assignment': errorReply(
+        409,
+        'conflict',
+        '@alpha_ig has 2 posts scheduled or publishing. Cancel them or wait until they have been published before you move this account.',
+      ),
+    });
+    renderApp('/instagram-accounts');
+    await user.selectOptions(await screen.findByLabelText('Workspace for @alpha_ig'), 'w2');
+    await user.selectOptions(screen.getByLabelText('Brand for @alpha_ig'), 'Gamma');
+    await user.click(screen.getByRole('button', { name: 'Save assignment for @alpha_ig' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/2 posts scheduled or publishing/);
+    expect(screen.getByText(/Main workspace, Alpha/)).toBeInTheDocument();
+  });
+
+  it('stops using an account with "Do not use"', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup({
+      'DELETE /organisations/o1/instagram/accounts/ig1/assignment': {
+        status: 200,
+        body: { account: instagramAccount({ id: 'ig1', username: 'alpha_ig' }) },
+      },
+    });
+    renderApp('/instagram-accounts');
+    await user.click(await screen.findByRole('button', { name: 'Do not use @alpha_ig' }));
+    expect(await screen.findByText('@alpha_ig is not used by any workspace.')).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Do not use @alpha_ig' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Not used')).toHaveLength(2);
+  });
+
+  it('shows why "Do not use" was refused', async () => {
+    const user = userEvent.setup();
+    setup({
+      'DELETE /organisations/o1/instagram/accounts/ig1/assignment': errorReply(
+        409,
+        'conflict',
+        '@alpha_ig has 1 post scheduled or publishing.',
+      ),
+    });
+    renderApp('/instagram-accounts');
+    await user.click(await screen.findByRole('button', { name: 'Do not use @alpha_ig' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('has 1 post scheduled');
+    expect(screen.getByText(/Main workspace, Alpha/)).toBeInTheDocument();
+  });
+});
+
+describe('refreshing and disconnecting', () => {
+  it('refreshes the accounts and shows what Meta now returns', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
-      ...routes({ accounts: [existing], pending: [pendingConnection] }),
-      'POST /workspaces/w1/meta/link': {
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: { status: 200, body: { overview: overview({ accounts: [assigned] }) } },
+      'POST /organisations/o1/instagram/refresh': {
         status: 200,
         body: {
-          accounts: [
-            {
-              ...existing,
-              connectionStatus: 'connected',
-              connectionExpiresAt: '2027-02-12T12:00:00.000Z',
-            },
-            accountDto({
-              id: 'new',
-              brandId: ALPHA,
-              handle: 'beta_ig',
-              connectionStatus: 'connected',
-            }),
-          ],
+          overview: overview({
+            accounts: [
+              {
+                ...assigned,
+                available: false,
+                unavailableSince: '2026-12-14T12:00:00.000Z',
+                assignment: {
+                  ...(assigned.assignment as NonNullable<InstagramAccountDto['assignment']>),
+                  connectionStatus: 'needs_attention',
+                },
+              },
+              instagramAccount({ id: 'ig9', username: 'new_ig' }),
+            ],
+          }),
         },
       },
     });
-    renderApp('/workspaces/w1?meta=connected');
-    const form = await screen.findByRole('form', { name: 'Choose Instagram accounts' });
-    const alphaSelect = within(form).getByLabelText('@alpha_ig');
-    const betaSelect = within(form).getByLabelText('@beta_ig');
-    expect(alphaSelect).toHaveValue(`account:${ALPHA_ACCOUNT}`);
-    expect(betaSelect).toHaveValue('skip');
-
-    await user.selectOptions(betaSelect, 'Add to Alpha');
-    await user.click(within(form).getByRole('button', { name: 'Save accounts' }));
-
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('form', { name: 'Choose Instagram accounts' }),
-      ).not.toBeInTheDocument(),
-    );
-    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
-      connectionId: CONNECTION,
-      links: [
-        { instagramUserId: '101', accountId: ALPHA_ACCOUNT },
-        { instagramUserId: '102', brandId: ALPHA },
-      ],
-    });
-    expect(await screen.findByText('Instagram @beta_ig')).toBeInTheDocument();
-    expect(screen.getAllByText('Connected').length).toBeGreaterThan(0);
+    renderApp('/instagram-accounts');
+    await user.click(await screen.findByRole('button', { name: 'Refresh accounts' }));
+    expect(await screen.findByText('@new_ig')).toBeInTheDocument();
+    expect(screen.getByText(/No longer available from Meta since 14 Dec 2026/)).toBeInTheDocument();
+    expect(screen.getByText('Reconnect needed')).toBeInTheDocument();
+    expect(calls.some((call) => call.path === '/organisations/o1/instagram/refresh')).toBe(true);
   });
 
-  it('asks for a choice when everything is skipped, without calling the API', async () => {
-    const user = userEvent.setup();
-    const { calls } = mockApi(routes({ accounts: [], pending: [pendingConnection] }));
-    renderApp('/workspaces/w1');
-    const form = await screen.findByRole('form', { name: 'Choose Instagram accounts' });
-    await user.selectOptions(within(form).getByLabelText('@alpha_ig'), 'Skip this account');
-    await user.click(within(form).getByRole('button', { name: 'Save accounts' }));
-    expect(await within(form).findByRole('alert')).toHaveTextContent(/at least one account/);
-    expect(calls.some((call) => call.method === 'POST')).toBe(false);
-  });
-
-  it('shows the server message when linking fails and keeps the form', async () => {
+  it('shows why a refresh failed', async () => {
     const user = userEvent.setup();
     mockApi({
-      ...routes({ accounts: [existing], pending: [pendingConnection] }),
-      'POST /workspaces/w1/meta/link': errorReply(
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: { status: 200, body: { overview: overview({ accounts: [assigned] }) } },
+      'POST /organisations/o1/instagram/refresh': errorReply(
         409,
         'conflict',
-        'That handle is already in use.',
+        'Meta no longer accepts the Instagram login. Reconnect Instagram.',
       ),
     });
-    renderApp('/workspaces/w1');
-    const form = await screen.findByRole('form', { name: 'Choose Instagram accounts' });
-    await user.click(within(form).getByRole('button', { name: 'Save accounts' }));
-    expect(await within(form).findByRole('alert')).toHaveTextContent(
-      'That handle is already in use.',
-    );
+    renderApp('/instagram-accounts');
+    await user.click(await screen.findByRole('button', { name: 'Refresh accounts' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reconnect Instagram.');
+    expect(screen.getByText('@alpha_ig')).toBeInTheDocument();
   });
 
-  it('can cancel a completed login', async () => {
+  it('asks for confirmation before disconnecting, and says what it does', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
-      ...routes({ pending: [pendingConnection] }),
-      [`DELETE /workspaces/w1/meta/pending/${CONNECTION}`]: { status: 204 },
+      'GET /auth/session': { status: 200, body: sessionDto() },
+      [PAGE]: { status: 200, body: { overview: overview({ accounts: [assigned] }) } },
+      'DELETE /organisations/o1/instagram/connection': {
+        status: 200,
+        body: {
+          overview: overview({
+            connection: { id: 'c1', state: 'not_connected', expiresAt: null, refreshedAt: null },
+            accounts: [
+              {
+                ...assigned,
+                assignment: {
+                  ...(assigned.assignment as NonNullable<InstagramAccountDto['assignment']>),
+                  connectionStatus: 'not_connected',
+                },
+              },
+            ],
+          }),
+        },
+      },
     });
-    renderApp('/workspaces/w1');
-    const form = await screen.findByRole('form', { name: 'Choose Instagram accounts' });
-    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('form', { name: 'Choose Instagram accounts' }),
-      ).not.toBeInTheDocument(),
+    renderApp('/instagram-accounts');
+    await user.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+    const group = screen.getByRole('group', { name: 'Confirm disconnecting Instagram' });
+    expect(group).toHaveTextContent(/stops publishing for all 1 assigned account/);
+    await user.click(within(group).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Disconnect' }));
+    await user.click(
+      within(screen.getByRole('group', { name: 'Confirm disconnecting Instagram' })).getByRole(
+        'button',
+        { name: 'Confirm disconnect' },
+      ),
     );
-    expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
+    expect(await screen.findByText('Instagram is not connected.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Connect Instagram' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('group')).not.toBeInTheDocument());
   });
 });
 
-describe('connection status', () => {
+describe('the workspace page', () => {
+  function workspaceRoutes(options: {
+    role?: 'owner' | 'admin' | 'member';
+    canManage?: boolean;
+    accounts?: unknown[];
+  }) {
+    return {
+      'GET /auth/session': { status: 200, body: sessionDto(options.role ?? 'owner') },
+      'GET /workspaces/w1': {
+        status: 200,
+        body: { workspace: workspaceDto({ canManage: options.canManage ?? true }) },
+      },
+      'GET /workspaces/w1/brands': {
+        status: 200,
+        body: { brands: [brandDto({ id: ALPHA, name: 'Alpha' })] },
+      },
+      'GET /workspaces/w1/accounts': { status: 200, body: { accounts: options.accounts ?? [] } },
+    };
+  }
+
+  it('has no connect button or account picker, and links to the Instagram accounts page', async () => {
+    mockApi(workspaceRoutes({}));
+    renderApp('/workspaces/w1');
+    await screen.findByRole('heading', { name: 'Brands' });
+    expect(screen.queryByRole('link', { name: 'Connect Instagram' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Instagram connection' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('form', { name: 'Choose Instagram accounts' }),
+    ).not.toBeInTheDocument();
+    const [link] = screen.getAllByRole('link', { name: 'Instagram accounts' });
+    expect(link).toHaveAttribute('href', '/instagram-accounts');
+  });
+
+  it('does not offer the link to someone who is not an organisation owner or admin', async () => {
+    mockApi(workspaceRoutes({ role: 'member', canManage: true }));
+    renderApp('/workspaces/w1');
+    await screen.findByRole('heading', { name: 'Brands' });
+    expect(screen.queryByRole('link', { name: 'Instagram accounts' })).not.toBeInTheDocument();
+  });
+
   it('shows connected with its expiry date, and a connection that needs redoing', async () => {
     mockApi(
-      routes({
+      workspaceRoutes({
         accounts: [
           accountDto({
             id: 'a1',
@@ -243,38 +550,9 @@ describe('connection status', () => {
       screen.getByText(/no longer accepts this connection.*expiry date: 1 Nov 2026/),
     ).toBeInTheDocument();
     expect(screen.getByText('Not connected')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Reconnect Instagram @old_ig' })).toHaveAttribute(
-      'href',
-      '/api/v1/oauth/meta/start?workspaceId=w1',
-    );
-    expect(screen.getAllByRole('button', { name: /^Disconnect/ })).toHaveLength(2);
-  });
-
-  it('asks for confirmation before disconnecting, then shows the account as not connected', async () => {
-    const user = userEvent.setup();
-    const { calls } = mockApi({
-      ...routes({
-        accounts: [
-          accountDto({
-            id: 'a1',
-            brandId: ALPHA,
-            handle: 'alpha_ig',
-            connectionStatus: 'connected',
-          }),
-        ],
-      }),
-      'POST /accounts/a1/disconnect': {
-        status: 200,
-        body: { account: accountDto({ id: 'a1', brandId: ALPHA, handle: 'alpha_ig' }) },
-      },
-    });
-    renderApp('/workspaces/w1');
-    await user.click(await screen.findByRole('button', { name: 'Disconnect Instagram @alpha_ig' }));
-    expect(calls.some((call) => call.method === 'POST')).toBe(false);
-    const group = screen.getByRole('group', { name: 'Confirm disconnecting Instagram @alpha_ig' });
-    await user.click(within(group).getByRole('button', { name: 'Confirm disconnect' }));
-    expect(await screen.findByText('Not connected')).toBeInTheDocument();
-    expect(calls.some((call) => call.path === '/accounts/a1/disconnect')).toBe(true);
+    // Connecting and disconnecting are done on the Instagram accounts page only.
+    expect(screen.queryByRole('button', { name: /^Disconnect/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Reconnect Instagram/ })).not.toBeInTheDocument();
   });
 
   it('shows Instagram connection as configured on the system page, from a boolean only', async () => {

@@ -3,6 +3,7 @@ import { RequireSession } from './components/RequireSession.js';
 import { Shell } from './components/Shell.js';
 import { WorkspaceLayout } from './components/WorkspaceLayout.js';
 import { CalendarPage, WorkspaceCalendarPage } from './pages/CalendarPages.js';
+import { InstagramAccountsPage } from './pages/InstagramAccountsPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
 import { PostComposerPage } from './pages/PostComposerPage.js';
@@ -32,6 +33,7 @@ export function App() {
               <Route path="posts/new" element={<PostComposerPage />} />
               <Route path="posts/:postId" element={<PostComposerPage />} />
             </Route>
+            <Route path="instagram-accounts" element={<InstagramAccountsPage />} />
             <Route path="system" element={<SystemPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

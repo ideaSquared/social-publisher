@@ -17,14 +17,15 @@ const IG_ID = '17841000000000042';
 const NOW = new Date('2026-12-14T12:00:00.000Z');
 const CAPTION = 'A caption for the test';
 
+let organisationId: string;
 let workspaceId: string;
 let brandId: string;
 let meta: FakeMeta;
 let counter = 0;
 
 beforeAll(async () => {
-  const org = await createOrganisation('Provider Org');
-  workspaceId = await createWorkspace(org, 'Provider Workspace');
+  organisationId = await createOrganisation('Provider Org');
+  workspaceId = await createWorkspace(organisationId, 'Provider Workspace');
   brandId = await createBrand(workspaceId, 'Provider Brand');
 });
 
@@ -50,7 +51,7 @@ async function makeAccount(
     db.insert(schema.metaConnections)
       .values({
         id: connectionId,
-        workspaceId,
+        organisationId,
         tokenCiphertext: ciphertext,
         expiresAt:
           options.expiresAt === undefined

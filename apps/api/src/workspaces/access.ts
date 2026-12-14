@@ -117,6 +117,42 @@ export function canManageOrganisation(
   );
 }
 
+/** The organisations the user is an owner or admin of. */
+export function listManagedOrganisationIds(db: Database, userId: string): string[] {
+  return db
+    .select({ organisationId: organisationMemberships.organisationId })
+    .from(organisationMemberships)
+    .where(
+      and(
+        eq(organisationMemberships.userId, userId),
+        inArray(organisationMemberships.role, ORGANISATION_MANAGER_ROLES),
+      ),
+    )
+    .orderBy(organisationMemberships.organisationId)
+    .all()
+    .map((row) => row.organisationId);
+}
+
+/** True when the user belongs to the organisation in any role. */
+export function isOrganisationMember(
+  db: Database,
+  userId: string,
+  organisationId: string,
+): boolean {
+  return (
+    db
+      .select({ id: organisationMemberships.id })
+      .from(organisationMemberships)
+      .where(
+        and(
+          eq(organisationMemberships.organisationId, organisationId),
+          eq(organisationMemberships.userId, userId),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
 export function toWorkspaceDto({ workspace, canManage }: WorkspaceAccess): WorkspaceDto {
   return {
     id: workspace.id,

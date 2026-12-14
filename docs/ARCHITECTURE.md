@@ -53,6 +53,11 @@ All access rules are in `apps/api/src/workspaces/access.ts`.
 
 A workspace the user may not see answers 404, the same as one that does not exist.
 
+The Meta login and the Instagram accounts page (see "Instagram connection") belong to the
+organisation, not to a workspace. Only an organisation owner or admin can use them. A workspace
+admin cannot, and neither can a member. A member of the organisation who is not an owner or admin
+gets 403, and a user outside the organisation gets 404.
+
 The other workspace roles (editor, publisher, approver, viewer) are stored but not yet told apart.
 
 ## Posts
@@ -195,7 +200,8 @@ injectable `fetch`, so tests use a fake Meta.
 ## Social accounts
 
 An account is added to a brand by its handle and starts as "not connected". Posts can be drafted
-and scheduled for it. Publishing needs it connected to Instagram.
+and scheduled for it. Publishing needs it connected to Instagram, which is done for the whole
+organisation on the Instagram accounts page: see "Instagram connection".
 
 An X account is added the same way, with a handle of up to 15 letters, digits and underscores. It
 never has a connection: the app shows it as "Posted by hand" instead of "Not connected", and
@@ -205,37 +211,99 @@ connection status stays `not_connected` and means nothing.
 ## Instagram connection
 
 Instagram is connected with Meta's Unified login (a Facebook Login for Business configuration).
-Code is in `apps/api/src/meta`.
+The connection belongs to the **organisation**: one login covers every Instagram account the
+founder runs, and the accounts are then assigned to workspaces and brands. Code is in
+`apps/api/src/meta`.
 
-1. **Start.** `GET /api/v1/oauth/meta/start?workspaceId=...` needs a signed-in user who can manage
-   the workspace. It stores a random single-use `state` (only its SHA-256 hash, bound to the user
-   and workspace, valid for 10 minutes) and redirects to Meta's login dialog with the configuration
-   ID. The redirect address is built from the request's own origin.
+1. **Start.** `GET /api/v1/oauth/meta/start` needs a signed-in organisation owner or admin. It takes
+   no workspace. (An optional `organisationId` picks the organisation when the user is an owner or
+   admin of more than one; with exactly one it is not needed.) It stores a random single-use
+   `state` (only its SHA-256 hash, bound to the user and the organisation, valid for 10 minutes)
+   and redirects to Meta's login dialog with the configuration ID. The redirect address is built
+   from the request's own origin. Anyone else is sent to `/workspaces` without a reason.
 2. **Callback.** `GET /api/v1/oauth/meta/callback` is a top-level navigation, so it carries the
    `SameSite=Lax` session cookie. It checks the session, uses up the state (another user's state is
-   refused and not used up), then exchanges the code, upgrades a short-lived token to a long-lived
-   one, lists the Instagram accounts the login granted, stores the encrypted token with that list,
-   and redirects to the workspace page with `?meta=<result>`. The result is one of a fixed list of
-   words (`META_RESULTS` in `packages/contracts`); nothing from Meta is put in the address.
-3. **Choose.** The workspace page shows the discovered accounts. For each one the user links it to
-   an existing Instagram account of the workspace (the one with the same handle is preselected),
-   adds it to a brand as a new account, or skips it. One request saves the whole choice in one
-   transaction, then the unchosen accounts are forgotten. A login nobody chose from is deleted
-   after 24 hours.
+   refused and not used up), checks the user is still an owner or admin, then exchanges the code,
+   upgrades a short-lived token to a long-lived one, lists the Instagram accounts the login
+   granted, and stores the encrypted token and every account on the organisation's connection. It
+   redirects to `/instagram-accounts?meta=<result>`. The result is one of a fixed list of words
+   (`META_RESULTS` in `packages/contracts`); nothing from Meta is put in the address. A login that
+   shares no accounts stores nothing.
+3. **Reconnect.** Logging in again updates the organisation's existing connection (new token, new
+   expiry, status "connected") instead of adding one. Accounts are matched by Instagram user ID, so
+   assignments stay even if a handle changed. Accounts the new login does not share are marked
+   unavailable.
+4. **Assign.** The Instagram accounts page lists every account Meta returned. Each is assigned to a
+   workspace and brand, or left unused. See "Assignment" below.
 
 Cloudflare Access is bypassed for `/api/v1/oauth/*`, so these two routes check the session
-themselves, answer only with redirects, and say nothing to someone who is not signed in.
+themselves, answer only with redirects, and say nothing to someone who is not signed in. The other
+routes below are behind the normal sign-in and need an organisation owner or admin.
 
-**Token storage.** `meta_connections` holds one row per login, shared by all the accounts chosen
-from it. The token is encrypted with AES-GCM using a key derived with HKDF from `META_APP_SECRET`,
-with the row's ID as additional data. No API returns a token and none is logged. Changing the app
-secret makes stored tokens unreadable: the affected accounts show "Reconnect needed" and have to be
-connected again. `social_accounts.instagram_user_id` is unique, so one Instagram account belongs to
-one account row.
+**Tables.**
 
-**State of an account.** "Connected", "Not connected", or "Reconnect needed" (stored as
-`needs_attention`). A connection past its expiry shows as "Reconnect needed" without anything having
-to change it. Disconnecting clears the link and deletes the token if no other account uses it.
+| Table                     | Holds                                                                                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `meta_connections`        | One Meta login for an organisation: encrypted token, expiry, status, when the accounts were last read. The schema allows several per organisation. The app uses the oldest one. |
+| `meta_instagram_accounts` | Every Instagram account a login returned: Instagram's ID, username, first and last seen, and `unavailable_since` once Meta stops returning it. Never deleted.                   |
+| `social_accounts`         | The account a workspace posts to. When it has an `instagram_user_id` and a `meta_connection_id` it is the assignment of that Instagram account.                                 |
+| `meta_oauth_states`       | Pending logins: hashed state, user, organisation, expiry.                                                                                                                       |
+
+**Token storage.** The token is encrypted with AES-GCM using a key derived with HKDF from
+`META_APP_SECRET`, with the connection's ID as additional data, so the ID of a connection never
+changes. No API returns a token and none is logged. The Instagram accounts page returns neither the
+token nor Instagram's own user IDs. Changing the app secret makes the stored token unreadable: the
+connection shows "Reconnect needed" and has to be connected again.
+`social_accounts.instagram_user_id` is unique, so one Instagram account belongs to one account row.
+
+**State of the login and of an account.** "Connected", "Not connected", or "Reconnect needed"
+(stored as `needs_attention`). A login past its expiry shows as "Reconnect needed" without anything
+having to change it, and so do the accounts on it. When Meta rejects the token while publishing or
+refreshing, the login and all its accounts become "Reconnect needed".
+
+### Assignment
+
+Assigning an Instagram account to a brand (`PUT /organisations/:id/instagram/accounts/:id/assignment`
+with a workspace and brand) works on the `social_accounts` row for that account. Handles are unique
+per platform, so there is at most one row:
+
+| Situation                                                           | What happens                                                                    |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| No row with this handle or Instagram ID                             | A row is created in the brand, connected.                                       |
+| A hand-made row with the same handle, in the chosen brand           | It is linked. No duplicate.                                                     |
+| A row in another brand or workspace (hand-made, or assigned before) | It is **moved**, if nothing refers to it. Otherwise the change is refused.      |
+| The row is linked to a different Instagram account                  | Refused.                                                                        |
+| Meta no longer returns the account                                  | Refused: it cannot publish. Refresh, or connect again with that account shared. |
+
+Moving and unassigning rules:
+
+- **Scheduled or publishing posts block both.** The answer is 409 with a plain message that says
+  how many ("@x has 2 posts scheduled or publishing. Cancel them or wait until they have been
+  published before you move this account."). They would otherwise fail or go to the wrong place.
+- **Any other post blocks a move, not an unassign.** A move changes the account's brand, and a post
+  may only target accounts of its own brand. A draft, a failed post or a published one would end up
+  pointing at an account in a different brand. The message says how many posts use it.
+- **"Do not use" (unassign)** clears the Instagram link on the row. The row stays in its brand as
+  "Not connected" with its posts and history, and cannot publish. It can be assigned again, to the
+  same brand or, if no post uses it, another one. It can be deleted from the workspace page.
+- Each change runs in one transaction. A refusal changes nothing.
+
+### Refresh and disconnect
+
+- `POST /organisations/:id/instagram/refresh` reads the accounts again with the stored token. New
+  accounts are added. An account Meta no longer returns gets `unavailable_since`, and the account
+  assigned to it becomes "Reconnect needed". Nothing is deleted. An account that comes back is
+  available and connected again. A token Meta rejects marks the login "Reconnect needed". A failure
+  to reach Meta changes nothing.
+- `DELETE /organisations/:id/instagram/connection` deletes the stored token and sets the login and
+  its accounts to "Not connected". The list of accounts and the assignments are kept, so
+  connecting again restores them. Publishing to every account on the login stops.
+
+### Publishing
+
+The Instagram adapter finds an account's token through `social_accounts.meta_connection_id`, as
+before. Moving the connection from workspaces to the organisation did not change what it reads or
+how it behaves, only the wording of its "connect it on the Instagram accounts page" messages.
 
 **Without the secret.** If `META_APP_SECRET` is missing, connecting shows "Meta app secret is not
 configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready` reports
@@ -259,15 +327,20 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
 
 Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 
-| Route                                   | Answers                                                    |
-| --------------------------------------- | ---------------------------------------------------------- |
-| `GET /api/v1/health`                    | The app is up.                                             |
-| `GET /api/v1/health/ready`              | The database answers and a wake-up is pending. 503 if not. |
-| `GET /api/v1/oauth/meta/start`          | Starts the Instagram login. Redirects.                     |
-| `GET /api/v1/oauth/meta/callback`       | Ends the Instagram login. Redirects.                       |
-| `GET /api/v1/ready-to-post`             | Posts waiting to be made by hand, oldest first.            |
-| `POST /api/v1/variants/:id/mark-posted` | Marks a ready post as posted by hand.                      |
-| `POST /api/v1/variants/:id/undo-posted` | Puts a post marked as posted back on the ready list.       |
+| Route                                                                | Answers                                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `GET /api/v1/health`                                                 | The app is up.                                                      |
+| `GET /api/v1/health/ready`                                           | The database answers and a wake-up is pending. 503 if not.          |
+| `GET /api/v1/oauth/meta/start`                                       | Starts the organisation's Instagram login. Redirects.               |
+| `GET /api/v1/oauth/meta/callback`                                    | Ends the Instagram login. Redirects.                                |
+| `GET /api/v1/organisations/:id/instagram`                            | The login's state and every Instagram account, with its assignment. |
+| `PUT /api/v1/organisations/:id/instagram/accounts/:id/assignment`    | Assigns an Instagram account to a workspace and brand.              |
+| `DELETE /api/v1/organisations/:id/instagram/accounts/:id/assignment` | Stops using an Instagram account.                                   |
+| `POST /api/v1/organisations/:id/instagram/refresh`                   | Reads the accounts from Meta again.                                 |
+| `DELETE /api/v1/organisations/:id/instagram/connection`              | Deletes the stored login. Assignments are kept.                     |
+| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                     |
+| `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                               |
+| `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                |
 
 ## Not built yet
 

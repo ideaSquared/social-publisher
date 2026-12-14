@@ -334,38 +334,64 @@ export function isMetaResult(value: string | null | undefined): value is MetaRes
   );
 }
 
-/** An Instagram account the Meta login granted access to. */
-export interface MetaDiscoveredAccountDto {
-  /** Instagram's own ID for the account. Digits only. */
-  readonly instagramUserId: string;
-  readonly username: string;
-  /** The account in this workspace that is already linked to this Instagram account, if any. */
-  readonly linkedAccountId: string | null;
-  /** An unlinked account in this workspace with the same handle, if any. */
-  readonly matchingAccountId: string | null;
-}
-
-/** A completed Meta login whose accounts have not been assigned to this workspace yet. */
-export interface MetaPendingConnectionDto {
+/** Where the organisation's Meta login stands. "Reconnect needed" is `needs_attention`. */
+export interface MetaConnectionDto {
   readonly id: string;
-  readonly createdAt: string;
+  readonly state: ConnectionStatus;
+  /** When Meta said the login stops working. Null when Meta did not say, or when not connected. */
   readonly expiresAt: string | null;
-  readonly accounts: readonly MetaDiscoveredAccountDto[];
+  /** When the list of accounts was last read from Meta. */
+  readonly refreshedAt: string | null;
 }
 
-const instagramUserIdSchema = z.string().regex(/^\d{1,32}$/, 'Not a valid Instagram ID.');
+/** The social account an Instagram account from the login is assigned to. */
+export interface InstagramAssignmentDto {
+  readonly accountId: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly brandId: string;
+  readonly brandName: string;
+  readonly connectionStatus: ConnectionStatus;
+}
 
-/** Links one discovered Instagram account to an existing account, or adds it to a brand. */
-export const metaLinkSchema = z.union([
-  z.object({ instagramUserId: instagramUserIdSchema, accountId: z.uuid() }).strict(),
-  z.object({ instagramUserId: instagramUserIdSchema, brandId: z.uuid() }).strict(),
-]);
+/** An Instagram account Meta returned for the organisation's login. */
+export interface InstagramAccountDto {
+  /** This app's own ID for the row. It is not Instagram's ID. */
+  readonly id: string;
+  readonly username: string;
+  /** False once Meta stopped returning the account. Its history is kept. */
+  readonly available: boolean;
+  readonly unavailableSince: string | null;
+  /** Null when the account is not used by any workspace. */
+  readonly assignment: InstagramAssignmentDto | null;
+}
 
-export const linkMetaAccountsRequestSchema = z.object({
-  connectionId: z.uuid(),
-  links: z.array(metaLinkSchema).min(1).max(50),
-});
-export type LinkMetaAccountsRequest = z.infer<typeof linkMetaAccountsRequestSchema>;
+export interface InstagramBrandOptionDto {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface InstagramWorkspaceOptionDto {
+  readonly id: string;
+  readonly name: string;
+  readonly brands: readonly InstagramBrandOptionDto[];
+}
+
+/** Everything the "Instagram accounts" page shows. No token or Instagram ID is ever in it. */
+export interface InstagramOverviewDto {
+  readonly organisationId: string;
+  /** Null when no login has been made. */
+  readonly connection: MetaConnectionDto | null;
+  readonly accounts: readonly InstagramAccountDto[];
+  /** Where an account can be assigned: every workspace of the organisation, with its brands. */
+  readonly workspaces: readonly InstagramWorkspaceOptionDto[];
+}
+
+/** Assigns an Instagram account to a brand, which also fixes its workspace. */
+export const assignInstagramAccountRequestSchema = z
+  .object({ workspaceId: z.uuid(), brandId: z.uuid() })
+  .strict();
+export type AssignInstagramAccountRequest = z.infer<typeof assignInstagramAccountRequestSchema>;
 
 // ---------- Media ----------
 

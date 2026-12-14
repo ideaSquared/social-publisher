@@ -307,10 +307,3 @@ legend {
 .form-error button {
   margin-left: var(--space-2);
 }
-
-/* Choosing which Instagram accounts a login shared belong to the workspace. */
-.meta-picker {
-  margin-top: var(--space-4);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
-}

@@ -1,5 +1,6 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
+  AssignInstagramAccountRequest,
   BrandDto,
   CalendarEntryDto,
   CalendarQuery,
@@ -7,11 +8,11 @@ import type {
   CreateWorkspaceRequest,
   CreateSocialAccountRequest,
   ErrorCode,
-  LinkMetaAccountsRequest,
+  InstagramAccountDto,
+  InstagramOverviewDto,
   LoginRequest,
   MarkPostedRequest,
   MediaAssetDto,
-  MetaPendingConnectionDto,
   PostDto,
   PublishNowRequest,
   PublishingSummaryDto,
@@ -318,40 +319,55 @@ export async function deleteAccount(accountId: string): Promise<void> {
 
 // ---------- Instagram connection ----------
 
-/** Where the browser goes to start a Meta login. It is a page load, not a request from the app. */
-export function metaStartUrl(workspaceId: string): string {
-  return `${API_BASE}/oauth/meta/start?workspaceId=${id(workspaceId)}`;
+/**
+ * Where the browser goes to start the organisation's Meta login. It is a page load, not a
+ * request from the app, because the login leaves the app and comes back to it.
+ */
+export function metaStartUrl(organisationId: string): string {
+  return `${API_BASE}/oauth/meta/start?organisationId=${id(organisationId)}`;
 }
 
-/** Completed Meta logins whose accounts have not been assigned to the workspace yet. */
-export async function listMetaPending(
-  workspaceId: string,
+const instagramBase = (organisationId: string): string =>
+  `/organisations/${id(organisationId)}/instagram`;
+
+/** The login's state and every Instagram account Meta returned, with their assignments. */
+export async function getInstagramOverview(
+  organisationId: string,
   signal?: AbortSignal,
-): Promise<readonly MetaPendingConnectionDto[]> {
+): Promise<InstagramOverviewDto> {
+  return pick(await request('GET', instagramBase(organisationId), { signal }), 'overview');
+}
+
+/** Reads the accounts from Meta again, with the stored login. */
+export async function refreshInstagramAccounts(
+  organisationId: string,
+): Promise<InstagramOverviewDto> {
   return pick(
-    await request('GET', `/workspaces/${id(workspaceId)}/meta/pending`, { signal }),
-    'connections',
+    await request('POST', `${instagramBase(organisationId)}/refresh`, { body: {} }),
+    'overview',
   );
 }
 
-/** Assigns discovered Instagram accounts to the workspace. Returns the workspace's accounts. */
-export async function linkMetaAccounts(
-  workspaceId: string,
-  body: LinkMetaAccountsRequest,
-): Promise<readonly SocialAccountDto[]> {
-  const result = await request('POST', `/workspaces/${id(workspaceId)}/meta/link`, { body });
-  return pick(result, 'accounts');
+/** Deletes the stored login. Accounts keep their assignments. */
+export async function disconnectInstagram(organisationId: string): Promise<InstagramOverviewDto> {
+  return pick(await request('DELETE', `${instagramBase(organisationId)}/connection`), 'overview');
 }
 
-export async function cancelMetaPending(workspaceId: string, connectionId: string): Promise<void> {
-  await request('DELETE', `/workspaces/${id(workspaceId)}/meta/pending/${id(connectionId)}`);
+export async function assignInstagramAccount(
+  organisationId: string,
+  accountId: string,
+  body: AssignInstagramAccountRequest,
+): Promise<InstagramAccountDto> {
+  const path = `${instagramBase(organisationId)}/accounts/${id(accountId)}/assignment`;
+  return pick(await request('PUT', path, { body }), 'account');
 }
 
-export async function disconnectAccount(accountId: string): Promise<SocialAccountDto> {
-  return pick(
-    await request('POST', `/accounts/${id(accountId)}/disconnect`, { body: {} }),
-    'account',
-  );
+export async function unassignInstagramAccount(
+  organisationId: string,
+  accountId: string,
+): Promise<InstagramAccountDto> {
+  const path = `${instagramBase(organisationId)}/accounts/${id(accountId)}/assignment`;
+  return pick(await request('DELETE', path), 'account');
 }
 
 // ---------- Media ----------

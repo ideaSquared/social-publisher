@@ -1,10 +1,11 @@
-import {
-  formatAccountName,
-  formatAccountWithPlatform,
-  isManualPlatform,
-  schedulingProblems,
+import { formatAccountName, formatAccountWithPlatform, schedulingProblems } from '@sp/contracts';
+import type {
+  AccountPublishMode,
+  FailureKind,
+  Platform,
+  PublishPostNowAccountDto,
+  VariantDto,
 } from '@sp/contracts';
-import type { FailureKind, Platform, PublishPostNowAccountDto, VariantDto } from '@sp/contracts';
 
 export interface FailureExplanation {
   /** What happened, and whether the post went out. */
@@ -98,6 +99,8 @@ export interface PostNowCandidate {
   readonly accountId: string;
   readonly platform: Platform;
   readonly handle: string;
+  /** Decided per account: a Facebook account is by hand until it is linked to a Page. */
+  readonly publishMode: AccountPublishMode;
   readonly caption: string;
   /** The "Schedule for" input value. Empty means no time was entered. */
   readonly schedule: string;
@@ -166,7 +169,7 @@ export function planPostNow(
         media,
       );
       if (problems.length > 0) skip(...problems);
-      else if (isManualPlatform(candidate.platform)) byHand.push({ ...candidate, name });
+      else if (candidate.publishMode === 'manual') byHand.push({ ...candidate, name });
       else automatic.push({ ...candidate, name });
     }
   }

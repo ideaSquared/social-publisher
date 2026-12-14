@@ -202,8 +202,15 @@ export type Platform = (typeof PLATFORMS)[number];
  * - `automatic`: the app publishes them itself when they are due, through the platform's API.
  * - `manual`: the app only reminds. When a post is due it becomes "ready to post", and a
  *   person posts it on the platform and then ticks it off in the app.
+ * - `either`: decided per account. An account that is linked to the platform through the
+ *   organisation's Meta login publishes automatically, and one that is not stays manual.
+ *
+ * An account's own mode is always `automatic` or `manual`: see `accountPublishMode`.
  */
-export type PublishMode = 'automatic' | 'manual';
+export type PublishMode = 'automatic' | 'manual' | 'either';
+
+/** How one account's posts go out. */
+export type AccountPublishMode = 'automatic' | 'manual';
 
 /**
  * What an account is called on a platform.
@@ -252,9 +259,9 @@ const DISPLAY_NAME_PROBLEM = 'Use 1 to 100 characters, with no line breaks or co
  * What each platform accepts. The composer and the server both check posts against this,
  * so a post that cannot be published is caught when it is scheduled, not when it is sent.
  *
- * Whether a platform is automatic or manual is only this data: the engine, the API and the
- * web app all read `publishMode`. To make a platform automatic, change it here and register
- * a provider for it.
+ * Whether a platform is automatic, manual or decided per account is only this data: the
+ * engine, the API and the web app all read `publishMode` through `accountPublishMode`. To make
+ * a platform automatic, change it here and register a provider for it.
  */
 export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   instagram: {
@@ -295,7 +302,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   },
   facebook: {
     label: 'Facebook',
-    publishMode: 'manual',
+    // A Page linked through the Meta login publishes automatically; any other account is posted by hand.
+    publishMode: 'either',
     captionMaxLength: 63206,
     maxHashtags: null,
     imageRequired: false,
@@ -382,15 +390,42 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   },
 };
 
-export function isManualPlatform(platform: Platform): boolean {
-  return PLATFORM_RULES[platform].publishMode === 'manual';
+/**
+ * How an account's posts go out. A platform with a fixed mode decides it. A platform that is
+ * `either` publishes automatically for an account linked to it through the Meta login (`linked`),
+ * and by hand otherwise.
+ */
+export function accountPublishMode(platform: Platform, linked: boolean): AccountPublishMode {
+  const mode = PLATFORM_RULES[platform].publishMode;
+  if (mode === 'either') return linked ? 'automatic' : 'manual';
+  return mode;
 }
 
-/** Platforms the app posts to by hand: it reminds, a person posts. */
-export const MANUAL_PLATFORMS: readonly Platform[] = PLATFORMS.filter(isManualPlatform);
-/** Platforms the engine publishes to itself. */
-export const AUTOMATIC_PLATFORMS: readonly Platform[] = PLATFORMS.filter(
-  (platform) => !isManualPlatform(platform),
+/** True when an account on this platform can be posted to by hand: always, or while unlinked. */
+export function canPostByHand(platform: Platform): boolean {
+  return PLATFORM_RULES[platform].publishMode !== 'automatic';
+}
+
+/** True when an account on this platform can be published to by the app: always, or once linked. */
+export function canPublishAutomatically(platform: Platform): boolean {
+  return PLATFORM_RULES[platform].publishMode !== 'manual';
+}
+
+/** Platforms where an account may be posted to by hand (including those decided per account). */
+export const MANUAL_PLATFORMS: readonly Platform[] = PLATFORMS.filter(canPostByHand);
+/** Platforms where an account may be published to by the engine (including those decided per account). */
+export const AUTOMATIC_PLATFORMS: readonly Platform[] = PLATFORMS.filter(canPublishAutomatically);
+/** Platforms whose accounts are always published to by the engine. */
+export const ALWAYS_AUTOMATIC_PLATFORMS: readonly Platform[] = PLATFORMS.filter(
+  (platform) => PLATFORM_RULES[platform].publishMode === 'automatic',
+);
+/** Platforms whose accounts are always posted to by hand. */
+export const ALWAYS_MANUAL_PLATFORMS: readonly Platform[] = PLATFORMS.filter(
+  (platform) => PLATFORM_RULES[platform].publishMode === 'manual',
+);
+/** Platforms whose accounts are published to by the engine only once linked. */
+export const EITHER_PLATFORMS: readonly Platform[] = PLATFORMS.filter(
+  (platform) => PLATFORM_RULES[platform].publishMode === 'either',
 );
 
 /**
@@ -544,11 +579,16 @@ export interface SocialAccountDto {
   readonly profileUrl: string | null;
   /** Posts can be drafted and scheduled for any account, but only published to a connected one. */
   readonly connectionStatus: ConnectionStatus;
+  /**
+   * How this account's posts go out. `automatic` for Instagram and for a Facebook Page linked
+   * through the Meta login, `manual` for every other account.
+   */
+  readonly publishMode: AccountPublishMode;
   /** When the platform login stops working, if the platform said. Null when unknown or not connected. */
   readonly connectionExpiresAt: string | null;
 }
 
-// ---------- Instagram connection (Meta login) ----------
+// ---------- Meta connection (Instagram and Facebook) ----------
 
 /**
  * How a Meta login ended. The server redirects to the app with one of these as `?meta=`, so
@@ -580,8 +620,8 @@ export interface MetaConnectionDto {
   readonly refreshedAt: string | null;
 }
 
-/** The social account an Instagram account from the login is assigned to. */
-export interface InstagramAssignmentDto {
+/** The social account a Meta account (an Instagram account or a Facebook Page) is assigned to. */
+export interface MetaAssignmentDto {
   readonly accountId: string;
   readonly workspaceId: string;
   readonly workspaceName: string;
@@ -599,35 +639,76 @@ export interface InstagramAccountDto {
   readonly available: boolean;
   readonly unavailableSince: string | null;
   /** Null when the account is not used by any workspace. */
-  readonly assignment: InstagramAssignmentDto | null;
+  readonly assignment: MetaAssignmentDto | null;
 }
 
-export interface InstagramBrandOptionDto {
+/** A Facebook Page Meta returned for the organisation's login. */
+export interface FacebookPageDto {
+  /** This app's own ID for the row. It is not Facebook's ID. */
+  readonly id: string;
+  readonly name: string;
+  /** The Page's address on facebook.com, when Meta gave one. */
+  readonly link: string | null;
+  /** The Page's @username, when it has one. */
+  readonly username: string | null;
+  /** False once Meta stopped returning the Page. Its history is kept. */
+  readonly available: boolean;
+  readonly unavailableSince: string | null;
+  /** Null when the Page is not used by any workspace. */
+  readonly assignment: MetaAssignmentDto | null;
+}
+
+/**
+ * What the last attempt to list Facebook Pages found.
+ *
+ * - `not_checked`: never tried, such as for a login made before Pages were supported.
+ * - `available`: Meta listed the Pages (there may be none).
+ * - `permission_missing`: the login does not include the Page permissions.
+ * - `error`: Meta failed for another reason. The Pages already listed are kept.
+ */
+export const FACEBOOK_PAGES_STATES = [
+  'not_checked',
+  'available',
+  'permission_missing',
+  'error',
+] as const;
+export type FacebookPagesState = (typeof FACEBOOK_PAGES_STATES)[number];
+
+export interface FacebookPagesDto {
+  readonly state: FacebookPagesState;
+  /** Meta's own message when `state` is `permission_missing` or `error`. Never contains a token. */
+  readonly message: string | null;
+  readonly checkedAt: string | null;
+  readonly pages: readonly FacebookPageDto[];
+}
+
+export interface MetaBrandOptionDto {
   readonly id: string;
   readonly name: string;
 }
 
-export interface InstagramWorkspaceOptionDto {
+export interface MetaWorkspaceOptionDto {
   readonly id: string;
   readonly name: string;
-  readonly brands: readonly InstagramBrandOptionDto[];
+  readonly brands: readonly MetaBrandOptionDto[];
 }
 
-/** Everything the "Instagram accounts" page shows. No token or Instagram ID is ever in it. */
-export interface InstagramOverviewDto {
+/** Everything the "Meta accounts" page shows. No token or Meta ID is ever in it. */
+export interface MetaOverviewDto {
   readonly organisationId: string;
   /** Null when no login has been made. */
   readonly connection: MetaConnectionDto | null;
   readonly accounts: readonly InstagramAccountDto[];
+  readonly facebook: FacebookPagesDto;
   /** Where an account can be assigned: every workspace of the organisation, with its brands. */
-  readonly workspaces: readonly InstagramWorkspaceOptionDto[];
+  readonly workspaces: readonly MetaWorkspaceOptionDto[];
 }
 
-/** Assigns an Instagram account to a brand, which also fixes its workspace. */
-export const assignInstagramAccountRequestSchema = z
+/** Assigns an Instagram account or a Facebook Page to a brand, which also fixes its workspace. */
+export const assignMetaAccountRequestSchema = z
   .object({ workspaceId: z.uuid(), brandId: z.uuid() })
   .strict();
-export type AssignInstagramAccountRequest = z.infer<typeof assignInstagramAccountRequestSchema>;
+export type AssignMetaAccountRequest = z.infer<typeof assignMetaAccountRequestSchema>;
 
 // ---------- Media ----------
 
@@ -803,6 +884,8 @@ export interface VariantDto {
   readonly socialAccountId: string;
   readonly platform: Platform;
   readonly handle: string;
+  /** How this account's posts go out. Decided per account for Facebook: see `accountPublishMode`. */
+  readonly publishMode: AccountPublishMode;
   readonly caption: string;
   readonly status: VariantStatus;
   /** UTC instant in ISO 8601 form. */

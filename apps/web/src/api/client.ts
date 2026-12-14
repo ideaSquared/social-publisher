@@ -1,6 +1,6 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
-  AssignInstagramAccountRequest,
+  AssignMetaAccountRequest,
   BrandDto,
   CalendarEntryDto,
   CalendarQuery,
@@ -8,11 +8,12 @@ import type {
   CreateWorkspaceRequest,
   CreateSocialAccountRequest,
   ErrorCode,
+  FacebookPageDto,
   InstagramAccountDto,
-  InstagramOverviewDto,
   LoginRequest,
   MarkPostedRequest,
   MediaAssetDto,
+  MetaOverviewDto,
   PostDto,
   PublishNowRequest,
   PublishPostNowRequest,
@@ -328,7 +329,7 @@ export async function deleteAccount(accountId: string): Promise<void> {
   await request('DELETE', `/accounts/${id(accountId)}`);
 }
 
-// ---------- Instagram connection ----------
+// ---------- Meta connection (Instagram and Facebook) ----------
 
 /**
  * Where the browser goes to start the organisation's Meta login. It is a page load, not a
@@ -338,21 +339,24 @@ export function metaStartUrl(organisationId: string): string {
   return `${API_BASE}/oauth/meta/start?organisationId=${id(organisationId)}`;
 }
 
+// The overview, refresh and disconnect paths kept the name "instagram" when Facebook Pages
+// were added. They cover the whole Meta login.
 const instagramBase = (organisationId: string): string =>
   `/organisations/${id(organisationId)}/instagram`;
 
-/** The login's state and every Instagram account Meta returned, with their assignments. */
-export async function getInstagramOverview(
+const facebookBase = (organisationId: string): string =>
+  `/organisations/${id(organisationId)}/facebook`;
+
+/** The login's state, every Instagram account and Facebook Page Meta returned, with their assignments. */
+export async function getMetaOverview(
   organisationId: string,
   signal?: AbortSignal,
-): Promise<InstagramOverviewDto> {
+): Promise<MetaOverviewDto> {
   return pick(await request('GET', instagramBase(organisationId), { signal }), 'overview');
 }
 
-/** Reads the accounts from Meta again, with the stored login. */
-export async function refreshInstagramAccounts(
-  organisationId: string,
-): Promise<InstagramOverviewDto> {
+/** Reads the accounts and Pages from Meta again, with the stored login. */
+export async function refreshMetaAccounts(organisationId: string): Promise<MetaOverviewDto> {
   return pick(
     await request('POST', `${instagramBase(organisationId)}/refresh`, { body: {} }),
     'overview',
@@ -360,14 +364,14 @@ export async function refreshInstagramAccounts(
 }
 
 /** Deletes the stored login. Accounts keep their assignments. */
-export async function disconnectInstagram(organisationId: string): Promise<InstagramOverviewDto> {
+export async function disconnectMeta(organisationId: string): Promise<MetaOverviewDto> {
   return pick(await request('DELETE', `${instagramBase(organisationId)}/connection`), 'overview');
 }
 
 export async function assignInstagramAccount(
   organisationId: string,
   accountId: string,
-  body: AssignInstagramAccountRequest,
+  body: AssignMetaAccountRequest,
 ): Promise<InstagramAccountDto> {
   const path = `${instagramBase(organisationId)}/accounts/${id(accountId)}/assignment`;
   return pick(await request('PUT', path, { body }), 'account');
@@ -379,6 +383,23 @@ export async function unassignInstagramAccount(
 ): Promise<InstagramAccountDto> {
   const path = `${instagramBase(organisationId)}/accounts/${id(accountId)}/assignment`;
   return pick(await request('DELETE', path), 'account');
+}
+
+export async function assignFacebookPage(
+  organisationId: string,
+  pageId: string,
+  body: AssignMetaAccountRequest,
+): Promise<FacebookPageDto> {
+  const path = `${facebookBase(organisationId)}/pages/${id(pageId)}/assignment`;
+  return pick(await request('PUT', path, { body }), 'page');
+}
+
+export async function unassignFacebookPage(
+  organisationId: string,
+  pageId: string,
+): Promise<FacebookPageDto> {
+  const path = `${facebookBase(organisationId)}/pages/${id(pageId)}/assignment`;
+  return pick(await request('DELETE', path), 'page');
 }
 
 // ---------- Media ----------

@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Logger } from '../logger.js';
-import { AUTOMATIC_PLATFORMS, MANUAL_PLATFORMS } from '@sp/contracts';
 import type { FailureKind } from '@sp/contracts';
+import { accountIsAutomatic, accountIsManual } from '../accounts/publish-mode.js';
 import type { Database, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { Checkpoint, ProviderRegistry, PublishOutcome, RecoveryOutcome } from './provider.js';
@@ -19,7 +19,8 @@ const { publicationVariants, socialAccounts, posts, mediaAssets } = schema;
  *
  * The one thing the engine never does is retry an attempt whose result is unknown.
  *
- * Platforms with the `manual` publish mode (every platform except Instagram today) never reach a provider. When one is due, it
+ * Accounts that are posted by hand (every account on a manual platform, and a Facebook account that
+ * is not linked to a Page) never reach a provider. When one is due, it
  * simply becomes "ready to post" and waits for a person to post it by hand and tick it off:
  *
  *   scheduled --due--> ready_to_post --marked posted--> published
@@ -36,25 +37,22 @@ export const MISSED_AFTER_MS = 6 * 60 * 60 * 1000;
 /** An attempt still "publishing" after this long is taken to have been interrupted. */
 export const STALE_ATTEMPT_MS = 10 * 60 * 1000;
 
-/** Variants whose account is on a platform the engine publishes to itself. */
-function forAutomaticPlatforms(db: Database) {
+/**
+ * Variants whose account is published to by the engine. That is decided per account: Instagram
+ * always, and a Facebook account only while it is linked to a Page.
+ */
+function forAutomaticAccounts(db: Database) {
   return inArray(
     publicationVariants.socialAccountId,
-    db
-      .select({ id: socialAccounts.id })
-      .from(socialAccounts)
-      .where(inArray(socialAccounts.platform, [...AUTOMATIC_PLATFORMS])),
+    db.select({ id: socialAccounts.id }).from(socialAccounts).where(accountIsAutomatic()),
   );
 }
 
-/** Variants whose account is on a platform that is posted to by hand. */
-function forManualPlatforms(db: Database) {
+/** Variants whose account is posted to by hand. */
+function forManualAccounts(db: Database) {
   return inArray(
     publicationVariants.socialAccountId,
-    db
-      .select({ id: socialAccounts.id })
-      .from(socialAccounts)
-      .where(inArray(socialAccounts.platform, [...MANUAL_PLATFORMS])),
+    db.select({ id: socialAccounts.id }).from(socialAccounts).where(accountIsManual()),
   );
 }
 
@@ -81,7 +79,7 @@ export type PublishResult =
 
 /**
  * Variants the engine should publish: their time has come and they are not waiting out a
- * retry delay. Platforms posted to by hand are left out, see `markManualVariantsReady`.
+ * retry delay. Accounts posted to by hand are left out, see `markManualVariantsReady`.
  */
 export function findDueVariantIds(db: Database, now: Date, limit = 100): string[] {
   return db
@@ -92,7 +90,7 @@ export function findDueVariantIds(db: Database, now: Date, limit = 100): string[
         eq(publicationVariants.status, 'scheduled'),
         lte(publicationVariants.scheduledAt, now),
         or(isNull(publicationVariants.nextAttemptAt), lte(publicationVariants.nextAttemptAt, now)),
-        forAutomaticPlatforms(db),
+        forAutomaticAccounts(db),
       ),
     )
     .orderBy(publicationVariants.scheduledAt)
@@ -123,7 +121,7 @@ export function failMissedVariants(deps: EngineDeps): number {
         eq(publicationVariants.attemptCount, 0),
         lt(publicationVariants.scheduledAt, new Date(now.getTime() - MISSED_AFTER_MS)),
         // A post made by hand is never missed: it waits as "ready to post" however late.
-        forAutomaticPlatforms(deps.db),
+        forAutomaticAccounts(deps.db),
       ),
     )
     .returning({ id: publicationVariants.id })
@@ -133,7 +131,7 @@ export function failMissedVariants(deps: EngineDeps): number {
 }
 
 /**
- * Moves due variants of manual platforms from "scheduled" to "ready to post". Nothing is
+ * Moves due variants of accounts posted by hand from "scheduled" to "ready to post". Nothing is
  * sent anywhere. One guarded update, so a repeated run finds nothing left to change.
  */
 export function markManualVariantsReady(deps: EngineDeps): number {
@@ -151,7 +149,7 @@ export function markManualVariantsReady(deps: EngineDeps): number {
       and(
         eq(publicationVariants.status, 'scheduled'),
         lte(publicationVariants.scheduledAt, now),
-        forManualPlatforms(deps.db),
+        forManualAccounts(deps.db),
       ),
     )
     .returning({ id: publicationVariants.id })
@@ -293,7 +291,7 @@ export async function publishVariant(deps: EngineDeps, variantId: string): Promi
         lte(publicationVariants.scheduledAt, now),
         or(isNull(publicationVariants.nextAttemptAt), lte(publicationVariants.nextAttemptAt, now)),
         // Never claim a post that is made by hand: no provider is ever called for it.
-        forAutomaticPlatforms(deps.db),
+        forAutomaticAccounts(deps.db),
       ),
     )
     .returning()

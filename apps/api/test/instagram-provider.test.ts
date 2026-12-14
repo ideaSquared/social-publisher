@@ -69,7 +69,7 @@ async function makeAccount(
         connectionStatus: options.status ?? 'connected',
         ...(options.linked === false
           ? {}
-          : { instagramUserId: `${IG_ID}${counter}`, metaConnectionId: connectionId }),
+          : { platformAccountId: `${IG_ID}${counter}`, metaConnectionId: connectionId }),
       })
       .returning({ id: schema.socialAccounts.id })
       .get().id;
@@ -81,7 +81,7 @@ const igIdOf = (accountId: string): Promise<string> =>
   withDb(
     (db) =>
       db.select().from(schema.socialAccounts).where(eq(schema.socialAccounts.id, accountId)).get()
-        ?.instagramUserId ?? '',
+        ?.platformAccountId ?? '',
   );
 
 const statusOf = (accountId: string): Promise<ConnectionStatus | undefined> =>

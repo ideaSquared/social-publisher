@@ -507,7 +507,7 @@ describe('main navigation', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Calendar', 'Ready to post', 'Workspaces', 'Instagram accounts', 'System']);
+    ).toEqual(['Calendar', 'Ready to post', 'Workspaces', 'Meta accounts', 'System']);
     expect(within(nav).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
       'aria-current',
       'page',

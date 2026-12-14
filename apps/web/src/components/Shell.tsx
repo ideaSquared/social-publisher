@@ -62,7 +62,7 @@ function ShellLayout() {
             <NavLink to="/calendar">Calendar</NavLink>
             <ReadyToPostLink />
             <NavLink to="/workspaces">Workspaces</NavLink>
-            {managesOrganisation && <NavLink to="/instagram-accounts">Instagram accounts</NavLink>}
+            {managesOrganisation && <NavLink to="/meta-accounts">Meta accounts</NavLink>}
             <NavLink to="/system">System</NavLink>
           </nav>
           <div className="account">

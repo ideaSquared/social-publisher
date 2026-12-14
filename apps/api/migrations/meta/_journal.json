@@ -29,6 +29,13 @@
       "when": 1797274190969,
       "tag": "0003_add_account_profile_url_and_nocase_name",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797275204772,
+      "tag": "0004_add_facebook_pages",
+      "breakpoints": true
     }
   ]
 }

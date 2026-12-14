@@ -143,7 +143,7 @@ export type GraphFailure =
 
 const TOKEN_CODES = new Set([190, 102]);
 const RATE_LIMIT_CODES = new Set([
-  4, 17, 32, 613, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014,
+  4, 17, 32, 341, 613, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014,
 ]);
 const PERMISSION_CODES = new Set([10, 200, 299]);
 const TRANSIENT_CODES = new Set([1, 2]);

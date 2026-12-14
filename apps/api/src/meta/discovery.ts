@@ -16,6 +16,17 @@ export interface DiscoveredAccount {
   readonly username: string;
 }
 
+export interface DiscoveredPage {
+  readonly pageId: string;
+  readonly name: string;
+  /** The Page's address, when Meta gave one. */
+  readonly link: string | null;
+  readonly username: string | null;
+}
+
+/** The most pages of results read for one listing: 100 per page, so this is 2000 Pages. */
+const MAX_PAGES_OF_RESULTS = 20;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -125,6 +136,59 @@ export async function discoverAccounts(
         if (isRecord(page)) readAccounts([page['instagram_business_account']], found);
       }
     }
+  }
+  return [...found.values()];
+}
+
+function readPages(rows: unknown, into: Map<string, DiscoveredPage>): void {
+  if (!Array.isArray(rows)) return;
+  for (const row of rows as unknown[]) {
+    if (!isRecord(row)) continue;
+    const id = row['id'];
+    const name = row['name'];
+    if (typeof id !== 'string' || !/^\d{1,32}$/.test(id)) continue;
+    if (typeof name !== 'string' || name.trim() === '') continue;
+    const link = row['link'];
+    const username = row['username'];
+    into.set(id, {
+      pageId: id,
+      name: name.trim(),
+      link: typeof link === 'string' && link !== '' ? link : null,
+      username: typeof username === 'string' && username !== '' ? username : null,
+    });
+  }
+}
+
+/**
+ * Lists the Facebook Pages the login can see, with `GET /me/accounts`, following Meta's
+ * paging cursors. Page access tokens are deliberately not requested: they are fetched at
+ * publish time and never stored.
+ *
+ * Unverified: whether the token this app's login configuration issues (it may be a system-user
+ * token) can list Pages this way. A permission error is thrown as a `GraphError` for the
+ * caller to turn into a state, and so is any other failure.
+ */
+export async function discoverFacebookPages(
+  graph: GraphClient,
+  token: string,
+): Promise<DiscoveredPage[]> {
+  const found = new Map<string, DiscoveredPage>();
+  let after: string | undefined;
+  for (let page = 0; page < MAX_PAGES_OF_RESULTS; page += 1) {
+    const body = await graph.get(
+      'me/accounts',
+      { fields: 'id,name,link,username', limit: '100', after },
+      token,
+    );
+    readPages(isRecord(body) ? body['data'] : undefined, found);
+    const paging = isRecord(body) ? body['paging'] : undefined;
+    const cursors = isRecord(paging) ? paging['cursors'] : undefined;
+    const next = isRecord(cursors) ? cursors['after'] : undefined;
+    // Meta says there is more by giving a `next` address. The cursor is used, not the address,
+    // because the address would carry the access token.
+    if (!isRecord(paging) || typeof paging['next'] !== 'string' || typeof next !== 'string') break;
+    if (next === after) break;
+    after = next;
   }
   return [...found.values()];
 }

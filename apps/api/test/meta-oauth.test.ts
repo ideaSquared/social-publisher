@@ -7,8 +7,8 @@ import type { AppEnv } from '../src/auth/middleware.js';
 import { schema } from '../src/db/index.js';
 import { toErrorResponse } from '../src/http/errors.js';
 import { silentLogger } from '../src/logger.js';
-import { instagramRoutes } from '../src/meta/instagram-routes.js';
-import type { InstagramAccountDto, InstagramOverviewDto } from '@sp/contracts';
+import { metaAccountRoutes } from '../src/meta/meta-routes.js';
+import type { InstagramAccountDto, MetaOverviewDto } from '@sp/contracts';
 import type { MetaConfig } from '../src/meta/config.js';
 import { createGraphClient } from '../src/meta/graph.js';
 import { metaOAuthRoutes, STATE_LIFETIME_MS } from '../src/meta/oauth-routes.js';
@@ -83,7 +83,7 @@ class MetaTestClient {
       api.use(requireUser);
       api.route(
         '/',
-        instagramRoutes({
+        metaAccountRoutes({
           db: app.db,
           logger: silentLogger,
           appSecret: config.appSecret,
@@ -169,7 +169,7 @@ const client = (userId: string | null = ownerId) => new MetaTestClient(meta, use
 
 const START = '/api/v1/oauth/meta/start';
 const CALLBACK = '/api/v1/oauth/meta/callback';
-const RESULT = '/instagram-accounts?meta=';
+const RESULT = '/meta-accounts?meta=';
 const base = (): string => `/api/v1/organisations/${orgId}/instagram`;
 
 /** Starts a login and returns the state Meta would send back. */
@@ -198,10 +198,10 @@ async function connect(
   return c.get(`${CALLBACK}?code=CODE&state=${state}`);
 }
 
-async function overview(c: MetaTestClient = client()): Promise<InstagramOverviewDto> {
+async function overview(c: MetaTestClient = client()): Promise<MetaOverviewDto> {
   const response = await c.get(base());
   expect(response.status).toBe(200);
-  return (JSON.parse(response.body) as { overview: InstagramOverviewDto }).overview;
+  return (JSON.parse(response.body) as { overview: MetaOverviewDto }).overview;
 }
 
 /** The page's ID for an account Meta returned, found by its username. */
@@ -516,7 +516,7 @@ describe('the callback and its state', () => {
   });
 });
 
-describe('who may use the Instagram accounts page', () => {
+describe('who may use the Meta accounts page', () => {
   it('lets organisation owners and admins in and keeps everyone else out', async () => {
     await connect([{ id: '1', username: 'a' }]);
     const id = await rowId('a');
@@ -567,7 +567,7 @@ describe('assigning accounts', () => {
     expect(row).toMatchObject({
       handle: 'alpha_ig',
       platform: 'instagram',
-      instagramUserId: '101',
+      platformAccountId: '101',
       connectionStatus: 'connected',
       workspaceId,
       brandId,
@@ -583,7 +583,7 @@ describe('assigning accounts', () => {
     expect(response.status).toBe(200);
     const rows = await withDb((db) => db.select().from(schema.socialAccounts).all());
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: existing, instagramUserId: '101' });
+    expect(rows[0]).toMatchObject({ id: existing, platformAccountId: '101' });
     expect((await overview()).accounts[0]?.assignment?.accountId).toBe(existing);
   });
 
@@ -591,7 +591,7 @@ describe('assigning accounts', () => {
     const existing = await addAccount('alpha_ig', secondBrandId);
     await connect([{ id: '101', username: 'alpha_ig' }]);
     expect((await assign('alpha_ig')).status).toBe(200);
-    expect(await accountRow(existing)).toMatchObject({ brandId, instagramUserId: '101' });
+    expect(await accountRow(existing)).toMatchObject({ brandId, platformAccountId: '101' });
   });
 
   it('moves an assigned account to another brand and workspace', async () => {
@@ -682,7 +682,7 @@ describe('assigning accounts', () => {
           brandId,
           platform: 'instagram',
           handle: 'alpha_ig',
-          instagramUserId: '999',
+          platformAccountId: '999',
         })
         .run(),
     );
@@ -715,7 +715,7 @@ describe('unassigning accounts ("Do not use")', () => {
     expect(response.status).toBe(200);
     expect(JSON.parse(response.body)).toMatchObject({ account: { assignment: null } });
     expect(await accountRow(accountId)).toMatchObject({
-      instagramUserId: null,
+      platformAccountId: null,
       metaConnectionId: null,
       connectionStatus: 'not_connected',
       workspaceId,
@@ -746,7 +746,7 @@ describe('unassigning accounts ("Do not use")', () => {
         message: expect.stringContaining('has 1 post scheduled or publishing') as string,
       },
     });
-    expect(await accountRow(accountId)).toMatchObject({ instagramUserId: '101' });
+    expect(await accountRow(accountId)).toMatchObject({ platformAccountId: '101' });
   });
 
   it('does nothing for an account that is not assigned', async () => {
@@ -868,7 +868,7 @@ describe('refreshing accounts', () => {
       meta.callsTo('GET', 'me/assigned_instagram_accounts')[0]?.params.get('access_token'),
     ).toBe('LONG-TOKEN-VALUE');
 
-    const { overview: shown } = JSON.parse(refreshed.body) as { overview: InstagramOverviewDto };
+    const { overview: shown } = JSON.parse(refreshed.body) as { overview: MetaOverviewDto };
     const byName = new Map(shown.accounts.map((a) => [a.username, a]));
     expect(byName.get('gamma_ig')).toMatchObject({ available: true, assignment: null });
     expect(byName.get('beta_ig')).toMatchObject({
@@ -883,7 +883,7 @@ describe('refreshing accounts', () => {
     expect(shown.connection?.refreshedAt).toBe(FIXED_NOW.toISOString());
     // Nothing was deleted.
     expect(await accountRow(alpha)).toMatchObject({
-      instagramUserId: '101',
+      platformAccountId: '101',
       connectionStatus: 'needs_attention',
     });
     expect(await accountRow(beta)).toMatchObject({ connectionStatus: 'connected' });
@@ -917,7 +917,7 @@ describe('refreshing accounts', () => {
     );
     const refused = await client().post(`${base()}/refresh`, {});
     expect(refused.status).toBe(409);
-    expect(refused.body).toContain('Reconnect Instagram');
+    expect(refused.body).toContain('Reconnect Meta');
     const shown = await overview();
     expect(shown.connection?.state).toBe('needs_attention');
     expect(await accountRow(alpha)).toMatchObject({ connectionStatus: 'needs_attention' });
@@ -961,7 +961,7 @@ describe('disconnecting', () => {
     const accountId = account.assignment?.accountId ?? '';
     const response = await client().delete(`${base()}/connection`);
     expect(response.status).toBe(200);
-    const { overview: shown } = JSON.parse(response.body) as { overview: InstagramOverviewDto };
+    const { overview: shown } = JSON.parse(response.body) as { overview: MetaOverviewDto };
     expect(shown.connection).toMatchObject({ state: 'not_connected', expiresAt: null });
     expect(shown.accounts[0]?.assignment).toMatchObject({
       accountId,
@@ -971,7 +971,7 @@ describe('disconnecting', () => {
     expect(row?.tokenCiphertext).toBeNull();
     expect(await accountRow(accountId)).toMatchObject({
       connectionStatus: 'not_connected',
-      instagramUserId: '101',
+      platformAccountId: '101',
     });
 
     // Nothing to refresh with, and connecting again restores the account.
@@ -996,7 +996,7 @@ describe('connection state', () => {
     };
     const later = new Date(FIXED_NOW.getTime() + 61_000);
     const shown = await client().at(later).get(base());
-    const parsed = (JSON.parse(shown.body) as { overview: InstagramOverviewDto }).overview;
+    const parsed = (JSON.parse(shown.body) as { overview: MetaOverviewDto }).overview;
     expect(parsed.connection?.state).toBe('needs_attention');
     expect(parsed.accounts[0]?.assignment?.connectionStatus).toBe('needs_attention');
     expect((await client().at(later).post(`${base()}/refresh`, {})).status).toBe(409);
@@ -1047,5 +1047,478 @@ describe('through the whole app', () => {
     expect((await member.get(base())).status).toBe(403);
     const started = await member.getRedirect(START);
     expect(started.headers.get('location')).toBe('/workspaces');
+  });
+});
+
+// ---------- Facebook Pages ----------
+
+interface FakePage {
+  readonly id: string;
+  readonly name: string;
+  readonly link?: string;
+  readonly username?: string;
+}
+
+const PAGES_PERMISSION_MESSAGE = '(#200) Requires pages_show_list permission to manage the object';
+const pagesBase = (): string => `/api/v1/organisations/${orgId}/facebook/pages`;
+const pageAssignmentPath = (id: string): string => `${pagesBase()}/${id}/assignment`;
+
+const PAGE_ONE: FakePage = {
+  id: '5001',
+  name: 'Adopt Dont Shop',
+  link: 'https://www.facebook.com/adoptdontshop',
+  username: 'adoptdontshop',
+};
+const PAGE_TWO: FakePage = { id: '5002', name: 'Second Page' };
+
+/** A whole login that also lists Pages, `perPage` at a time. */
+async function connectWithPages(
+  pages: readonly FakePage[],
+  accounts: Array<{ id: string; username: string }> = [{ id: '101', username: 'alpha_ig' }],
+  perPage = 100,
+): Promise<Result> {
+  meta.onPaged('me/accounts', pages, perPage);
+  return connect(accounts);
+}
+
+async function pageRowId(name: string): Promise<string> {
+  const found = (await overview()).facebook.pages.find((page) => page.name === name);
+  expect(found, name).toBeDefined();
+  return found?.id ?? '';
+}
+
+async function assignPage(
+  name: string,
+  target: { workspaceId: string; brandId: string } = { workspaceId, brandId },
+  c: MetaTestClient = client(),
+): Promise<Result> {
+  return c.put(pageAssignmentPath(await pageRowId(name)), target);
+}
+
+function addFacebookAccount(
+  handle: string,
+  brand = brandId,
+  workspace = workspaceId,
+  extra: { profileUrl?: string } = {},
+): Promise<string> {
+  return withDb(
+    (db) =>
+      db
+        .insert(schema.socialAccounts)
+        .values({
+          workspaceId: workspace,
+          brandId: brand,
+          platform: 'facebook',
+          handle,
+          ...extra,
+        })
+        .returning({ id: schema.socialAccounts.id })
+        .get().id,
+  );
+}
+
+describe('discovering Facebook Pages', () => {
+  it('lists the Pages at login, with no token or Meta ID in what the page shows', async () => {
+    const done = await connectWithPages([PAGE_ONE, PAGE_TWO]);
+    expect(done.location).toBe(`${RESULT}connected`);
+    const response = await client().get(base());
+    expect(response.body).not.toContain('LONG-TOKEN-VALUE');
+    expect(response.body).not.toContain('5001');
+    const { facebook } = (JSON.parse(response.body) as { overview: MetaOverviewDto }).overview;
+    expect(facebook).toMatchObject({ state: 'available', message: null });
+    expect(facebook.checkedAt).toBe(FIXED_NOW.toISOString());
+    expect(facebook.pages.map((page) => [page.name, page.link, page.username])).toEqual([
+      ['Adopt Dont Shop', 'https://www.facebook.com/adoptdontshop', 'adoptdontshop'],
+      ['Second Page', null, null],
+    ]);
+    expect(facebook.pages[0]).toMatchObject({ available: true, assignment: null });
+  });
+
+  it('follows the paging cursors and never the address that carries a token', async () => {
+    const pages = ['A', 'B', 'C', 'D', 'E'].map((name, index) => ({
+      id: String(6000 + index),
+      name: `Page ${name}`,
+    }));
+    await connectWithPages(pages, undefined, 2);
+    expect((await overview()).facebook.pages.map((page) => page.name)).toEqual(
+      pages.map((page) => page.name),
+    );
+    const calls = meta.callsTo('GET', 'me/accounts');
+    expect(calls.map((call) => call.params.get('after'))).toEqual([null, '2', '4']);
+    expect(calls.every((call) => call.params.get('access_token') === 'LONG-TOKEN-VALUE')).toBe(
+      true,
+    );
+    // Page access tokens are never asked for at discovery.
+    expect(calls.every((call) => !(call.params.get('fields') ?? '').includes('access_token'))).toBe(
+      true,
+    );
+  });
+
+  it('keeps Instagram working and explains the state when the login lacks the Page permissions', async () => {
+    meta.on('GET', 'me/accounts', graphError(200, PAGES_PERMISSION_MESSAGE));
+    const done = await connect([{ id: '101', username: 'alpha_ig' }]);
+    expect(done.location).toBe(`${RESULT}connected`);
+    const shown = await overview();
+    expect(shown.connection?.state).toBe('connected');
+    expect(shown.accounts.map((account) => account.username)).toEqual(['alpha_ig']);
+    expect(shown.facebook).toMatchObject({
+      state: 'permission_missing',
+      message: PAGES_PERMISSION_MESSAGE,
+      pages: [],
+    });
+    expect(JSON.stringify(shown)).not.toContain('LONG-TOKEN-VALUE');
+    // Instagram assignment still works.
+    expect((await assign('alpha_ig')).status).toBe(200);
+  });
+
+  it('records another failure as a state that does not stop the login', async () => {
+    meta.on('GET', 'me/accounts', { throws: 'timeout' });
+    expect((await connect([{ id: '101', username: 'alpha_ig' }])).location).toBe(
+      `${RESULT}connected`,
+    );
+    expect((await overview()).facebook).toMatchObject({
+      state: 'error',
+      message: 'Meta did not answer in time.',
+    });
+  });
+
+  it('connects with Pages alone, and still refuses a login that shares nothing', async () => {
+    meta.on('GET', 'oauth/access_token', { body: { access_token: 'LONG-TOKEN-VALUE' } });
+    meta.on('GET', 'me/assigned_instagram_accounts', { body: { data: [] } });
+    meta.onPaged('me/accounts', [PAGE_ONE], 100);
+    const state = await startLogin();
+    const done = await client().get(`${CALLBACK}?code=C&state=${state}`);
+    expect(done.location).toBe(`${RESULT}connected`);
+    const shown = await overview();
+    expect(shown.accounts).toEqual([]);
+    expect(shown.facebook.pages).toHaveLength(1);
+
+    await withDb((db) => db.delete(schema.metaConnections).run());
+    meta.onPaged('me/accounts', [], 100);
+    const nothing = await client().get(`${CALLBACK}?code=C&state=${await startLogin()}`);
+    expect(nothing.location).toBe(`${RESULT}no_accounts`);
+  });
+
+  it('refresh reads the Pages again, marks a missing Page unavailable and keeps its history', async () => {
+    await connectWithPages([PAGE_ONE, PAGE_TWO]);
+    await assignPage('Adopt Dont Shop');
+    meta.onPaged('me/accounts', [PAGE_TWO, { id: '5003', name: 'Third Page' }], 100);
+    const refreshed = await client().post(`${base()}/refresh`, {});
+    expect(refreshed.status).toBe(200);
+    const { facebook } = (JSON.parse(refreshed.body) as { overview: MetaOverviewDto }).overview;
+    expect(facebook.pages.map((page) => [page.name, page.available])).toEqual([
+      ['Adopt Dont Shop', false],
+      ['Second Page', true],
+      ['Third Page', true],
+    ]);
+    // The account assigned to the vanished Page needs a new login, and is still linked.
+    expect(facebook.pages[0]?.assignment?.connectionStatus).toBe('needs_attention');
+    const row = await accountRow(facebook.pages[0]?.assignment?.accountId ?? '');
+    expect(row?.platformAccountId).toBe('5001');
+    expect(row?.metaConnectionId).not.toBeNull();
+    // A Page that comes back is available again.
+    meta.onPaged('me/accounts', [PAGE_ONE], 100);
+    const back = (
+      JSON.parse((await client().post(`${base()}/refresh`, {})).body) as {
+        overview: MetaOverviewDto;
+      }
+    ).overview;
+    expect(back.facebook.pages.find((page) => page.name === 'Adopt Dont Shop')).toMatchObject({
+      available: true,
+      assignment: { connectionStatus: 'connected' },
+    });
+  });
+
+  it('refresh keeps Instagram working and records the state when Page permissions are missing', async () => {
+    await connectWithPages([PAGE_ONE]);
+    await assignPage('Adopt Dont Shop');
+    await assign('alpha_ig');
+    meta.on('GET', 'me/accounts', graphError(10, 'Application does not have permission'));
+    const refreshed = await client().post(`${base()}/refresh`, {});
+    expect(refreshed.status).toBe(200);
+    const shown = (JSON.parse(refreshed.body) as { overview: MetaOverviewDto }).overview;
+    expect(shown.facebook).toMatchObject({
+      state: 'permission_missing',
+      message: 'Application does not have permission',
+    });
+    // The Page already discovered is kept, and its account needs the login made again.
+    expect(shown.facebook.pages).toHaveLength(1);
+    expect(shown.facebook.pages[0]?.assignment?.connectionStatus).toBe('needs_attention');
+    expect(shown.accounts[0]?.assignment?.connectionStatus).toBe('connected');
+    expect(shown.connection?.state).toBe('connected');
+  });
+
+  it('a failure other than permissions changes no account', async () => {
+    await connectWithPages([PAGE_ONE]);
+    await assignPage('Adopt Dont Shop');
+    meta.on(
+      'GET',
+      'me/accounts',
+      graphError(2, 'Service temporarily unavailable', { status: 503 }),
+    );
+    const shown = (
+      JSON.parse((await client().post(`${base()}/refresh`, {})).body) as {
+        overview: MetaOverviewDto;
+      }
+    ).overview;
+    expect(shown.facebook.state).toBe('error');
+    expect(shown.facebook.pages[0]?.assignment?.connectionStatus).toBe('connected');
+  });
+
+  it('a login made before Pages were supported shows as not checked', async () => {
+    await connectWithPages([PAGE_ONE]);
+    await withDb((db) =>
+      db
+        .update(schema.metaConnections)
+        .set({ facebookPagesState: 'not_checked', facebookPagesCheckedAt: null })
+        .run(),
+    );
+    expect((await overview()).facebook).toMatchObject({ state: 'not_checked', checkedAt: null });
+  });
+});
+
+describe('assigning Facebook Pages', () => {
+  it('creates a Facebook account named after the Page, linked, with the Page address as profile', async () => {
+    await connectWithPages([PAGE_ONE]);
+    const response = await assignPage('Adopt Dont Shop');
+    expect(response.status).toBe(200);
+    expect(response.body).not.toContain('LONG-TOKEN-VALUE');
+    const { page } = JSON.parse(response.body) as {
+      page: { assignment: { accountId: string } | null };
+    };
+    const row = await accountRow(page.assignment?.accountId ?? '');
+    const [connection] = await withDb((db) => db.select().from(schema.metaConnections).all());
+    expect(row).toMatchObject({
+      platform: 'facebook',
+      handle: 'Adopt Dont Shop',
+      platformAccountId: '5001',
+      profileUrl: 'https://www.facebook.com/adoptdontshop',
+      connectionStatus: 'connected',
+      workspaceId,
+      brandId,
+      metaConnectionId: connection?.id,
+    });
+  });
+
+  it('links a hand-made Facebook account with the same name in the brand, ignoring case', async () => {
+    const existing = await addFacebookAccount('adopt dont shop');
+    await connectWithPages([PAGE_ONE]);
+    expect((await assignPage('Adopt Dont Shop')).status).toBe(200);
+    const rows = await withDb((db) => db.select().from(schema.socialAccounts).all());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: existing,
+      handle: 'adopt dont shop',
+      platformAccountId: '5001',
+      profileUrl: 'https://www.facebook.com/adoptdontshop',
+    });
+  });
+
+  it('keeps a profile address it was not given a usable one for', async () => {
+    const existing = await addFacebookAccount('Second Page', brandId, workspaceId, {
+      profileUrl: 'https://www.facebook.com/typed-by-hand',
+    });
+    await connectWithPages([
+      PAGE_TWO,
+      { id: '5009', name: 'Odd Link', link: 'https://evil.test/x' },
+    ]);
+    await assignPage('Second Page');
+    expect((await accountRow(existing))?.profileUrl).toBe('https://www.facebook.com/typed-by-hand');
+    const odd = JSON.parse((await assignPage('Odd Link')).body) as {
+      page: { assignment: { accountId: string } };
+    };
+    expect((await accountRow(odd.page.assignment.accountId))?.profileUrl).toBeNull();
+  });
+
+  it('does not touch Instagram accounts or confuse an Instagram handle with a Page name', async () => {
+    const instagram = await addAccount('second page');
+    await connectWithPages([PAGE_TWO]);
+    await assignPage('Second Page');
+    const rows = await withDb((db) => db.select().from(schema.socialAccounts).all());
+    expect(rows.map((row) => row.platform).sort()).toEqual(['facebook', 'instagram']);
+    expect((await accountRow(instagram))?.platformAccountId).toBeNull();
+  });
+
+  it('moves an unused account to another brand and workspace', async () => {
+    await connectWithPages([PAGE_ONE]);
+    const first = JSON.parse((await assignPage('Adopt Dont Shop')).body) as {
+      page: { assignment: { accountId: string } };
+    };
+    const moved = await assignPage('Adopt Dont Shop', {
+      workspaceId: secondWorkspaceId,
+      brandId: thirdBrandId,
+    });
+    expect(moved.status).toBe(200);
+    expect(await accountRow(first.page.assignment.accountId)).toMatchObject({
+      workspaceId: secondWorkspaceId,
+      brandId: thirdBrandId,
+    });
+    expect(await withDb((db) => db.select().from(schema.socialAccounts).all())).toHaveLength(1);
+  });
+
+  it('refuses to move a Page with scheduled or publishing posts, and says how many', async () => {
+    await connectWithPages([PAGE_ONE]);
+    const { page } = JSON.parse((await assignPage('Adopt Dont Shop')).body) as {
+      page: { assignment: { accountId: string } };
+    };
+    await addVariant(page.assignment.accountId, 'scheduled');
+    await addVariant(page.assignment.accountId, 'publishing');
+    const refused = await assignPage('Adopt Dont Shop', {
+      workspaceId: secondWorkspaceId,
+      brandId: thirdBrandId,
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toContain('Adopt Dont Shop has 2 posts scheduled or publishing');
+    expect(await accountRow(page.assignment.accountId)).toMatchObject({ workspaceId, brandId });
+  });
+
+  it('refuses to move a Page that drafts or past posts still use', async () => {
+    await connectWithPages([PAGE_ONE]);
+    const { page } = JSON.parse((await assignPage('Adopt Dont Shop')).body) as {
+      page: { assignment: { accountId: string } };
+    };
+    await addVariant(page.assignment.accountId, 'draft');
+    const refused = await assignPage('Adopt Dont Shop', {
+      workspaceId: secondWorkspaceId,
+      brandId: thirdBrandId,
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toContain('used by 1 post in Meta Workspace');
+  });
+
+  it('refuses a brand outside the workspace, a Page that is already another account, or one Meta dropped', async () => {
+    await connectWithPages([PAGE_ONE, PAGE_TWO]);
+    expect(
+      (await assignPage('Adopt Dont Shop', { workspaceId, brandId: thirdBrandId })).status,
+    ).toBe(409);
+    await withDb((db) =>
+      db
+        .insert(schema.socialAccounts)
+        .values({
+          workspaceId,
+          brandId,
+          platform: 'facebook',
+          handle: 'Second Page',
+          platformAccountId: '9999',
+        })
+        .run(),
+    );
+    const clash = await assignPage('Second Page');
+    expect(clash.status).toBe(409);
+    expect(clash.body).toContain('different Facebook Page');
+    meta.onPaged('me/accounts', [PAGE_TWO], 100);
+    await client().post(`${base()}/refresh`, {});
+    const gone = await assignPage('Adopt Dont Shop');
+    expect(gone.status).toBe(409);
+    expect(gone.body).toContain('no longer available');
+  });
+
+  it('only lets an organisation owner or admin assign, unassign or see Pages', async () => {
+    await connectWithPages([PAGE_ONE]);
+    const id = await pageRowId('Adopt Dont Shop');
+    expect((await client(adminId).get(base())).status).toBe(200);
+    for (const userId of [memberId, workspaceAdminId]) {
+      const c = client(userId);
+      expect((await c.put(pageAssignmentPath(id), { workspaceId, brandId })).status).toBe(403);
+      expect((await c.delete(pageAssignmentPath(id))).status).toBe(403);
+    }
+    expect(
+      (await client(outsiderId).put(pageAssignmentPath(id), { workspaceId, brandId })).status,
+    ).toBe(404);
+    expect((await client(null).delete(pageAssignmentPath(id))).status).toBe(401);
+    expect((await overview()).facebook.pages[0]?.assignment).toBeNull();
+    // An Instagram row ID is not a Page.
+    const instagramId = await rowId('alpha_ig');
+    expect(
+      (await client().put(pageAssignmentPath(instagramId), { workspaceId, brandId })).status,
+    ).toBe(404);
+  });
+});
+
+describe('unassigning Facebook Pages ("Do not use")', () => {
+  it('unlinks the account, which goes back to being posted by hand, and keeps its history', async () => {
+    await connectWithPages([PAGE_ONE]);
+    const { page } = JSON.parse((await assignPage('Adopt Dont Shop')).body) as {
+      page: { assignment: { accountId: string } };
+    };
+    const accountId = page.assignment.accountId;
+    await addVariant(accountId, 'published');
+    const { listAccountDtos } = await import('../src/accounts/routes.js');
+    const modeOf = async () =>
+      (await withDb((db) => listAccountDtos(db, workspaceId))).find((a) => a.id === accountId)
+        ?.publishMode;
+    expect(await modeOf()).toBe('automatic');
+
+    const done = await client().delete(pageAssignmentPath(await pageRowId('Adopt Dont Shop')));
+    expect(done.status).toBe(200);
+    expect(JSON.parse(done.body)).toMatchObject({ page: { assignment: null } });
+    expect(await accountRow(accountId)).toMatchObject({
+      platformAccountId: null,
+      metaConnectionId: null,
+      connectionStatus: 'not_connected',
+      handle: 'Adopt Dont Shop',
+    });
+    expect(await modeOf()).toBe('manual');
+    // It can be assigned again.
+    expect((await assignPage('Adopt Dont Shop')).status).toBe(200);
+    expect(await modeOf()).toBe('automatic');
+  });
+
+  it('is refused while posts are scheduled or publishing, and then changes nothing', async () => {
+    await connectWithPages([PAGE_ONE]);
+    const { page } = JSON.parse((await assignPage('Adopt Dont Shop')).body) as {
+      page: { assignment: { accountId: string } };
+    };
+    await addVariant(page.assignment.accountId, 'scheduled');
+    const refused = await client().delete(pageAssignmentPath(await pageRowId('Adopt Dont Shop')));
+    expect(refused.status).toBe(409);
+    expect(refused.body).toContain('1 post scheduled or publishing');
+    expect((await accountRow(page.assignment.accountId))?.platformAccountId).toBe('5001');
+  });
+
+  it('does nothing for a Page that is not assigned', async () => {
+    await connectWithPages([PAGE_ONE]);
+    const done = await client().delete(pageAssignmentPath(await pageRowId('Adopt Dont Shop')));
+    expect(done.status).toBe(200);
+  });
+});
+
+describe('Facebook accounts and the login', () => {
+  it('disconnecting stops publishing to a linked Page without unlinking it', async () => {
+    await connectWithPages([PAGE_ONE]);
+    const { page } = JSON.parse((await assignPage('Adopt Dont Shop')).body) as {
+      page: { assignment: { accountId: string } };
+    };
+    await client().delete(`${base()}/connection`);
+    const row = await accountRow(page.assignment.accountId);
+    expect(row).toMatchObject({ connectionStatus: 'not_connected', platformAccountId: '5001' });
+    expect(row?.metaConnectionId).not.toBeNull();
+  });
+
+  it('reconnecting restores a linked Page, and Instagram accounts are not confused with Pages', async () => {
+    await connectWithPages([PAGE_ONE]);
+    await assign('alpha_ig');
+    await assignPage('Adopt Dont Shop');
+    await client().delete(`${base()}/connection`);
+    await connectWithPages([PAGE_ONE]);
+    const shown = await overview();
+    expect(shown.facebook.pages[0]?.assignment?.connectionStatus).toBe('connected');
+    expect(shown.accounts[0]?.assignment?.connectionStatus).toBe('connected');
+  });
+
+  it('a token Meta refuses marks Page accounts as needing a new login, like Instagram accounts', async () => {
+    await connectWithPages([PAGE_ONE]);
+    await assign('alpha_ig');
+    await assignPage('Adopt Dont Shop');
+    meta.on(
+      'GET',
+      'me/assigned_instagram_accounts',
+      graphError(190, 'Invalid OAuth access token.'),
+    );
+    expect((await client().post(`${base()}/refresh`, {})).status).toBe(409);
+    const shown = await overview();
+    expect(shown.connection?.state).toBe('needs_attention');
+    expect(shown.facebook.pages[0]?.assignment?.connectionStatus).toBe('needs_attention');
+    expect(shown.accounts[0]?.assignment?.connectionStatus).toBe('needs_attention');
   });
 });

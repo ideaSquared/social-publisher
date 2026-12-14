@@ -132,15 +132,36 @@ describe('posts', () => {
 });
 
 describe('X (posted by hand)', () => {
-  it('is a manual platform, and Instagram is automatic', async () => {
-    const { AUTOMATIC_PLATFORMS, MANUAL_PLATFORMS, PLATFORMS, PLATFORM_RULES, isManualPlatform } =
-      await import('./index.js');
+  it('is a manual platform, Instagram is automatic and Facebook is decided per account', async () => {
+    const {
+      ALWAYS_AUTOMATIC_PLATFORMS,
+      ALWAYS_MANUAL_PLATFORMS,
+      AUTOMATIC_PLATFORMS,
+      EITHER_PLATFORMS,
+      MANUAL_PLATFORMS,
+      PLATFORMS,
+      PLATFORM_RULES,
+      accountPublishMode,
+      canPostByHand,
+      canPublishAutomatically,
+    } = await import('./index.js');
     expect(PLATFORMS).toContain('x');
     expect(PLATFORM_RULES.x.label).toBe('X');
-    expect(isManualPlatform('x')).toBe(true);
-    expect(isManualPlatform('instagram')).toBe(false);
+    expect(accountPublishMode('x', false)).toBe('manual');
+    expect(accountPublishMode('x', true)).toBe('manual');
+    expect(accountPublishMode('instagram', false)).toBe('automatic');
+    expect(accountPublishMode('instagram', true)).toBe('automatic');
+    expect(accountPublishMode('facebook', false)).toBe('manual');
+    expect(accountPublishMode('facebook', true)).toBe('automatic');
+    expect(canPostByHand('facebook')).toBe(true);
+    expect(canPublishAutomatically('facebook')).toBe(true);
+    expect(canPostByHand('instagram')).toBe(false);
+    expect(canPublishAutomatically('x')).toBe(false);
     expect(MANUAL_PLATFORMS).toEqual(['x', 'facebook', 'linkedin', 'tiktok', 'youtube', 'discord']);
-    expect(AUTOMATIC_PLATFORMS).toEqual(['instagram']);
+    expect(AUTOMATIC_PLATFORMS).toEqual(['instagram', 'facebook']);
+    expect(ALWAYS_AUTOMATIC_PLATFORMS).toEqual(['instagram']);
+    expect(ALWAYS_MANUAL_PLATFORMS).toEqual(['x', 'linkedin', 'tiktok', 'youtube', 'discord']);
+    expect(EITHER_PLATFORMS).toEqual(['facebook']);
   });
 
   it('has a ready_to_post status', async () => {

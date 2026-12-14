@@ -86,7 +86,7 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
   ): Promise<Credentials | Failure> {
     const row = db
       .select({
-        instagramUserId: socialAccounts.instagramUserId,
+        instagramUserId: socialAccounts.platformAccountId,
         connectionId: socialAccounts.metaConnectionId,
         status: socialAccounts.connectionStatus,
         ciphertext: metaConnections.tokenCiphertext,
@@ -106,7 +106,7 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     ) {
       return {
         kind: 'not_connected',
-        message: `${handle} is not connected to Instagram. Connect it on the Instagram accounts page.`,
+        message: `${handle} is not connected to Instagram. Connect it on the Meta accounts page.`,
       };
     }
     if (options.appSecret === undefined || options.appSecret === '') {
@@ -118,13 +118,13 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     if (row.status === 'needs_attention') {
       return {
         kind: 'not_connected',
-        message: `The Instagram connection for ${handle} needs to be made again. Connect it on the Instagram accounts page.`,
+        message: `The Instagram connection for ${handle} needs to be made again. Connect it on the Meta accounts page.`,
       };
     }
     if (row.expiresAt !== null && row.expiresAt.getTime() <= now().getTime()) {
       return needsReconnect(
         row.connectionId,
-        `The Instagram connection for ${handle} has expired. Connect it again on the Instagram accounts page.`,
+        `The Instagram connection for ${handle} has expired. Connect it again on the Meta accounts page.`,
       );
     }
     try {

@@ -25,6 +25,7 @@ export * from './bulkAccounts.js';
 export * from './schedule.js';
 export * from './campaigns.js';
 export * from './approvals.js';
+export * from './overview.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;

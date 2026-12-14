@@ -1,5 +1,11 @@
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
-import { formatAccountName, isHeldForApproval, planPosts, schedulingProblems } from '@sp/contracts';
+import {
+  formatAccountName,
+  isHeldForApproval,
+  outsidePeriodMessage,
+  planPosts,
+  schedulingProblems,
+} from '@sp/contracts';
 import type {
   ApplyPlanRequest,
   ApprovalState,
@@ -255,11 +261,9 @@ function rowsFor(
   const post = item.post;
   const period = campaign === null ? null : periodOf(campaign);
   const outside =
-    period !== null &&
-    item.plannedDate !== null &&
-    (item.plannedDate < period.startDate || item.plannedDate > period.endDate)
-      ? `The planned day, ${item.plannedDate}, is outside the campaign period (${period.startDate} to ${period.endDate}).`
-      : null;
+    period === null || item.plannedDate === null
+      ? null
+      : outsidePeriodMessage(item.plannedDate, period);
   return [...item.offered].sort(byPlatformThenName).map((variant): PlanRowDto => {
     const recommendation = planned?.accounts.find((entry) => entry.accountId === variant.accountId);
     const slot = recommendation?.slots[0];

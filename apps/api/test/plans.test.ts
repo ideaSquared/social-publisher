@@ -315,7 +315,7 @@ describe('a campaign plan', () => {
     expect(row.proposedAt).toBe('2099-02-03T08:00:00.000Z');
     expect(row.onAccept).toBe('schedule');
     expect(row.conflicts).toEqual([
-      'The planned day, 2099-02-03, is outside the campaign period (2099-01-26 to 2099-01-30).',
+      'The planned day, Tuesday 3 February 2099, is outside the campaign period (Monday 26 January 2099 to Friday 30 January 2099).',
     ]);
   });
 

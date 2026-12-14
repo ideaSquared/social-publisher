@@ -164,11 +164,23 @@ const MIN_PHASE_DAYS = 4;
 const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
 
 /** "Tuesday 15 December", or with the year for messages that stand alone. */
-function formatDay(date: string, withYear: boolean): string {
+export function formatDay(date: string, withYear: boolean): string {
   const weekday = WEEKDAY_NAMES[isoWeekday(date) - 1] ?? '';
   const [year = '', month = '1', day = '1'] = date.split('-');
   const name = `${weekday} ${Number(day)} ${MONTH_NAMES[Number(month) - 1] ?? ''}`;
   return withYear ? `${name} ${year}` : name;
+}
+
+/**
+ * The warning for a post whose planned day is not inside its campaign's period, or null when it
+ * is inside. The planned day is kept; this only says so.
+ */
+export function outsidePeriodMessage(
+  plannedDate: string,
+  period: { readonly startDate: string; readonly endDate: string },
+): string | null {
+  if (plannedDate >= period.startDate && plannedDate <= period.endDate) return null;
+  return `The planned day, ${formatDay(plannedDate, true)}, is outside the campaign period (${formatDay(period.startDate, true)} to ${formatDay(period.endDate, true)}).`;
 }
 
 const weekdayName = (date: string): string => WEEKDAY_NAMES[isoWeekday(date) - 1] ?? '';

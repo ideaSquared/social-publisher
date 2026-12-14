@@ -24,6 +24,30 @@ export class FakeMeta {
     return this;
   }
 
+  /**
+   * Answers `GET <path>` the way Meta pages a list: `perPage` rows at a time, with a `paging`
+   * object holding the `after` cursor and, while more remain, a `next` address (which in real
+   * Meta carries the access token, so the app must not follow it).
+   */
+  onPaged(path: string, rows: readonly unknown[], perPage: number): this {
+    return this.on('GET', path, (call) => {
+      const start = Number(call.params.get('after') ?? '0');
+      const slice = rows.slice(start, start + perPage);
+      const end = start + slice.length;
+      return {
+        body: {
+          data: slice,
+          paging: {
+            cursors: { before: String(start), after: String(end) },
+            ...(end < rows.length
+              ? { next: `https://graph.facebook.com/v27.0/${path}?access_token=LEAK&after=${end}` }
+              : {}),
+          },
+        },
+      };
+    });
+  }
+
   callsTo(method: string, path: string): FakeCall[] {
     return this.calls.filter((call) => call.method === method && call.path === path);
   }

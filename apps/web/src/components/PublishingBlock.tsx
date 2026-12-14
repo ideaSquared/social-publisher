@@ -1,11 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import {
-  PLATFORM_RULES,
-  PUBLISHABLE_NOW_STATUSES,
-  formatAccountName,
-  isManualPlatform,
-} from '@sp/contracts';
+import { PLATFORM_RULES, PUBLISHABLE_NOW_STATUSES, formatAccountName } from '@sp/contracts';
 import type { PublishNowRequest, VariantDto } from '@sp/contracts';
 import { formatInZone } from '../format.js';
 import { failureExplanation } from '../publishing.js';
@@ -51,7 +46,7 @@ export function PublishingBlock({
   onUndoPosted,
 }: PublishingBlockProps) {
   const headingId = useId();
-  const byHand = isManualPlatform(variant.platform);
+  const byHand = variant.publishMode === 'manual';
   const canPublish = canManage && !byHand && PUBLISHABLE_NOW_STATUSES.includes(variant.status);
   const canCancel =
     canManage && (variant.status === 'scheduled' || variant.status === 'ready_to_post');

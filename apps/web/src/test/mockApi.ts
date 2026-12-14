@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { accountPublishMode } from '@sp/contracts';
 import type {
   BrandDto,
   CalendarEntryDto,
@@ -102,8 +103,10 @@ export function brandDto(overrides: Partial<BrandDto> = {}): BrandDto {
   };
 }
 
+/** The default mode of an account that is not linked to Meta. Pass `publishMode` to say otherwise. */
 export function accountDto(overrides: Partial<SocialAccountDto> = {}): SocialAccountDto {
   return {
+    publishMode: accountPublishMode(overrides.platform ?? 'instagram', false),
     id: 'a1',
     workspaceId: 'w1',
     brandId: 'b1',
@@ -133,6 +136,7 @@ export function mediaDto(overrides: Partial<MediaAssetDto> = {}): MediaAssetDto 
 
 export function variantDto(overrides: Partial<VariantDto> = {}): VariantDto {
   return {
+    publishMode: accountPublishMode(overrides.platform ?? 'instagram', false),
     id: 'v1',
     socialAccountId: '9a1d2c3e-1111-4222-8333-444455556601',
     platform: 'instagram',

@@ -7,11 +7,11 @@ export const META_RESULT_MESSAGES: Readonly<
 > = {
   connected: {
     tone: 'status',
-    text: 'The Instagram login is complete. Assign each account below to a workspace and brand.',
+    text: 'The Meta login is complete. Assign each Instagram account and Facebook Page below to a workspace and brand.',
   },
   denied: {
     tone: 'alert',
-    text: 'The Instagram login was cancelled, or Meta did not give access. Nothing was changed.',
+    text: 'The Meta login was cancelled, or Meta did not give access. Nothing was changed.',
   },
   state_invalid: {
     tone: 'alert',
@@ -19,7 +19,7 @@ export const META_RESULT_MESSAGES: Readonly<
   },
   not_configured: {
     tone: 'alert',
-    text: 'Meta app secret is not configured, so Instagram cannot be connected. See the Meta app set-up guide.',
+    text: 'Meta app secret is not configured, so Meta cannot be connected. See the Meta app set-up guide.',
   },
   exchange_failed: {
     tone: 'alert',
@@ -27,7 +27,7 @@ export const META_RESULT_MESSAGES: Readonly<
   },
   no_accounts: {
     tone: 'alert',
-    text: 'The login did not share any Instagram professional accounts. Connect again and select at least one account.',
+    text: 'The login did not share any Instagram professional accounts or Facebook Pages. Connect again and select at least one.',
   },
 };
 

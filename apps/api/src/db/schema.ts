@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import {
   CONNECTION_STATUSES,
+  FACEBOOK_PAGES_STATES,
   FAILURE_KINDS,
   ORGANISATION_ROLES,
   PLATFORMS,
@@ -160,6 +161,17 @@ export const metaConnections = sqliteTable(
     status: text('status', { enum: CONNECTION_STATUSES }).notNull().default('connected'),
     /** When the list of Instagram accounts was last read from Meta. */
     refreshedAt: time('refreshed_at'),
+    /**
+     * What the last attempt to list Facebook Pages found: `not_checked` (never tried, such as
+     * for a login made before Pages were supported), `available`, `permission_missing` (the login
+     * does not include the Page permissions) or `error` (Meta failed for another reason).
+     */
+    facebookPagesState: text('facebook_pages_state', { enum: FACEBOOK_PAGES_STATES })
+      .notNull()
+      .default('not_checked'),
+    /** Meta's own message when the last attempt failed. Never contains a token. */
+    facebookPagesMessage: text('facebook_pages_message'),
+    facebookPagesCheckedAt: time('facebook_pages_checked_at'),
     ...timestamps,
   },
   (table) => [index('meta_connections_organisation_id_idx').on(table.organisationId)],
@@ -192,6 +204,35 @@ export const metaInstagramAccounts = sqliteTable(
       table.connectionId,
       table.instagramUserId,
     ),
+  ],
+);
+
+/**
+ * A Facebook Page that Meta returned for a login. Like the Instagram accounts, rows are never
+ * deleted: `unavailableSince` is set when Meta stops returning the Page. Which workspace and
+ * brand uses a Page is the `social_accounts` row of platform `facebook` with the same
+ * `platform_account_id`. No Page access token is stored here or anywhere.
+ */
+export const metaFacebookPages = sqliteTable(
+  'meta_facebook_pages',
+  {
+    id: id(),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => metaConnections.id, { onDelete: 'cascade' }),
+    /** Facebook's own ID for the Page. Digits only. */
+    pageId: text('page_id').notNull(),
+    name: text('name').notNull(),
+    /** The Page's address on facebook.com, when Meta gave one. */
+    link: text('link'),
+    /** The Page's @username, when it has one. */
+    username: text('username'),
+    firstSeenAt: createdAt(),
+    lastSeenAt: time('last_seen_at').notNull(),
+    unavailableSince: time('unavailable_since'),
+  },
+  (table) => [
+    unique('meta_facebook_pages_connection_page_unique').on(table.connectionId, table.pageId),
   ],
 );
 
@@ -241,15 +282,21 @@ export const socialAccounts = sqliteTable(
     connectionStatus: text('connection_status', { enum: CONNECTION_STATUSES })
       .notNull()
       .default('not_connected'),
-    /** Instagram's own ID for the account, once it has been linked through a Meta login. */
-    instagramUserId: text('instagram_user_id'),
+    /**
+     * The platform's own ID for the account, once it has been linked through a Meta login: the
+     * Instagram user ID, or the Facebook Page ID. Null for an account that is not linked.
+     */
+    platformAccountId: text('platform_account_id'),
     metaConnectionId: text('meta_connection_id').references(() => metaConnections.id, {
       onDelete: 'set null',
     }),
     ...timestamps,
   },
   (table) => [
-    unique('social_accounts_instagram_user_id_unique').on(table.instagramUserId),
+    unique('social_accounts_platform_account_id_unique').on(
+      table.platform,
+      table.platformAccountId,
+    ),
     // One handle on one platform is one real account, so it belongs to one brand only.
     unique('social_accounts_platform_handle_unique').on(table.platform, table.handle),
     // Names that differ only in capitals are the same account ("Adopt Dont Shop", "adopt dont shop").
@@ -356,6 +403,7 @@ export type User = typeof users.$inferSelect;
 export type Workspace = typeof workspaces.$inferSelect;
 export type Brand = typeof brands.$inferSelect;
 export type MetaConnection = typeof metaConnections.$inferSelect;
+export type MetaFacebookPage = typeof metaFacebookPages.$inferSelect;
 export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;
 export type MediaAsset = typeof mediaAssets.$inferSelect;

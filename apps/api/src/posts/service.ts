@@ -1,9 +1,9 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   LOCKED_VARIANT_STATUSES,
   MANUAL_PLATFORMS,
   PUBLISHABLE_NOW_STATUSES,
-  isManualPlatform,
+  canPostByHand,
   platformUrlProblem,
   schedulingProblems,
 } from '@sp/contracts';
@@ -16,6 +16,7 @@ import type {
   SavePostRequest,
   VariantDto,
 } from '@sp/contracts';
+import { publishModeOf } from '../accounts/publish-mode.js';
 import type { Database, MediaAsset, Post, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid } from '../http/errors.js';
@@ -56,6 +57,7 @@ function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]):
       variant: publicationVariants,
       platform: socialAccounts.platform,
       handle: socialAccounts.handle,
+      metaConnectionId: socialAccounts.metaConnectionId,
     })
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
@@ -75,13 +77,14 @@ function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]):
   const brandNames = new Map(brandRows.map((brand) => [brand.id, brand.name]));
   const media = new Map(mediaRows.map((asset) => [asset.id, asset]));
   const variants = new Map<string, VariantDto[]>();
-  for (const { variant, platform, handle } of variantRows) {
+  for (const { variant, platform, handle, metaConnectionId } of variantRows) {
     const list = variants.get(variant.postId) ?? [];
     list.push({
       id: variant.id,
       socialAccountId: variant.socialAccountId,
       platform,
       handle,
+      publishMode: publishModeOf({ platform, metaConnectionId }),
       caption: variant.caption,
       status: variant.status,
       scheduledAt: variant.scheduledAt?.toISOString() ?? null,
@@ -495,6 +498,7 @@ export function publishPostNow(
         variant: publicationVariants,
         platform: socialAccounts.platform,
         handle: socialAccounts.handle,
+        metaConnectionId: socialAccounts.metaConnectionId,
         media: mediaAssets,
       })
       .from(publicationVariants)
@@ -505,56 +509,61 @@ export function publishPostNow(
       .orderBy(socialAccounts.platform, socialAccounts.handle)
       .all();
 
-    return rows.map(({ variant, platform, handle, media }): PublishPostNowAccountDto => {
-      const base = {
-        variantId: variant.id,
-        socialAccountId: variant.socialAccountId,
-        platform,
-        handle,
-      };
-      const skip = (...reasons: string[]): PublishPostNowAccountDto => ({
-        ...base,
-        outcome: 'skipped',
-        reasons,
-      });
+    return rows.map(
+      ({ variant, platform, handle, metaConnectionId, media }): PublishPostNowAccountDto => {
+        const base = {
+          variantId: variant.id,
+          socialAccountId: variant.socialAccountId,
+          platform,
+          handle,
+        };
+        const skip = (...reasons: string[]): PublishPostNowAccountDto => ({
+          ...base,
+          outcome: 'skipped',
+          reasons,
+        });
 
-      switch (variant.status) {
-        case 'published':
-          return skip('This has already been published.');
-        case 'publishing':
-          return skip('This is being published now.');
-        case 'ready_to_post':
-          return skip('This is already ready to be posted by hand.');
-        default:
-          break;
-      }
-      if (variant.failureKind === 'uncertain' || uncertainBeforeSave.has(variant.socialAccountId)) {
-        return skip(
-          'The last attempt may have been published. Check the account, then use Publish now for this account and confirm.',
-        );
-      }
-      if (
-        variant.status === 'scheduled' &&
-        variant.scheduledAt !== null &&
-        variant.scheduledAt.getTime() <= now.getTime()
-      ) {
-        return skip('This is already due and is being handled.');
-      }
-      const problems = schedulingProblems(platform, variant, media);
-      if (problems.length > 0) return skip(...problems);
+        switch (variant.status) {
+          case 'published':
+            return skip('This has already been published.');
+          case 'publishing':
+            return skip('This is being published now.');
+          case 'ready_to_post':
+            return skip('This is already ready to be posted by hand.');
+          default:
+            break;
+        }
+        if (
+          variant.failureKind === 'uncertain' ||
+          uncertainBeforeSave.has(variant.socialAccountId)
+        ) {
+          return skip(
+            'The last attempt may have been published. Check the account, then use Publish now for this account and confirm.',
+          );
+        }
+        if (
+          variant.status === 'scheduled' &&
+          variant.scheduledAt !== null &&
+          variant.scheduledAt.getTime() <= now.getTime()
+        ) {
+          return skip('This is already due and is being handled.');
+        }
+        const problems = schedulingProblems(platform, variant, media);
+        if (problems.length > 0) return skip(...problems);
 
-      const manual = isManualPlatform(platform);
-      tx.update(publicationVariants)
-        .set({
-          status: manual ? 'ready_to_post' : 'scheduled',
-          scheduledAt: now,
-          ...FRESH_ATTEMPT,
-          updatedAt: now,
-        })
-        .where(eq(publicationVariants.id, variant.id))
-        .run();
-      return { ...base, outcome: manual ? 'ready_to_post' : 'publishing', reasons: [] };
-    });
+        const manual = publishModeOf({ platform, metaConnectionId }) === 'manual';
+        tx.update(publicationVariants)
+          .set({
+            status: manual ? 'ready_to_post' : 'scheduled',
+            scheduledAt: now,
+            ...FRESH_ATTEMPT,
+            updatedAt: now,
+          })
+          .where(eq(publicationVariants.id, variant.id))
+          .run();
+        return { ...base, outcome: manual ? 'ready_to_post' : 'publishing', reasons: [] };
+      },
+    );
   });
 }
 
@@ -604,7 +613,9 @@ export function markPosted(
 ): void {
   const now = options.now ?? new Date();
   const platform = platformOf(db, variantId);
-  if (!isManualPlatform(platform)) {
+  // Instagram is never posted by hand. A Facebook account can be, even if it has been linked
+  // to a Page since the post became ready.
+  if (!canPostByHand(platform)) {
     throw conflict('This account is published to by the app, not by hand.');
   }
   if (options.postUrl !== null) {
@@ -634,7 +645,7 @@ export function markPosted(
 
 /** Puts a variant marked as posted by mistake back on the ready-to-post list. */
 export function undoPosted(db: Database, variantId: string, now = new Date()): void {
-  if (!isManualPlatform(platformOf(db, variantId))) {
+  if (!canPostByHand(platformOf(db, variantId))) {
     throw conflict('This account is published to by the app, not by hand.');
   }
   const changed = db
@@ -646,7 +657,14 @@ export function undoPosted(db: Database, variantId: string, now = new Date()): v
       externalPostId: null,
       updatedAt: now,
     })
-    .where(and(eq(publicationVariants.id, variantId), eq(publicationVariants.status, 'published')))
+    .where(
+      and(
+        eq(publicationVariants.id, variantId),
+        eq(publicationVariants.status, 'published'),
+        // A post the app published itself has the platform's ID. It was not posted by hand.
+        isNull(publicationVariants.externalPostId),
+      ),
+    )
     .returning({ id: publicationVariants.id })
     .all();
   if (changed.length === 0) throw conflict('This has not been marked as posted.');

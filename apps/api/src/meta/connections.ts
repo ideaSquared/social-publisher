@@ -1,10 +1,10 @@
 import { and, asc, eq } from 'drizzle-orm';
-import type { ConnectionStatus } from '@sp/contracts';
+import type { ConnectionStatus, FacebookPagesState } from '@sp/contracts';
 import type { Database, MetaConnection, Transaction } from '../db/index.js';
 import { schema } from '../db/index.js';
-import type { DiscoveredAccount } from './discovery.js';
+import type { DiscoveredAccount, DiscoveredPage } from './discovery.js';
 
-const { metaConnections, metaInstagramAccounts, socialAccounts } = schema;
+const { metaConnections, metaInstagramAccounts, metaFacebookPages, socialAccounts } = schema;
 
 type Db = Database | Transaction;
 
@@ -118,18 +118,142 @@ export function applyDiscovery(
 
   // One statement per account: a login can return up to 100, and a query may bind few values.
   const assigned = db
-    .select({ id: socialAccounts.id, instagramUserId: socialAccounts.instagramUserId })
+    .select({ id: socialAccounts.id, platformAccountId: socialAccounts.platformAccountId })
     .from(socialAccounts)
-    .where(eq(socialAccounts.metaConnectionId, connection.id))
+    .where(
+      and(
+        eq(socialAccounts.metaConnectionId, connection.id),
+        eq(socialAccounts.platform, 'instagram'),
+      ),
+    )
     .all();
   for (const account of assigned) {
-    if (account.instagramUserId === null) continue;
+    if (account.platformAccountId === null) continue;
     db.update(socialAccounts)
       .set({
-        connectionStatus: returned.has(account.instagramUserId) ? 'connected' : 'needs_attention',
+        connectionStatus: returned.has(account.platformAccountId) ? 'connected' : 'needs_attention',
         updatedAt: now,
       })
       .where(eq(socialAccounts.id, account.id))
+      .run();
+  }
+}
+
+/**
+ * Records the Facebook Pages Meta returned for a login, inside the caller's transaction. Works
+ * like `applyDiscovery`: Pages are added or updated, one Meta no longer returns is marked
+ * unavailable and never deleted, and the account assigned to a Page follows (connected when
+ * the Page is returned, "reconnect needed" when it is not).
+ */
+export function applyPagesDiscovery(
+  db: Db,
+  connection: Pick<MetaConnection, 'id'>,
+  pages: readonly DiscoveredPage[],
+  now: Date,
+): void {
+  const returned = new Set(pages.map((page) => page.pageId));
+  const known = db
+    .select()
+    .from(metaFacebookPages)
+    .where(eq(metaFacebookPages.connectionId, connection.id))
+    .all();
+  const knownIds = new Set(known.map((row) => row.pageId));
+
+  for (const page of pages) {
+    if (knownIds.has(page.pageId)) {
+      db.update(metaFacebookPages)
+        .set({
+          name: page.name,
+          link: page.link,
+          username: page.username,
+          lastSeenAt: now,
+          unavailableSince: null,
+        })
+        .where(
+          and(
+            eq(metaFacebookPages.connectionId, connection.id),
+            eq(metaFacebookPages.pageId, page.pageId),
+          ),
+        )
+        .run();
+    } else {
+      db.insert(metaFacebookPages)
+        .values({
+          connectionId: connection.id,
+          pageId: page.pageId,
+          name: page.name,
+          link: page.link,
+          username: page.username,
+          firstSeenAt: now,
+          lastSeenAt: now,
+        })
+        .run();
+    }
+  }
+  for (const row of known) {
+    if (returned.has(row.pageId) || row.unavailableSince !== null) continue;
+    db.update(metaFacebookPages)
+      .set({ unavailableSince: now })
+      .where(eq(metaFacebookPages.id, row.id))
+      .run();
+  }
+
+  const assigned = db
+    .select({ id: socialAccounts.id, platformAccountId: socialAccounts.platformAccountId })
+    .from(socialAccounts)
+    .where(
+      and(
+        eq(socialAccounts.metaConnectionId, connection.id),
+        eq(socialAccounts.platform, 'facebook'),
+      ),
+    )
+    .all();
+  for (const account of assigned) {
+    if (account.platformAccountId === null) continue;
+    db.update(socialAccounts)
+      .set({
+        connectionStatus: returned.has(account.platformAccountId) ? 'connected' : 'needs_attention',
+        updatedAt: now,
+      })
+      .where(eq(socialAccounts.id, account.id))
+      .run();
+  }
+  recordPagesState(db, connection.id, 'available', null, now);
+}
+
+/**
+ * Records what the attempt to list Facebook Pages found. When the login lacks the Page
+ * permissions, the accounts assigned to a Page need a new login, so they show "reconnect
+ * needed": they stay linked, and their posts fail as "not connected" instead of being
+ * posted by hand. A failure of another kind changes no account, because it says nothing about
+ * the login.
+ */
+export function recordPagesState(
+  db: Db,
+  connectionId: string,
+  state: FacebookPagesState,
+  message: string | null,
+  now: Date,
+): void {
+  db.update(metaConnections)
+    .set({
+      facebookPagesState: state,
+      facebookPagesMessage: message,
+      facebookPagesCheckedAt: now,
+      updatedAt: now,
+    })
+    .where(eq(metaConnections.id, connectionId))
+    .run();
+  if (state === 'permission_missing') {
+    db.update(socialAccounts)
+      .set({ connectionStatus: 'needs_attention', updatedAt: now })
+      .where(
+        and(
+          eq(socialAccounts.metaConnectionId, connectionId),
+          eq(socialAccounts.platform, 'facebook'),
+          eq(socialAccounts.connectionStatus, 'connected'),
+        ),
+      )
       .run();
   }
 }

@@ -15,6 +15,7 @@ import { serveMedia } from './media/serve.js';
 import { MEDIA_ROUTE, createR2Storage } from './media/storage.js';
 import { createGraphClient } from './meta/graph.js';
 import type { FetchLike } from './meta/graph.js';
+import { createFacebookProvider } from './publishing/facebook-provider.js';
 import { createInstagramProvider } from './publishing/instagram-provider.js';
 import { createMockProvider } from './publishing/mock-provider.js';
 import type { MockProvider } from './publishing/mock-provider.js';
@@ -79,11 +80,16 @@ export class AppObject extends DurableObject<Env> {
     if (env.MOCK_PUBLISHING === 'true') {
       this.mockProvider = createMockProvider('instagram');
       providers.set('instagram', this.mockProvider);
+      providers.set('facebook', this.mockProvider);
       logger.warn('MOCK_PUBLISHING is on. Posts go to a stand-in platform, not to real accounts.');
     } else {
       providers.set(
         'instagram',
         createInstagramProvider({ db: this.db, appSecret: env.META_APP_SECRET, graph, logger }),
+      );
+      providers.set(
+        'facebook',
+        createFacebookProvider({ db: this.db, appSecret: env.META_APP_SECRET, graph, logger }),
       );
     }
     const storage = createR2Storage(env.MEDIA);

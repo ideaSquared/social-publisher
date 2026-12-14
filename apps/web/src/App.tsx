@@ -1,10 +1,10 @@
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { RequireSession } from './components/RequireSession.js';
 import { Shell } from './components/Shell.js';
 import { WorkspaceLayout } from './components/WorkspaceLayout.js';
 import { CalendarPage, WorkspaceCalendarPage } from './pages/CalendarPages.js';
-import { InstagramAccountsPage } from './pages/InstagramAccountsPage.js';
 import { LoginPage } from './pages/LoginPage.js';
+import { MetaAccountsPage } from './pages/MetaAccountsPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
 import { PostComposerPage } from './pages/PostComposerPage.js';
 import { PostsPage } from './pages/PostsPage.js';
@@ -13,6 +13,12 @@ import { SystemPage } from './pages/SystemPage.js';
 import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage.js';
 import { WorkspacesPage } from './pages/WorkspacesPage.js';
 import { SessionProvider } from './session.js';
+
+/** The page used to be called Instagram accounts. Old bookmarks and links keep their query. */
+function RedirectToMetaAccounts() {
+  const { search } = useLocation();
+  return <Navigate to={`/meta-accounts${search}`} replace />;
+}
 
 /** The whole app below the router, so tests can supply their own router. */
 export function App() {
@@ -33,7 +39,8 @@ export function App() {
               <Route path="posts/new" element={<PostComposerPage />} />
               <Route path="posts/:postId" element={<PostComposerPage />} />
             </Route>
-            <Route path="instagram-accounts" element={<InstagramAccountsPage />} />
+            <Route path="meta-accounts" element={<MetaAccountsPage />} />
+            <Route path="instagram-accounts" element={<RedirectToMetaAccounts />} />
             <Route path="system" element={<SystemPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

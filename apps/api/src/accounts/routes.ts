@@ -21,6 +21,7 @@ import {
   uuidParam,
 } from '../http/errors.js';
 import { getBrandAccess, getWorkspaceAccess } from '../workspaces/access.js';
+import { publishModeOf } from './publish-mode.js';
 
 const { socialAccounts, brands, metaConnections } = schema;
 
@@ -55,6 +56,7 @@ export function toAccountDto(
     profileUrl: account.profileUrl,
     displayName: account.displayName,
     connectionStatus: effectiveConnectionStatus(account.connectionStatus, connectionExpiresAt),
+    publishMode: publishModeOf(account),
     connectionExpiresAt: connected ? (connectionExpiresAt?.toISOString() ?? null) : null,
   };
 }

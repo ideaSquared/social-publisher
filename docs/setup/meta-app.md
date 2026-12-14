@@ -1,15 +1,18 @@
-# Meta app setup (Instagram API with Unified login)
+# Meta app setup (Instagram and Facebook Pages)
 
 Last checked: 2026-12-14 (Meta's pages), code written the same day
 
-This guide sets up a Meta developer app that can publish to your own Instagram accounts, using
-Meta's Unified login. The app in this repository now uses it: the **Instagram accounts** page has a
-**Connect Instagram** button, and the Instagram adapter publishes through Meta's Graph API. The
-connection is for the whole organisation: you log in once, and then assign each Instagram account to
-a workspace and brand.
+This guide sets up a Meta developer app that can publish to your own Instagram accounts and
+Facebook Pages through one Meta login. The app in this repository uses it: the **Meta accounts**
+page has a **Connect Meta** button, and the Instagram and Facebook adapters publish through Meta's
+Graph API. The connection is for the whole organisation: you log in once, and then assign each
+Instagram account and each Facebook Page to a workspace and brand. Facebook Pages need three more
+permissions than Instagram: see [Facebook Pages](#facebook-pages) below, which is the part to do if
+you already have Instagram working.
 
 **Status of the code.** The login, the account assignment and publishing are built and tested against
-a fake Meta. They have not been run against a real Meta app or a real Instagram account. Every point
+a fake Meta. Instagram has been run against a real Meta app. **Facebook Pages have not**: nothing in
+the Facebook part has been tried against real Meta. Every point
 below marked "unverified" is an assumption taken from Meta's documentation, or a guess where the
 documentation was silent. The first real connection will confirm or correct them.
 
@@ -85,12 +88,12 @@ connected account shows "Reconnect needed" and has to be connected again.
 
 ## 4. Connect and assign accounts
 
-Only an organisation owner or admin can do this. The page is **Instagram accounts** in the menu.
+Only an organisation owner or admin can do this. The page is **Meta accounts** in the menu. (It was called Instagram accounts, and the old address still works.)
 
-1. Open **Instagram accounts** and press **Connect Instagram**.
+1. Open **Meta accounts** and press **Connect Meta**.
 2. Meta's login opens. Sign in, choose the business portfolio and the Instagram accounts to share,
    and approve the permissions. You do this once for the whole organisation.
-3. Meta sends you back to the Instagram accounts page, which lists every account Meta shared, and
+3. Meta sends you back to the Meta accounts page, which lists every account Meta shared, and
    shows the login as **Connected**, with an expiry date if Meta gave one.
 4. For each account you want to publish to, choose a workspace and then a brand, and press **Save**.
    - If the workspace already has an Instagram account with the same handle (added by hand), it is
@@ -109,7 +112,7 @@ Other actions on the page:
 - **Refresh accounts** reads the list from Meta again with the stored login. Accounts you shared
   since appear. An account Meta no longer returns is marked **No longer available from Meta**, and
   the account assigned to it shows **Reconnect needed**. Nothing is deleted.
-- **Reconnect Instagram** logs in again. It updates the same connection and keeps every
+- **Reconnect Meta** logs in again. It updates the same connection and keeps every
   assignment, matching accounts by Instagram's own ID. Share the new accounts in the login if you
   want them listed.
 - **Disconnect** deletes the stored login. It stops publishing for every account on it. The list of
@@ -133,6 +136,102 @@ configuration. The app builds the address from the address you open it at, so a 
 (`http://localhost:8787/api/v1/oauth/meta/callback`) is sent to Meta unless you add it to the
 configuration. Whether Meta accepts a `localhost` address in development mode is **unverified**.
 The simplest test is on the deployed address.
+
+## Facebook Pages
+
+The app can publish to Facebook Pages through the same login. A Facebook account in a brand that is
+not linked to a Page is still posted to by hand, exactly as before. A linked one is published by the
+app.
+
+### What you do
+
+Meta's documentation (v27.0) says posting to a Page needs `pages_manage_posts`,
+`pages_read_engagement` and `pages_show_list`. Add them to the login configuration:
+
+1. In the App Dashboard, open the Facebook Login for Business configuration that the app uses
+   (the configuration ID is `META_CONFIG_ID` in `apps/api/wrangler.jsonc`). The label may differ.
+2. Add the permissions `pages_manage_posts`, `pages_read_engagement` and `pages_show_list`. Keep
+   the Instagram permissions that are already there.
+3. Save the configuration. If Meta will not let you change a configuration that is in use, create a
+   new one with all of those permissions, copy its ID, and change `META_CONFIG_ID` in
+   `apps/api/wrangler.jsonc`, then deploy. The redirect address is the same as before.
+4. In the app, open **Meta accounts** and press **Reconnect Meta**. In Meta's dialog, choose the
+   Pages to share as well as the Instagram accounts, and approve the permissions. (An existing login
+   does not gain permissions by itself. It has to be made again.)
+5. Back on the Meta accounts page, the **Facebook Pages** section lists the Pages. For each one you
+   want to publish to, choose a workspace and a brand and press **Save**.
+   - If that brand already has a Facebook account with the same name (capitals are ignored), it is
+     linked. Otherwise one is created. Its profile address becomes the Page's address.
+   - From then on that account is published to by the app and no longer appears under Ready to
+     post. Scheduled posts for it that were due to be made by hand are published by the app instead.
+   - **Do not use** unlinks it: the account stays, and goes back to being posted by hand. A Page with
+     scheduled or publishing posts cannot be moved or unassigned, and a Page that drafts or past
+     posts use cannot be moved to another brand, as for Instagram.
+6. **Refresh accounts** reads the Pages again. A Page Meta no longer returns is marked **No longer
+   available from Meta**, and the account assigned to it shows **Reconnect needed**.
+
+If the section says "Facebook Pages are not available: the Meta login does not include the Page
+permissions", the login was made without them (or Meta refused the listing). It shows Meta's own
+message. Nothing else is affected: Instagram carries on working. Do step 2 to 4.
+
+A linked Page whose login is disconnected, expired or lacks a permission shows **Reconnect needed**
+or **Not connected**, and its posts fail with "not connected". They are never turned into by-hand
+posts. Reconnect to fix it.
+
+### Check after the first real post
+
+Meta's own text is: "Any data generated while an app is in Development mode, such as test posts,
+can only be seen by role users." A post made by an app in Development mode may therefore be visible
+only to people with a role on the app. After the first real post, open its **View the post on
+Facebook** link in a logged-out browser (a private window). If it is not visible, the app needs to
+be switched to Live mode in the App Dashboard. What that requires for these permissions (such as App
+Review) was not checked. This is the first thing to look at if the post is not public.
+
+### What the app calls
+
+- Listing: `GET /me/accounts?fields=id,name,link,username&limit=100`, following Meta's paging
+  cursor. No Page token is requested.
+- Page token, for each publish attempt: `GET /<page-id>?fields=access_token` with the login token.
+  It is used once and not stored.
+- Photo post: `POST /<page-id>/photos` with `url` (the full public https address of the image) and
+  `caption`. Meta says `message` is deprecated there, so it is not sent. The answer holds `id` and
+  `post_id`; `post_id` is kept as the post's ID.
+- Text post: `POST /<page-id>/feed` with `message`.
+- Address: `GET /<post-id>?fields=permalink_url`, otherwise `https://www.facebook.com/<post-id>`.
+- After an unclear result: `GET /<page-id>/published_posts?fields=id,message,created_time,permalink_url&limit=25`,
+  matching on the caption and the time. There is no way to send a post safely twice, so if the post
+  cannot be found or ruled out the post is marked **uncertain**, and you check the Page yourself.
+- Images are JPEG, at most 8 MB in this app (Meta's limit is 10 MB). The image address must be
+  reachable without signing in, as for Instagram.
+
+### Unverified assumptions for Facebook
+
+None of this has been run against real Meta. The first real connection and post will confirm or
+correct it.
+
+1. **The token can list Pages.** The configuration may issue a system-user token (see below). Whether
+   `/me/accounts` works with it was not verified. If it returns nothing or fails, the section shows
+   an empty list or the permission message, and no Page can be assigned. If that happens, say so:
+   the app would then need a different way to find the Pages.
+2. **A Page token can be fetched, or is not needed.** `GET /<page-id>?fields=access_token` with the
+   login token is the normal source. If Meta does not return a token, or refuses the question, the
+   app uses the login token itself for the post. Whether that works for posting was not verified.
+3. **Page tokens from this login do not expire.** Meta says this for a long-lived user token. The
+   app does not rely on it, because it asks again for each post.
+4. **Permission error codes.** Codes 10 and 200 to 299 (including 283) are treated as a missing
+   permission, 190 and 102 as a bad login, 4, 17, 32, 341, 613 and 80001 as rate limits, 1 and 2 and
+   server errors as temporary, 368 (temporarily blocked) and 324 (bad image) and 100 (invalid
+   parameter) as a refusal that shows Meta's message. The code lists were taken from Meta's error
+   reference as given, and not all were tested.
+5. **A photo post's caption is the post's `message`** in `published_posts`. If it is not, a photo
+   post whose result was unclear is marked uncertain instead of being found, which is the safe
+   outcome, but means more manual checking.
+6. **`published_posts` is up to date** a few seconds after posting. The app looks twice, a few
+   seconds apart, before deciding a post did not go out.
+7. **Posts are visible to the public.** While the app is in Development mode, probably not: see
+   "Check after the first real post".
+8. **Which Page task is needed.** A person managing the Page needs a role that can create content.
+   This was not verified for a system user.
 
 ## How the connection works, and what is unverified
 
@@ -162,10 +261,11 @@ What the app assumes, **unverified**:
 3. **Listing accounts.** If `/me/assigned_instagram_accounts` fails or returns nothing, the app
    also tries `/me/accounts?fields=name,instagram_business_account{id,username}`, the Facebook Login
    form. Whether a configuration can return a user token that works this way was not verified.
-4. **Page tokens.** Meta's content publishing table lists a Page access token for Facebook Login and
-   a system-user token for Unified login. The app publishes with the one token from the login and
-   never fetches Page tokens. If publishing is refused for a token reason on an account reached
-   through the Facebook Login fallback, that is the first thing to look at.
+4. **Page tokens (Instagram).** Meta's content publishing table lists a Page access token for Facebook
+   Login and a system-user token for Unified login. The Instagram adapter publishes with the one
+   token from the login and never fetches Page tokens. If publishing is refused for a token reason
+   on an account reached through the Facebook Login fallback, that is the first thing to look at.
+   The Facebook adapter does fetch a Page token: see Facebook Pages above.
 5. **Token in the request.** The token is sent as the `access_token` parameter (in the query for
    GET, in the form body for POST), which is Meta's long-standing form. The `Authorization` header
    was not tried.
@@ -222,3 +322,6 @@ From Meta's content publishing page:
 - https://developers.facebook.com/docs/instagram-platform/content-publishing
 - https://developers.facebook.com/docs/facebook-login/facebook-login-for-business
 - https://developers.facebook.com/docs/facebook-login/guides/access-tokens/get-long-lived
+
+The Facebook Page details (endpoints, fields, permissions and error codes) were supplied from Meta's
+v27.0 documentation by the owner. They were not re-read for this guide.

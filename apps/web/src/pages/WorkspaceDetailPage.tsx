@@ -56,8 +56,8 @@ export function WorkspaceDetailPage() {
 
       {managesOrganisation && (
         <p>
-          Instagram accounts are connected and assigned to workspaces on the{' '}
-          <Link to="/instagram-accounts">Instagram accounts</Link> page.
+          Instagram accounts and Facebook Pages are connected and assigned to workspaces on the{' '}
+          <Link to="/meta-accounts">Meta accounts</Link> page.
         </p>
       )}
 

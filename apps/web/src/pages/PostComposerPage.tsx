@@ -15,6 +15,7 @@ import {
   zonedInputToUtc,
 } from '@sp/contracts';
 import type {
+  AccountPublishMode,
   BrandDto,
   MediaAssetDto,
   Platform,
@@ -79,6 +80,8 @@ interface VariantState {
   readonly accountId: string;
   readonly platform: Platform;
   readonly handle: string;
+  /** Whether the app posts for this account or a person does. Decided per account. */
+  readonly publishMode: AccountPublishMode;
   readonly caption: string;
   /** The "Schedule for" input value, in the workspace's time zone. Empty means draft. */
   readonly schedule: string;
@@ -95,6 +98,7 @@ function variantFromDto(variant: VariantDto, timeZone: string): VariantState {
     accountId: variant.socialAccountId,
     platform: variant.platform,
     handle: variant.handle,
+    publishMode: variant.publishMode,
     caption: variant.caption,
     // Only a variant that is still scheduled, or ready to be posted by hand, keeps its time in
     // the form. A failed or cancelled one had its time in the past, which could not be saved
@@ -113,6 +117,7 @@ function variantFromAccount(account: SocialAccountDto): VariantState {
     accountId: account.id,
     platform: account.platform,
     handle: account.handle,
+    publishMode: account.publishMode,
     caption: '',
     schedule: '',
     locked: undefined,
@@ -606,6 +611,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
         accountId: variant.accountId,
         platform: variant.platform,
         handle: variant.handle,
+        publishMode: variant.publishMode,
         caption: variant.locked?.caption ?? variant.caption,
         schedule: variant.schedule,
         locked: variant.locked !== undefined,
@@ -1039,7 +1045,7 @@ function VariantFieldset({
       <TextField
         label={`Schedule for (${workspace.timezone} time)`}
         hint={
-          rules.publishMode === 'manual'
+          variant.publishMode === 'manual'
             ? `Leave empty to keep this as a draft. At this time the post becomes ready to post. The app does not post it to ${rules.label} for you.`
             : 'Leave empty to keep this as a draft.'
         }

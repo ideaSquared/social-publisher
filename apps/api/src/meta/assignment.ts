@@ -1,8 +1,15 @@
-import { and, count, eq, inArray } from 'drizzle-orm';
-import { PLATFORM_RULES, formatAccountName } from '@sp/contracts';
+import { and, count, eq, inArray, sql } from 'drizzle-orm';
+import {
+  PLATFORM_RULES,
+  formatAccountName,
+  isPlatformUrl,
+  normaliseAccountName,
+} from '@sp/contracts';
+import type { Platform } from '@sp/contracts';
 import type {
   Database,
   MetaConnection,
+  MetaFacebookPage,
   MetaInstagramAccount,
   SocialAccount,
   Transaction,
@@ -10,9 +17,6 @@ import type {
 import { schema } from '../db/index.js';
 
 const { socialAccounts, publicationVariants, workspaces, brands } = schema;
-
-/** An Instagram handle as shown in messages. */
-const instagramName = (handle: string): string => formatAccountName('instagram', handle);
 
 /** A change was refused for a reason the user can act on. The message is shown as it is. */
 export class AssignmentRefused extends Error {}
@@ -47,7 +51,7 @@ function refuseWhileActive(db: Db, account: SocialAccount, action: string): void
   const { active } = variantCounts(db, account.id);
   if (active > 0) {
     throw new AssignmentRefused(
-      `${instagramName(account.handle)} has ${plural(active, 'post', 'posts')} scheduled or publishing. ` +
+      `${formatAccountName(account.platform, account.handle)} has ${plural(active, 'post', 'posts')} scheduled or publishing. ` +
         `Cancel ${active === 1 ? 'it' : 'them'} or wait until ${active === 1 ? 'it has' : 'they have'} been published before you ${action} this account.`,
     );
   }
@@ -60,15 +64,30 @@ export interface AssignRequest {
   readonly now: Date;
 }
 
+/** A Meta account ready to be assigned: what the `social_accounts` row is made from. */
+interface AssignTarget {
+  readonly platform: Extract<Platform, 'instagram' | 'facebook'>;
+  /** Instagram's user ID, or the Facebook Page ID. */
+  readonly platformAccountId: string;
+  /** What the account is called: the Instagram handle, or the Page name. */
+  readonly name: string;
+  /** Set as the account's profile address when given. */
+  readonly profileUrl: string | null;
+  /** What to call it in messages: "Instagram account", "Facebook Page". */
+  readonly kind: string;
+  /** What its name is called in messages: "handle" or "name". */
+  readonly nameWord: 'handle' | 'name';
+}
+
 /**
- * Assigns an Instagram account Meta returned to a brand, and so to that brand's workspace.
+ * Assigns a Meta account to a brand, and so to that brand's workspace.
  *
- * What "assigned" means is a `social_accounts` row whose `instagram_user_id` is the account's
- * Instagram ID, linked to the organisation's login. Handles are unique per platform, so there
- * is at most one row for an Instagram account:
+ * What "assigned" means is a `social_accounts` row of the right platform whose
+ * `platform_account_id` is the account's own ID, linked to the organisation's login. Names are
+ * unique per platform ignoring case, so there is at most one row for an account:
  *
  * - no row yet: one is created in the brand;
- * - a hand-made row with the same handle in that brand: it is linked, not duplicated;
+ * - a hand-made row with the same name (ignoring case) in that brand: it is linked, not duplicated;
  * - a row in another brand or workspace: it is moved, but only if nothing refers to it. A
  *   scheduled or publishing post is the reason given first; any other post (a draft, or one that
  *   has failed or been published) also stops a move, because it would end up in a different
@@ -76,23 +95,13 @@ export interface AssignRequest {
  *
  * Runs in one transaction. Refusals roll everything back.
  */
-export function assignInstagramAccount(
+function assignMetaAccount(
   db: Database,
   connection: MetaConnection,
-  discovered: MetaInstagramAccount,
+  target: AssignTarget,
   request: AssignRequest,
 ): SocialAccount {
-  if (discovered.unavailableSince !== null) {
-    throw new AssignmentRefused(
-      `${instagramName(discovered.username)} is no longer available from Meta. Refresh the accounts, or connect again and share it.`,
-    );
-  }
-  if (!PLATFORM_RULES.instagram.namePattern.test(discovered.username)) {
-    throw new AssignmentRefused(
-      `${instagramName(discovered.username)} is not a handle this app can store.`,
-    );
-  }
-
+  const label = formatAccountName(target.platform, target.name);
   return db.transaction((tx) => {
     const brand = tx
       .select({
@@ -111,25 +120,34 @@ export function assignInstagramAccount(
     const byId = tx
       .select()
       .from(socialAccounts)
-      .where(eq(socialAccounts.instagramUserId, discovered.instagramUserId))
+      .where(
+        and(
+          eq(socialAccounts.platform, target.platform),
+          eq(socialAccounts.platformAccountId, target.platformAccountId),
+        ),
+      )
       .get();
-    const byHandle = tx
+    const byName = tx
       .select()
       .from(socialAccounts)
       .where(
         and(
-          eq(socialAccounts.platform, 'instagram'),
-          eq(socialAccounts.handle, discovered.username),
+          eq(socialAccounts.platform, target.platform),
+          sql`lower(${socialAccounts.handle}) = lower(${target.name})`,
         ),
       )
       .get();
-    if (byId !== undefined && byHandle !== undefined && byId.id !== byHandle.id) {
+    if (byId !== undefined && byName !== undefined && byId.id !== byName.id) {
       throw new AssignmentRefused(
-        `Another account already uses the handle ${instagramName(discovered.username)}. Delete it from its workspace first.`,
+        `Another account already uses the ${target.nameWord} ${label}. Delete it from its workspace first.`,
       );
     }
-    const existing = byId ?? byHandle;
+    const existing = byId ?? byName;
     const status = connection.status;
+    const profileUrl =
+      target.profileUrl !== null && isPlatformUrl(target.platform, target.profileUrl)
+        ? target.profileUrl
+        : null;
 
     if (existing === undefined) {
       return tx
@@ -137,10 +155,11 @@ export function assignInstagramAccount(
         .values({
           workspaceId: request.workspaceId,
           brandId: request.brandId,
-          platform: 'instagram',
-          handle: discovered.username,
+          platform: target.platform,
+          handle: target.name,
+          profileUrl,
           connectionStatus: status,
-          instagramUserId: discovered.instagramUserId,
+          platformAccountId: target.platformAccountId,
           metaConnectionId: connection.id,
         })
         .returning()
@@ -148,11 +167,11 @@ export function assignInstagramAccount(
     }
 
     if (
-      existing.instagramUserId !== null &&
-      existing.instagramUserId !== discovered.instagramUserId
+      existing.platformAccountId !== null &&
+      existing.platformAccountId !== target.platformAccountId
     ) {
       throw new AssignmentRefused(
-        `${instagramName(existing.handle)} is already connected to a different Instagram account.`,
+        `${formatAccountName(target.platform, existing.handle)} is already connected to a different ${target.kind}.`,
       );
     }
     const home = tx
@@ -162,7 +181,7 @@ export function assignInstagramAccount(
       .get();
     if (home?.organisationId !== request.organisationId) {
       throw new AssignmentRefused(
-        `The handle ${instagramName(existing.handle)} is already in use.`,
+        `The ${target.nameWord} ${formatAccountName(target.platform, existing.handle)} is already in use.`,
       );
     }
 
@@ -173,7 +192,7 @@ export function assignInstagramAccount(
       const { all } = variantCounts(tx, existing.id);
       if (all > 0) {
         throw new AssignmentRefused(
-          `${instagramName(existing.handle)} is used by ${plural(all, 'post', 'posts')} in ${home.name}, so it cannot move to another brand. ` +
+          `${formatAccountName(target.platform, existing.handle)} is used by ${plural(all, 'post', 'posts')} in ${home.name}, so it cannot move to another brand. ` +
             'Remove it from those posts first.',
         );
       }
@@ -184,9 +203,11 @@ export function assignInstagramAccount(
       .set({
         workspaceId: request.workspaceId,
         brandId: request.brandId,
-        instagramUserId: discovered.instagramUserId,
+        platformAccountId: target.platformAccountId,
         metaConnectionId: connection.id,
         connectionStatus: status,
+        // Only a Page's own address replaces what was typed; an Instagram account keeps its address.
+        ...(profileUrl === null ? {} : { profileUrl }),
         updatedAt: request.now,
       })
       .where(eq(socialAccounts.id, existing.id))
@@ -195,29 +216,102 @@ export function assignInstagramAccount(
   });
 }
 
+/** Assigns an Instagram account Meta returned to a brand. See `assignMetaAccount`. */
+export function assignInstagramAccount(
+  db: Database,
+  connection: MetaConnection,
+  discovered: MetaInstagramAccount,
+  request: AssignRequest,
+): SocialAccount {
+  const label = formatAccountName('instagram', discovered.username);
+  if (discovered.unavailableSince !== null) {
+    throw new AssignmentRefused(
+      `${label} is no longer available from Meta. Refresh the accounts, or connect again and share it.`,
+    );
+  }
+  if (!PLATFORM_RULES.instagram.namePattern.test(discovered.username)) {
+    throw new AssignmentRefused(`${label} is not a handle this app can store.`);
+  }
+  return assignMetaAccount(
+    db,
+    connection,
+    {
+      platform: 'instagram',
+      platformAccountId: discovered.instagramUserId,
+      name: discovered.username,
+      profileUrl: null,
+      kind: 'Instagram account',
+      nameWord: 'handle',
+    },
+    request,
+  );
+}
+
 /**
- * Stops an Instagram account being used by a workspace ("Do not use").
+ * Assigns a Facebook Page Meta returned to a brand. The account is named after the Page, and
+ * its profile address becomes the Page's link when Meta gave one on facebook.com. From then on
+ * posts to it are published by the app instead of being posted by hand.
+ */
+export function assignFacebookPage(
+  db: Database,
+  connection: MetaConnection,
+  discovered: MetaFacebookPage,
+  request: AssignRequest,
+): SocialAccount {
+  const name = normaliseAccountName('facebook', discovered.name);
+  if (discovered.unavailableSince !== null) {
+    throw new AssignmentRefused(
+      `${name} is no longer available from Meta. Refresh the accounts, or connect again and share it.`,
+    );
+  }
+  if (!PLATFORM_RULES.facebook.namePattern.test(name)) {
+    throw new AssignmentRefused(`${name} is not a Page name this app can store.`);
+  }
+  return assignMetaAccount(
+    db,
+    connection,
+    {
+      platform: 'facebook',
+      platformAccountId: discovered.pageId,
+      name,
+      profileUrl: discovered.link,
+      kind: 'Facebook Page',
+      nameWord: 'name',
+    },
+    request,
+  );
+}
+
+/**
+ * Stops a Meta account being used by a workspace ("Do not use").
  *
  * The account row stays where it is, as "not connected", with its posts and history. It cannot
- * publish. Refused while any post for it is scheduled or publishing, because those would fail.
- * Does nothing when the account is not assigned.
+ * publish. A Facebook account then goes back to being posted by hand. Refused while any post
+ * for it is scheduled or publishing, because those would fail or change how they go out. Does
+ * nothing when the account is not assigned.
  */
-export function unassignInstagramAccount(
+export function unassignMetaAccount(
   db: Database,
-  discovered: MetaInstagramAccount,
+  platform: 'instagram' | 'facebook',
+  platformAccountId: string,
   now: Date,
 ): void {
   db.transaction((tx) => {
     const account = tx
       .select()
       .from(socialAccounts)
-      .where(eq(socialAccounts.instagramUserId, discovered.instagramUserId))
+      .where(
+        and(
+          eq(socialAccounts.platform, platform),
+          eq(socialAccounts.platformAccountId, platformAccountId),
+        ),
+      )
       .get();
     if (account === undefined) return;
     refuseWhileActive(tx, account, 'stop using');
     tx.update(socialAccounts)
       .set({
-        instagramUserId: null,
+        platformAccountId: null,
         metaConnectionId: null,
         connectionStatus: 'not_connected',
         updatedAt: now,

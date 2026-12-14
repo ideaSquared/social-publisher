@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
+  FacebookPageDto,
   InstagramAccountDto,
-  InstagramOverviewDto,
-  InstagramWorkspaceOptionDto,
+  MetaAssignmentDto,
+  MetaOverviewDto,
+  MetaWorkspaceOptionDto,
 } from '@sp/contracts';
 import { formatAccountName } from '@sp/contracts';
 import {
+  assignFacebookPage,
   assignInstagramAccount,
-  disconnectInstagram,
-  getInstagramOverview,
+  disconnectMeta,
+  getMetaOverview,
   metaStartUrl,
-  refreshInstagramAccounts,
+  refreshMetaAccounts,
   toApiError,
+  unassignFacebookPage,
   unassignInstagramAccount,
 } from '../api/client.js';
 import { ConnectionChip } from '../components/AccountsSection.js';
@@ -22,17 +26,20 @@ import { formatUtcDate } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';
 
-export function InstagramAccountsPage() {
-  useDocumentTitle('Instagram accounts');
+export function MetaAccountsPage() {
+  useDocumentTitle('Meta accounts');
   const organisation = useManagedOrganisations()[0];
   return (
     <>
-      <h1>Instagram accounts</h1>
+      <h1>Meta accounts</h1>
       <MetaResultNotice />
       {organisation === undefined ? (
-        <p>Only an organisation owner or admin can connect Instagram and assign its accounts.</p>
+        <p>
+          Only an organisation owner or admin can connect Meta and assign its Instagram accounts and
+          Facebook Pages.
+        </p>
       ) : (
-        <InstagramAccounts key={organisation.id} organisationId={organisation.id} />
+        <MetaAccounts key={organisation.id} organisationId={organisation.id} />
       )}
     </>
   );
@@ -47,17 +54,14 @@ function ErrorLine({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function InstagramAccounts({ organisationId }: { readonly organisationId: string }) {
+function MetaAccounts({ organisationId }: { readonly organisationId: string }) {
   const { state, update } = useResource(
-    useCallback(
-      (signal: AbortSignal) => getInstagramOverview(organisationId, signal),
-      [organisationId],
-    ),
+    useCallback((signal: AbortSignal) => getMetaOverview(organisationId, signal), [organisationId]),
   );
-  if (state.status === 'loading') return <p role="status">Loading Instagram accounts.</p>;
+  if (state.status === 'loading') return <p role="status">Loading Meta accounts.</p>;
   if (state.status === 'error') return <ErrorLine>{state.error.message}</ErrorLine>;
   const overview = state.data;
-  const replace = (next: InstagramOverviewDto) => update(() => next);
+  const replace = (next: MetaOverviewDto) => update(() => next);
   return (
     <>
       <LoginPanel overview={overview} onChange={replace} />
@@ -70,23 +74,35 @@ function InstagramAccounts({ organisationId }: { readonly organisationId: string
           }))
         }
       />
+      <FacebookPagesPanel
+        overview={overview}
+        onPageChange={(page) =>
+          update((current) => ({
+            ...current,
+            facebook: {
+              ...current.facebook,
+              pages: current.facebook.pages.map((item) => (item.id === page.id ? page : item)),
+            },
+          }))
+        }
+      />
     </>
   );
 }
 
 const STATE_SENTENCES = {
-  connected: 'Instagram is connected.',
+  connected: 'Meta is connected.',
   needs_attention:
     'Meta no longer accepts this login, or it has expired. Reconnect to publish to the accounts below.',
-  not_connected: 'Instagram is not connected.',
+  not_connected: 'Meta is not connected.',
 } as const;
 
 function LoginPanel({
   overview,
   onChange,
 }: {
-  readonly overview: InstagramOverviewDto;
-  readonly onChange: (overview: InstagramOverviewDto) => void;
+  readonly overview: MetaOverviewDto;
+  readonly onChange: (overview: MetaOverviewDto) => void;
 }) {
   const { connection, organisationId } = overview;
   const state = connection?.state ?? 'not_connected';
@@ -96,7 +112,9 @@ function LoginPanel({
   const disconnectButton = useRef<HTMLButtonElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   const previous = useRef(false);
-  const assigned = overview.accounts.filter((account) => account.assignment !== null).length;
+  const assigned =
+    overview.accounts.filter((account) => account.assignment !== null).length +
+    overview.facebook.pages.filter((page) => page.assignment !== null).length;
 
   useEffect(() => {
     if (previous.current !== confirming) {
@@ -112,8 +130,8 @@ function LoginPanel({
     try {
       const next =
         kind === 'refresh'
-          ? await refreshInstagramAccounts(organisationId)
-          : await disconnectInstagram(organisationId);
+          ? await refreshMetaAccounts(organisationId)
+          : await disconnectMeta(organisationId);
       onChange(next);
       setConfirming(false);
     } catch (failure) {
@@ -122,7 +140,7 @@ function LoginPanel({
         // A refused refresh can change what the server records, such as marking the login as
         // needing to be made again. Read the page again so it does not show the old state.
         try {
-          onChange(await getInstagramOverview(organisationId));
+          onChange(await getMetaOverview(organisationId));
         } catch {
           // Keep the error above. The page is read again on the next visit.
         }
@@ -133,11 +151,11 @@ function LoginPanel({
   }
 
   return (
-    <section className="panel" aria-labelledby="instagram-login-heading">
-      <h2 id="instagram-login-heading">Instagram login</h2>
+    <section className="panel" aria-labelledby="meta-login-heading">
+      <h2 id="meta-login-heading">Meta login</h2>
       <p>
-        One Meta login covers every Instagram account below, for all workspaces. Accounts are
-        assigned to workspaces and brands in the table.
+        One Meta login covers every Instagram account and Facebook Page below, for all workspaces.
+        Each one is assigned to a workspace and brand in its table.
       </p>
       <dl className="details">
         <dt>Status</dt>
@@ -184,12 +202,12 @@ function LoginPanel({
                 Refresh accounts
               </button>
               <a className="button" href={metaStartUrl(organisationId)}>
-                Reconnect Instagram
+                Reconnect Meta
               </a>
             </>
           ) : (
             <a className="button primary" href={metaStartUrl(organisationId)}>
-              {state === 'needs_attention' ? 'Reconnect Instagram' : 'Connect Instagram'}
+              {state === 'needs_attention' ? 'Reconnect Meta' : 'Connect Meta'}
             </a>
           )}
           {state !== 'not_connected' && (
@@ -206,8 +224,8 @@ function LoginPanel({
       )}
       {confirming && (
         <ConfirmAction
-          groupLabel="Confirm disconnecting Instagram"
-          question={`Disconnect Instagram? This deletes the stored login and stops publishing for all ${assigned === 1 ? '1 assigned account' : `${assigned} assigned accounts`} on it. Their assignments are kept, and publishing resumes when you connect again.`}
+          groupLabel="Confirm disconnecting Meta"
+          question={`Disconnect Meta? This deletes the stored login and stops publishing for all ${assigned === 1 ? '1 assigned account' : `${assigned} assigned accounts`} on it. Their assignments are kept, and publishing resumes when you connect again.`}
           confirmLabel="Confirm disconnect"
           pending={pending === 'disconnect'}
           cancelRef={cancelButton}
@@ -225,14 +243,14 @@ function AccountsPanel({
   overview,
   onAccountChange,
 }: {
-  readonly overview: InstagramOverviewDto;
+  readonly overview: MetaOverviewDto;
   readonly onAccountChange: (account: InstagramAccountDto) => void;
 }) {
   return (
     <section className="panel" aria-labelledby="instagram-accounts-heading">
-      <h2 id="instagram-accounts-heading">Accounts from Meta</h2>
+      <h2 id="instagram-accounts-heading">Instagram accounts</h2>
       {overview.connection === null ? (
-        <p>No accounts yet. Connect Instagram to list the accounts Meta shares.</p>
+        <p>No accounts yet. Connect Meta to list the accounts it shares.</p>
       ) : overview.accounts.length === 0 ? (
         <p>Meta has not returned any Instagram accounts.</p>
       ) : (
@@ -253,11 +271,17 @@ function AccountsPanel({
               </thead>
               <tbody>
                 {overview.accounts.map((account) => (
-                  <AccountRow
+                  <AssignmentRow
                     key={account.id}
-                    organisationId={overview.organisationId}
                     workspaces={overview.workspaces}
-                    account={account}
+                    name={formatAccountName('instagram', account.username)}
+                    assignment={account.assignment}
+                    available={account.available}
+                    unavailableSince={account.unavailableSince}
+                    assign={(body) =>
+                      assignInstagramAccount(overview.organisationId, account.id, body)
+                    }
+                    unassign={() => unassignInstagramAccount(overview.organisationId, account.id)}
                     onChange={onAccountChange}
                   />
                 ))}
@@ -270,18 +294,156 @@ function AccountsPanel({
   );
 }
 
-function AccountRow({
-  organisationId,
+const PAGES_PERMISSIONS = 'pages_manage_posts, pages_read_engagement and pages_show_list';
+
+function FacebookPagesPanel({
+  overview,
+  onPageChange,
+}: {
+  readonly overview: MetaOverviewDto;
+  readonly onPageChange: (page: FacebookPageDto) => void;
+}) {
+  const { connection, facebook } = overview;
+  return (
+    <section className="panel" aria-labelledby="facebook-pages-heading">
+      <h2 id="facebook-pages-heading">Facebook Pages</h2>
+      {connection === null ? (
+        <p>No Pages yet. Connect Meta to list the Pages it shares.</p>
+      ) : (
+        <>
+          <FacebookPagesState state={facebook.state} message={facebook.message} />
+          {facebook.pages.length > 0 && (
+            <>
+              <p className="hint">
+                An assigned Page is published to by the app. Choose a workspace and brand for each
+                Page you want to publish to, then save. If the brand already has a Facebook account
+                with the same name, that account is linked. Otherwise one is created. A Facebook
+                account that is not linked to a Page is posted to by hand. A Page with scheduled
+                posts cannot be moved or unassigned.
+              </p>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Facebook Page</th>
+                      <th scope="col">Used by</th>
+                      <th scope="col">Assign to</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {facebook.pages.map((page) => (
+                      <AssignmentRow
+                        key={page.id}
+                        workspaces={overview.workspaces}
+                        name={formatAccountName('facebook', page.name)}
+                        detail={<PageDetail page={page} />}
+                        assignment={page.assignment}
+                        available={page.available}
+                        unavailableSince={page.unavailableSince}
+                        assign={(body) =>
+                          assignFacebookPage(overview.organisationId, page.id, body)
+                        }
+                        unassign={() => unassignFacebookPage(overview.organisationId, page.id)}
+                        onChange={onPageChange}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function FacebookPagesState({
+  state,
+  message,
+}: {
+  readonly state: MetaOverviewDto['facebook']['state'];
+  readonly message: string | null;
+}) {
+  switch (state) {
+    case 'not_checked':
+      return (
+        <p>
+          Facebook Pages have not been read yet. Press Refresh accounts to list them. If this stays
+          empty, the Meta login may not include the Page permissions.
+        </p>
+      );
+    case 'permission_missing':
+      return (
+        <div className="form-error" role="alert">
+          <p>
+            <span className="error-prefix">Error: </span>
+            Facebook Pages are not available: the Meta login does not include the Page permissions.
+          </p>
+          {message !== null && <p>Meta said: {message}</p>}
+          <p>
+            Add {PAGES_PERMISSIONS} to the login configuration in the Meta app, then press Reconnect
+            Meta. Instagram is not affected.
+          </p>
+        </div>
+      );
+    case 'error':
+      return (
+        <div className="form-error" role="alert">
+          <p>
+            <span className="error-prefix">Error: </span>
+            Facebook Pages could not be read from Meta. Press Refresh accounts to try again.
+            Instagram is not affected.
+          </p>
+          {message !== null && <p>Meta said: {message}</p>}
+        </div>
+      );
+    case 'available':
+      return null;
+  }
+}
+
+function PageDetail({ page }: { readonly page: FacebookPageDto }) {
+  return (
+    <>
+      {page.username !== null && <span className="hint"> @{page.username}</span>}
+      {page.link !== null && (
+        <>
+          {' '}
+          <a href={page.link} target="_blank" rel="noreferrer noopener">
+            Open on Facebook
+          </a>
+        </>
+      )}
+    </>
+  );
+}
+
+/** One row of either table: what Meta returned, where it is used, and the controls to change that. */
+function AssignmentRow<
+  T extends { readonly id: string; readonly assignment: MetaAssignmentDto | null },
+>({
   workspaces,
-  account,
+  name,
+  detail,
+  assignment,
+  available,
+  unavailableSince,
+  assign,
+  unassign,
   onChange,
 }: {
-  readonly organisationId: string;
-  readonly workspaces: readonly InstagramWorkspaceOptionDto[];
-  readonly account: InstagramAccountDto;
-  readonly onChange: (account: InstagramAccountDto) => void;
+  readonly workspaces: readonly MetaWorkspaceOptionDto[];
+  /** The account as shown: "@alpha_ig", "Adopt Dont Shop". */
+  readonly name: string;
+  readonly detail?: ReactNode;
+  readonly assignment: MetaAssignmentDto | null;
+  readonly available: boolean;
+  readonly unavailableSince: string | null;
+  readonly assign: (body: { workspaceId: string; brandId: string }) => Promise<T>;
+  readonly unassign: () => Promise<T>;
+  readonly onChange: (next: T) => void;
 }) {
-  const { assignment } = account;
   const [workspaceId, setWorkspaceId] = useState(assignment?.workspaceId ?? '');
   const [brandId, setBrandId] = useState(assignment?.brandId ?? '');
   const [pending, setPending] = useState(false);
@@ -289,9 +451,8 @@ function AccountRow({
   const [saved, setSaved] = useState<string | undefined>(undefined);
   const brands = workspaces.find((workspace) => workspace.id === workspaceId)?.brands ?? [];
   const unchanged = assignment?.workspaceId === workspaceId && assignment.brandId === brandId;
-  const handle = formatAccountName('instagram', account.username);
 
-  async function send(action: () => Promise<InstagramAccountDto>, message: string) {
+  async function send(action: () => Promise<T>, message: string) {
     setPending(true);
     setError(undefined);
     setSaved(undefined);
@@ -311,14 +472,13 @@ function AccountRow({
   return (
     <tr>
       <th scope="row">
-        <span className="item-name">{handle}</span>
-        {!account.available && (
+        <span className="item-name">{name}</span>
+        {detail}
+        {!available && (
           <span className="hint">
             {' '}
             No longer available from Meta
-            {account.unavailableSince !== null &&
-              ` since ${formatUtcDate(account.unavailableSince)}`}
-            .
+            {unavailableSince !== null && ` since ${formatUtcDate(unavailableSince)}`}.
           </span>
         )}
       </th>
@@ -335,7 +495,7 @@ function AccountRow({
       <td>
         <div className="assign-controls">
           <label>
-            <span className="visually-hidden">Workspace for {handle}</span>
+            <span className="visually-hidden">Workspace for {name}</span>
             <select
               value={workspaceId}
               disabled={pending}
@@ -354,7 +514,7 @@ function AccountRow({
             </select>
           </label>
           <label>
-            <span className="visually-hidden">Brand for {handle}</span>
+            <span className="visually-hidden">Brand for {name}</span>
             <select
               value={brandId}
               disabled={pending || workspaceId === ''}
@@ -375,16 +535,10 @@ function AccountRow({
             <button
               type="button"
               className="primary"
-              aria-label={`Save assignment for ${handle}`}
-              disabled={
-                pending || workspaceId === '' || brandId === '' || unchanged || !account.available
-              }
+              aria-label={`Save assignment for ${name}`}
+              disabled={pending || workspaceId === '' || brandId === '' || unchanged || !available}
               onClick={() => {
-                void send(
-                  () =>
-                    assignInstagramAccount(organisationId, account.id, { workspaceId, brandId }),
-                  `${handle} saved.`,
-                );
+                void send(() => assign({ workspaceId, brandId }), `${name} saved.`);
               }}
             >
               Save
@@ -392,13 +546,10 @@ function AccountRow({
             {assignment !== null && (
               <button
                 type="button"
-                aria-label={`Do not use ${handle}`}
+                aria-label={`Do not use ${name}`}
                 disabled={pending}
                 onClick={() => {
-                  void send(
-                    () => unassignInstagramAccount(organisationId, account.id),
-                    `${handle} is not used by any workspace.`,
-                  );
+                  void send(unassign, `${name} is not used by any workspace.`);
                 }}
               >
                 Do not use

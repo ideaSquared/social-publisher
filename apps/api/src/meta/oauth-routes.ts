@@ -10,15 +10,21 @@ import type { Logger } from '../logger.js';
 import { canManageOrganisation, listManagedOrganisationIds } from '../workspaces/access.js';
 import { META_CALLBACK_PATH, configuredMeta } from './config.js';
 import type { MetaConfig } from './config.js';
-import { applyDiscovery, getOrganisationConnection } from './connections.js';
+import {
+  applyDiscovery,
+  applyPagesDiscovery,
+  getOrganisationConnection,
+  recordPagesState,
+} from './connections.js';
 import { discoverAccounts, exchangeCode } from './discovery.js';
 import type { GraphClient } from './graph.js';
+import { readFacebookPages } from './pages.js';
 import { encryptToken } from './token-crypto.js';
 
 const { metaOauthStates, metaConnections } = schema;
 
 /** Where every login ends: the page that shows the result. */
-export const INSTAGRAM_PAGE_PATH = '/instagram-accounts';
+export const META_ACCOUNTS_PAGE_PATH = '/meta-accounts';
 
 export const STATE_LIFETIME_MS = 10 * 60 * 1000;
 const LOGIN_DIALOG = 'https://www.facebook.com/dialog/oauth';
@@ -36,7 +42,7 @@ function hashState(state: string): string {
 }
 
 function resultPath(result: MetaResult): string {
-  return `${INSTAGRAM_PAGE_PATH}?meta=${result}`;
+  return `${META_ACCOUNTS_PAGE_PATH}?meta=${result}`;
 }
 
 /**
@@ -133,7 +139,12 @@ export function metaOAuthRoutes(deps: MetaOAuthDeps): Hono<AppEnv> {
       const redirectUri = new URL(META_CALLBACK_PATH, c.req.url).href;
       const token = await exchangeCode(deps.graph, meta, code, redirectUri, now());
       const accounts = await discoverAccounts(deps.graph, token.accessToken);
-      if (accounts.length === 0) return go(c, resultPath('no_accounts'));
+      // Facebook Pages are read with the same token. This never fails the login: without the
+      // Page permissions it becomes a state the accounts page explains.
+      const pages = await readFacebookPages(deps.graph, token.accessToken);
+      if (accounts.length === 0 && !(pages.state === 'available' && pages.pages.length > 0)) {
+        return go(c, resultPath('no_accounts'));
+      }
 
       // Logging in again updates the organisation's existing connection, so assignments stay.
       const existing = getOrganisationConnection(db, organisationId);
@@ -172,8 +183,17 @@ export function metaOAuthRoutes(deps: MetaOAuthDeps): Hono<AppEnv> {
             .run();
         }
         applyDiscovery(tx, { id: connectionId }, accounts, savedAt);
+        if (pages.state === 'available') {
+          applyPagesDiscovery(tx, { id: connectionId }, pages.pages, savedAt);
+        } else {
+          recordPagesState(tx, connectionId, pages.state, pages.message, savedAt);
+        }
       });
-      logger.info('Meta login completed', { organisationId, accounts: accounts.length });
+      logger.info('Meta login completed', {
+        organisationId,
+        accounts: accounts.length,
+        pages: pages.state === 'available' ? pages.pages.length : pages.state,
+      });
       return go(c, resultPath('connected'));
     } catch (error) {
       // The error carries Meta's message, which never contains the token or the code.

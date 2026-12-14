@@ -53,7 +53,7 @@ All access rules are in `apps/api/src/workspaces/access.ts`.
 
 A workspace the user may not see answers 404, the same as one that does not exist.
 
-The Meta login and the Instagram accounts page (see "Instagram connection") belong to the
+The Meta login and the Meta accounts page (see "Meta connection") belong to the
 organisation, not to a workspace. Only an organisation owner or admin can use them. A workspace
 admin cannot, and neither can a member. A member of the organisation who is not an owner or admin
 gets 403, and a user outside the organisation gets 404.
@@ -70,9 +70,10 @@ The other workspace roles (editor, publisher, approver, viewer) are stored but n
 - A variant with no time is a **draft** and may break the platform's rules. A variant with a time
   is **scheduled**, and is only accepted if it could be published: see `schedulingProblems` in
   `packages/contracts`.
-- A variant for an account on a manual platform (everything except Instagram today) is never
-  published by the app. It has the status `ready_to_post` once
-  its time has come, and is published when the owner ticks it off: see "Posts made by hand".
+- A variant for an account that is posted by hand (every account on a manual platform, and a
+  Facebook account that is not linked to a Page) is never published by the app. It has the status
+  `ready_to_post` once its time has come, and is published when the owner ticks it off: see
+  "Posts made by hand".
 - A variant that is publishing or published is locked. It cannot be changed or removed, its post
   cannot be deleted, and the post's image cannot be changed.
 - Times are stored in UTC. The web app shows and reads them in the workspace's time zone
@@ -127,8 +128,10 @@ The composer's "Save and post now" button asks for confirmation, saves the post 
 and only if that works calls `POST /api/v1/posts/:postId/publish-now`. The endpoint needs a
 manager of the workspace and does everything in one transaction (`publishPostNow`):
 
-- Automatic platforms are scheduled for now, as the per-account "Publish now" does, and the
-  scheduler is woken. Manual platforms become `ready_to_post` at once.
+- Accounts the app publishes to are scheduled for now, as the per-account "Publish now" does, and
+  the scheduler is woken. Accounts posted by hand become `ready_to_post` at once. Which an account
+  is follows `publishModeOf` (see below), so a linked Facebook Page is scheduled and an unlinked
+  Facebook account is made ready.
 - Variants that are published, publishing, ready to post or already due are skipped, as are
   variants with scheduling problems (`schedulingProblems`) and variants whose last failure was
   `uncertain`. Those need the per-account confirmation. Saving clears the `uncertain` mark, so the
@@ -137,14 +140,33 @@ manager of the workspace and does everything in one transaction (`publishPostNow
 - The response holds the post and one entry per account: `publishing`, `ready_to_post` or
   `skipped` with plain reasons. A second call changes nothing.
 
-### Posts made by hand (X, Facebook, LinkedIn, TikTok, YouTube, Discord)
+### Publish mode: per platform, resolved per account
 
-Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram) or `manual` (X,
-Facebook, LinkedIn, TikTok, YouTube and Discord). That one field is the whole distinction: the
-engine, the API and the web app read it through `isManualPlatform`, `MANUAL_PLATFORMS` and
-`AUTOMATIC_PLATFORMS`, and nothing names a platform. To make a platform automatic later, change its
-`publishMode` and register a provider for it. The engine treats the two modes as separate concepts,
-and nothing in the Instagram path knows about the manual platforms.
+Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram), `manual` (X,
+LinkedIn, TikTok, YouTube and Discord) or `either` (Facebook). An account's own mode is only ever
+`automatic` or `manual`, and is resolved in one place, `accountPublishMode(platform, linked)` in
+`packages/contracts`:
+
+| Platform mode | Account is...           | Posts go out                     |
+| ------------- | ----------------------- | -------------------------------- |
+| `automatic`   | any                     | by the app                       |
+| `manual`      | any                     | by hand                          |
+| `either`      | linked to a Meta object | by the app                       |
+| `either`      | not linked              | by hand, exactly as for `manual` |
+
+An account is **linked** when `social_accounts.meta_connection_id` is set, which assignment on the
+Meta accounts page does and "Do not use" undoes. Nothing else unlinks it. A linked account whose
+login was disconnected, has expired or lost a permission keeps its link, shows "Reconnect needed"
+or "Not connected", and its posts fail as `not_connected`. They are never quietly turned into
+by-hand posts.
+
+The code that decides is `apps/api/src/accounts/publish-mode.ts`: `publishModeOf(account)` for
+code that has the row, and `accountIsAutomatic()` and `accountIsManual()` as database conditions
+for the engine's queries. The engine, the API and the web app name no platform: the account list,
+the post (`VariantDto.publishMode`) and the composer all carry the account's resolved mode.
+Making another platform automatic later is a change of `publishMode` and a provider.
+
+#### Posts made by hand
 
 ```
 scheduled --due--> ready_to_post --"Mark as posted"--> published
@@ -153,18 +175,20 @@ scheduled --due--> ready_to_post --"Mark as posted"--> published
 ```
 
 - Every pass of the scheduler first runs `markManualVariantsReady`: one guarded `UPDATE` that moves
-  due variants of manual platforms from `scheduled` to `ready_to_post`. It calls no provider, and a
-  repeated run changes nothing. There is no provider for a manual platform.
+  due variants of accounts posted by hand from `scheduled` to `ready_to_post`. It calls no
+  provider, and a repeated run changes nothing.
 - The queries that find, claim and fail variants (`findDueVariantIds`, `publishVariant`,
-  `failMissedVariants`) only see accounts of automatic platforms, so a manual variant cannot be
-  claimed, retried, failed or counted as missed. A ready item stays ready until it is ticked off,
+  `failMissedVariants`) only see accounts the app publishes to (`accountIsAutomatic`), so a
+  by-hand variant cannot be claimed, retried, failed or counted as missed. A ready item stays ready until it is ticked off,
   however late. It is not touched by the 6 hour "missed" rule.
 - `POST /api/v1/variants/:id/mark-posted` moves `ready_to_post` to `published`, sets the published
   time to now and stores the optional post address as `externalUrl`. The address must be an https
   address on the variant's platform's own domains (`PLATFORM_RULES[platform].hosts`, with `www.`,
   `m.` or `mobile.` allowed); anything else is a 400 on `postUrl` that names the allowed sites. `POST /api/v1/variants/:id/undo-posted` moves `published` back to `ready_to_post`
-  and clears the time and address. Both need a manager of the workspace and only work on manual
-  platforms. A ready item can also be cancelled, like a scheduled one.
+  and clears the time and address. Both need a manager of the workspace and refuse Instagram.
+  They work on a Facebook account whether or not it is linked now, so a post that became ready
+  before the Page was linked can still be ticked off. A post the app published itself (it has the
+  platform's post ID) cannot be undone as if posted by hand. A ready item can also be cancelled, like a scheduled one.
 - Saving a ready item again with the same time keeps it ready. Choosing a new time schedules it
   again.
 - A ready item keeps its post's image in storage, because the image is only removed once every
@@ -189,6 +213,7 @@ accepted or refused by the platform differently.
 | Discord   | 2000          | Server name: 1 to 100 characters, spaces and capitals kept.         |
 
 Only Instagram has a hashtag limit (30) and image shape limit, and only Instagram needs an image.
+A Facebook Page post with no image is a text post.
 The post model keeps one optional JPEG for every account, so TikTok and YouTube cards on the Ready
 to post page say that the app stores images only and the video is added on the platform by hand.
 
@@ -213,7 +238,8 @@ Trying again after `uncertain` needs an explicit confirmation that the account w
 
 Each platform implements `SocialProvider` (`apps/api/src/publishing/provider.ts`): `publish` and
 `recover`. With `MOCK_PUBLISHING` set to `true` the app uses a stand-in that keeps posts in memory.
-Otherwise Instagram uses the real adapter, `publishing/instagram-provider.ts`.
+Otherwise Instagram uses `publishing/instagram-provider.ts` and Facebook Pages use
+`publishing/facebook-provider.ts`. In mock mode the same stand-in serves both.
 
 The Instagram adapter publishes in four calls and records a checkpoint before each risky one:
 
@@ -235,19 +261,66 @@ only when Instagram cannot be asked.
 | Code 1 or 2, `is_transient`, HTTP 5xx, timeout, network failure | Temporary: try again later                                |
 | Any other API error (bad image, caption, format, policy)        | `rejected`, with Meta's own message shown                 |
 
+Codes 341 (application limit) and 368 (temporarily blocked: a refusal, with Meta's message) are
+also handled for Facebook: 341 is a rate limit, 368 is `rejected`.
+
+#### The Facebook adapter
+
+`createFacebookProvider` publishes to a Page in one call that makes the post public, so there is
+only one checkpoint:
+
+1. read the account's login token, as the Instagram adapter does (`not_connected` if there is none,
+   the app secret is missing, the login has expired or the stored token cannot be read);
+2. get a **Page access token** with `GET /<page>?fields=access_token` using the login token. It is
+   used for this attempt only and never stored, logged or returned. If Meta returns no token, or
+   refuses this question for a reason other than the login or rate limits, the login token itself
+   is used;
+3. checkpoint `{stage: 'publishing', startedAt, kind: 'photo' | 'feed'}`, then either
+   `POST /<page>/photos` with `url` and `caption` (the post has an image: the engine supplies the
+   full public https address) or `POST /<page>/feed` with `message` (text only). A photo returns
+   `{id, post_id}` and the `post_id` is kept; a feed post returns `{id}`;
+4. `GET /<post>?fields=permalink_url`, falling back to `https://www.facebook.com/<post>`. An address
+   that is not on facebook.com is not trusted.
+
+Before step 3 nothing is public, so a failure there is `retry`, `not_connected` or `rejected`. After
+step 3 starts, a definite refusal from Meta (anything that is not a transient error) is final. An
+unclear end (timeout, network failure, server error, an answer with no ID) is settled by asking
+`GET /<page>/published_posts?fields=id,message,created_time,permalink_url&limit=25` and matching
+on trimmed text and time (from two minutes before the attempt began). There is no idempotency key,
+so the adapter never sends again:
+
+| What `published_posts` shows                                                   | Result                  |
+| ------------------------------------------------------------------------------ | ----------------------- |
+| A post with the same text made since the attempt began (the newest if several) | `published`             |
+| No post at all made since the attempt began, seen twice a few seconds apart    | `not_published` (retry) |
+| Other posts since it began, and this was a text post with a caption            | `not_published` (retry) |
+| Other posts since it began, and this was a photo post or had an empty caption  | `uncertain`             |
+| Meta cannot be asked, or answers with something unreadable                     | `uncertain`             |
+
+A photo post's caption is expected to appear as the post's `message`. That is unverified, which is
+why an unmatched post after a photo is `uncertain` and not a reason to send again. `recover` does
+the same from the checkpoint, and answers `not_published` only when there is no checkpoint.
+
+A missing permission (`10`, `200` to `299`) fails as `not_connected` and marks **only that account**
+as needing a new login, not the whole connection, so Instagram on the same login keeps working. The
+message names the three permissions to add. A token error (`190`, `102`) marks the whole login, as
+for Instagram.
+
 All Graph calls go through one client (`meta/graph.ts`) with a 15 second timeout per call and an
 injectable `fetch`, so tests use a fake Meta.
 
 ## Social accounts
 
 An account is added to a brand by its handle and starts as "not connected". Posts can be drafted
-and scheduled for it. Publishing needs it connected to Instagram, which is done for the whole
-organisation on the Instagram accounts page: see "Instagram connection".
+and scheduled for it. Publishing needs it linked to a Meta account (an Instagram account or a
+Facebook Page), which is done for the whole organisation on the Meta accounts page: see "Meta
+connection".
 
-An account on a manual platform is added the same way. It never has a connection: the app shows it
-as "Posted by hand" instead of "Not connected", and scheduling does not look at connections for any
-platform, so it is never blocked. Its stored connection status stays `not_connected` and means
-nothing.
+An account that is posted by hand (any account on a manual platform, and a Facebook account that is
+not linked) has no connection to show: the app shows it as "Posted by hand" instead of "Not
+connected", and scheduling does not look at connections for any platform, so it is never blocked.
+Its stored connection status stays `not_connected` and means nothing. A Facebook account becomes
+automatic when it is assigned a Page and goes back to by hand when it is unassigned.
 
 **Names.** `social_accounts.handle` holds the account's name on its platform, for every platform.
 `PLATFORM_RULES[platform].nameKind` says what kind it is. A `handle` platform (Instagram, X,
@@ -264,12 +337,13 @@ distinguishable entries.
 own domains. It is set when the account is added or changed with
 `PATCH /api/v1/accounts/:id` (managers only), and an empty value clears it.
 
-## Instagram connection
+## Meta connection
 
-Instagram is connected with Meta's Unified login (a Facebook Login for Business configuration).
-The connection belongs to the **organisation**: one login covers every Instagram account the
-founder runs, and the accounts are then assigned to workspaces and brands. Code is in
-`apps/api/src/meta`.
+Instagram and Facebook Pages are connected with one Meta login (Facebook Login for Business, a
+configuration ID). The connection belongs to the **organisation**: one login covers every Instagram
+account and Facebook Page the founder runs, and each is then assigned to a workspace and brand. Code
+is in `apps/api/src/meta`. The Page permissions (`pages_manage_posts`, `pages_read_engagement`,
+`pages_show_list`) are part of the login configuration in Meta's dashboard, not of this app.
 
 1. **Start.** `GET /api/v1/oauth/meta/start` needs a signed-in organisation owner or admin. It takes
    no workspace. (An optional `organisationId` picks the organisation when the user is an owner or
@@ -281,16 +355,19 @@ founder runs, and the accounts are then assigned to workspaces and brands. Code 
    `SameSite=Lax` session cookie. It checks the session, uses up the state (another user's state is
    refused and not used up), checks the user is still an owner or admin, then exchanges the code,
    upgrades a short-lived token to a long-lived one, lists the Instagram accounts the login
-   granted, and stores the encrypted token and every account on the organisation's connection. It
-   redirects to `/instagram-accounts?meta=<result>`. The result is one of a fixed list of words
+   granted, then lists the Facebook Pages (see "Facebook Pages"), and stores the encrypted token,
+   every account and every Page on the organisation's connection. It redirects to
+   `/meta-accounts?meta=<result>` (the old `/instagram-accounts` address redirects there in the web
+   app). The result is one of a fixed list of words
    (`META_RESULTS` in `packages/contracts`); nothing from Meta is put in the address. A login that
-   shares no accounts stores nothing.
+   shares no Instagram accounts and no Pages stores nothing.
 3. **Reconnect.** Logging in again updates the organisation's existing connection (new token, new
    expiry, status "connected") instead of adding one. Accounts are matched by Instagram user ID, so
    assignments stay even if a handle changed. Accounts the new login does not share are marked
    unavailable.
-4. **Assign.** The Instagram accounts page lists every account Meta returned. Each is assigned to a
-   workspace and brand, or left unused. See "Assignment" below.
+4. **Assign.** The Meta accounts page lists every Instagram account and every Facebook Page Meta
+   returned, in two sections. Each is assigned to a workspace and brand, or left unused. See
+   "Assignment" below.
 
 Cloudflare Access is bypassed for `/api/v1/oauth/*`, so these two routes check the session
 themselves, answer only with redirects, and say nothing to someone who is not signed in. The other
@@ -302,34 +379,61 @@ routes below are behind the normal sign-in and need an organisation owner or adm
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `meta_connections`        | One Meta login for an organisation: encrypted token, expiry, status, when the accounts were last read. The schema allows several per organisation. The app uses the oldest one. |
 | `meta_instagram_accounts` | Every Instagram account a login returned: Instagram's ID, username, first and last seen, and `unavailable_since` once Meta stops returning it. Never deleted.                   |
-| `social_accounts`         | The account a workspace posts to. When it has an `instagram_user_id` and a `meta_connection_id` it is the assignment of that Instagram account.                                 |
+| `meta_facebook_pages`     | Every Facebook Page a login returned: the Page ID, name, link, username, first and last seen, and `unavailable_since`. Never deleted. No Page token is kept.                    |
+| `social_accounts`         | The account a workspace posts to. When it has a `platform_account_id` and a `meta_connection_id` it is the assignment of that Instagram account or Facebook Page.               |
 | `meta_oauth_states`       | Pending logins: hashed state, user, organisation, expiry.                                                                                                                       |
 
 **Token storage.** The token is encrypted with AES-GCM using a key derived with HKDF from
 `META_APP_SECRET`, with the connection's ID as additional data, so the ID of a connection never
-changes. No API returns a token and none is logged. The Instagram accounts page returns neither the
-token nor Instagram's own user IDs. Changing the app secret makes the stored token unreadable: the
+changes. No API returns a token and none is logged. The Meta accounts page returns no token and
+none of Meta's own IDs. Changing the app secret makes the stored token unreadable: the
 connection shows "Reconnect needed" and has to be connected again.
-`social_accounts.instagram_user_id` is unique, so one Instagram account belongs to one account row.
+`social_accounts.platform_account_id` (the Instagram user ID or the Page ID) is unique per platform,
+so one Instagram account or Page belongs to one account row. It was `instagram_user_id` until
+migration 0004, which renamed the column in place, so the Instagram links that exist keep working.
+A **Page access token is never stored**: it is fetched from Meta for each publish attempt.
 
 **State of the login and of an account.** "Connected", "Not connected", or "Reconnect needed"
 (stored as `needs_attention`). A login past its expiry shows as "Reconnect needed" without anything
 having to change it, and so do the accounts on it. When Meta rejects the token while publishing or
 refreshing, the login and all its accounts become "Reconnect needed".
 
+### Facebook Pages
+
+After the Instagram accounts, the login and "Refresh accounts" list the Pages with
+`GET /me/accounts?fields=id,name,link,username&limit=100`, following the `paging.cursors.after`
+cursor (never the `next` address, which carries a token), up to 2000 Pages. Page access tokens are
+not requested here.
+
+Listing Pages **never fails the login or the refresh**. The result is a state on the connection
+(`facebook_pages_state`, with Meta's own message and the time of the attempt), shown on the page:
+
+| State                | Meaning                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| `not_checked`        | Never tried: a login made before Pages were supported. Press Refresh accounts.              |
+| `available`          | Meta listed the Pages (there may be none).                                                  |
+| `permission_missing` | A permission error (codes 10, 200 to 299): the login configuration has no Page permissions. |
+| `error`              | Any other failure. The Pages already listed are kept.                                       |
+
+On `permission_missing`, the accounts already assigned to a Page show "Reconnect needed" (they stay
+linked, so their posts fail as `not_connected`), and Instagram is not touched. The page says
+"Facebook Pages are not available: the Meta login does not include the Page permissions." and shows
+Meta's message. A login that shares Pages but no Instagram accounts is accepted.
+
 ### Assignment
 
 Assigning an Instagram account to a brand (`PUT /organisations/:id/instagram/accounts/:id/assignment`
-with a workspace and brand) works on the `social_accounts` row for that account. Handles are unique
-per platform, so there is at most one row:
+with a workspace and brand) or a Facebook Page (`PUT /organisations/:id/facebook/pages/:id/assignment`)
+works on the `social_accounts` row for that account. Names are unique per platform ignoring case,
+so there is at most one row:
 
-| Situation                                                           | What happens                                                                    |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| No row with this handle or Instagram ID                             | A row is created in the brand, connected.                                       |
-| A hand-made row with the same handle, in the chosen brand           | It is linked. No duplicate.                                                     |
-| A row in another brand or workspace (hand-made, or assigned before) | It is **moved**, if nothing refers to it. Otherwise the change is refused.      |
-| The row is linked to a different Instagram account                  | Refused.                                                                        |
-| Meta no longer returns the account                                  | Refused: it cannot publish. Refresh, or connect again with that account shared. |
+| Situation                                                               | What happens                                                                                                                                                                    |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No row with this name or Meta ID                                        | A row is created in the brand, connected. For a Page its name is the Page's name and its profile address is the Page's link (only if that is an https address on facebook.com). |
+| A hand-made row with the same name (ignoring case), in the chosen brand | It is linked. No duplicate. For a Page its profile address becomes the Page's link. Its scheduled posts, if any, are then published by the app.                                 |
+| A row in another brand or workspace (hand-made, or assigned before)     | It is **moved**, if nothing refers to it. Otherwise the change is refused.                                                                                                      |
+| The row is linked to a different Instagram account or Page              | Refused.                                                                                                                                                                        |
+| Meta no longer returns the account                                      | Refused: it cannot publish. Refresh, or connect again with that account shared.                                                                                                 |
 
 Moving and unassigning rules:
 
@@ -339,14 +443,16 @@ Moving and unassigning rules:
 - **Any other post blocks a move, not an unassign.** A move changes the account's brand, and a post
   may only target accounts of its own brand. A draft, a failed post or a published one would end up
   pointing at an account in a different brand. The message says how many posts use it.
-- **"Do not use" (unassign)** clears the Instagram link on the row. The row stays in its brand as
-  "Not connected" with its posts and history, and cannot publish. It can be assigned again, to the
+- **"Do not use" (unassign)** clears the link on the row. The row stays in its brand as
+  "Not connected" with its posts and history. An Instagram account then cannot publish; a Facebook
+  account goes back to being posted by hand. It can be assigned again, to the
   same brand or, if no post uses it, another one. It can be deleted from the workspace page.
 - Each change runs in one transaction. A refusal changes nothing.
 
 ### Refresh and disconnect
 
-- `POST /organisations/:id/instagram/refresh` reads the accounts again with the stored token. New
+- `POST /organisations/:id/instagram/refresh` reads the accounts and the Pages again with the
+  stored token (the paths keep the name `instagram`). New
   accounts are added. An account Meta no longer returns gets `unavailable_since`, and the account
   assigned to it becomes "Reconnect needed". Nothing is deleted. An account that comes back is
   available and connected again. A token Meta rejects marks the login "Reconnect needed". A failure
@@ -359,7 +465,8 @@ Moving and unassigning rules:
 
 The Instagram adapter finds an account's token through `social_accounts.meta_connection_id`, as
 before. Moving the connection from workspaces to the organisation did not change what it reads or
-how it behaves, only the wording of its "connect it on the Instagram accounts page" messages.
+how it behaves, only the wording of its "connect it on the Meta accounts page" messages. The
+Facebook adapter finds the login the same way: see "The Facebook adapter".
 
 **Without the secret.** If `META_APP_SECRET` is missing, connecting shows "Meta app secret is not
 configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready` reports
@@ -383,21 +490,23 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
 
 Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 
-| Route                                                                | Answers                                                             |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `GET /api/v1/health`                                                 | The app is up.                                                      |
-| `GET /api/v1/health/ready`                                           | The database answers and a wake-up is pending. 503 if not.          |
-| `GET /api/v1/oauth/meta/start`                                       | Starts the organisation's Instagram login. Redirects.               |
-| `GET /api/v1/oauth/meta/callback`                                    | Ends the Instagram login. Redirects.                                |
-| `GET /api/v1/organisations/:id/instagram`                            | The login's state and every Instagram account, with its assignment. |
-| `PUT /api/v1/organisations/:id/instagram/accounts/:id/assignment`    | Assigns an Instagram account to a workspace and brand.              |
-| `DELETE /api/v1/organisations/:id/instagram/accounts/:id/assignment` | Stops using an Instagram account.                                   |
-| `POST /api/v1/organisations/:id/instagram/refresh`                   | Reads the accounts from Meta again.                                 |
-| `DELETE /api/v1/organisations/:id/instagram/connection`              | Deletes the stored login. Assignments are kept.                     |
-| `PATCH /api/v1/accounts/:id`                                         | Changes an account's profile address.                               |
-| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                     |
-| `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                               |
-| `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                |
+| Route                                                                | Answers                                                                         |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `GET /api/v1/health`                                                 | The app is up.                                                                  |
+| `GET /api/v1/health/ready`                                           | The database answers and a wake-up is pending. 503 if not.                      |
+| `GET /api/v1/oauth/meta/start`                                       | Starts the organisation's Meta login. Redirects.                                |
+| `GET /api/v1/oauth/meta/callback`                                    | Ends the Meta login. Redirects.                                                 |
+| `GET /api/v1/organisations/:id/instagram`                            | The login's state, every Instagram account and Facebook Page, with assignments. |
+| `PUT /api/v1/organisations/:id/instagram/accounts/:id/assignment`    | Assigns an Instagram account to a workspace and brand.                          |
+| `DELETE /api/v1/organisations/:id/instagram/accounts/:id/assignment` | Stops using an Instagram account.                                               |
+| `PUT /api/v1/organisations/:id/facebook/pages/:id/assignment`        | Assigns a Facebook Page to a workspace and brand.                               |
+| `DELETE /api/v1/organisations/:id/facebook/pages/:id/assignment`     | Stops using a Facebook Page.                                                    |
+| `POST /api/v1/organisations/:id/instagram/refresh`                   | Reads the accounts and Pages from Meta again.                                   |
+| `DELETE /api/v1/organisations/:id/instagram/connection`              | Deletes the stored login. Assignments are kept.                                 |
+| `PATCH /api/v1/accounts/:id`                                         | Changes an account's profile address.                                           |
+| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                                 |
+| `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                                           |
+| `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                            |
 
 ## Not built yet
 

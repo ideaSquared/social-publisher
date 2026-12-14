@@ -311,6 +311,7 @@ describe('post now helpers', () => {
       accountId: handle,
       platform,
       handle,
+      publishMode: platform === 'x' ? ('manual' as const) : ('automatic' as const),
       caption: 'Hi',
       schedule: '',
       locked: false,

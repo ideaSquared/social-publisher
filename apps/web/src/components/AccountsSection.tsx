@@ -6,7 +6,6 @@ import {
   allowedSitesText,
   createSocialAccountRequestSchema,
   formatPlatformAccount,
-  isManualPlatform,
   platformUrlProblem,
 } from '@sp/contracts';
 import type { BrandDto, ConnectionStatus, Platform, SocialAccountDto } from '@sp/contracts';
@@ -60,10 +59,25 @@ const LABELS = {
 };
 const KNOWN_FIELDS = ['platform', 'handle', 'displayName', 'profileUrl'];
 
-/** The platform as listed in the Platform select. Platforms posted by hand say so. */
+/**
+ * The platform as listed in the Platform select. Platforms posted by hand say so, and so do
+ * those decided per account (a Facebook account is by hand until it is linked to a Page).
+ */
 function platformOptionLabel(platform: Platform): string {
-  const label = PLATFORM_RULES[platform].label;
-  return isManualPlatform(platform) ? `${label} (posted by hand)` : label;
+  const rules = PLATFORM_RULES[platform];
+  if (rules.publishMode === 'manual') return `${rules.label} (posted by hand)`;
+  if (rules.publishMode === 'either') return `${rules.label} (posted by hand unless linked)`;
+  return rules.label;
+}
+
+/** What the add form says about how posts to the chosen platform go out. */
+function publishModeHint(platform: Platform): string {
+  const rules = PLATFORM_RULES[platform];
+  if (rules.publishMode === 'manual') return ` ${rules.label} is posted to by hand.`;
+  if (rules.publishMode === 'either') {
+    return ` ${rules.label} is posted to by hand until you link it to a Page on the Meta accounts page.`;
+  }
+  return '';
 }
 
 type Change = (accounts: readonly SocialAccountDto[]) => readonly SocialAccountDto[];
@@ -192,7 +206,7 @@ function AddAccountForm({
             rules.nameKind === 'handle'
               ? 'With or without the @.'
               : `As it appears on ${rules.label}, with spaces and capitals if it has them.`
-          }${isManualPlatform(platform) ? ` ${rules.label} is posted to by hand.` : ''}`}
+          }${publishModeHint(platform)}`}
           value={handle}
           onChange={setHandle}
           error={form.errors['handle']}
@@ -243,7 +257,8 @@ function AccountItem({
     }
   }, [confirming]);
 
-  const byHand = isManualPlatform(account.platform);
+  const byHand = account.publishMode === 'manual';
+  const label = PLATFORM_RULES[account.platform].label;
 
   return (
     <li>
@@ -274,10 +289,14 @@ function AccountItem({
         )}
       {!byHand && account.connectionStatus === 'needs_attention' && (
         <p>
-          Instagram no longer accepts this connection, or it has expired
+          {label} no longer accepts this connection, or it has expired
           {account.connectionExpiresAt !== null &&
             ` (expiry date: ${formatUtcDate(account.connectionExpiresAt)})`}
-          . Connect Instagram again to publish to this account.
+          .{' '}
+          {account.platform === 'instagram'
+            ? 'Connect Instagram again'
+            : 'Reconnect Meta on the Meta accounts page'}{' '}
+          to publish to this account.
         </p>
       )}
       {canManage && !confirming && (

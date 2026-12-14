@@ -34,7 +34,7 @@ export function PostPreview({
         ) : (
           <>
             <p className="meta">
-              {rules.publishMode === 'manual'
+              {!rules.imageRequired
                 ? `${rules.label} account, shown as the caption with the image, if there is one, below it.`
                 : `${rules.label} account, shown as one square image with the caption below.`}
             </p>
@@ -67,7 +67,7 @@ export function PostPreview({
                 </div>
               )}
             </dl>
-            {rules.publishMode === 'manual' && (
+            {rules.publishMode !== 'automatic' && (
               <p className="meta">
                 The character count is approximate. {rules.label} counts links and some characters
                 differently.

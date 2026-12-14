@@ -88,7 +88,7 @@ describe('adding accounts on platforms posted by hand', () => {
     expect(options).toEqual([
       'Instagram',
       'X (posted by hand)',
-      'Facebook (posted by hand)',
+      'Facebook (posted by hand unless linked)',
       'LinkedIn (posted by hand)',
       'TikTok (posted by hand)',
       'YouTube (posted by hand)',

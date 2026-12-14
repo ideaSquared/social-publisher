@@ -8,6 +8,7 @@ COPY apps/server/package.json apps/server/
 COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
 COPY packages/config/package.json packages/config/
+COPY packages/contracts/package.json packages/contracts/
 COPY packages/database/package.json packages/database/
 COPY packages/queue/package.json packages/queue/
 RUN pnpm install --frozen-lockfile
@@ -21,7 +22,7 @@ ENV NODE_ENV=production \
     MIGRATIONS_DIR=/app/migrations \
     WEB_DIST_DIR=/app/web
 WORKDIR /app
-COPY --from=build /repo/apps/server/dist/server.cjs /repo/apps/server/dist/migrate.cjs ./
+COPY --from=build /repo/apps/server/dist/server.cjs /repo/apps/server/dist/migrate.cjs /repo/apps/server/dist/cli.cjs ./
 COPY --from=build /repo/apps/worker/dist/worker.cjs ./
 COPY --from=build /repo/apps/web/dist ./web
 COPY --from=build /repo/packages/database/migrations ./migrations

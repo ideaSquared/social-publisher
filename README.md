@@ -6,14 +6,14 @@ platform (Instagram).
 
 ## Status
 
-Milestone 0 (foundation) is built. The app starts, runs its database migrations, and shows a system
-status page. There is no sign-in, calendar or publishing yet.
+Milestones 0 and 1 are built. You can sign in, and create and edit workspaces and brands. There is
+no composer, calendar or publishing yet.
 
 | #   | Milestone                                               | State   |
 | --- | ------------------------------------------------------- | ------- |
 | 0   | Foundation: monorepo, Docker Compose, CI, migrations    | Built   |
-| 1   | Sign-in, organisation, workspaces and brands            | Next    |
-| 2   | Composer: posts, per-account captions, one image        | Planned |
+| 1   | Sign-in, organisation, workspaces and brands            | Built   |
+| 2   | Composer: posts, per-account captions, one image        | Next    |
 | 3   | Calendar: month and week views                          | Planned |
 | 4   | Publishing engine against a mock platform               | Planned |
 | 5   | Instagram adapter                                       | Planned |
@@ -27,13 +27,26 @@ You need Docker with the Compose plugin.
 cp .env.example .env
 ```
 
-Edit `.env` and set `POSTGRES_PASSWORD`. Then:
+Edit `.env` and set `POSTGRES_PASSWORD`. Then start everything:
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 
-Open http://localhost:3000. The page shows whether the API, database, queue and worker answer.
+Create the organisation, its four workspaces and your account. It asks for a password of at least
+12 characters and does not show it while you type:
+
+```bash
+docker compose run --rm server node cli.cjs setup --email you@example.com --name "Your Name"
+```
+
+Open http://localhost:3000 and sign in.
+
+To change a password later:
+
+```bash
+docker compose run --rm server node cli.cjs set-password --email you@example.com
+```
 
 ## Develop
 

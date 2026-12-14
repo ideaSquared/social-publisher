@@ -1,11 +1,11 @@
 import path from 'node:path';
-import { createLogger, loadBaseEnv } from '@sp/config';
+import { createLogger, loadDatabaseEnv } from '@sp/config';
 import { runMigrations } from './migrate.js';
 
 const logger = createLogger('migrate');
 
 async function main(): Promise<void> {
-  const env = loadBaseEnv();
+  const env = loadDatabaseEnv();
   // MIGRATIONS_DIR is set in the container image; in development, run from packages/database.
   const folder = process.env['MIGRATIONS_DIR'] ?? path.resolve(process.cwd(), 'migrations');
   logger.info('Applying migrations', { folder });

@@ -30,6 +30,12 @@ Apply the migrations:
 pnpm db:migrate
 ```
 
+Create the organisation, workspaces and your account (run from `apps/server`):
+
+```bash
+cd apps/server && pnpm exec tsx --env-file=../../.env src/cli.ts setup --email you@example.com --name "Your Name"
+```
+
 Start the server, worker and web app with reload:
 
 ```bash

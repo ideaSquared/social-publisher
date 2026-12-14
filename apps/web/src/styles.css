@@ -6,17 +6,246 @@
     'Segoe UI',
     sans-serif;
   line-height: 1.5;
+
+  /* Text and borders keep at least 4.5:1 (text) and 3:1 (borders) in both schemes. */
+  --bg: light-dark(#ffffff, #121212);
+  --surface: light-dark(#f3f3f3, #1e1e1e);
+  --fg: light-dark(#1a1a1a, #ececec);
+  --muted: light-dark(#4d4d4d, #b3b3b3);
+  --border: light-dark(#767676, #8a8a8a);
+  --accent: light-dark(#0b57d0, #8ab4f8);
+  --accent-text: light-dark(#ffffff, #121212);
+  --danger: light-dark(#a3231c, #ff8a80);
+  --ok: light-dark(#17703a, #6fd596);
 }
 
 body {
   margin: 0;
+  background: var(--bg);
+  color: var(--fg);
 }
 
 main {
-  max-width: 40rem;
+  max-width: 48rem;
   margin: 0 auto;
-  padding: 2rem 1rem;
+  padding: 1.5rem 1rem 3rem;
 }
+
+main.narrow {
+  max-width: 26rem;
+}
+
+main:focus {
+  outline: none;
+}
+
+h1 {
+  font-size: 1.75rem;
+  margin: 0 0 1rem;
+}
+
+h2 {
+  font-size: 1.35rem;
+  margin: 2rem 0 0.75rem;
+}
+
+h3 {
+  font-size: 1.1rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: 0.5rem;
+  top: -4rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  color: var(--fg);
+  border: 2px solid var(--fg);
+}
+
+.skip-link:focus {
+  top: 0.5rem;
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-name {
+  font-weight: 700;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.app-header nav {
+  display: flex;
+  gap: 1rem;
+}
+
+.app-header nav a {
+  color: var(--fg);
+  padding: 0.1rem 0;
+  border-bottom: 2px solid transparent;
+}
+
+.app-header nav a[aria-current='page'] {
+  font-weight: 700;
+  border-bottom-color: currentColor;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+/* Forms */
+
+.field {
+  margin: 0 0 1rem;
+}
+
+label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+input,
+textarea,
+select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 30rem;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+}
+
+input[aria-invalid='true'],
+textarea[aria-invalid='true'],
+select[aria-invalid='true'] {
+  border: 2px solid var(--danger);
+}
+
+.hint,
+.meta {
+  margin: 0 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.field-error,
+.form-error {
+  margin: 0.25rem 0 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.form-error {
+  margin-bottom: 1rem;
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+button.primary {
+  color: var(--accent-text);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+button.danger {
+  color: var(--danger);
+  border: 2px solid var(--danger);
+  font-weight: 600;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+/* Lists and details */
+
+.item-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.item-list > li {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.item-list p {
+  margin: 0.15rem 0;
+}
+
+.item-name {
+  font-weight: 600;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1.5rem;
+  margin: 0 0 1rem;
+}
+
+.details dt {
+  font-weight: 600;
+}
+
+.details dd {
+  margin: 0;
+}
+
+.confirm {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border: 2px solid var(--danger);
+  border-radius: 0.25rem;
+}
+
+/* System status */
 
 table {
   border-collapse: collapse;
@@ -41,13 +270,13 @@ td {
 }
 
 .badge-ok {
-  color: light-dark(#17703a, #6fd596);
+  color: var(--ok);
 }
 
 .badge-failed {
-  color: light-dark(#a3231c, #ff8a80);
+  color: var(--danger);
 }
 
 .badge-pending {
-  color: light-dark(#555, #aaa);
+  color: var(--muted);
 }

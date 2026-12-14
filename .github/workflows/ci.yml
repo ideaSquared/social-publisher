@@ -59,6 +59,8 @@ jobs:
       - name: Build the image and start the stack
         run: |
           echo "POSTGRES_PASSWORD=ci-password" > .env
+          # The checks below use plain HTTP, so the session cookie must not be HTTPS-only.
+          echo "SESSION_COOKIE_SECURE=false" >> .env
           docker compose up -d --build
       - name: Check the API, database, queue and worker answer
         run: |
@@ -66,6 +68,16 @@ jobs:
             http://localhost:3000/api/v1/health/ready
           curl --fail --silent --retry 5 --retry-delay 3 --retry-all-errors \
             -X POST http://localhost:3000/api/v1/health/worker
+      - name: Create the owner account and sign in
+        run: |
+          docker compose run --rm -T -e ADMIN_PASSWORD=ci-owner-password server \
+            node cli.cjs setup --email owner@example.test --name "CI Owner"
+          curl --fail --silent --cookie-jar cookies.txt \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"owner@example.test","password":"ci-owner-password"}' \
+            http://localhost:3000/api/v1/auth/login
+          curl --fail --silent --cookie cookies.txt http://localhost:3000/api/v1/workspaces \
+            | grep -q 'Wellyboot Games'
       - name: Check the web app is served
         run: curl --fail --silent http://localhost:3000/ | grep -q '<div id="root">'
       - name: Show logs on failure

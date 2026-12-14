@@ -2,6 +2,7 @@ import { createLogger, loadServerEnv } from '@sp/config';
 import { createDatabase } from '@sp/database';
 import { PING_JOB, createRedis, createSystemQueue, createSystemQueueEvents } from '@sp/queue';
 import { createApp } from './app.js';
+import { createAttemptLimiter } from './auth/rate-limit.js';
 
 const logger = createLogger('server');
 
@@ -19,6 +20,13 @@ function main(): void {
 
   const app = createApp({
     logger,
+    db: database.db,
+    loginLimiter: createAttemptLimiter({ maxFailures: 10, windowMs: 15 * 60 * 1000 }),
+    secureCookies:
+      env.SESSION_COOKIE_SECURE === undefined
+        ? env.NODE_ENV === 'production'
+        : env.SESSION_COOKIE_SECURE === 'true',
+    trustProxyHops: env.TRUST_PROXY_HOPS,
     webDistDir: env.WEB_DIST_DIR,
     pingDatabase: () => database.ping(),
     pingRedis: async () => {

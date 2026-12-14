@@ -1,51 +1,29 @@
-import { useEffect, useState } from 'react';
-import { fetchSystemStatus } from './api.js';
-import type { CheckStatus, SystemStatus } from './api.js';
+import { Navigate, Route, Routes } from 'react-router';
+import { RequireSession } from './components/RequireSession.js';
+import { Shell } from './components/Shell.js';
+import { LoginPage } from './pages/LoginPage.js';
+import { NotFoundPage } from './pages/NotFoundPage.js';
+import { SystemPage } from './pages/SystemPage.js';
+import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage.js';
+import { WorkspacesPage } from './pages/WorkspacesPage.js';
+import { SessionProvider } from './session.js';
 
-const ROWS: ReadonlyArray<{ key: keyof SystemStatus; label: string }> = [
-  { key: 'api', label: 'API' },
-  { key: 'database', label: 'Database' },
-  { key: 'redis', label: 'Queue (Redis)' },
-  { key: 'worker', label: 'Worker' },
-];
-
-function StatusBadge({ status }: { status: CheckStatus | undefined }) {
-  if (status === undefined) return <span className="badge badge-pending">Checking</span>;
-  return status === 'ok' ? (
-    <span className="badge badge-ok">OK</span>
-  ) : (
-    <span className="badge badge-failed">Failed</span>
-  );
-}
-
+/** The whole app below the router, so tests can supply their own router. */
 export function App() {
-  const [status, setStatus] = useState<SystemStatus | undefined>(undefined);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetchSystemStatus(controller.signal).then((result) => {
-      if (!controller.signal.aborted) setStatus(result);
-    });
-    return () => controller.abort();
-  }, []);
-
   return (
-    <main>
-      <h1>Social Publisher</h1>
-      <p>Foundation build. The calendar and composer arrive in later milestones.</p>
-      <h2>System status</h2>
-      <table>
-        <tbody>
-          {ROWS.map(({ key, label }) => (
-            <tr key={key}>
-              <th scope="row">{label}</th>
-              <td>
-                <StatusBadge status={status?.[key]} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </main>
+    <SessionProvider>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<RequireSession />}>
+          <Route element={<Shell />}>
+            <Route index element={<Navigate to="/workspaces" replace />} />
+            <Route path="workspaces" element={<WorkspacesPage />} />
+            <Route path="workspaces/:workspaceId" element={<WorkspaceDetailPage />} />
+            <Route path="system" element={<SystemPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Route>
+      </Routes>
+    </SessionProvider>
   );
 }

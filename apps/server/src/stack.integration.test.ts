@@ -15,6 +15,7 @@ import {
 import type { Redis } from '@sp/queue';
 import { processSystemJob } from '../../worker/src/processors.js';
 import { createApp } from './app.js';
+import { createAttemptLimiter } from './auth/rate-limit.js';
 
 /**
  * Runs against a real PostgreSQL and Redis (DATABASE_URL and REDIS_URL must be set).
@@ -57,6 +58,10 @@ describe('server, database, queue and worker together', () => {
     const pingConnection = connect();
     app = createApp({
       logger: silentLogger,
+      db: database.db,
+      loginLimiter: createAttemptLimiter({ maxFailures: 10, windowMs: 60_000 }),
+      secureCookies: false,
+      trustProxyHops: 0,
       pingDatabase: () => database.ping(),
       pingRedis: async () => (await pingConnection.ping()) === 'PONG',
       pingWorker: async (timeoutMs) => {

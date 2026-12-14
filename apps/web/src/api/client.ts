@@ -1,0 +1,234 @@
+import { ERROR_CODES } from '@sp/contracts';
+import type {
+  BrandDto,
+  CreateBrandRequest,
+  CreateWorkspaceRequest,
+  ErrorCode,
+  LoginRequest,
+  SessionDto,
+  UpdateBrandRequest,
+  UpdateWorkspaceRequest,
+  WorkspaceDto,
+} from '@sp/contracts';
+
+const API_BASE = '/api/v1';
+
+export interface FieldError {
+  readonly path: string;
+  readonly message: string;
+}
+
+/** Thrown for every failed request: HTTP errors, unreadable bodies and network failures. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: ErrorCode;
+  readonly fields: readonly FieldError[];
+
+  constructor(
+    status: number,
+    code: ErrorCode,
+    message: string,
+    fields: readonly FieldError[] = [],
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.fields = fields;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isErrorCode(value: unknown): value is ErrorCode {
+  return typeof value === 'string' && (ERROR_CODES as readonly string[]).includes(value);
+}
+
+/** Reads an `ErrorBody` without trusting it. Anything unexpected becomes `internal_error`. */
+export function parseErrorResponse(status: number, text: string): ApiError {
+  const fallbackMessage = `The server returned an unexpected response (status ${status}).`;
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return new ApiError(status, 'internal_error', fallbackMessage);
+  }
+  const error = isRecord(body) ? body['error'] : undefined;
+  if (!isRecord(error)) {
+    return new ApiError(status, 'internal_error', fallbackMessage);
+  }
+  const message = error['message'];
+  const rawFields = error['fields'];
+  const fields: FieldError[] = [];
+  if (Array.isArray(rawFields)) {
+    for (const entry of rawFields as unknown[]) {
+      if (isRecord(entry) && typeof entry['path'] === 'string') {
+        const fieldMessage = entry['message'];
+        fields.push({
+          path: entry['path'],
+          message: typeof fieldMessage === 'string' ? fieldMessage : 'Not valid.',
+        });
+      }
+    }
+  }
+  return new ApiError(
+    status,
+    isErrorCode(error['code']) ? error['code'] : 'internal_error',
+    typeof message === 'string' && message !== '' ? message : fallbackMessage,
+    fields,
+  );
+}
+
+/** Converts anything thrown into an `ApiError` so the UI has one shape to handle. */
+export function toApiError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  return new ApiError(0, 'internal_error', 'Something went wrong. Try again.');
+}
+
+let unauthenticatedHandler: (() => void) | undefined;
+
+/** Called when a request that needs a session comes back 401. */
+export function setUnauthenticatedHandler(handler: (() => void) | undefined): void {
+  unauthenticatedHandler = handler;
+}
+
+interface RequestOptions {
+  readonly body?: unknown;
+  readonly signal?: AbortSignal | undefined;
+  /** For requests where a 401 is an expected answer (login, the first session check). */
+  readonly ignoreUnauthenticated?: boolean;
+}
+
+async function request(
+  method: string,
+  path: string,
+  options: RequestOptions = {},
+): Promise<unknown> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const init: RequestInit = { method, headers, credentials: 'same-origin' };
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(options.body);
+  }
+  if (options.signal !== undefined) init.signal = options.signal;
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, init);
+  } catch (error) {
+    if (options.signal?.aborted === true) throw error;
+    throw new ApiError(
+      0,
+      'internal_error',
+      'Could not reach the server. Check your connection and try again.',
+    );
+  }
+
+  if (!response.ok) {
+    const apiError = parseErrorResponse(response.status, await response.text().catch(() => ''));
+    if (
+      response.status === 401 &&
+      options.ignoreUnauthenticated !== true &&
+      apiError.code !== 'invalid_credentials'
+    ) {
+      unauthenticatedHandler?.();
+    }
+    throw apiError;
+  }
+
+  if (response.status === 204) return undefined;
+  try {
+    return await response.json();
+  } catch {
+    throw new ApiError(
+      response.status,
+      'internal_error',
+      'The server returned a response that could not be read.',
+    );
+  }
+}
+
+/** Picks one property out of a response body, failing clearly when it is missing. */
+function pick<T>(body: unknown, key: string): T {
+  if (isRecord(body) && key in body) return body[key] as T;
+  throw new ApiError(200, 'internal_error', 'The server returned an unexpected response.');
+}
+
+function id(value: string): string {
+  return encodeURIComponent(value);
+}
+
+// ---------- Auth ----------
+
+export async function login(body: LoginRequest): Promise<SessionDto> {
+  return (await request('POST', '/auth/login', {
+    body,
+    ignoreUnauthenticated: true,
+  })) as SessionDto;
+}
+
+export async function logout(): Promise<void> {
+  await request('POST', '/auth/logout', { ignoreUnauthenticated: true });
+}
+
+export async function getSession(signal?: AbortSignal): Promise<SessionDto> {
+  return (await request('GET', '/auth/session', {
+    signal,
+    ignoreUnauthenticated: true,
+  })) as SessionDto;
+}
+
+// ---------- Workspaces ----------
+
+export async function listWorkspaces(signal?: AbortSignal): Promise<readonly WorkspaceDto[]> {
+  return pick(await request('GET', '/workspaces', { signal }), 'workspaces');
+}
+
+export async function createWorkspace(
+  organisationId: string,
+  body: CreateWorkspaceRequest,
+): Promise<WorkspaceDto> {
+  const result = await request('POST', `/organisations/${id(organisationId)}/workspaces`, { body });
+  return pick(result, 'workspace');
+}
+
+export async function getWorkspace(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<WorkspaceDto> {
+  return pick(await request('GET', `/workspaces/${id(workspaceId)}`, { signal }), 'workspace');
+}
+
+export async function updateWorkspace(
+  workspaceId: string,
+  body: UpdateWorkspaceRequest,
+): Promise<WorkspaceDto> {
+  return pick(await request('PATCH', `/workspaces/${id(workspaceId)}`, { body }), 'workspace');
+}
+
+// ---------- Brands ----------
+
+export async function listBrands(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<readonly BrandDto[]> {
+  return pick(await request('GET', `/workspaces/${id(workspaceId)}/brands`, { signal }), 'brands');
+}
+
+export async function createBrand(
+  workspaceId: string,
+  body: CreateBrandRequest,
+): Promise<BrandDto> {
+  const result = await request('POST', `/workspaces/${id(workspaceId)}/brands`, { body });
+  return pick(result, 'brand');
+}
+
+export async function updateBrand(brandId: string, body: UpdateBrandRequest): Promise<BrandDto> {
+  return pick(await request('PATCH', `/brands/${id(brandId)}`, { body }), 'brand');
+}
+
+export async function deleteBrand(brandId: string): Promise<void> {
+  await request('DELETE', `/brands/${id(brandId)}`);
+}

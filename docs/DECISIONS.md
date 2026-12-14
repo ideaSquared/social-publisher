@@ -18,3 +18,9 @@ recorded in the Exploration PRD. The rest were made during the build and can be 
 | 11  | A small JSON logger in `@sp/config` instead of a logging library.                        | Build   | Enough for now, and it bundles without special handling.                      |
 | 12  | Redis runs with append-only persistence and `noeviction`.                                | Build   | Scheduled jobs must survive a restart and must never be evicted.              |
 | 13  | The Content Security Policy does not upgrade insecure requests.                          | Build   | TLS ends at the reverse proxy, and plain HTTP must work on the server itself. |
+| 14  | Passwords are hashed with scrypt from Node's standard library.                           | Build   | Argon2 needs a native module, which the single-file bundle cannot carry.      |
+| 15  | Sessions are random tokens stored as hashes in PostgreSQL, not signed tokens.            | Build   | A session can be ended at once, and there is no signing secret to manage.     |
+| 16  | No access answers 404, not 403.                                                          | Build   | IDs of other workspaces cannot be probed.                                     |
+| 17  | Accounts are created by a command on the server, not in the app.                         | Build   | Slice 0 has one admin, so there is no sign-up or invitation screen to secure. |
+| 18  | Migrations take a database lock while they run.                                          | Build   | Two processes starting together would otherwise collide.                      |
+| 19  | The web app uses React Router and plain `fetch`, with no UI or data library.             | Build   | Few screens so far. Revisit when the calendar is built.                       |

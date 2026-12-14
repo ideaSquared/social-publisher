@@ -51,6 +51,10 @@ services:
     environment:
       <<: *app-env
       PORT: '3000'
+      # The session cookie is HTTPS-only unless this is set to false.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      # Reverse proxies in front of the server. 1 for the usual single proxy.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
     ports:
       - '${PORT:-3000}:3000'
     depends_on:

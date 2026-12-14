@@ -1,0 +1,27 @@
+# `ship deploy social-publisher production` (or Actions > Deploy > Run workflow) starts this. It deploys
+# main's head through ideaSquared/shipper. It runs no checks of its own: shipper's gate reads the ones that
+# ran on the commit's push. Pushes to main deploy from ci.yml.
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      checks: read
+      deployments: write
+    uses: ideaSquared/shipper/.github/workflows/deploy.yml@7839bde2edef52a5e58107bbf83e9b9760d7d52a # v1.0.0
+    with:
+      environment: production
+      shipper-ref: 7839bde2edef52a5e58107bbf83e9b9760d7d52a
+    secrets: inherit

@@ -541,7 +541,7 @@ describe('posts', () => {
       expect(response.body.post.variants[1].caption).toBe('Edited draft');
     });
 
-    it('refuses to change its caption, time or image, to remove it, or to delete the post', async () => {
+    it('refuses to change its caption, time or image, or to remove it', async () => {
       const changedCaption = body();
       changedCaption.variants[0] = {
         socialAccountId: accountOne,
@@ -562,7 +562,6 @@ describe('posts', () => {
         const response = await alice.put(`/api/v1/posts/${post.id}`, attempt);
         expect(response.status).toBe(409);
       }
-      expect((await alice.delete(`/api/v1/posts/${post.id}`)).status).toBe(409);
       const still = await alice.get(`/api/v1/posts/${post.id}`);
       expect(still.body.post.variants[0].caption).toBe('Live caption');
     });
@@ -834,6 +833,7 @@ describe('posts', () => {
       const aliceSummary = (await alice.get('/api/v1/publishing/summary')).body.summary;
       expect(aliceSummary.failed).toBeGreaterThanOrEqual(1);
       expect(Object.keys(aliceSummary).sort()).toEqual([
+        'deleted',
         'failed',
         'published',
         'publishing',
@@ -1053,7 +1053,6 @@ describe('posts', () => {
         () => alice.put(`/api/v1/posts/${postId}`, body('2099-09-01T09:00:00.000Z')),
         () => bob.put(`/api/v1/posts/${postId}`, body(FUTURE)),
         () => dave.put(`/api/v1/posts/${postId}`, body(FUTURE)),
-        () => alice.delete(`/api/v1/posts/${postId}`),
         () => bob.delete(`/api/v1/posts/${postId}`),
         () => alice.post(`/api/v1/variants/${variantId}/cancel`),
         () => alice.post(`/api/v1/variants/${variantId}/publish-now`, {}),

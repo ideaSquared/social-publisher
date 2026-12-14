@@ -30,6 +30,9 @@ import type {
 import {
   ApiError,
   cancelVariant,
+  checkVariantPresence,
+  deleteVariantFromPlatform,
+  markVariantDeleted,
   undoVariantPosted,
   createPost,
   deletePost,
@@ -65,6 +68,7 @@ import {
   isPostNowResults,
   distinctAccountNames,
   joinNames,
+  planDeletePost,
   planPostNow,
   postNowQuestion,
 } from '../publishing.js';
@@ -87,7 +91,15 @@ interface VariantState {
   readonly schedule: string;
   /** Set for variants that are publishing or published. They are sent back unchanged. */
   readonly locked: VariantDto | undefined;
+  /**
+   * Set for a variant that was published and has been deleted. It is a record: it is sent back
+   * unchanged, and the only thing to do with it is remove it from the post.
+   */
+  readonly deleted: VariantDto | undefined;
 }
+
+/** What the server holds for a variant the form cannot change. */
+const fixedOf = (variant: VariantState): VariantDto | undefined => variant.locked ?? variant.deleted;
 
 function isLocked(variant: VariantDto): boolean {
   return LOCKED_VARIANT_STATUSES.includes(variant.status);
@@ -109,6 +121,7 @@ function variantFromDto(variant: VariantDto, timeZone: string): VariantState {
         ? ''
         : utcToZonedInput(variant.scheduledAt, timeZone),
     locked: isLocked(variant) ? variant : undefined,
+    deleted: variant.status === 'deleted' ? variant : undefined,
   };
 }
 
@@ -121,6 +134,7 @@ function variantFromAccount(account: SocialAccountDto): VariantState {
     caption: '',
     schedule: '',
     locked: undefined,
+    deleted: undefined,
   };
 }
 
@@ -137,8 +151,8 @@ function snapshotOf(
     mediaId: media?.id ?? null,
     variants: variants.map((variant) => ({
       accountId: variant.accountId,
-      caption: variant.locked?.caption ?? variant.caption,
-      schedule: variant.locked === undefined ? variant.schedule : '',
+      caption: fixedOf(variant)?.caption ?? variant.caption,
+      schedule: fixedOf(variant) === undefined ? variant.schedule : '',
     })),
   };
 }
@@ -322,7 +336,6 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   const formRef = useFocusFirstError(form.errors);
 
   const known = knownKeys(variants.length);
-  const hasLocked = variants.some((variant) => variant.locked !== undefined);
   const brandAccounts = accounts.filter((account) => account.brandId === brandId);
 
   async function chooseImage(file: File) {
@@ -385,7 +398,11 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       current.map((variant) => {
         const fresh = updated.variants.find((item) => item.socialAccountId === variant.accountId);
         if (fresh === undefined) return variant;
-        return { ...variant, locked: isLocked(fresh) ? fresh : undefined };
+        return {
+          ...variant,
+          locked: isLocked(fresh) ? fresh : undefined,
+          deleted: fresh.status === 'deleted' ? fresh : undefined,
+        };
       }),
     );
   }, []);
@@ -435,13 +452,28 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     notice: string,
     startsPolling: boolean,
   ): Promise<void> {
+    return runResultAction(
+      variantId,
+      async () => ({ post: await send() }),
+      () => notice,
+      startsPolling,
+    );
+  }
+
+  /** Like `runVariantAction`, for a request whose answer decides what to tell the owner. */
+  async function runResultAction<T extends { readonly post: PostDto }>(
+    variantId: string,
+    send: () => Promise<T>,
+    noticeFor: (result: T) => string,
+    startsPolling = false,
+  ): Promise<void> {
     setBusyVariant(variantId);
     setOutcome(undefined);
     try {
-      const updated = await send();
-      applySaved(updated);
+      const result = await send();
+      applySaved(result.post);
       setSaved(false);
-      setOutcome({ variantId, kind: 'notice', messages: [notice] });
+      setOutcome({ variantId, kind: 'notice', messages: [noticeFor(result)] });
       if (startsPolling) {
         setWatching((current) => [...current, variantId]);
         setGaveUp(false);
@@ -491,6 +523,52 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     );
   }
 
+  function checkStillThere(variant: VariantDto): Promise<void> {
+    const label = PLATFORM_RULES[variant.platform].label;
+    return runResultAction(
+      variant.id,
+      () => checkVariantPresence(variant.id),
+      (result) =>
+        result.presence === 'exists'
+          ? `This post is still on ${label}.`
+          : result.presence === 'gone'
+            ? `This post is no longer on ${label}. ${
+                variant.removal === 'api'
+                  ? `Use Delete from ${label} to record that it is deleted.`
+                  : 'Use Mark as deleted to record that.'
+              }`
+            : `${label} could not be asked whether this post is still there.${
+                result.message === null ? '' : ` ${result.message}`
+              }`,
+    );
+  }
+
+  function deleteFromPlatform(variant: VariantDto): Promise<void> {
+    const label = PLATFORM_RULES[variant.platform].label;
+    return runResultAction(
+      variant.id,
+      () => deleteVariantFromPlatform(variant.id),
+      (result) =>
+        result.outcome === 'removed'
+          ? `Deleted from ${label}.`
+          : `This post was already gone from ${label}. It is marked as deleted.`,
+    );
+  }
+
+  function markDeleted(variant: VariantDto): Promise<void> {
+    const label = PLATFORM_RULES[variant.platform].label;
+    return runResultAction(
+      variant.id,
+      () => markVariantDeleted(variant.id),
+      (result) =>
+        result.checked === 'gone'
+          ? `Marked as deleted. ${label} confirmed that the post is gone.`
+          : result.checked === 'unknown'
+            ? `Marked as deleted. The app could not check with ${label} that the post is gone.`
+            : `Marked as deleted. The app cannot check ${label}, so this is on your word.`,
+    );
+  }
+
   /** The saved copy of a variant, for the ones that exist on the server. */
   function savedVariant(accountId: string): VariantDto | undefined {
     return serverPost?.variants.find((variant) => variant.socialAccountId === accountId);
@@ -510,6 +588,9 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
         onPublish={(body) => publishNow(variant.id, body)}
         onCancel={() => cancelScheduled(variant.id)}
         onUndoPosted={() => undoPosted(variant.id)}
+        onCheck={() => checkStillThere(variant)}
+        onDeleteFromPlatform={() => deleteFromPlatform(variant)}
+        onMarkDeleted={() => markDeleted(variant)}
       />
     );
   }
@@ -532,11 +613,12 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
 
     const now = Date.now();
     const inputs = variants.map((variant, index) => {
-      if (variant.locked !== undefined) {
+      const fixed = fixedOf(variant);
+      if (fixed !== undefined) {
         return {
           socialAccountId: variant.accountId,
-          caption: variant.locked.caption,
-          scheduledAt: variant.locked.scheduledAt,
+          caption: fixed.caption,
+          scheduledAt: fixed.scheduledAt,
         };
       }
       let scheduledAt: string | null = null;
@@ -612,7 +694,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
         platform: variant.platform,
         handle: variant.handle,
         publishMode: variant.publishMode,
-        caption: variant.locked?.caption ?? variant.caption,
+        caption: fixedOf(variant)?.caption ?? variant.caption,
         schedule: variant.schedule,
         locked: variant.locked !== undefined,
       })),
@@ -690,7 +772,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       : {
           platform: previewSource.platform,
           handle: previewSource.handle,
-          caption: previewSource.locked?.caption ?? previewSource.caption,
+          caption: fixedOf(previewSource)?.caption ?? previewSource.caption,
         };
 
   if (post === undefined && brands.length === 0) {
@@ -816,6 +898,8 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
                       {formatAccountWithPlatform(account.platform, account.handle)}
                       {variant?.locked !== undefined &&
                         `, ${VARIANT_STATUS_LABELS[variant.locked.status]}, cannot be removed`}
+                      {variant?.deleted !== undefined &&
+                        `, ${VARIANT_STATUS_LABELS[variant.deleted.status]}, untick to remove it from this post`}
                     </span>
                   </label>
                 );
@@ -828,12 +912,14 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
             )}
           </fieldset>
 
-          {variants.map((variant, index) =>
-            variant.locked !== undefined ? (
+          {variants.map((variant, index) => {
+            const fixed = fixedOf(variant);
+            return fixed !== undefined ? (
               <LockedVariant
                 key={variant.accountId}
                 variant={variant}
-                locked={variant.locked}
+                locked={fixed}
+                deleted={variant.deleted !== undefined}
                 publishing={publishingBlock(variant.accountId)}
                 onActivate={() => setActiveAccountId(variant.accountId)}
               />
@@ -849,8 +935,8 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
                 onChange={(patch) => changeVariant(index, patch)}
                 onActivate={() => setActiveAccountId(variant.accountId)}
               />
-            ),
-          )}
+            );
+          })}
 
           <FormError errors={form.errors} />
           {saved && <p role="status">Post saved.</p>}
@@ -899,8 +985,12 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
           <PostNowResult results={nowResults} problem={nowProblem} />
         </form>
 
-        {post !== undefined && !hasLocked && (
-          <DeletePost postId={post.id} onDeleted={() => void navigate(base)} />
+        {post !== undefined && (
+          <DeletePost
+            postId={post.id}
+            variants={serverPost?.variants ?? post.variants}
+            onDeleted={() => void navigate(base)}
+          />
         )}
       </div>
       <PostPreview media={media} variant={previewVariant} />
@@ -1081,18 +1171,25 @@ function VariantFieldset({
 function LockedVariant({
   variant,
   locked,
+  deleted,
   publishing,
   onActivate,
 }: {
   readonly variant: VariantState;
   readonly locked: VariantDto;
+  /** The post was deleted from its platform, so the account can be removed from this post. */
+  readonly deleted: boolean;
   readonly publishing: ReactNode;
   readonly onActivate: () => void;
 }) {
   return (
     <fieldset className="variant variant-locked" onFocus={onActivate}>
       <legend>{formatPlatformAccount(variant.platform, variant.handle)}</legend>
-      <p>This account cannot be changed because it is publishing or has been published.</p>
+      <p>
+        {deleted
+          ? 'This account cannot be changed because its post was deleted. Untick the account to remove it from this post.'
+          : 'This account cannot be changed because it is publishing or has been published.'}
+      </p>
       {publishing}
       <dl className="details">
         <dt>Caption</dt>
@@ -1104,15 +1201,18 @@ function LockedVariant({
 
 function DeletePost({
   postId,
+  variants,
   onDeleted,
 }: {
   readonly postId: string;
+  readonly variants: readonly VariantDto[];
   readonly onDeleted: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   const previous = useRef(false);
+  const plan = planDeletePost(variants);
 
   useEffect(() => {
     if (previous.current !== confirming) {
@@ -1129,12 +1229,22 @@ function DeletePost({
         <ConfirmDelete
           groupLabel="Confirm deleting this post"
           question="Delete this post? This cannot be undone."
-          conflictMessage="A variant of this post is publishing or published, so the post cannot be deleted."
           cancelRef={cancelButton}
           remove={() => deletePost(postId)}
           onCancel={() => setConfirming(false)}
           onDeleted={onDeleted}
-        />
+        >
+          {plan.lines.length > 0 && (
+            <>
+              <p>What will happen to the posts already published:</p>
+              <ul>
+                {plan.lines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </ConfirmDelete>
       ) : (
         <button type="button" ref={deleteButton} onClick={() => setConfirming(true)}>
           Delete post

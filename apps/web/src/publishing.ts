@@ -1,4 +1,9 @@
-import { formatAccountName, formatAccountWithPlatform, schedulingProblems } from '@sp/contracts';
+import {
+  PLATFORM_RULES,
+  formatAccountName,
+  formatAccountWithPlatform,
+  schedulingProblems,
+} from '@sp/contracts';
 import type {
   AccountPublishMode,
   FailureKind,
@@ -148,7 +153,9 @@ export function planPostNow(
     const skip = (...reasons: string[]) => skipped.push({ name, reasons });
     if (before?.failureKind === 'uncertain') uncertainAccountIds.push(candidate.accountId);
 
-    if (candidate.locked || before?.status === 'published' || before?.status === 'publishing') {
+    if (before?.status === 'deleted') {
+      skip('Deleted from the platform. Remove the account from this post and add it again to post anew.');
+    } else if (candidate.locked || before?.status === 'published' || before?.status === 'publishing') {
       skip('Already published, or being published.');
     } else if (before?.status === 'ready_to_post') {
       skip('Already ready to be posted by hand.');
@@ -255,4 +262,43 @@ export function isPostNowResults(value: unknown): value is readonly PublishPostN
         Array.isArray(item.reasons),
     )
   );
+}
+
+/** What deleting a whole post will do for each account it was published to. */
+export interface DeletePostPlan {
+  /** One sentence for each account that was published, in the order given. */
+  readonly lines: readonly string[];
+  /** A variant is being published, so the server refuses until it has finished. */
+  readonly publishing: boolean;
+}
+
+/** Says, before the owner confirms, what happens to each published account. Nothing is hidden. */
+export function planDeletePost(variants: readonly VariantDto[]): DeletePostPlan {
+  const names = distinctAccountNames(
+    variants.map((variant) => ({
+      accountId: variant.socialAccountId,
+      platform: variant.platform,
+      handle: variant.handle,
+    })),
+  );
+  const lines: string[] = [];
+  for (const variant of variants) {
+    const label = PLATFORM_RULES[variant.platform].label;
+    const name = `${names.get(variant.socialAccountId) ?? variant.handle} (${label})`;
+    if (variant.status === 'publishing') {
+      lines.push(`${name} is being published now. Wait for that to finish.`);
+    } else if (variant.status === 'published') {
+      if (variant.removal === 'api') lines.push(`${name} will be deleted from ${label}.`);
+      else if (variant.removal === 'check_only') {
+        lines.push(
+          `${name} must be deleted on ${label} by you first. The app will check that it is gone.`,
+        );
+      } else {
+        lines.push(
+          `${name}: this app cannot delete it on ${label}. It will only be removed from this app. Delete it on ${label} yourself.`,
+        );
+      }
+    }
+  }
+  return { lines, publishing: variants.some((variant) => variant.status === 'publishing') };
 }

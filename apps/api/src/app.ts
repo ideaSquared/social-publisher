@@ -7,6 +7,7 @@ import type { AppEnv } from './auth/middleware.js';
 import type { AttemptLimiter } from './auth/rate-limit.js';
 import { contentRoutes } from './content-routes.js';
 import type { MediaStorage } from './media/storage.js';
+import type { ProviderRegistry } from './publishing/provider.js';
 import { authRoutes } from './auth/routes.js';
 import type { Database } from './db/index.js';
 import { toErrorResponse } from './http/errors.js';
@@ -24,6 +25,7 @@ export interface AppDeps {
   readonly logger: Logger;
   readonly loginLimiter: AttemptLimiter;
   readonly storage: MediaStorage;
+  readonly providers: ProviderRegistry;
   /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
   readonly onScheduleChanged: () => Promise<void>;
   /** True when the scheduler has a wake-up pending. */

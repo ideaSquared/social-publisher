@@ -70,6 +70,8 @@
   --st-failed-bg: light-dark(#fde8e6, #3d1a17);
   --st-cancelled-fg: light-dark(#585e6f, #a3a9b9);
   --st-cancelled-bg: light-dark(#e7e8ed, #23262f);
+  --st-deleted-fg: light-dark(#4f5566, #a3a9b9);
+  --st-deleted-bg: light-dark(#e1e3ea, #1d2028);
 
   --sidebar-width: 15rem;
 }

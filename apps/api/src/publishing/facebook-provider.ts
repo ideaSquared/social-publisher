@@ -4,13 +4,16 @@ import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { Logger } from '../logger.js';
 import { markConnectionNeedsAttention } from '../meta/connections.js';
-import { GraphError, classifyGraphError } from '../meta/graph.js';
+import { GraphError, classifyGraphError, isObjectGone } from '../meta/graph.js';
 import type { GraphClient } from '../meta/graph.js';
 import { decryptToken } from '../meta/token-crypto.js';
 import type {
+  ExistsOutcome,
+  PostReference,
   PublishOutcome,
   PublishRequest,
   RecoveryOutcome,
+  RemoveOutcome,
   SocialProvider,
 } from './provider.js';
 
@@ -44,6 +47,7 @@ interface Credentials {
 /** What publishing uses: a Page access token when Meta gave one, otherwise the login token. */
 interface Access extends Credentials {
   readonly token: string;
+  readonly accountId: string;
 }
 
 type Failure = Extract<PublishOutcome, { kind: 'retry' | 'rejected' | 'not_connected' }>;
@@ -60,6 +64,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function text(body: unknown, key: string): string | undefined {
   const value = isRecord(body) ? body[key] : undefined;
   return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/** A failure to get credentials or a token, as the outcome of a deletion. */
+function asRemoval(failure: Failure): RemoveOutcome {
+  return failure.kind === 'rejected' ? { kind: 'failed', message: failure.message } : failure;
 }
 
 const isFailure = (value: unknown): value is Failure =>
@@ -218,7 +227,7 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
     try {
       const body = await graph.get(creds.pageId, { fields: 'access_token' }, creds.loginToken);
       const pageToken = text(body, 'access_token');
-      if (pageToken !== undefined) return { ...creds, token: pageToken };
+      if (pageToken !== undefined) return { ...creds, token: pageToken, accountId };
       logger.warn('Meta returned no Page access token, using the login token', {
         accountId,
       });
@@ -236,7 +245,7 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
         throw error;
       }
     }
-    return { ...creds, token: creds.loginToken };
+    return { ...creds, token: creds.loginToken, accountId };
   }
 
   /** Looks through the Page's recent posts for the one an unclear attempt may have made. */
@@ -315,8 +324,100 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
     return `${FACEBOOK_ORIGIN}/${postId}`;
   }
 
+  /** Why a post could not be looked up or deleted, in words for the person using the app. */
+  function removalProblem(error: unknown, creds: Credentials, accountId: string): RemoveOutcome {
+    if (!(error instanceof GraphError)) {
+      return { kind: 'retry', message: 'An unexpected error stopped the request to Facebook.' };
+    }
+    const reason = error.userMessage ?? error.message;
+    switch (classifyGraphError(error)) {
+      case 'token':
+        return asRemoval(
+          needsReconnect(
+            creds.connectionId,
+            'Facebook no longer accepts this connection: it has expired or been revoked. Connect it again on the Meta accounts page.',
+          ),
+        );
+      case 'permission':
+        return asRemoval(
+          needsPermission(
+            accountId,
+            `Facebook has not given this app permission to delete posts on the Page (${reason}). ${REAUTH_HINT}`,
+          ),
+        );
+      case 'rate_limit':
+        return {
+          kind: 'retry',
+          message: `Facebook is limiting requests from this app. Try again later. Meta said: ${reason}`,
+        };
+      case 'transient':
+        return {
+          kind: 'retry',
+          message: `Facebook had a temporary problem or could not be reached. Try again later. Details: ${reason}`,
+        };
+      case 'rejected':
+        return { kind: 'failed', message: `Facebook refused to delete this post: ${reason}` };
+    }
+  }
+
+  /** Reads `GET /<post>?fields=id`. A deleted post answers error 100, subcode 33. */
+  async function lookUp(access: Access, externalPostId: string): Promise<ExistsOutcome> {
+    try {
+      await graph.get(externalPostId, { fields: 'id' }, access.token);
+      return { kind: 'exists' };
+    } catch (error) {
+      if (isObjectGone(error)) return { kind: 'gone' };
+      const problem = removalProblem(error, access, access.accountId);
+      return {
+        kind: 'unknown',
+        message:
+          'message' in problem
+            ? problem.message
+            : 'Facebook could not be asked whether the post is still there.',
+      };
+    }
+  }
+
   return {
     platform: 'facebook',
+
+    async exists(request: PostReference): Promise<ExistsOutcome> {
+      const creds = await credentials(request);
+      if (isFailure(creds)) return { kind: 'unknown', message: creds.message };
+      const access = await accessFor(creds, request.account.id);
+      if (isFailure(access)) return { kind: 'unknown', message: access.message };
+      return lookUp(access, request.externalPostId);
+    },
+
+    async remove(request: PostReference): Promise<RemoveOutcome> {
+      const creds = await credentials(request);
+      if (isFailure(creds)) return asRemoval(creds);
+      const access = await accessFor(creds, request.account.id);
+      if (isFailure(access)) return asRemoval(access);
+      try {
+        // For a photo post the stored ID is the feed post's (`post_id`), the one Facebook shows.
+        // Deleting a photo post by that ID is UNVERIFIED: see docs/setup/meta-app.md.
+        const result = await graph.delete(request.externalPostId, {}, access.token);
+        const success = isRecord(result) ? result['success'] : undefined;
+        if (success === false) {
+          return { kind: 'failed', message: 'Facebook did not delete the post.' };
+        }
+        return { kind: 'removed' };
+      } catch (error) {
+        if (isObjectGone(error)) return { kind: 'already_gone' };
+        if (error instanceof GraphError && error.kind !== 'api') {
+          // No answer. The delete may have gone through, so ask before saying anything.
+          const seen = await lookUp(access, request.externalPostId);
+          if (seen.kind === 'gone') return { kind: 'removed' };
+          return {
+            kind: 'retry',
+            message:
+              'Contact with Facebook was lost while deleting. Check whether the post is still on the Page, then try again.',
+          };
+        }
+        return removalProblem(error, access, request.account.id);
+      }
+    },
 
     async publish(request: PublishRequest): Promise<PublishOutcome> {
       const creds = await credentials(request);

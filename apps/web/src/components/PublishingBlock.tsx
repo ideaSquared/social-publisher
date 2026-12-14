@@ -31,6 +31,12 @@ interface PublishingBlockProps {
   readonly onCancel: () => Promise<void>;
   /** Puts a post marked as posted by hand back on the ready to post list. */
   readonly onUndoPosted: () => Promise<void>;
+  /** Asks the platform whether a published post is still there. */
+  readonly onCheck: () => Promise<void>;
+  /** Deletes a published post on its platform. */
+  readonly onDeleteFromPlatform: () => Promise<void>;
+  /** Records that the owner deleted a published post on its platform. */
+  readonly onMarkDeleted: () => Promise<void>;
 }
 
 /** The saved status of a variant, why it failed if it did, and the controls to publish or cancel. */
@@ -44,6 +50,9 @@ export function PublishingBlock({
   onPublish,
   onCancel,
   onUndoPosted,
+  onCheck,
+  onDeleteFromPlatform,
+  onMarkDeleted,
 }: PublishingBlockProps) {
   const headingId = useId();
   const byHand = variant.publishMode === 'manual';
@@ -51,6 +60,10 @@ export function PublishingBlock({
   const canCancel =
     canManage && (variant.status === 'scheduled' || variant.status === 'ready_to_post');
   const canUndo = canManage && byHand && variant.status === 'published';
+  const published = variant.status === 'published';
+  const canCheck = canManage && published && variant.removal !== 'by_hand';
+  const canDelete = canManage && published && variant.removal === 'api';
+  const canMarkDeleted = canManage && published && variant.removal !== 'api';
   const label = PLATFORM_RULES[variant.platform].label;
   const failed = variant.status === 'failed';
 
@@ -74,7 +87,19 @@ export function PublishingBlock({
             <dd>{formatInZone(variant.publishedAt, timeZone)}</dd>
           </>
         )}
+        {variant.deletedAt !== null && (
+          <>
+            <dt>Deleted at</dt>
+            <dd>{formatInZone(variant.deletedAt, timeZone)}</dd>
+          </>
+        )}
       </dl>
+      {variant.status === 'deleted' && (
+        <p>
+          This post was deleted from {label}. It stays here as a record. To post to this account
+          again, remove it from this post, save, then add it again.
+        </p>
+      )}
       {variant.status === 'published' && variant.externalPostId !== null && (
         <p>Platform post ID: {variant.externalPostId}</p>
       )}
@@ -125,7 +150,7 @@ export function PublishingBlock({
         </div>
       )}
       {outcome?.kind === 'notice' && <p role="status">{outcome.messages[0]}</p>}
-      {(canPublish || canCancel || canUndo) &&
+      {(canPublish || canCancel || canUndo || canCheck || canDelete || canMarkDeleted) &&
         (dirty ? (
           <p>Save your changes before publishing.</p>
         ) : (
@@ -141,9 +166,114 @@ export function PublishingBlock({
                 Mark as not posted
               </button>
             )}
+            {canCheck && (
+              <button type="button" disabled={busy} onClick={() => void onCheck()}>
+                Check if still on {label}
+              </button>
+            )}
+            {canDelete && (
+              <DeleteControl variant={variant} busy={busy} onConfirm={onDeleteFromPlatform} />
+            )}
+            {canMarkDeleted && (
+              <MarkDeletedControl variant={variant} busy={busy} onConfirm={onMarkDeleted} />
+            )}
           </div>
         ))}
     </div>
+  );
+}
+
+/** Moves focus into a confirmation when it opens, and back to its button when it closes. */
+function useConfirmFocus(confirming: boolean) {
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const cancel = useRef<HTMLButtonElement | null>(null);
+  const previous = useRef(false);
+  useEffect(() => {
+    if (previous.current !== confirming) {
+      if (confirming) cancel.current?.focus();
+      else trigger.current?.focus();
+      previous.current = confirming;
+    }
+  }, [confirming]);
+  return { trigger, cancel };
+}
+
+/** Deletes the post on a platform the app can delete on. */
+function DeleteControl({
+  variant,
+  busy,
+  onConfirm,
+}: {
+  readonly variant: VariantDto;
+  readonly busy: boolean;
+  readonly onConfirm: () => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const { trigger, cancel } = useConfirmFocus(confirming);
+  const label = PLATFORM_RULES[variant.platform].label;
+  const name = formatAccountName(variant.platform, variant.handle);
+  if (!confirming) {
+    return (
+      <button type="button" ref={trigger} disabled={busy} onClick={() => setConfirming(true)}>
+        Delete from {label}
+      </button>
+    );
+  }
+  return (
+    <ConfirmAction
+      groupLabel={`Confirm deleting from ${label} for ${name}`}
+      question={`Delete this post from ${name} on ${label}? This cannot be undone.`}
+      confirmLabel="Confirm delete"
+      pending={busy}
+      cancelRef={cancel}
+      onConfirm={() => void onConfirm().then(() => setConfirming(false))}
+      onCancel={() => setConfirming(false)}
+    />
+  );
+}
+
+/** Records a deletion the owner made on the platform, where the app cannot make it for them. */
+function MarkDeletedControl({
+  variant,
+  busy,
+  onConfirm,
+}: {
+  readonly variant: VariantDto;
+  readonly busy: boolean;
+  readonly onConfirm: () => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const { trigger, cancel } = useConfirmFocus(confirming);
+  const label = PLATFORM_RULES[variant.platform].label;
+  const name = formatAccountName(variant.platform, variant.handle);
+  if (!confirming) {
+    return (
+      <button type="button" ref={trigger} disabled={busy} onClick={() => setConfirming(true)}>
+        Mark as deleted
+      </button>
+    );
+  }
+  return (
+    <ConfirmAction
+      groupLabel={`Confirm marking as deleted for ${name}`}
+      question={`This app cannot delete posts on ${label}. Delete this post from ${name} on ${label} yourself, then confirm here that it is deleted.`}
+      confirmLabel="Confirm mark as deleted"
+      pending={busy}
+      cancelRef={cancel}
+      onConfirm={() => void onConfirm().then(() => setConfirming(false))}
+      onCancel={() => setConfirming(false)}
+    >
+      {variant.removal === 'check_only' && (
+        <p>The app will check with {label} that the post is gone.</p>
+      )}
+      {variant.externalUrl !== null && (
+        <p>
+          <a href={variant.externalUrl} target="_blank" rel="noreferrer">
+            Open the post on {label}
+          </a>
+        </p>
+      )}
+    </ConfirmAction>
   );
 }
 

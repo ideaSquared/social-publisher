@@ -130,6 +130,7 @@ export class AppObject extends DurableObject<Env> {
         graph,
       },
       storage,
+      providers,
       onScheduleChanged: () => this.scheduler.plan(),
       hasPendingWake: async () => (await ctx.storage.getAlarm()) !== null,
     });

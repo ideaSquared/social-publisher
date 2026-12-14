@@ -4,10 +4,12 @@ import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { Logger } from '../logger.js';
 import { markConnectionNeedsAttention } from '../meta/connections.js';
-import { GraphError, classifyGraphError } from '../meta/graph.js';
+import { GraphError, classifyGraphError, isObjectGone } from '../meta/graph.js';
 import type { GraphClient } from '../meta/graph.js';
 import { decryptToken } from '../meta/token-crypto.js';
 import type {
+  ExistsOutcome,
+  PostReference,
   PublishOutcome,
   PublishRequest,
   RecoveryOutcome,
@@ -291,6 +293,38 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
 
   return {
     platform: 'instagram',
+
+    /**
+     * Asks Instagram whether the post is still there: `GET /<media>?fields=id`. A deleted post is
+     * expected to answer error 100, subcode 33, which Meta does not document (UNVERIFIED).
+     * Instagram posts are not deleted from here: Meta documents `DELETE /<media>` only with the
+     * `instagram_manage_contents` permission, which this app does not request, so there is no
+     * `remove`.
+     */
+    async exists(request: PostReference): Promise<ExistsOutcome> {
+      const creds = await credentials(request);
+      if (isFailure(creds)) return { kind: 'unknown', message: creds.message };
+      try {
+        await graph.get(request.externalPostId, { fields: 'id' }, creds.token);
+        return { kind: 'exists' };
+      } catch (error) {
+        if (isObjectGone(error)) return { kind: 'gone' };
+        if (error instanceof GraphError && classifyGraphError(error) === 'token') {
+          return {
+            kind: 'unknown',
+            message: needsReconnect(
+              creds.connectionId,
+              'Instagram no longer accepts this connection: it has expired or been revoked. Connect the account again.',
+            ).message,
+          };
+        }
+        const reason = error instanceof GraphError ? (error.userMessage ?? error.message) : '';
+        return {
+          kind: 'unknown',
+          message: `Instagram could not be asked whether the post is still there. ${reason}`.trim(),
+        };
+      }
+    },
 
     async publish(request: PublishRequest): Promise<PublishOutcome> {
       const creds = await credentials(request);

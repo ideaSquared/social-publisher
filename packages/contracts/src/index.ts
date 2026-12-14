@@ -168,6 +168,7 @@ export const ERROR_CODES = [
   'bad_origin',
   'cannot_schedule',
   'confirmation_required',
+  'still_on_platform',
   'payload_too_large',
   'unsupported_media',
   'worker_unavailable',
@@ -738,11 +739,41 @@ export const VARIANT_STATUSES = [
   'published',
   'failed',
   'cancelled',
+  /** Was published, and has since been deleted from the platform. Terminal. */
+  'deleted',
 ] as const;
 export type VariantStatus = (typeof VARIANT_STATUSES)[number];
 
 /** Statuses in which a variant has reached, or is reaching, the platform and cannot be edited. */
 export const LOCKED_VARIANT_STATUSES: readonly VariantStatus[] = ['publishing', 'published'];
+
+/**
+ * Platforms whose API lets this app delete a post it published. Instagram is not here: Meta
+ * documents deleting media only with `instagram_manage_contents`, which this app does not
+ * request. See docs/setup/meta-app.md.
+ */
+export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = ['facebook'];
+
+/**
+ * What the app can do about a published post that is no longer wanted on its platform.
+ *
+ * - `api`: the app deletes it on the platform.
+ * - `check_only`: the app can ask whether it is still there, but the person deletes it.
+ * - `by_hand`: the app cannot see the platform. The person deletes it and says so.
+ *
+ * Only a post the app published itself (it holds the platform's ID for it) on an account the
+ * app publishes to can be checked or deleted.
+ */
+export type VariantRemoval = 'api' | 'check_only' | 'by_hand';
+
+export function variantRemoval(
+  platform: Platform,
+  publishMode: AccountPublishMode,
+  externalPostId: string | null,
+): VariantRemoval {
+  if (publishMode !== 'automatic' || externalPostId === null) return 'by_hand';
+  return REMOVABLE_VIA_API_PLATFORMS.includes(platform) ? 'api' : 'check_only';
+}
 
 /**
  * The longest caption the server stores for any variant: the longest limit of any platform.
@@ -878,6 +909,8 @@ export interface PublishingSummaryDto {
   readonly publishing: number;
   readonly published: number;
   readonly failed: number;
+  /** Published posts that have since been deleted from their platform. */
+  readonly deleted: number;
 }
 
 export interface VariantDto {
@@ -892,11 +925,40 @@ export interface VariantDto {
   /** UTC instant in ISO 8601 form. */
   readonly scheduledAt: string | null;
   readonly publishedAt: string | null;
+  /** When the variant was marked as deleted from the platform. */
+  readonly deletedAt: string | null;
   readonly externalPostId: string | null;
   /** The post's public address on the platform, when the platform gave one. */
   readonly externalUrl: string | null;
+  /** What the app can do to remove this published post from its platform. */
+  readonly removal: VariantRemoval;
   readonly failureReason: string | null;
   readonly failureKind: FailureKind | null;
+}
+
+/** Whether a published post is still on its platform, as the platform answered when asked. */
+export type PresenceResult = 'exists' | 'gone' | 'unknown';
+
+export interface CheckPresenceResponse {
+  readonly post: PostDto;
+  readonly presence: PresenceResult;
+  /** Why the platform could not be asked, when `presence` is `unknown`. */
+  readonly message: string | null;
+}
+
+export interface DeleteFromPlatformResponse {
+  readonly post: PostDto;
+  /** `already_gone`: the platform no longer had it, or it was already marked as deleted. */
+  readonly outcome: 'removed' | 'already_gone';
+}
+
+export interface MarkDeletedResponse {
+  readonly post: PostDto;
+  /**
+   * `gone`: the platform confirmed the post is no longer there. `unknown`: it could not be
+   * asked, and the person's word was taken. `not_checked`: the app cannot see this platform.
+   */
+  readonly checked: 'gone' | 'unknown' | 'not_checked';
 }
 
 export interface PostDto {

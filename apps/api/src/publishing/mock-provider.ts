@@ -1,8 +1,11 @@
 import type { Platform } from '@sp/contracts';
 import type {
+  ExistsOutcome,
+  PostReference,
   PublishOutcome,
   PublishRequest,
   RecoveryOutcome,
+  RemoveOutcome,
   SocialProvider,
 } from './provider.js';
 
@@ -15,6 +18,17 @@ export type MockStep =
   | { readonly kind: 'crash_before_publishing' };
 
 export interface MockProvider extends SocialProvider {
+  remove(request: PostReference): Promise<RemoveOutcome>;
+  exists(request: PostReference): Promise<ExistsOutcome>;
+  /** Queues outcomes for a variant's next delete calls. Unscripted calls delete the post. */
+  scriptRemove(variantId: string, steps: readonly RemoveOutcome[]): void;
+  /** Queues answers for a variant's next existence checks. Unscripted checks look at the store. */
+  scriptExists(variantId: string, steps: readonly ExistsOutcome[]): void;
+  /** Makes a post disappear from the "platform", as if its owner deleted it there. */
+  deleteExternally(externalPostId: string): void;
+  /** How many delete and existence calls were made for a variant. */
+  removeCalls(variantId: string): number;
+  existsCalls(variantId: string): number;
   /** Queues outcomes for a variant's next calls. Unscripted calls publish successfully. */
   script(variantId: string, steps: readonly MockStep[]): void;
   /** Every post the mock "platform" holds, by variant. A variant appearing twice is a duplicate. */
@@ -37,6 +51,12 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
   const published: Array<{ variantId: string; externalPostId: string }> = [];
   const scripts = new Map<string, MockStep[]>();
   const calls = new Map<string, number>();
+  const removeScripts = new Map<string, RemoveOutcome[]>();
+  const existsScripts = new Map<string, ExistsOutcome[]>();
+  const removeCounts = new Map<string, number>();
+  const existsCounts = new Map<string, number>();
+  /** Posts that were published and have since been deleted. */
+  const gone = new Set<string>();
   let counter = 0;
 
   const doPublish = (variantId: string): string => {
@@ -66,6 +86,36 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
       scripts.set(variantId, [...steps]);
     },
     callCount: (variantId) => calls.get(variantId) ?? 0,
+    scriptRemove(variantId, steps) {
+      removeScripts.set(variantId, [...steps]);
+    },
+    scriptExists(variantId, steps) {
+      existsScripts.set(variantId, [...steps]);
+    },
+    deleteExternally(externalPostId) {
+      gone.add(externalPostId);
+    },
+    removeCalls: (variantId) => removeCounts.get(variantId) ?? 0,
+    existsCalls: (variantId) => existsCounts.get(variantId) ?? 0,
+
+    async remove(request: PostReference): Promise<RemoveOutcome> {
+      removeCounts.set(request.variantId, (removeCounts.get(request.variantId) ?? 0) + 1);
+      const step = removeScripts.get(request.variantId)?.shift();
+      if (step !== undefined) {
+        if (step.kind === 'removed') gone.add(request.externalPostId);
+        return step;
+      }
+      if (gone.has(request.externalPostId)) return { kind: 'already_gone' };
+      gone.add(request.externalPostId);
+      return { kind: 'removed' };
+    },
+
+    async exists(request: PostReference): Promise<ExistsOutcome> {
+      existsCounts.set(request.variantId, (existsCounts.get(request.variantId) ?? 0) + 1);
+      const step = existsScripts.get(request.variantId)?.shift();
+      if (step !== undefined) return step;
+      return gone.has(request.externalPostId) ? { kind: 'gone' } : { kind: 'exists' };
+    },
 
     async publish(request: PublishRequest): Promise<PublishOutcome> {
       calls.set(request.variantId, (calls.get(request.variantId) ?? 0) + 1);

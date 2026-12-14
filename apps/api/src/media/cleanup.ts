@@ -23,8 +23,9 @@ export interface CleanupResult {
  * needed after that.
  *
  * - Abandoned: uploaded more than a day ago and not used by any post.
- * - Published: every variant of the post is published or cancelled, at least one is
- *   published, and the last one went out more than 30 days ago.
+ * - Published: every variant of the post is published, cancelled or deleted, at least one is
+ *   published or deleted (a deleted post was published first), and the last one went out more
+ *   than 30 days ago. A deleted variant keeps its publish time.
  *
  * The file is deleted from storage before its record, so a failed delete is tried again on
  * the next run instead of leaving a file that nothing points to.
@@ -56,8 +57,8 @@ export async function cleanUpMedia(
     .groupBy(posts.id, mediaAssets.id, mediaAssets.storageKey)
     .having(
       and(
-        sql`sum(case when ${publicationVariants.status} not in ('published', 'cancelled') then 1 else 0 end) = 0`,
-        sql`sum(case when ${publicationVariants.status} = 'published' then 1 else 0 end) > 0`,
+        sql`sum(case when ${publicationVariants.status} not in ('published', 'cancelled', 'deleted') then 1 else 0 end) = 0`,
+        sql`sum(case when ${publicationVariants.status} in ('published', 'deleted') then 1 else 0 end) > 0`,
         sql`max(${publicationVariants.publishedAt}) < ${now.getTime() - PUBLISHED_RETENTION_MS}`,
       ),
     )

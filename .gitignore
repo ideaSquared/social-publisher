@@ -8,3 +8,6 @@ dist
 worker-configuration.d.ts
 *.log
 coverage
+
+scripts/youtube-test/client.json
+scripts/youtube-test/.tokens.json

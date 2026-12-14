@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import {
+  BY_HAND_FORMAT_NOTICE,
   PLATFORM_RULES,
+  formatIsByHand,
   formatPlatformAccount,
   platformOpenUrl,
   platformUrlProblem,
@@ -266,6 +268,7 @@ function ReadyCard({
         </p>
         <p className="meta">Due {formatInZone(item.scheduledAt, item.workspaceTimezone)}.</p>
         <p className="meta">
+          {item.postCode !== null && <>Code: {item.postCode}. </>}
           Post:{' '}
           <Link
             to={`/workspaces/${encodeURIComponent(item.workspaceId)}/posts/${encodeURIComponent(item.postId)}`}
@@ -303,7 +306,8 @@ function ReadyCard({
           </a>
         </div>
         <p className="hint">{openHint(item)}</p>
-        {rules.videoFirst && (
+        {formatIsByHand(item.postFormat) && <p className="hint">{BY_HAND_FORMAT_NOTICE}</p>}
+        {rules.videoFirst && !formatIsByHand(item.postFormat) && (
           <p className="hint">
             This app stores images only. Add the video on {rules.label} yourself.
           </p>

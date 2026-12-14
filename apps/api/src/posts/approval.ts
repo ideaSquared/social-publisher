@@ -1,0 +1,350 @@
+import { and, eq, inArray } from 'drizzle-orm';
+import { nextFreeSlot, schedulingProblems, slotGroupOf, utcToZonedInput } from '@sp/contracts';
+import type {
+  ApprovalFilter,
+  ApprovalItemDto,
+  ApproveManyResultDto,
+  ApprovePostRequest,
+  ErrorBody,
+} from '@sp/contracts';
+import type { Database, Post } from '../db/index.js';
+import { schema } from '../db/index.js';
+import { HttpError, conflict, invalid, notFound } from '../http/errors.js';
+import type { MediaStorage } from '../media/storage.js';
+import { loadScheduleSettings } from '../schedule/service.js';
+import { FRESH_ATTEMPT, toPostDtos } from './service.js';
+
+const { posts, publicationVariants, socialAccounts, mediaAssets, workspaces } = schema;
+
+type FieldList = Array<NonNullable<ErrorBody['error']['fields']>[number]>;
+
+/** Statuses of other variants whose time a new post should not share. */
+const TIME_TAKEN_STATUSES = ['scheduled', 'ready_to_post', 'publishing', 'published'] as const;
+
+export interface ApproveOptions extends ApprovePostRequest {
+  readonly userId: string;
+  readonly now?: Date;
+}
+
+export interface ApproveResult {
+  readonly postId: string;
+  readonly scheduledAccounts: number;
+  readonly draftAccounts: number;
+}
+
+function stateMessage(post: Post): string {
+  switch (post.approvalState) {
+    case 'approved':
+      return 'This post has already been approved.';
+    case 'rejected':
+      return 'This post was rejected. Reopen it before approving it.';
+    case 'not_needed':
+      return 'This post does not need approval.';
+    case 'awaiting_approval':
+      return '';
+  }
+}
+
+/**
+ * Approves a post: every ticked account is scheduled at its planned time (or the time given for
+ * it), and the post becomes approved. All or nothing: if any ticked account cannot be scheduled,
+ * the request is refused with a reason for each and nothing changes.
+ *
+ * - A time in the past is refused, unless `useNextFreeSlot` moves that account to the next free
+ *   slot of its platform.
+ * - The platform's rules are checked as when a post is saved with a time (`schedulingProblems`),
+ *   with the post's format, so a carousel for Instagram needs no image.
+ * - Accounts that are not ticked stay drafts, with their planned time kept.
+ */
+export function approvePost(db: Database, postId: string, options: ApproveOptions): ApproveResult {
+  const now = options.now ?? new Date();
+  return db.transaction((tx) => {
+    const post = tx.select().from(posts).where(eq(posts.id, postId)).get();
+    if (post === undefined) throw notFound('Post not found.');
+    if (post.approvalState !== 'awaiting_approval') throw conflict(stateMessage(post));
+
+    const workspace = tx
+      .select({ timezone: workspaces.timezone })
+      .from(workspaces)
+      .where(eq(workspaces.id, post.workspaceId))
+      .get();
+    const rows = tx
+      .select({
+        variant: publicationVariants,
+        platform: socialAccounts.platform,
+        media: mediaAssets,
+      })
+      .from(publicationVariants)
+      .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+      .innerJoin(posts, eq(posts.id, publicationVariants.postId))
+      .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
+      .where(eq(publicationVariants.postId, post.id))
+      .all();
+    const timeZone = workspace?.timezone ?? 'Europe/London';
+
+    const eligible = rows.filter((row) => row.variant.status === 'draft');
+    let ticked = eligible;
+    if (options.variantIds !== undefined) {
+      const wanted = new Set(options.variantIds);
+      const unknown = [...wanted].filter(
+        (variantId) => !eligible.some((row) => row.variant.id === variantId),
+      );
+      if (unknown.length > 0) {
+        throw invalid(
+          unknown.map((variantId) => ({
+            path: 'variantIds',
+            message: `${variantId} is not an account of this post that is waiting to be scheduled.`,
+          })),
+        );
+      }
+      ticked = eligible.filter((row) => wanted.has(row.variant.id));
+    }
+    if (ticked.length === 0) {
+      throw invalid([
+        {
+          path: 'variantIds',
+          message:
+            rows.length === 0
+              ? 'This post has no accounts to schedule.'
+              : 'Tick at least one account to approve.',
+        },
+      ]);
+    }
+
+    // Times other posts already use, per platform group, for "next free slot".
+    const taken = new Map<string, Set<number>>();
+    const takeTime = (group: string, at: Date): void => {
+      const set = taken.get(group) ?? new Set<number>();
+      set.add(at.getTime());
+      taken.set(group, set);
+    };
+    const others = tx
+      .select({
+        scheduledAt: publicationVariants.scheduledAt,
+        platform: socialAccounts.platform,
+      })
+      .from(publicationVariants)
+      .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+      .where(
+        and(
+          eq(publicationVariants.workspaceId, post.workspaceId),
+          inArray(publicationVariants.status, [...TIME_TAKEN_STATUSES]),
+        ),
+      )
+      .all();
+    for (const other of others) {
+      if (other.scheduledAt !== null) takeTime(slotGroupOf(other.platform), other.scheduledAt);
+    }
+    const slots = loadScheduleSettings(tx, post.workspaceId).slots;
+
+    const problems: FieldList = [];
+    const chosen: Array<{ id: string; at: Date; moved: boolean; typed: boolean }> = [];
+    for (const row of ticked) {
+      const path = `variants.${row.variant.id}`;
+      const typedTime = options.times?.[row.variant.id];
+      let at = typedTime === undefined ? row.variant.plannedAt : new Date(typedTime);
+      let moved = false;
+      if (at === null) {
+        problems.push({ path, message: 'No time is planned for this account. Choose a time.' });
+        continue;
+      }
+      if (at.getTime() <= now.getTime()) {
+        const local = utcToZonedInput(at, timeZone).replace('T', ' ');
+        if (options.useNextFreeSlot === true) {
+          const group = slotGroupOf(row.platform);
+          const free = nextFreeSlot({
+            platform: row.platform,
+            after: now,
+            taken: taken.get(group) ?? new Set<number>(),
+            slots,
+            timeZone,
+          });
+          if (free === null) {
+            problems.push({ path, message: 'There is no free slot in the next 60 days.' });
+            continue;
+          }
+          at = free;
+          moved = true;
+        } else {
+          problems.push({
+            path,
+            message: `The time, ${local} (${timeZone}), is in the past. Move it to the next free slot or choose a new time.`,
+          });
+          continue;
+        }
+      }
+      for (const message of schedulingProblems(row.platform, row.variant, row.media, post.format)) {
+        problems.push({ path, message });
+      }
+      takeTime(slotGroupOf(row.platform), at);
+      chosen.push({ id: row.variant.id, at, moved, typed: typedTime !== undefined });
+    }
+    if (problems.length > 0) {
+      throw new HttpError(422, 'cannot_schedule', 'This post cannot be approved yet.', problems);
+    }
+
+    for (const item of chosen) {
+      const previous = rows.find((row) => row.variant.id === item.id)?.variant;
+      const changed = item.moved || item.typed;
+      tx.update(publicationVariants)
+        .set({
+          status: 'scheduled',
+          scheduledAt: item.at,
+          plannedAt: item.at,
+          plannedAtSource: changed ? 'manual' : (previous?.plannedAtSource ?? 'manual'),
+          ...FRESH_ATTEMPT,
+          updatedAt: now,
+        })
+        .where(and(eq(publicationVariants.id, item.id), eq(publicationVariants.status, 'draft')))
+        .run();
+    }
+    tx.update(posts)
+      .set({
+        approvalState: 'approved',
+        approvalDecidedBy: options.userId,
+        approvalDecidedAt: now,
+        approvalNote: null,
+        updatedAt: now,
+      })
+      .where(eq(posts.id, post.id))
+      .run();
+    return {
+      postId: post.id,
+      scheduledAccounts: chosen.length,
+      draftAccounts: rows.length - chosen.length,
+    };
+  });
+}
+
+/** Rejects a post that is waiting for approval. It stays held, under the "Rejected" filter. */
+export function rejectPost(
+  db: Database,
+  postId: string,
+  options: { readonly userId: string; readonly reason: string | undefined; readonly now?: Date },
+): void {
+  const now = options.now ?? new Date();
+  const reason = options.reason === undefined || options.reason === '' ? null : options.reason;
+  const changed = db
+    .update(posts)
+    .set({
+      approvalState: 'rejected',
+      approvalDecidedBy: options.userId,
+      approvalDecidedAt: now,
+      approvalNote: reason,
+      updatedAt: now,
+    })
+    .where(and(eq(posts.id, postId), eq(posts.approvalState, 'awaiting_approval')))
+    .returning({ id: posts.id })
+    .all();
+  if (changed.length === 0) {
+    const post = db.select().from(posts).where(eq(posts.id, postId)).get();
+    if (post === undefined) throw notFound('Post not found.');
+    throw conflict(
+      post.approvalState === 'rejected'
+        ? 'This post has already been rejected.'
+        : post.approvalState === 'approved'
+          ? 'This post has already been approved, so it cannot be rejected.'
+          : 'This post does not need approval.',
+    );
+  }
+}
+
+/** Puts a rejected post back into the approval list. */
+export function reopenPost(db: Database, postId: string, now = new Date()): void {
+  const changed = db
+    .update(posts)
+    .set({
+      approvalState: 'awaiting_approval',
+      approvalDecidedBy: null,
+      approvalDecidedAt: null,
+      approvalNote: null,
+      updatedAt: now,
+    })
+    .where(and(eq(posts.id, postId), eq(posts.approvalState, 'rejected')))
+    .returning({ id: posts.id })
+    .all();
+  if (changed.length === 0) {
+    const post = db.select().from(posts).where(eq(posts.id, postId)).get();
+    if (post === undefined) throw notFound('Post not found.');
+    throw conflict('Only a rejected post can be reopened.');
+  }
+}
+
+/** The reasons an approval was refused, as plain sentences. */
+export function refusalReasons(error: unknown): string[] {
+  if (error instanceof HttpError) {
+    const fields = error.fields ?? [];
+    return fields.length > 0 ? fields.map((field) => field.message) : [error.message];
+  }
+  return ['This post could not be approved. Try again.'];
+}
+
+export function approvalResultOf(
+  postId: string,
+  attempt: () => ApproveResult,
+): ApproveManyResultDto {
+  try {
+    const result = attempt();
+    return {
+      postId,
+      outcome: 'approved',
+      scheduledAccounts: result.scheduledAccounts,
+      reasons: [],
+    };
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return { postId, outcome: 'refused', scheduledAccounts: 0, reasons: refusalReasons(error) };
+  }
+}
+
+/**
+ * Posts that need a decision in the given workspaces, in the order they would go out: by planned
+ * day, then planned time, then when they were made.
+ */
+export function listApprovals(
+  db: Database,
+  storage: MediaStorage,
+  workspaces_: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly timezone: string;
+    readonly canManage: boolean;
+  }>,
+  state: ApprovalFilter,
+): ApprovalItemDto[] {
+  if (workspaces_.length === 0) return [];
+  const rows = db
+    .select()
+    .from(posts)
+    .where(
+      and(
+        inArray(
+          posts.workspaceId,
+          workspaces_.map((workspace) => workspace.id),
+        ),
+        eq(posts.approvalState, state),
+      ),
+    )
+    .all();
+  const byWorkspace = new Map(workspaces_.map((workspace) => [workspace.id, workspace]));
+  const dtos = toPostDtos(db, storage, rows);
+  const sortKey = (post: (typeof dtos)[number]): string => {
+    const times = post.variants
+      .map((variant) => variant.plannedAt)
+      .filter((time): time is string => time !== null)
+      .sort();
+    const day = post.plannedOn ?? times[0]?.slice(0, 10) ?? '9999-12-31';
+    return `${day}|${times[0] ?? '9999'}|${post.createdAt}|${post.id}`;
+  };
+  return dtos
+    .sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : sortKey(a) > sortKey(b) ? 1 : 0))
+    .map((post) => {
+      const workspace = byWorkspace.get(post.workspaceId);
+      return {
+        post,
+        workspaceName: workspace?.name ?? '',
+        workspaceTimezone: workspace?.timezone ?? 'Europe/London',
+        canManage: workspace?.canManage ?? false,
+      };
+    });
+}

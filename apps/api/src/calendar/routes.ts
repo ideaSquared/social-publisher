@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { calendarQuerySchema } from '@sp/contracts';
+import { calendarQuerySchema, effectivePostFormat } from '@sp/contracts';
 import type { CalendarEntryDto } from '@sp/contracts';
 import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
@@ -10,7 +10,7 @@ import { notFound, parse } from '../http/errors.js';
 import type { MediaStorage } from '../media/storage.js';
 import { listAccessibleWorkspaces } from '../workspaces/access.js';
 
-const { publicationVariants, posts, socialAccounts, brands, mediaAssets } = schema;
+const { publicationVariants, posts, socialAccounts, brands, mediaAssets, campaigns } = schema;
 
 const CAPTION_PREVIEW_LENGTH = 140;
 /** Far above what one month of real use produces; a guard, not a page size. */
@@ -43,11 +43,14 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
     }
     if (workspaceIds.length === 0) return c.json({ entries: [] });
 
-    // Where an entry sits: when it went out if it has, otherwise when it is due. Raw SQL
-    // sees the stored integers, so the range below is compared in milliseconds.
+    // Where an entry sits: when it went out if it has, otherwise when it is due. A post waiting
+    // for approval has no scheduled time, so its planned time is used: it shows as a plan, and
+    // the entry says so. Raw SQL sees the stored integers, so the range below is compared in
+    // milliseconds.
     const at = sql<
       number | null
-    >`coalesce(${publicationVariants.publishedAt}, ${publicationVariants.scheduledAt})`;
+    >`coalesce(${publicationVariants.publishedAt}, ${publicationVariants.scheduledAt},
+      case when ${posts.approvalState} = 'awaiting_approval' then ${publicationVariants.plannedAt} end)`;
     const rows = db
       .select({
         variantId: publicationVariants.id,
@@ -62,13 +65,19 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
         status: publicationVariants.status,
         publishedAt: publicationVariants.publishedAt,
         scheduledAt: publicationVariants.scheduledAt,
+        plannedAt: publicationVariants.plannedAt,
         storageKey: mediaAssets.storageKey,
+        campaignName: campaigns.name,
+        postCode: posts.postCode,
+        format: posts.format,
+        approvalState: posts.approvalState,
       })
       .from(publicationVariants)
       .innerJoin(posts, eq(posts.id, publicationVariants.postId))
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
       .innerJoin(brands, eq(brands.id, posts.brandId))
       .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
+      .leftJoin(campaigns, eq(campaigns.id, posts.campaignId))
       .where(
         and(
           inArray(publicationVariants.workspaceId, workspaceIds),
@@ -84,7 +93,8 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
 
     const entries: CalendarEntryDto[] = [];
     for (const row of rows) {
-      const instant = row.publishedAt ?? row.scheduledAt;
+      const planned = row.approvalState === 'awaiting_approval' ? row.plannedAt : null;
+      const instant = row.publishedAt ?? row.scheduledAt ?? planned;
       if (instant === null) continue;
       entries.push({
         variantId: row.variantId,
@@ -100,6 +110,10 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
         status: row.status,
         at: instant.toISOString(),
         imageUrl: row.storageKey === null ? null : storage.publicUrl(row.storageKey),
+        campaignName: row.campaignName,
+        postCode: row.postCode,
+        format: effectivePostFormat(row.format, row.storageKey !== null),
+        approvalState: row.approvalState,
       });
     }
     c.header('Cache-Control', 'no-store');

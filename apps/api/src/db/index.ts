@@ -4,12 +4,14 @@ import * as schema from './schema.js';
 export { schema };
 export type {
   Brand,
+  Campaign,
   MediaAsset,
   MetaConnection,
   MetaFacebookPage,
   MetaInstagramAccount,
   Organisation,
   Post,
+  ScheduleSettingsRow,
   PublicationVariant,
   SocialAccount,
   User,

@@ -93,6 +93,8 @@ function WorkspaceFrame({ workspaceId }: { readonly workspaceId: string }) {
           </NavLink>
           <NavLink to={`${base}/calendar`}>Calendar</NavLink>
           <NavLink to={`${base}/posts`}>Posts</NavLink>
+          <NavLink to={`${base}/campaigns`}>Campaigns</NavLink>
+          {state.data.workspace.canManage && <NavLink to={`${base}/schedule`}>Schedule</NavLink>}
         </nav>
       </div>
       <Outlet context={context} />

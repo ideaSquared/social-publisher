@@ -60,6 +60,10 @@ gets 403, and a user outside the organisation gets 404.
 
 The other workspace roles (editor, publisher, approver, viewer) are stored but not yet told apart.
 
+Campaigns can be read by anyone who can see the workspace. Changing and deleting campaigns, the
+schedule settings (which only managers can even read), and approving, rejecting and reopening posts
+need manage rights.
+
 ## Adding accounts from a list
 
 `POST /api/v1/accounts/bulk` takes rows pasted from a spreadsheet (Brand, Platform, Handle, then
@@ -101,14 +105,192 @@ optionally Profile URL and Account status). The web app splits the text with `pa
   is terminal and not locked: see "Deleting published posts".
 - Times are stored in UTC. The web app shows and reads them in the workspace's time zone
   (`packages/contracts/src/time.ts`), including across clock changes.
+- A post can also carry a campaign, a code, a pillar, a format, notes to check before posting, a
+  link and a planned slot, and has an approval state. See "Campaigns", "Post details and formats"
+  and "Approval" below.
 
 ## Calendar
 
 - `GET /api/v1/calendar` returns one entry per variant in a time range, from every workspace the
   user can see, or one workspace or brand.
 - An entry sits at the time it was published, or the time it is scheduled if it has not gone out.
+- A post waiting for approval has no scheduled time. Its entries sit at their planned time, are
+  marked `approvalState: awaiting_approval` and are drawn with a "Needs approval" chip and a dashed
+  bar, so they are not mistaken for scheduled posts. Rejected posts are not on the calendar.
+- Entries carry the campaign name, the post code and the format. The week view shows them.
 - The organisation calendar is shown in Europe/London. A workspace calendar is shown in that
   workspace's time zone. The browser's own time zone is never used. Weeks start on Monday.
+
+## Campaigns
+
+A **campaign** (`campaigns`) is a named group of posts for one brand in one workspace. The name is
+unique per brand, ignoring case. It has a stage (awareness, consideration, conversion, or not set),
+a type (free text such as "Always-on"), a status, and the free text fields goal, audience, call to
+action and what to watch.
+
+| Status     | Means                     |
+| ---------- | ------------------------- |
+| `planned`  | Not started. The default. |
+| `active`   | Running now.              |
+| `paused`   | Stopped for a while.      |
+| `finished` | Over.                     |
+
+The status is a note for the owner. It starts and stops nothing.
+
+- A post is in zero or one campaign, and the campaign must be of the post's own brand and
+  workspace. It is chosen in the composer's Details section. A save that leaves `campaignId` out keeps
+  it, and `null` clears it.
+- Anyone who can see the workspace can read campaigns. Creating, changing and deleting need manage
+  rights, and a user outside the workspace gets 404.
+- The list shows, for each campaign, counts of posts: total, awaiting approval, scheduled (at least
+  one account scheduled, ready to post or publishing) and published (at least one account
+  published). A post can be counted in more than one.
+- The campaign page lists its posts in schedule order: by the earliest time the post has (published,
+  scheduled or planned, then the planned day), posts with no time last.
+
+### Deleting a campaign
+
+Both actions are in a "Danger area" on the campaign page, which first says how many posts there
+are, how many are published and on which platforms.
+
+- `POST /api/v1/campaigns/:id/delete` with `{ "confirmName": "<the name, exactly>" }` deletes the
+  campaign **and its posts**. A wrong name is a 400 and nothing is deleted. Each post is deleted by
+  `deletePostEverywhere` (see "Deleting published posts"), one after another, so everything that
+  applies to deleting one post applies here: a post still on a platform the app can check, being
+  published, or refused by its platform is **kept**. The answer is always 200 with one entry per
+  post (`deleted` or `kept`, with the reason), and `campaignDeleted`. The campaign is removed only
+  when no post is left in it, checked in the same transaction as the removal; otherwise it stays with
+  the posts that remain. Repeating the request carries on with what is left. Once the campaign is
+  gone a repeat is a 404.
+- `POST /api/v1/campaigns/:id/delete-keep-posts` removes the campaign only. Its posts stay, with no
+  campaign. It needs no typed name, because nothing is lost.
+
+## Post details and formats
+
+Optional fields of a post, from the planning sheet:
+
+| Field                           | Rule                                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------------- |
+| `postCode`                      | `^[A-Za-z0-9][A-Za-z0-9_-]*$`, up to 40 characters. Unique per organisation, ignoring case. |
+| `pillar`                        | Up to 100 characters.                                                                       |
+| `format`                        | `text`, `card`, `carousel` or `video`. Null means the default.                              |
+| `checkNotes`                    | Up to 5000 characters. Shown prominently on the approval page.                              |
+| `link`                          | An https address.                                                                           |
+| `plannedWeek`, `plannedWeekday` | A week number (1 to 520) and a weekday (1 Monday to 7 Sunday), given together.              |
+| `plannedDate`                   | A fixed date, `YYYY-MM-DD`. Not together with a week and weekday.                           |
+
+The unique code is kept by a unique index on `(organisation_id, lower(post_code))`. `posts` has an
+`organisation_id` for it, which the migration fills in for existing posts. A request that leaves a
+field out keeps what the post has, and the web app sends only the fields that changed.
+
+The **format** is stored only when chosen. The default is `text` for a post with no image and `card`
+for one with an image. The API returns `format` (as chosen, or null) and `effectiveFormat`.
+
+### Carousels and videos are posted by hand
+
+The app stores one JPEG per post, so it cannot send a carousel or a video. Every account of a post
+whose format is `carousel` or `video` is therefore **by hand**, whatever the account's own mode: when
+it is due it becomes "Ready to post", and the files are uploaded on the platform by hand. The
+composer, the approval page and the Ready to post page say so in one sentence.
+
+There is one predicate. In contracts, `variantPublishMode(accountMode, format)` returns `manual` for
+those formats and the account's mode otherwise. The API has `variantModeOf` for code that has the
+rows, and `variantIsAutomatic(db)` and `variantIsManual(db)` as database conditions (in
+`apps/api/src/accounts/publish-mode.ts`). They are used by the engine's queries, so a due carousel
+variant is made ready and never claimed, retried or counted as missed; by "Save and post now"; by
+the ready list, "Mark as posted" and "Undo", which accept Instagram only for such posts; by the post
+DTOs (`VariantDto.publishMode`, `removal`) and by the web app. `schedulingProblems` takes the format
+and then does not ask for an image or its shape, so Instagram scheduling is not blocked.
+
+## Schedule settings
+
+Per workspace, for managers only (`GET` and `PUT /api/v1/workspaces/:id/schedule-settings`, a 403 for
+anyone else): the Monday week 1 starts on, an optional break (a Monday and a whole number of weeks),
+and for each platform group a first time of day and a gap in minutes. They are stored in
+`schedule_settings`. Without a saved row the default slots apply and week 1 is unknown.
+
+| Group                  | First post | Gap     | Source         |
+| ---------------------- | ---------- | ------- | -------------- |
+| LinkedIn               | 08:00      | 3 hours | Planning sheet |
+| X                      | 12:30      | 3 hours | Planning sheet |
+| Facebook and Instagram | 12:00      | 3 hours | Planning sheet |
+| TikTok                 | 17:00      | 2 hours | Planning sheet |
+| YouTube                | 16:00      | 3 hours | Chosen here    |
+| Discord                | 19:00      | 1 hour  | Chosen here    |
+
+The calculation is pure and lives in `packages/contracts/src/schedule.ts`; the API and the preview on
+the Schedule tab both use it.
+
+- **Date.** A week and weekday are counted from the week 1 Monday. A date on or after the break
+  start moves later by the length of the break. A fixed date is never moved. `dayInPlan` is the
+  inverse, used for the preview.
+- **Position.** The posts of a workspace that have a planned slot (and are not rejected) are put in
+  the order they were created. On each day and platform group, the first is position 0, the next 1,
+  and so on. A post going to Facebook and Instagram counts once in their shared group.
+- **Time.** The group's first time plus one gap per position, as wall-clock time in the
+  workspace's time zone, then turned into an instant with `zonedInputToUtc`. The same wall time is an
+  hour earlier in UTC in summer. A time that does not exist because the clocks go forward moves to the
+  first time that does, and a time that happens twice is the earlier. A position that passes midnight
+  carries into the next day.
+- **Next free slot.** `nextFreeSlot` gives the first slot of a group after a time that is not in a
+  set of taken times: the group's first time plus whole gaps, eight a day at most, for up to 60 days.
+
+Times that follow the schedule are stored on the variant as `planned_at` with the source
+`calculated`. They are worked out when a held post is saved and again when the settings are saved. A
+time typed by hand has the source `manual` and is left alone.
+
+## Approval
+
+`posts.approval_state` is `not_needed` (the default, and what the composer makes), `awaiting_approval`,
+`approved` or `rejected`. Awaiting and rejected posts are **held**.
+
+### How a held post is kept
+
+A held post's variants are `draft`, with no `scheduled_at`. The time planned for each account is in
+`publication_variants.planned_at`. The engine only reads `scheduled` variants, so nothing in it can see
+a held post: it cannot be made ready, claimed, retried or published, it does not wake the scheduler,
+and the summary and ready list do not count it. Everything that could schedule a variant checks the
+state as well: "Publish now" on a variant is a 409, and "Save and post now" skips every account with the
+reason. Saving a held post keeps it held and keeps the times as plans, with no check that a time is in
+the future. Only the calendar reads `planned_at`, and only for `awaiting_approval`.
+
+### Putting a post into approval, and out
+
+The composer's "Needs approval before it is scheduled" box sends `holdForApproval`. `true` makes the
+post `awaiting_approval` (reopening a rejected one, and turning an approved one back), and its
+scheduled accounts become drafts with their times as plans. `false` takes it out of approval and
+schedules it as saved, with the usual checks. Leaving it out keeps the state. Putting a post into
+approval is refused once an account is published or being published. Posts will later also arrive
+through an import and wait here.
+
+### The Needs approval page
+
+`GET /api/v1/approvals?state=awaiting_approval|rejected` lists posts in every workspace the user can
+see, in the order they would go out. The page groups them by week and then day. Each card shows the
+brand, campaign, code, format, pillar, planned slot and link, the image, the notes to check before
+posting in a box of their own, and for each account the caption with its character count, the
+problems the platform's rules give (`schedulingProblems`), and the time (which can be edited). The
+menu shows how many posts are waiting (`awaitingApproval` in the publishing summary, in posts).
+
+| Action                | Route                                 | Does                                                                                           |
+| --------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Approve               | `POST /api/v1/posts/:id/approve`      | Schedules every ticked account (`variantIds`, default all) at its planned time or `times[id]`. |
+| Reject                | `POST /api/v1/posts/:id/reject`       | `{ reason? }`. Keeps the post held. It shows under "Rejected".                                 |
+| Reopen                | `POST /api/v1/posts/:id/reopen`       | A rejected post goes back to "Needs approval".                                                 |
+| Approve all in a week | `POST /api/v1/approvals/approve-many` | Each post on its own. One that cannot be approved is reported and the rest go ahead.           |
+
+- All of them need manage rights on the post's workspace, 403 for an editor and 404 for anyone who
+  cannot see the workspace. Approving, rejecting and reopening record who and when
+  (`approval_decided_by`, `approval_decided_at`, and the reason in `approval_note`).
+- Approving is all or nothing for one post. It is refused with a 422 `cannot_schedule` and a message
+  for each account (path `variants.<variantId>`) if an account has no time, a time in the past, or
+  breaks a platform rule. `useNextFreeSlot: true` moves accounts whose time is in the past to the next
+  free slot of their platform group instead, and a time can be changed by hand with `times`. Accounts
+  that are not ticked stay drafts with their planned times. The scheduler is woken afterwards.
+- A post can only be approved while `awaiting_approval`. Approving twice, or approving a rejected or
+  unreviewed post, is a 409.
+- "Approve all in this week" first asks, listing how many posts will be approved and how many cannot
+  be and why, and offers to move times that have passed to the next free slot.
 
 ## Publishing
 
@@ -206,8 +388,9 @@ scheduled --due--> ready_to_post --"Mark as posted"--> published
   due variants of accounts posted by hand from `scheduled` to `ready_to_post`. It calls no
   provider, and a repeated run changes nothing.
 - The queries that find, claim and fail variants (`findDueVariantIds`, `publishVariant`,
-  `failMissedVariants`) only see accounts the app publishes to (`accountIsAutomatic`), so a
-  by-hand variant cannot be claimed, retried, failed or counted as missed. A ready item stays ready until it is ticked off,
+  `failMissedVariants`) only see variants the app publishes (`variantIsAutomatic`: an account the app
+  publishes to, on a post whose format the app can send), so a by-hand variant cannot be claimed,
+  retried, failed or counted as missed. A ready item stays ready until it is ticked off,
   however late. It is not touched by the 6 hour "missed" rule.
 - `POST /api/v1/variants/:id/mark-posted` moves `ready_to_post` to `published`, sets the published
   time to now and stores the optional post address as `externalUrl`. The address must be an https
@@ -713,6 +896,18 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `PATCH /api/v1/accounts/:id`                                         | Changes an account's profile address.                                                    |
 | `PUT /api/v1/accounts/:id/discord-webhook`                           | Checks, encrypts and stores a Discord account's webhook. Managers only.                  |
 | `DELETE /api/v1/accounts/:id/discord-webhook`                        | Removes it: the account is posted by hand again. Refused while posts wait.               |
+| `GET /api/v1/workspaces/:id/campaigns`                               | The workspace's campaigns with counts of posts.                                          |
+| `POST /api/v1/workspaces/:id/campaigns`                              | Creates a campaign. Managers only.                                                       |
+| `GET /api/v1/campaigns/:id`                                          | A campaign, its posts in schedule order and what deleting it would reach.                |
+| `PATCH /api/v1/campaigns/:id`                                        | Changes a campaign. Managers only.                                                       |
+| `POST /api/v1/campaigns/:id/delete`                                  | Deletes the campaign and its posts, one by one. Needs the name typed. Reports each post. |
+| `POST /api/v1/campaigns/:id/delete-keep-posts`                       | Deletes the campaign and keeps its posts.                                                |
+| `GET`, `PUT /api/v1/workspaces/:id/schedule-settings`                | Reads or saves the schedule settings. Managers only.                                     |
+| `GET /api/v1/approvals`                                              | Posts waiting for approval, or rejected (`?state=rejected`).                             |
+| `POST /api/v1/posts/:id/approve`                                     | Approves a post and schedules its ticked accounts.                                       |
+| `POST /api/v1/posts/:id/reject`                                      | Rejects a post that is waiting for approval.                                             |
+| `POST /api/v1/posts/:id/reopen`                                      | Puts a rejected post back into approval.                                                 |
+| `POST /api/v1/approvals/approve-many`                                | Approves several posts, each on its own.                                                 |
 | `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                                          |
 | `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                                                    |
 | `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                                     |
@@ -725,3 +920,10 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 ## Not built yet
 
 Refreshing Instagram connections automatically: when one expires, the account shows "Reconnect needed" and the user connects again.
+
+The import API for content plans. Posts made by it will arrive as `awaiting_approval` with a planned
+slot and wait on the Needs approval page. Until then, a post is put into approval by hand in the
+composer.
+
+Storing carousels and videos. Until then their posts are made by hand: see "Carousels and videos are
+posted by hand".

@@ -456,7 +456,7 @@ describe('week view', () => {
 });
 
 describe('workspace calendar', () => {
-  it('has a Calendar tab between Overview and Posts', async () => {
+  it('has a Calendar tab after Overview, before Posts, Campaigns and Schedule', async () => {
     mockApi(workspaceRoutes());
     renderApp(`/workspaces/${W1}`);
     const tabs = await screen.findByRole('navigation', { name: 'Workspace' });
@@ -464,7 +464,7 @@ describe('workspace calendar', () => {
       within(tabs)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Overview', 'Calendar', 'Posts']);
+    ).toEqual(['Overview', 'Calendar', 'Posts', 'Campaigns', 'Schedule']);
     expect(within(tabs).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
       'href',
       `/workspaces/${W1}/calendar`,
@@ -507,7 +507,14 @@ describe('main navigation', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Calendar', 'Ready to post', 'Workspaces', 'Meta accounts', 'System']);
+    ).toEqual([
+      'Calendar',
+      'Needs approval',
+      'Ready to post',
+      'Workspaces',
+      'Meta accounts',
+      'System',
+    ]);
     expect(within(nav).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
       'aria-current',
       'page',

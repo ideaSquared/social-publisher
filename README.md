@@ -28,6 +28,17 @@ mark it as deleted here, after the app checks that it is gone. Accounts posted b
 deleted on your word. "Delete from all accounts" does this for every account of a post in one step and keeps the post; "Delete post" removes the post from the app. A deleted post shows as "Deleted". See "Deleting published posts" in
 [Architecture](docs/ARCHITECTURE.md).
 
+Posts can be grouped into **campaigns** (per brand), and carry the details of a content plan: a
+code, pillar, format, notes to check before posting, a link and a planned week and weekday or fixed
+date. A **Schedule** tab (for people who manage the workspace) holds the Monday week 1 starts on, an
+optional break and each platform's first time of day and gap, and the app works out the time of each
+account from them, in the workspace's time zone. A post can be put into **approval**: nothing is
+scheduled or published until it is approved on the "Needs approval" page, where each post can be
+approved (with the accounts you tick), edited, or rejected, and a whole week can be approved at once.
+A carousel or video cannot be stored by the app, so its accounts are always posted by hand. A campaign
+can be deleted with its posts (the name must be typed) or without them. See "Campaigns", "Post
+details and formats", "Schedule settings" and "Approval" in [Architecture](docs/ARCHITECTURE.md).
+
 Many accounts can be added at once from rows copied out of a spreadsheet, on the "Add accounts from a
 list" page (linked from Workspaces and from each workspace). The list is checked first and nothing is
 created until you confirm. See "Adding accounts from a list" in [Architecture](docs/ARCHITECTURE.md).

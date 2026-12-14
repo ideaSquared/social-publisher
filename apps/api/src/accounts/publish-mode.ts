@@ -1,15 +1,17 @@
-import { and, inArray, isNotNull, not, or, sql } from 'drizzle-orm';
+import { and, inArray, isNotNull, not, notInArray, or, sql } from 'drizzle-orm';
 import {
   ALWAYS_AUTOMATIC_PLATFORMS,
   ALWAYS_MANUAL_PLATFORMS,
+  BY_HAND_FORMATS,
   EITHER_PLATFORMS,
   accountPublishMode,
+  variantPublishMode,
 } from '@sp/contracts';
-import type { AccountPublishMode } from '@sp/contracts';
+import type { AccountPublishMode, PostFormat } from '@sp/contracts';
 import { schema } from '../db/index.js';
-import type { SocialAccount } from '../db/index.js';
+import type { Database, SocialAccount } from '../db/index.js';
 
-const { socialAccounts } = schema;
+const { socialAccounts, publicationVariants, posts } = schema;
 
 /** The columns that say whether an account is linked. Select these to resolve its mode. */
 export interface LinkColumns {
@@ -62,5 +64,57 @@ export function accountIsManual() {
   return or(
     inArray(socialAccounts.platform, [...ALWAYS_MANUAL_PLATFORMS]),
     and(inArray(socialAccounts.platform, [...EITHER_PLATFORMS]), not(linked())),
+  );
+}
+
+// ---------- Per variant: the account's mode and the post's format together ----------
+//
+// A carousel or video cannot be stored by the app, so its variants are posted by hand whatever
+// the account's own mode. These are the only functions that combine the two. The engine's
+// queries, "Save and post now", the ready list and the post DTOs all go through them.
+
+/** How one variant goes out: the account's mode, overridden by the post's format. */
+export function variantModeOf(
+  account: Pick<SocialAccount, 'platform'> & LinkColumns,
+  format: PostFormat | null,
+): AccountPublishMode {
+  return variantPublishMode(publishModeOf(account), format);
+}
+
+/** The posts whose format is a carousel or video. */
+function byHandPosts(db: Database) {
+  return db
+    .select({ id: posts.id })
+    .from(posts)
+    .where(inArray(posts.format, [...BY_HAND_FORMATS]));
+}
+
+/**
+ * The same rule as `variantModeOf`, as a database condition on `publication_variants`: the
+ * account is published to by the app, and the post's format is one the app can send.
+ */
+export function variantIsAutomatic(db: Database) {
+  return and(
+    inArray(
+      publicationVariants.socialAccountId,
+      db.select({ id: socialAccounts.id }).from(socialAccounts).where(accountIsAutomatic()),
+    ),
+    notInArray(publicationVariants.postId, byHandPosts(db)),
+  );
+}
+
+/** The post's format is a carousel or video, as a condition on `publication_variants`. */
+export function variantHasByHandFormat(db: Database) {
+  return inArray(publicationVariants.postId, byHandPosts(db));
+}
+
+/** The opposite condition: the account is posted by hand, or the post's format is by hand. */
+export function variantIsManual(db: Database) {
+  return or(
+    inArray(
+      publicationVariants.socialAccountId,
+      db.select({ id: socialAccounts.id }).from(socialAccounts).where(accountIsManual()),
+    ),
+    inArray(publicationVariants.postId, byHandPosts(db)),
   );
 }

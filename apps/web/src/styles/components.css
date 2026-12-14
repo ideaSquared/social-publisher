@@ -60,6 +60,30 @@
   --chip-bg: var(--st-deleted-bg);
 }
 
+.approval-awaiting_approval {
+  --chip-fg: var(--st-approval-fg);
+  --chip-bg: var(--st-approval-bg);
+}
+.approval-approved {
+  --chip-fg: var(--st-published-fg);
+  --chip-bg: var(--st-published-bg);
+}
+.approval-rejected {
+  --chip-fg: var(--st-failed-fg);
+  --chip-bg: var(--st-failed-bg);
+}
+
+/* A hollow diamond for a post waiting for a decision, a square for a rejected one. */
+.approval-awaiting_approval .status-dot {
+  border-radius: 1px;
+  background: transparent;
+  border: 2px solid currentColor;
+  transform: rotate(45deg) scale(0.9);
+}
+.approval-rejected .status-dot {
+  border-radius: 1px;
+}
+
 .status-draft .status-dot {
   background: transparent;
   border: 2px solid currentColor;

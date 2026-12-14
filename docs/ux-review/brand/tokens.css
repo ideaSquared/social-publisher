@@ -1,0 +1,119 @@
+/* ideaSquared Design System tokens.css. Transcribed from Drive file 1zmnU4VMtztCXVGM6rWa6zl83w6h-i6fE.
+   VALUES are exact. The long per-token comments were shortened (the connector returns markdown-escaped text and cannot write files).
+   Re-download the original from Drive before the rebuild. Contrast figures are the system's own. */
+:root,
+[data-theme='light'] {
+  --i2-navy-950: #04121f;
+  --i2-navy-900: #08182a;
+  --i2-navy-800: #0f2238;
+  --i2-navy-700: #1a324d;
+  --i2-navy-600: #284765;
+  --i2-ink-50: #f7f6f2;
+  --i2-ink-100: #efece4;
+  --i2-ink-200: #e2ddd1;
+  --i2-ink-300: #c8c1b0;
+  --i2-ink-400: #6f6a5c; /* fg-subtle 5.0:1 on bg */
+  --i2-ink-500: #5b574c; /* fg-muted 6.7:1 */
+  --i2-ink-700: #2c2a25; /* 13.3:1 */
+  --i2-ink-900: #14130f; /* 17.2:1 */
+  --i2-signal-50: #fef4e6;
+  --i2-signal-200: #fbd9a3;
+  --i2-signal-400: #f4a93b;
+  --i2-signal-500: #e8911a; /* CTA fill; not text or focus ring on paper (2.3:1) */
+  --i2-signal-600: #c4750c;
+  --i2-signal-800: #7a4805;
+  --i2-circuit-300: #7fd4c5;
+  --i2-circuit-500: #2fa692;
+  --i2-circuit-700: #146557;
+  --i2-equity-400: #b48bd6;
+  --i2-equity-600: #7c4fa4;
+  --i2-success: #227769;
+  --i2-warning: #975e0f;
+  --i2-danger: #ba4238;
+  --i2-info: #356f9d; /* each 5.0:1 on bg; pair with a word or icon */
+  --bg: var(--i2-ink-50);
+  --bg-raised: #ffffff;
+  --bg-sunken: var(--i2-ink-100);
+  --bg-inverse: var(--i2-navy-900);
+  --fg: var(--i2-ink-900);
+  --fg-body: var(--i2-ink-700);
+  --fg-muted: var(--i2-ink-500);
+  --fg-subtle: var(--i2-ink-400);
+  --fg-inverse: var(--i2-ink-50);
+  --line: var(--i2-ink-200);
+  --line-strong: #928566; /* control borders 3.4:1 */
+  --accent: var(--i2-signal-500); /* use once per viewport */
+  --accent-fg: var(--i2-navy-900);
+  --accent-soft: var(--i2-signal-50);
+  --link: var(--i2-navy-900); /* underlined 1px */
+  --link-hover: #9a5c09;
+  --focus-ring: #bf7613; /* 3.3:1 on bg */
+  --shadow-xs: 0 1px 2px rgba(8, 24, 42, 0.04);
+  --shadow-sm: 0 2px 6px rgba(8, 24, 42, 0.06), 0 1px 2px rgba(8, 24, 42, 0.04);
+  --shadow-md: 0 8px 24px rgba(8, 24, 42, 0.08), 0 2px 6px rgba(8, 24, 42, 0.04);
+  --shadow-lg: 0 20px 48px rgba(8, 24, 42, 0.12), 0 4px 12px rgba(8, 24, 42, 0.06);
+  --shadow-glow-signal: 0 0 0 6px rgba(232, 145, 26, 0.18);
+}
+[data-theme='dark'] {
+  --i2-success: #2fa692;
+  --i2-warning: #e8911a;
+  --i2-danger: #d06b62;
+  --i2-info: #4c8ec3;
+  --bg: var(--i2-navy-900);
+  --bg-raised: var(--i2-navy-800);
+  --bg-sunken: var(--i2-navy-950);
+  --bg-inverse: var(--i2-ink-50);
+  --fg: var(--i2-ink-50);
+  --fg-body: #d8d3c5;
+  --fg-muted: #9aa1ab;
+  --fg-subtle: #818995;
+  --fg-inverse: var(--i2-ink-900);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: #3f6f9e;
+  --accent: var(--i2-signal-500);
+  --accent-fg: var(--i2-navy-900);
+  --accent-soft: var(--i2-signal-800);
+  --link: var(--i2-ink-50);
+  --link-hover: var(--i2-signal-400);
+  --focus-ring: var(--i2-signal-500);
+}
+:root {
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  --sp-20: 80px;
+  --sp-24: 96px;
+  --sp-32: 128px;
+  --radius-xs: 4px; /* code chips */
+  --radius-sm: 8px; /* small controls */
+  --radius-md: 12px; /* inputs */
+  --radius-lg: 18px; /* cards */
+  --radius-xl: 28px; /* hero only */
+  --radius-pill: 999px; /* buttons and chips */
+  --font-display: 'Fraunces', 'Times New Roman', Georgia, serif;
+  --font-sans: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --text-display-1: 500 112px/0.95 var(--font-display);
+  --text-display-2: 500 80px/1 var(--font-display);
+  --text-h1: 500 56px/1.05 var(--font-display); /* page title, Fraunces opsz 96 */
+  --text-quote: italic 400 44px/1.2 var(--font-display);
+  --text-h2: 700 40px/1.1 var(--font-sans);
+  --text-h3: 600 28px/1.2 var(--font-sans);
+  --text-h4: 600 22px/1.3 var(--font-sans);
+  --text-h5: 600 18px/1.35 var(--font-sans);
+  --text-lead: 400 19px/1.55 var(--font-sans);
+  --text-body: 400 16px/1.6 var(--font-sans);
+  --text-small: 400 14px/1.5 var(--font-sans);
+  --text-caption: 400 12px/1.4 var(--font-sans);
+  --text-eyebrow: 600 12px/1.4 var(--font-sans); /* uppercase, letter-spacing .14em, 18px hairline before */
+  --text-code: 400 0.92em/1.4 var(--font-mono);
+}
+/* letter-spacing per style: display-1 -.025em, display-2 -.022em, h1 -.02em, quote -.01em, h2 -.02em, h3 -.015em, h4 -.01em */
+/* motion (from colors_and_type.css): --ease-out cubic-bezier(.16,1,.3,1); --dur-fast 120ms; --dur-base 220ms; --dur-slow 380ms */

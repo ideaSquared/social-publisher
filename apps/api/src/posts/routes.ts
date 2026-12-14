@@ -1,13 +1,20 @@
-import { inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
+  approveManyRequestSchema,
+  approvePostRequestSchema,
   deleteFromAccountsRequestSchema,
   markPostedRequestSchema,
   publishNowRequestSchema,
   publishPostNowRequestSchema,
+  rejectPostRequestSchema,
   savePostRequestSchema,
 } from '@sp/contracts';
 import type {
+  ApprovalFilter,
+  ApprovalListDto,
+  ApproveManyResponse,
+  ApprovePostResponse,
   CheckPresenceResponse,
   DeleteFromAccountsResponse,
   DeleteFromPlatformResponse,
@@ -26,6 +33,13 @@ import type { MediaStorage } from '../media/storage.js';
 import type { ProviderRegistry } from '../publishing/provider.js';
 import { getWorkspaceAccess, listAccessibleWorkspaces } from '../workspaces/access.js';
 import type { WorkspaceAccess } from '../workspaces/access.js';
+import {
+  approvalResultOf,
+  approvePost,
+  listApprovals,
+  rejectPost,
+  reopenPost,
+} from './approval.js';
 import {
   cancelVariant,
   findPost,
@@ -47,7 +61,7 @@ import {
   markDeleted,
 } from './removal.js';
 
-const { publicationVariants } = schema;
+const { publicationVariants, posts } = schema;
 
 export interface PostRouteDeps {
   readonly db: Database;
@@ -71,6 +85,7 @@ export function summarisePublishing(
     published: 0,
     failed: 0,
     deleted: 0,
+    awaitingApproval: 0,
   };
   if (workspaceIds.length === 0) return summary;
   const rows = db
@@ -83,6 +98,18 @@ export function summarisePublishing(
     if (row.status === 'ready_to_post') summary.readyToPost = row.count;
     else if (row.status in summary) summary[row.status as keyof typeof summary] = row.count;
   }
+  // Posts, not accounts: one post waiting for approval is one decision.
+  summary.awaitingApproval =
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(posts)
+      .where(
+        and(
+          inArray(posts.workspaceId, [...workspaceIds]),
+          eq(posts.approvalState, 'awaiting_approval'),
+        ),
+      )
+      .get()?.count ?? 0;
   return summary;
 }
 
@@ -273,6 +300,94 @@ export function postRoutes({
     const result = await markDeleted({ db, providers, logger }, variant.id);
     const body: MarkDeletedResponse = { post: getPostDto(db, storage, post), ...result };
     return c.json(body);
+  });
+
+  // ---------- Approval ----------
+
+  /** Posts that need a decision, in every workspace the user can see. */
+  router.get('/approvals', (c) => {
+    const filter: ApprovalFilter =
+      c.req.query('state') === 'rejected' ? 'rejected' : 'awaiting_approval';
+    const accessible = listAccessibleWorkspaces(db, currentUser(c).id);
+    const body: ApprovalListDto = {
+      items: listApprovals(
+        db,
+        storage,
+        accessible.map(({ workspace, canManage }) => ({
+          id: workspace.id,
+          name: workspace.name,
+          timezone: workspace.timezone,
+          canManage,
+        })),
+        filter,
+      ),
+    };
+    c.header('Cache-Control', 'no-store');
+    return c.json(body);
+  });
+
+  router.post('/posts/:postId/approve', async (c) => {
+    const { post, access } = postAccess(c);
+    if (!access.canManage) throw forbidden('You cannot approve posts in this workspace.');
+    const body = await parseBody(approvePostRequestSchema, c);
+    const result = approvePost(db, post.id, { ...body, userId: currentUser(c).id });
+    await scheduleChanged();
+    const response: ApprovePostResponse = {
+      post: getPostDto(db, storage, findPost(db, post.id) ?? post),
+      scheduledAccounts: result.scheduledAccounts,
+      draftAccounts: result.draftAccounts,
+    };
+    return c.json(response);
+  });
+
+  router.post('/posts/:postId/reject', async (c) => {
+    const { post, access } = postAccess(c);
+    if (!access.canManage) throw forbidden('You cannot reject posts in this workspace.');
+    const body = await parseBody(rejectPostRequestSchema, c);
+    rejectPost(db, post.id, { userId: currentUser(c).id, reason: body.reason });
+    return c.json({ post: getPostDto(db, storage, findPost(db, post.id) ?? post) });
+  });
+
+  router.post('/posts/:postId/reopen', (c) => {
+    const { post, access } = postAccess(c);
+    if (!access.canManage) throw forbidden('You cannot reopen posts in this workspace.');
+    reopenPost(db, post.id);
+    return c.json({ post: getPostDto(db, storage, findPost(db, post.id) ?? post) });
+  });
+
+  /**
+   * Approves several posts. Each is decided on its own: one that cannot be approved is reported
+   * and the rest go ahead. A post the user cannot manage is reported like one that does not exist.
+   */
+  router.post('/approvals/approve-many', async (c) => {
+    const body = await parseBody(approveManyRequestSchema, c);
+    const userId = currentUser(c).id;
+    const results = body.posts.map((item) => {
+      const post = findPost(db, item.postId);
+      const access =
+        post === undefined ? undefined : getWorkspaceAccess(db, userId, post.workspaceId);
+      if (post === undefined || access === undefined) {
+        return approvalResultOf(item.postId, () => {
+          throw notFound('Post not found.');
+        });
+      }
+      if (!access.canManage) {
+        return approvalResultOf(item.postId, () => {
+          throw forbidden('You cannot approve posts in this workspace.');
+        });
+      }
+      return approvalResultOf(item.postId, () =>
+        approvePost(db, item.postId, {
+          userId,
+          ...(item.variantIds === undefined ? {} : { variantIds: item.variantIds }),
+          ...(item.times === undefined ? {} : { times: item.times }),
+          ...(item.useNextFreeSlot === undefined ? {} : { useNextFreeSlot: item.useNextFreeSlot }),
+        }),
+      );
+    });
+    await scheduleChanged();
+    const response: ApproveManyResponse = { results };
+    return c.json(response);
   });
 
   /** Posts waiting to be made by hand, oldest first, in every workspace the user can see. */

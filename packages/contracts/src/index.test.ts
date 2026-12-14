@@ -56,6 +56,19 @@ describe('posts', () => {
     );
   });
 
+  it('accepts a post with no variants, and at most 20', async () => {
+    const { savePostRequestSchema } = await import('./index.js');
+    expect(savePostRequestSchema.safeParse({ ...base, variants: [] }).success).toBe(true);
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        socialAccountId: `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`,
+        caption: '',
+        scheduledAt: null,
+      }));
+    expect(savePostRequestSchema.safeParse({ ...base, variants: many(20) }).success).toBe(true);
+    expect(savePostRequestSchema.safeParse({ ...base, variants: many(21) }).success).toBe(false);
+  });
+
   it('strips the @ from a handle and rejects invalid ones', async () => {
     const { createSocialAccountRequestSchema } = await import('./index.js');
     expect(

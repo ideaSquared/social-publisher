@@ -1,8 +1,9 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import type { PostDto, VariantDto } from '@sp/contracts';
 import { PLATFORM_RULES } from '@sp/contracts';
 import { listPosts } from '../api/client.js';
+import { ImageLoadFailure } from '../components/MediaPreview.js';
 import { useWorkspace } from '../components/WorkspaceLayout.js';
 import { VARIANT_STATUS_LABELS, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
@@ -57,35 +58,44 @@ function PostItem({
   readonly timeZone: string;
 }) {
   const title = post.title === '' ? UNTITLED_POST : post.title;
+  const [imageFailed, setImageFailed] = useState(false);
   return (
     <li className="post-item">
-      {post.media !== null && (
-        <img
-          className="thumbnail"
-          src={post.media.url}
-          alt={`Image for ${title}`}
-          width={post.media.width}
-          height={post.media.height}
-        />
-      )}
+      {post.media !== null &&
+        (imageFailed ? (
+          <ImageLoadFailure announce={false} />
+        ) : (
+          <img
+            className="thumbnail"
+            src={post.media.url}
+            alt={`Image for ${title}`}
+            width={post.media.width}
+            height={post.media.height}
+            onError={() => setImageFailed(true)}
+          />
+        ))}
       <div>
         <p className="item-name">
           <Link to={`${base}/${encodeURIComponent(post.id)}`}>{title}</Link>
         </p>
         <p>Brand: {post.brandName}</p>
-        <ul className="plain-list">
-          {post.variants.map((variant) => (
-            <li key={variant.id}>
-              {describeVariant(variant, timeZone)}
-              {variant.status === 'failed' && variant.failureReason !== null && (
-                <span className="variant-note">{variant.failureReason}</span>
-              )}
-              {variant.status === 'scheduled' && variant.failureReason !== null && (
-                <span className="variant-note">Waiting to try again</span>
-              )}
-            </li>
-          ))}
-        </ul>
+        {post.variants.length === 0 ? (
+          <p>No accounts yet</p>
+        ) : (
+          <ul className="plain-list">
+            {post.variants.map((variant) => (
+              <li key={variant.id}>
+                {describeVariant(variant, timeZone)}
+                {variant.status === 'failed' && variant.failureReason !== null && (
+                  <span className="variant-note">{variant.failureReason}</span>
+                )}
+                {variant.status === 'scheduled' && variant.failureReason !== null && (
+                  <span className="variant-note">Waiting to try again</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </li>
   );

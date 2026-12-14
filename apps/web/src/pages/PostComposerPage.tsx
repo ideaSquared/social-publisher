@@ -34,6 +34,7 @@ import {
   uploadMedia,
 } from '../api/client.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
+import { MediaPreview } from '../components/MediaPreview.js';
 import {
   FormError,
   SelectField,
@@ -139,14 +140,31 @@ function labelFor(key: string): string {
   return 'This field';
 }
 
+/** Shown when the upload never reached the app, which is what an expired Cloudflare Access sign-in looks like. */
+export const UPLOAD_NOT_REACHED_MESSAGE =
+  'The upload did not reach the app. Your Cloudflare Access sign-in may have expired. Reload the page and try again.';
+
 function describeMediaError(error: unknown): string {
   if (error instanceof ImageConversionError) return error.message;
   if (error instanceof ApiError) {
-    if (error.code === 'payload_too_large') {
+    if (error.kind === 'redirect' || error.kind === 'unreadable') return UPLOAD_NOT_REACHED_MESSAGE;
+    if (error.kind === 'network') {
+      return 'The upload could not reach the server. Check your connection and try again. If your connection is fine, your Cloudflare Access sign-in may have expired: reload the page.';
+    }
+    if (error.code === 'payload_too_large' || error.status === 413) {
       return 'The server says this image is too large. Choose a smaller image.';
     }
-    if (error.code === 'unsupported_media') {
+    if (error.code === 'unsupported_media' || error.status === 415) {
       return 'The server does not accept this type of image. Choose a JPEG, PNG, WebP or GIF file.';
+    }
+    if (error.code === 'forbidden' || error.status === 403) {
+      return 'You do not have permission to upload images to this workspace.';
+    }
+    if (error.code === 'not_found' || error.status === 404) {
+      return 'The workspace was not found, so the image could not be uploaded. Reload the page and try again.';
+    }
+    if (error.code === 'unauthenticated' || error.status === 401) {
+      return 'You are signed out, so the image could not be uploaded. Sign in and try again.';
     }
     return error.message;
   }
@@ -444,7 +462,6 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     setSaved(false);
     const errors: Record<string, string> = {};
     if (brandId === '') errors['brandId'] = 'Choose a brand.';
-    if (variants.length === 0) errors['accounts'] = 'Select at least one account.';
 
     const now = Date.now();
     const inputs = variants.map((variant, index) => {
@@ -480,13 +497,8 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       for (const issue of parsed.error.issues) {
         const path = issue.path.join('.');
         const key = known.includes(path) ? path : FORM_KEY;
-        // Messages already set above (such as "variants" needing one entry) take priority.
-        if (
-          errors[key] === undefined &&
-          !(path === 'variants' && errors['accounts'] !== undefined)
-        ) {
-          addError(errors, key, describeIssue(issue, labelFor(path)));
-        }
+        // Messages already set above take priority.
+        if (errors[key] === undefined) addError(errors, key, describeIssue(issue, labelFor(path)));
       }
     }
     if (!parsed.success || Object.keys(errors).length > 0) return { errors };
@@ -607,22 +619,15 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
             </p>
           )}
           {media !== null && (
-            <div className="preview">
-              <img src={media.url} alt={`Preview of ${media.filename}`} />
-              <p>
-                {media.width} x {media.height} pixels
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setMedia(null);
-                  setSaved(false);
-                  fileInput.current?.focus();
-                }}
-              >
-                Remove image
-              </button>
-            </div>
+            <MediaPreview
+              key={media.id}
+              media={media}
+              onRemove={() => {
+                setMedia(null);
+                setSaved(false);
+                fileInput.current?.focus();
+              }}
+            />
           )}
         </div>
 
@@ -634,7 +639,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
               <Link to={`/workspaces/${encodeURIComponent(workspace.id)}`}>Overview page</Link>.
             </p>
           ) : (
-            brandAccounts.map((account, accountIndex) => {
+            brandAccounts.map((account) => {
               const variant = variants.find((item) => item.accountId === account.id);
               const locked = variant?.locked !== undefined;
               return (
@@ -643,9 +648,6 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
                     type="checkbox"
                     checked={variant !== undefined}
                     disabled={locked}
-                    aria-invalid={
-                      accountIndex === 0 && form.errors['accounts'] !== undefined ? true : undefined
-                    }
                     onChange={(event) => toggleAccount(account, event.target.checked)}
                   />
                   <span>
@@ -657,10 +659,9 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
               );
             })
           )}
-          {form.errors['accounts'] !== undefined && (
-            <p className="field-error" role="alert">
-              <span className="error-prefix">Error: </span>
-              {form.errors['accounts']}
+          {variants.length === 0 && (
+            <p className="meta">
+              No accounts selected. This will be saved as a draft that is not going anywhere yet.
             </p>
           )}
         </fieldset>

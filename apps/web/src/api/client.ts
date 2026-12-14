@@ -27,23 +27,38 @@ export interface FieldError {
   readonly message: string;
 }
 
+/**
+ * Why a request failed before the app's own API gave a normal answer. It is only set for
+ * failures that have no API error body, and it never changes `code`.
+ *
+ * - `network`: the request itself failed, so there was no response at all. This is also what
+ *   a browser reports when a redirect to another site (such as a sign-in page) is blocked.
+ * - `redirect`: the response came from a redirect, which is what a sign-in page in front of
+ *   the app looks like.
+ * - `unreadable`: there was a response, but it was not the JSON the API sends.
+ */
+export type ApiErrorKind = 'network' | 'redirect' | 'unreadable';
+
 /** Thrown for every failed request: HTTP errors, unreadable bodies and network failures. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: ErrorCode;
   readonly fields: readonly FieldError[];
+  readonly kind: ApiErrorKind | undefined;
 
   constructor(
     status: number,
     code: ErrorCode,
     message: string,
     fields: readonly FieldError[] = [],
+    kind?: ApiErrorKind,
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.fields = fields;
+    this.kind = kind;
   }
 }
 
@@ -62,11 +77,11 @@ export function parseErrorResponse(status: number, text: string): ApiError {
   try {
     body = JSON.parse(text);
   } catch {
-    return new ApiError(status, 'internal_error', fallbackMessage);
+    return new ApiError(status, 'internal_error', fallbackMessage, [], 'unreadable');
   }
   const error = isRecord(body) ? body['error'] : undefined;
   if (!isRecord(error)) {
-    return new ApiError(status, 'internal_error', fallbackMessage);
+    return new ApiError(status, 'internal_error', fallbackMessage, [], 'unreadable');
   }
   const message = error['message'];
   const rawFields = error['fields'];
@@ -115,6 +130,15 @@ interface RequestOptions {
   readonly ignoreUnauthenticated?: boolean;
 }
 
+/** True for an answer that came from a redirect, or is one. */
+function isRedirect(response: Response): boolean {
+  return (
+    response.redirected ||
+    response.type === 'opaqueredirect' ||
+    (response.status >= 300 && response.status < 400)
+  );
+}
+
 async function request(
   method: string,
   path: string,
@@ -140,11 +164,17 @@ async function request(
       0,
       'internal_error',
       'Could not reach the server. Check your connection and try again.',
+      [],
+      'network',
     );
   }
 
   if (!response.ok) {
-    const apiError = parseErrorResponse(response.status, await response.text().catch(() => ''));
+    const parsed = parseErrorResponse(response.status, await response.text().catch(() => ''));
+    const apiError =
+      parsed.kind === 'unreadable' && isRedirect(response)
+        ? new ApiError(response.status, parsed.code, parsed.message, parsed.fields, 'redirect')
+        : parsed;
     if (
       response.status === 401 &&
       options.ignoreUnauthenticated !== true &&
@@ -163,6 +193,8 @@ async function request(
       response.status,
       'internal_error',
       'The server returned a response that could not be read.',
+      [],
+      response.redirected ? 'redirect' : 'unreadable',
     );
   }
 }
@@ -170,7 +202,13 @@ async function request(
 /** Picks one property out of a response body, failing clearly when it is missing. */
 function pick<T>(body: unknown, key: string): T {
   if (isRecord(body) && key in body) return body[key] as T;
-  throw new ApiError(200, 'internal_error', 'The server returned an unexpected response.');
+  throw new ApiError(
+    200,
+    'internal_error',
+    'The server returned an unexpected response.',
+    [],
+    'unreadable',
+  );
 }
 
 function id(value: string): string {

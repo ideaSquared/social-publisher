@@ -112,6 +112,12 @@ export function WorkspacesPage() {
             ))}
           </ul>
         ))}
+      {(manageable.length > 0 ||
+        (state.status === 'ready' && state.data.some((workspace) => workspace.canManage))) && (
+        <p>
+          <Link to="/add-accounts">Add accounts from a list</Link>
+        </p>
+      )}
       {manageable.length > 0 && (
         <NewWorkspace
           organisations={manageable}

@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { RequireSession } from './components/RequireSession.js';
 import { Shell } from './components/Shell.js';
 import { WorkspaceLayout } from './components/WorkspaceLayout.js';
+import { AddAccountsFromListPage } from './pages/AddAccountsFromListPage.js';
 import { CalendarPage, WorkspaceCalendarPage } from './pages/CalendarPages.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { MetaAccountsPage } from './pages/MetaAccountsPage.js';
@@ -41,6 +42,7 @@ export function App() {
             </Route>
             <Route path="meta-accounts" element={<MetaAccountsPage />} />
             <Route path="instagram-accounts" element={<RedirectToMetaAccounts />} />
+            <Route path="add-accounts" element={<AddAccountsFromListPage />} />
             <Route path="system" element={<SystemPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

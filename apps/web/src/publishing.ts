@@ -22,7 +22,7 @@ const EXPLANATIONS: Readonly<Record<FailureKind, FailureExplanation>> = {
   not_connected: {
     summary:
       'It was not published. This account is not connected, or its connection no longer works.',
-    nextStep: 'Connect Instagram again on the Instagram accounts page, then try again.',
+    nextStep: 'Connect Meta again on the Meta accounts page, then try again.',
   },
   gave_up: {
     summary: 'It was not published. The platform kept returning temporary errors.',

@@ -61,6 +61,13 @@ export function WorkspaceDetailPage() {
         </p>
       )}
 
+      {workspace.canManage && (
+        <p>
+          Have a list of accounts in a spreadsheet?{' '}
+          <Link to="/add-accounts">Add accounts from a list</Link>.
+        </p>
+      )}
+
       <BrandsSection
         workspaceId={workspace.id}
         brands={brands}

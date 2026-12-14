@@ -19,6 +19,10 @@ does not store, so you add it on the platform. See "Posts made by hand" in [Arch
 on it that can be posted now: Instagram accounts are published at once and accounts on the other
 platforms become ready to post by hand. See "Save and post now" in [Architecture](docs/ARCHITECTURE.md).
 
+Many accounts can be added at once from rows copied out of a spreadsheet, on the "Add accounts from a
+list" page (linked from Workspaces and from each workspace). The list is checked first and nothing is
+created until you confirm. See "Adding accounts from a list" in [Architecture](docs/ARCHITECTURE.md).
+
 Instagram is connected once for the whole organisation through Meta's Unified login. An owner or
 admin then assigns each Instagram account to a workspace and brand on the "Instagram accounts"
 page, and the app publishes to them through Meta's Graph API. This has been tested only against a

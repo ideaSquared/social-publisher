@@ -300,7 +300,8 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
       if (!request.image.publiclyReachable) {
         return {
           kind: 'rejected',
-          message: 'The image is only stored on this server, where Instagram cannot fetch it.',
+          message:
+            'The site address (PUBLIC_ORIGIN) is not set to an https address, so Instagram cannot be told where to fetch the image.',
         };
       }
 

@@ -393,6 +393,19 @@ describe('workspaces and brands', () => {
     });
   });
 
+  it('sends security headers on every API answer, including errors', async () => {
+    for (const response of [
+      await anonymous().get('/api/v1/health'),
+      await anonymous().get('/api/v1/workspaces'),
+      await anonymous().get('/api/v2/anything'),
+    ]) {
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(response.headers.get('x-frame-options')).toBe('DENY');
+      expect(response.headers.get('strict-transport-security')).toBe('max-age=31536000');
+      expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
+    }
+  });
+
   it('answers liveness without a session', async () => {
     const response = await anonymous().get('/api/v1/health');
     expect(response.status).toBe(200);

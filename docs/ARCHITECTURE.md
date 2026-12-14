@@ -341,7 +341,9 @@ injectable `fetch`, so tests use a fake Meta.
 
 ### Deleting published posts
 
-Code: `apps/api/src/posts/removal.ts`. Every step can be repeated: a post a platform no longer has
+Code: `apps/api/src/posts/removal.ts`. Whether an account is linked is decided by the same
+`isLinked` and `publishModeOf` as publishing (a Meta account assigned, or a Discord webhook stored),
+never by `metaConnectionId` alone. Every step can be repeated: a post a platform no longer has
 counts as deleted, and each change of status is a guarded update (`published` to `deleted`, once).
 The platform calls are awaited, so other requests can run between them; nothing is assumed across
 one.
@@ -349,17 +351,18 @@ one.
 What the app can do about a published post is `variantRemoval` in `packages/contracts`, sent with
 each variant as `removal`:
 
-| `removal`    | When                                                              | The app can                           |
-| ------------ | ----------------------------------------------------------------- | ------------------------------------- |
-| `api`        | Facebook linked to a Page, and the app holds the post's ID        | Check, and delete on Facebook         |
-| `check_only` | Instagram, and the app holds the post's ID                        | Check. The owner deletes it           |
-| `by_hand`    | Every other platform, and any post the app did not publish itself | Nothing. The owner says it is deleted |
+| `removal`    | When                                                                                                                | The app can                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `api`        | Facebook linked to a Page, or Discord with a webhook, and the app holds the post's ID                               | Check, and delete on Facebook or Discord |
+| `check_only` | Instagram, and the app holds the post's ID                                                                          | Check. The owner deletes it              |
+| `by_hand`    | Every other platform, a Facebook or Discord account that is not linked, and any post the app did not publish itself | Nothing. The owner says it is deleted    |
 
 Provider capabilities are optional. `remove(request)` answers `removed`, `already_gone`,
 `not_supported`, `not_connected`, `retry` or `failed` (the last three with a message).
 `exists(request)` answers `exists`, `gone` or `unknown` (with a message). The Facebook adapter
 implements both, with the same login and Page token handling and error classification as
-publishing, and never logs a token. The Instagram adapter implements `exists` only. The stand-in
+publishing, and never logs a token. The Discord adapter implements both with the account's
+webhook (see "The Discord adapter"). The Instagram adapter implements `exists` only. The stand-in
 platform implements both, and can be told a post was deleted elsewhere.
 
 - **Facebook delete:** `DELETE /<post_id>` with the Page token. Error 100 with subcode 33 is
@@ -451,6 +454,30 @@ the same secret, and the account's ID is bound to each value as AES-GCM addition
 secret is set, "Set webhook" is refused with a message saying so. If the secret changes, stored
 webhooks become unreadable: posts fail as `not_connected` with a message saying so, and each webhook
 is pasted again. See decision 103.
+
+**Deleting a message.** `remove` is `DELETE /webhooks/{id}/{token}/messages/{message_id}` and
+`exists` is `GET` on the same path, with the message ID stored as the external ID.
+
+| `remove`: Discord's answer                     | Outcome                                                            |
+| ---------------------------------------------- | ------------------------------------------------------------------ |
+| 2xx (204)                                      | `removed`                                                          |
+| 404 with code 10008 (Unknown Message)          | `already_gone`                                                     |
+| 404 with code 10015, 401, or code 50027        | `not_connected`; the account shows "Reconnect needed"              |
+| 403                                            | `not_connected`, the account is not marked                         |
+| 429, or 5xx                                    | `retry`                                                            |
+| Timeout, network failure, no answer            | Asks `exists` first: `gone` is `removed`, anything else is `retry` |
+| Any other answer, including a 404 with no code | `failed`, with Discord's message                                   |
+
+| `exists`: Discord's answer                     | Outcome                 |
+| ---------------------------------------------- | ----------------------- |
+| 2xx                                            | `exists`                |
+| 404 with code 10008                            | `gone`                  |
+| Anything else, no answer, or no usable webhook | `unknown`, never `gone` |
+
+The exact error for a deleted message is UNVERIFIED (see `setup/discord-webhook.md`). A webhook can
+only delete its own messages, so after a webhook is replaced, messages sent through the old one
+answer as Unknown Message and cannot be told apart from deleted ones: the owner deletes them in
+Discord and marks them as deleted. See decision 109.
 
 ## Social accounts
 

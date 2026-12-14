@@ -831,16 +831,17 @@ export type VariantStatus = (typeof VARIANT_STATUSES)[number];
 export const LOCKED_VARIANT_STATUSES: readonly VariantStatus[] = ['publishing', 'published'];
 
 /**
- * Platforms whose API lets this app delete a post it published. Instagram is not here: Meta
+ * Platforms whose API lets this app delete a post it published: a Facebook post with the Page
+ * token, and a Discord message with the webhook that sent it. Instagram is not here: Meta
  * documents deleting media only with `instagram_manage_contents`, which this app does not
  * request. See docs/setup/meta-app.md.
  */
-export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = ['facebook'];
+export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = ['facebook', 'discord'];
 
 /**
  * What the app can do about a published post that is no longer wanted on its platform.
  *
- * - `api`: the app deletes it on the platform.
+ * - `api`: the app deletes it on the platform (Facebook linked to a Page, Discord with a webhook).
  * - `check_only`: the app can ask whether it is still there, but the person deletes it.
  * - `by_hand`: the app cannot see the platform. The person deletes it and says so.
  *

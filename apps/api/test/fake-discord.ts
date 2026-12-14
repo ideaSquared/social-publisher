@@ -21,6 +21,36 @@ export class FakeDiscord {
     return this;
   }
 
+  /** Queues what Discord answers to deleting a message: 204 with no body. */
+  nextDeleted(): this {
+    return this.next({ status: 204 });
+  }
+
+  /** Queues what Discord answers for a message it does not have: 404, code 10008. UNVERIFIED. */
+  nextUnknownMessage(): this {
+    return this.next({ status: 404, body: UNKNOWN_MESSAGE });
+  }
+
+  /** Queues what Discord answers for a webhook that was deleted: 404, code 10015. */
+  nextUnknownWebhook(): this {
+    return this.next({ status: 404, body: UNKNOWN_WEBHOOK });
+  }
+
+  /** Queues the message `GET .../messages/{id}` returns. */
+  nextMessage(messageId: string): this {
+    return this.next({
+      status: 200,
+      body: { id: messageId, channel_id: webhookObject.channel_id, content: 'Hello' },
+    });
+  }
+
+  /** The requests made to one message, by method. */
+  callsToMessage(method: string, messageId: string): DiscordCall[] {
+    return this.calls.filter(
+      (call) => call.method === method && call.url.endsWith(`/messages/${messageId}`),
+    );
+  }
+
   readonly fetch: FetchLike = (input, init) => {
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     this.calls.push({ method: init?.method ?? 'GET', url: input, body });
@@ -54,3 +84,12 @@ export const webhookObject = {
   channel_id: '222222222222222222',
   guild_id: '333333333333333333',
 };
+
+/**
+ * What Discord answers for a message that is not there. The error code for a message deleted
+ * through its own webhook is UNVERIFIED: Discord documents 10008 "Unknown Message" in its error
+ * list, but this has not been seen against the real service. See docs/setup/discord-webhook.md.
+ */
+export const UNKNOWN_MESSAGE = { code: 10008, message: 'Unknown Message' };
+export const UNKNOWN_WEBHOOK = { code: 10015, message: 'Unknown Webhook' };
+export const INVALID_WEBHOOK_TOKEN = { code: 50027, message: 'Invalid Webhook Token' };

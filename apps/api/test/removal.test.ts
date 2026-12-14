@@ -8,10 +8,14 @@ import { createGraphClient } from '../src/meta/graph.js';
 import { encryptToken } from '../src/meta/token-crypto.js';
 import { createFacebookProvider } from '../src/publishing/facebook-provider.js';
 import { createInstagramProvider } from '../src/publishing/instagram-provider.js';
+import { createDiscordClient } from '../src/discord/client.js';
+import { encryptWebhook } from '../src/discord/webhook-crypto.js';
+import { createDiscordProvider } from '../src/publishing/discord-provider.js';
 import { createMockProvider } from '../src/publishing/mock-provider.js';
 import type { MockProvider } from '../src/publishing/mock-provider.js';
 import type { ProviderRegistry } from '../src/publishing/provider.js';
 import { ContentClient, scheduleSpy } from './content-helpers.js';
+import { FakeDiscord, WEBHOOK_TOKEN, WEBHOOK_URL } from './fake-discord.js';
 import { FakeMeta, graphError } from './fake-meta.js';
 import {
   addWorkspaceMember,
@@ -38,6 +42,7 @@ let alice: ContentClient;
 let bob: ContentClient;
 let dave: ContentClient;
 let meta: FakeMeta;
+let discord: FakeDiscord;
 let mock: MockProvider;
 let counter = 0;
 
@@ -47,6 +52,15 @@ function realProviders(db: Database): ProviderRegistry {
   return new Map([
     ['facebook', createFacebookProvider({ ...options, sleep: () => Promise.resolve() })],
     ['instagram', createInstagramProvider(options)],
+    [
+      'discord',
+      createDiscordProvider({
+        db,
+        secret: SECRET,
+        client: createDiscordClient({ fetch: discord.fetch }),
+        logger: silentLogger,
+      }),
+    ],
   ]);
 }
 
@@ -59,6 +73,7 @@ function useMock(): void {
       new Map([
         ['facebook', mock],
         ['instagram', mock],
+        ['discord', mock],
       ]);
   }
 }
@@ -96,23 +111,38 @@ async function made(
   counter += 1;
   const pageId = String(5_550_000 + counter);
   const linked = options.linked ?? (platform === 'facebook' || platform === 'instagram');
-  const connectionId = linked ? await connection() : null;
+  const viaWebhook = platform === 'discord';
+  const connectionId = linked && !viaWebhook ? await connection() : null;
+  const accountUuid = crypto.randomUUID();
+  const webhook =
+    linked && viaWebhook ? await encryptWebhook(WEBHOOK_URL, SECRET, accountUuid) : null;
   const externalPostId =
     options.externalPostId === undefined
       ? platform === 'x'
         ? null
         : platform === 'facebook'
           ? `${pageId}_9990001`
-          : `ig_${counter}`
+          : platform === 'discord'
+            ? `44444444444${counter}`
+            : `ig_${counter}`
       : options.externalPostId;
   return withDb((db) => {
     const accountId = db
       .insert(schema.socialAccounts)
       .values({
+        id: accountUuid,
         workspaceId: ids.a1,
         brandId: ids.one,
         platform,
         handle: `removal_${counter}`,
+        ...(webhook === null
+          ? {}
+          : {
+              discordWebhookCiphertext: webhook,
+              discordChannelId: '222222222222222222',
+              discordGuildId: '333333333333333333',
+              connectionStatus: 'connected' as const,
+            }),
         ...(connectionId === null
           ? {}
           : {
@@ -195,6 +225,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   meta = new FakeMeta();
+  discord = new FakeDiscord();
   mock = createMockProvider('facebook');
   useReal();
   scheduleSpy.reset();
@@ -902,5 +933,214 @@ describe('deleting from all accounts of a post', () => {
       404,
     );
     expect(mock.removeCalls(one.variantId)).toBe(0);
+  });
+});
+
+describe('deleting from Discord', () => {
+  const MESSAGE_URL = (externalPostId: string) => `${WEBHOOK_URL}/messages/${externalPostId}`;
+
+  it('is offered, as "api", only for an account that has a webhook', async () => {
+    const linked = await made('discord', 'published', { linked: true });
+    const byHand = await made('discord', 'published', { linked: false });
+    const fetched = await alice.get(`/api/v1/posts/${linked.postId}`);
+    expect(fetched.body.post.variants[0]).toMatchObject({
+      removal: 'api',
+      publishMode: 'automatic',
+    });
+    const unlinked = await alice.get(`/api/v1/posts/${byHand.postId}`);
+    expect(unlinked.body.post.variants[0]).toMatchObject({
+      removal: 'by_hand',
+      publishMode: 'manual',
+    });
+    const refused = await del(byHand.variantId);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toContain('This app cannot delete posts on Discord');
+    expect(discord.calls).toHaveLength(0);
+  });
+
+  it('deletes the message through the webhook and records the time', async () => {
+    const post = await made('discord', 'published', { linked: true });
+    discord.nextDeleted();
+    const response = await del(post.variantId);
+    expect(response.status).toBe(200);
+    expect(response.body.outcome).toBe('removed');
+    expect(response.body.post.variants[0]).toMatchObject({ status: 'deleted', removal: 'api' });
+    expect(response.body.post.variants[0].deletedAt).not.toBeNull();
+    expect(discord.calls).toHaveLength(1);
+    expect(discord.calls[0]).toMatchObject({
+      method: 'DELETE',
+      url: MESSAGE_URL(post.externalPostId),
+    });
+    expect(JSON.stringify(response.body)).not.toContain(WEBHOOK_TOKEN);
+  });
+
+  it('counts a message Discord no longer has as deleted, and is safe to repeat', async () => {
+    const post = await made('discord', 'published', { linked: true });
+    discord.nextUnknownMessage();
+    expect((await del(post.variantId)).body.outcome).toBe('already_gone');
+    expect((await read(post.variantId)).status).toBe('deleted');
+    const calls = discord.calls.length;
+    expect((await del(post.variantId)).body.outcome).toBe('already_gone');
+    expect(discord.calls).toHaveLength(calls);
+  });
+
+  it('leaves it published and asks for a new webhook when Discord no longer knows the webhook', async () => {
+    const post = await made('discord', 'published', { linked: true });
+    discord.nextUnknownWebhook();
+    const response = await del(post.variantId);
+    expect(response.status).toBe(409);
+    expect(response.body.error.message).toContain('webhook');
+    expect((await read(post.variantId)).status).toBe('published');
+    const account = await withDb((db) =>
+      db
+        .select()
+        .from(schema.socialAccounts)
+        .where(eq(schema.socialAccounts.id, post.accountId))
+        .get(),
+    );
+    expect(account?.connectionStatus).toBe('needs_attention');
+    // The next attempt does not call Discord at all, and says the same.
+    const again = await del(post.variantId);
+    expect(again.status).toBe(409);
+    expect(discord.calls).toHaveLength(1);
+  });
+
+  it('leaves it published when Discord limits the webhook', async () => {
+    const post = await made('discord', 'published', { linked: true });
+    discord.next({ status: 429, body: { retry_after: 1 } });
+    const response = await del(post.variantId);
+    expect(response.status).toBe(409);
+    expect(response.body.error.message).toContain('Try again later');
+    expect((await read(post.variantId)).status).toBe('published');
+  });
+
+  it('asks before giving up when there was no answer', async () => {
+    const gone = await made('discord', 'published', { linked: true });
+    discord.next({ throws: 'timeout' }).nextUnknownMessage();
+    expect((await del(gone.variantId)).body.outcome).toBe('removed');
+    expect((await read(gone.variantId)).status).toBe('deleted');
+
+    const still = await made('discord', 'published', { linked: true });
+    discord.next({ throws: 'network' }).nextMessage(still.externalPostId);
+    const response = await del(still.variantId);
+    expect(response.status).toBe(409);
+    expect(response.body.error.message).toContain('Contact with Discord was lost');
+    expect((await read(still.variantId)).status).toBe('published');
+  });
+
+  it('checks whether the message is still there, and changes nothing', async () => {
+    const post = await made('discord', 'published', { linked: true });
+    discord.nextMessage(post.externalPostId);
+    expect((await check(post.variantId)).body.presence).toBe('exists');
+    discord.nextUnknownMessage();
+    expect((await check(post.variantId)).body.presence).toBe('gone');
+    discord.next({ status: 500 });
+    const unknown = await check(post.variantId);
+    expect(unknown.body.presence).toBe('unknown');
+    expect(unknown.body.message).not.toBeNull();
+    expect((await read(post.variantId)).status).toBe('published');
+    expect(discord.callsToMessage('GET', post.externalPostId)).toHaveLength(3);
+  });
+
+  it('refuses to check an account with no webhook', async () => {
+    const byHand = await made('discord', 'published', { linked: false });
+    expect((await check(byHand.variantId)).status).toBe(409);
+    expect(discord.calls).toHaveLength(0);
+  });
+
+  it('marks as deleted only once Discord says the message is gone', async () => {
+    const post = await made('discord', 'published', { linked: true });
+    discord.nextMessage(post.externalPostId);
+    const refused = await mark(post.variantId);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('still_on_platform');
+    expect(refused.body.error.message).toBe(
+      'This post is still on Discord. Delete it there first.',
+    );
+    discord.nextUnknownMessage();
+    const done = await mark(post.variantId);
+    expect(done.status).toBe(200);
+    expect(done.body.checked).toBe('gone');
+    expect((await read(post.variantId)).status).toBe('deleted');
+  });
+
+  it('takes the person at their word when Discord cannot be asked, or the account has no webhook', async () => {
+    const asked = await made('discord', 'published', { linked: true });
+    discord.next({ status: 500 });
+    expect((await mark(asked.variantId)).body.checked).toBe('unknown');
+    const byHand = await made('discord', 'published', { linked: false });
+    expect((await mark(byHand.variantId)).body.checked).toBe('not_checked');
+    expect(discord.calls).toHaveLength(1);
+  });
+
+  describe('a whole post', () => {
+    it('deletes the message and removes the post and its variants', async () => {
+      const discordPost = await made('discord', 'published', { linked: true });
+      const facebook = await made('facebook', 'published', { postId: discordPost.postId });
+      facebookMeta(facebook);
+      meta.on('DELETE', facebook.externalPostId, { body: { success: true } });
+      discord.nextDeleted();
+      const response = await alice.delete(`/api/v1/posts/${discordPost.postId}`);
+      expect(response.status).toBe(204);
+      expect(discord.callsToMessage('DELETE', discordPost.externalPostId)).toHaveLength(1);
+      expect(await postExists(discordPost.postId)).toBe(false);
+    });
+
+    it('refuses, keeps the post and says why, when the message cannot be deleted', async () => {
+      const post = await made('discord', 'published', { linked: true });
+      discord.next({ status: 429, body: { retry_after: 1 } });
+      const response = await alice.delete(`/api/v1/posts/${post.postId}`);
+      expect(response.status).toBe(409);
+      expect(response.body.error.message).toContain('Discord');
+      expect(await postExists(post.postId)).toBe(true);
+      expect((await read(post.variantId)).status).toBe('published');
+      discord.nextDeleted();
+      expect((await alice.delete(`/api/v1/posts/${post.postId}`)).status).toBe(204);
+    });
+
+    it('removes a post whose Discord account has no webhook from the app only', async () => {
+      const post = await made('discord', 'published', { linked: false });
+      expect((await alice.delete(`/api/v1/posts/${post.postId}`)).status).toBe(204);
+      expect(discord.calls).toHaveLength(0);
+    });
+  });
+
+  describe('all accounts of a post', () => {
+    const all = (postId: string) => alice.post(`/api/v1/posts/${postId}/delete-from-all`);
+    const resultFor = (
+      body: { results: Array<{ variantId: string; outcome: string; message: string | null }> },
+      variantId: string,
+    ) => body.results.find((item) => item.variantId === variantId);
+
+    it('deletes where there is a webhook, and leaves the others for the owner', async () => {
+      const first = await made('discord', 'published', { linked: true });
+      const gone = await made('discord', 'published', { linked: true, postId: first.postId });
+      const failing = await made('discord', 'published', { linked: true, postId: first.postId });
+      const byHand = await made('discord', 'published', { linked: false, postId: first.postId });
+      discord.nextDeleted().nextUnknownMessage().nextUnknownWebhook();
+
+      const response = await all(first.postId);
+      expect(response.status).toBe(200);
+      expect(resultFor(response.body, first.variantId)?.outcome).toBe('removed');
+      expect(resultFor(response.body, gone.variantId)?.outcome).toBe('already_gone');
+      expect(resultFor(response.body, failing.variantId)?.outcome).toBe('failed');
+      expect(resultFor(response.body, byHand.variantId)?.outcome).toBe('must_delete_yourself');
+      expect(discord.calls).toHaveLength(3);
+      expect((await read(first.variantId)).status).toBe('deleted');
+      expect((await read(gone.variantId)).status).toBe('deleted');
+      expect((await read(failing.variantId)).status).toBe('published');
+      expect((await read(byHand.variantId)).status).toBe('published');
+      expect(await postExists(first.postId)).toBe(true);
+      expect(JSON.stringify(response.body)).not.toContain(WEBHOOK_TOKEN);
+    });
+  });
+
+  it('works with the stand-in platform for publish, delete and check', async () => {
+    useMock();
+    const post = await made('discord', 'published', { linked: true });
+    expect((await check(post.variantId)).body.presence).toBe('exists');
+    expect((await del(post.variantId)).body.outcome).toBe('removed');
+    expect(mock.removeCalls(post.variantId)).toBe(1);
+    expect(discord.calls).toHaveLength(0);
   });
 });

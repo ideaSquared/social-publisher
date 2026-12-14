@@ -47,10 +47,34 @@ Only workspace managers can set, replace or remove a webhook.
 
 - **Replace webhook** takes a new address, for example after you deleted the old webhook in Discord.
   It also clears "Reconnect needed" on the account.
+  A message can only be deleted through the webhook that sent it. After a replacement, the old
+  messages are out of the app's reach: delete them in Discord, then use **Mark as deleted**. The app
+  cannot tell this apart from a message that is already gone (see below), so do not use **Delete
+  from Discord** for messages sent through the old webhook.
 - **Remove webhook** asks for confirmation, deletes the stored address from the app and returns the
   account to being posted by hand. It does not delete the webhook in Discord: do that in **Server
   Settings**, **Integrations**, **Webhooks**. It is refused while posts for the account are scheduled
   or publishing: cancel them or wait until they have been published.
+
+## Deleting a message
+
+For an account with a webhook, a post that the app published can be deleted from Discord from the
+post page ("Delete from Discord"), with "Delete from all accounts", or by deleting the whole post.
+The app calls `DELETE /webhooks/{id}/{token}/messages/{message_id}`:
+
+| Discord's answer                        | What the app does                                            |
+| --------------------------------------- | ------------------------------------------------------------ |
+| 204                                     | The message is deleted.                                      |
+| 404 with code 10008 (Unknown Message)   | The message is already gone: counted as deleted.             |
+| 404 with code 10015, 401, or code 50027 | Not connected: the account shows "Reconnect needed".         |
+| 429, or 5xx                             | Try again later. Nothing is marked deleted.                  |
+| Any other answer                        | Refused, with Discord's message. Nothing is marked deleted.  |
+| No answer (timeout, network failure)    | Asks `GET .../messages/{message_id}` before saying anything. |
+
+Asking is `GET .../messages/{message_id}`: 200 means it is there, 404 with code 10008 means it is
+gone, and anything else (including no answer) means unknown, which is never treated as gone. The app
+never asks by itself when a page loads. An account without a webhook is posted by hand, so its posts
+are deleted in Discord by you and then marked as deleted in the app.
 
 If Discord says the webhook no longer exists, the account shows "Reconnect needed", its posts fail
 with a message saying so, and nothing is retried. Replace the webhook to fix it.
@@ -99,8 +123,12 @@ Not confirmed, and so not relied on beyond a safe default:
   is widely used but not in the documentation. If it is wrong, only the link is affected.
 - UNVERIFIED: that Discord fetches an embed image from a jpg address. Embed images are normally
   fetched from any public https address.
-- UNVERIFIED: the status code and error code for a deleted message on Get and Delete Webhook Message
-  (the pages do not say). Nothing in the app depends on it yet.
+- UNVERIFIED: the exact error for a message that has been deleted, on Get and Delete Webhook Message
+  (the pages do not say). The app takes 404 with code 10008 (Unknown Message) to mean gone, and
+  treats every other answer as unknown or as a failure, never as gone. If Discord answers with a
+  different code, a deleted message shows as "could not be checked" and the person marks it as
+  deleted. The same 404 and 10008 may come back for a message that exists but was sent through a
+  different webhook, which is why replacing a webhook is a limit (see above).
 - UNVERIFIED: whether the `canary.` and `ptb.` hosts serve the API. The app always calls
   `discord.com`.
 - UNVERIFIED: the 404 on a deleted webhook is documented only as the generic code 10015 and 404

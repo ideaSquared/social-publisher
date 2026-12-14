@@ -5,8 +5,19 @@ import { createDiscordClient } from '../src/discord/client.js';
 import { encryptWebhook } from '../src/discord/webhook-crypto.js';
 import type { LogFields, Logger } from '../src/logger.js';
 import { createDiscordProvider } from '../src/publishing/discord-provider.js';
-import type { PublishOutcome, PublishRequest } from '../src/publishing/provider.js';
-import { FakeDiscord, WEBHOOK_TOKEN, WEBHOOK_URL } from './fake-discord.js';
+import type {
+  ExistsOutcome,
+  PublishOutcome,
+  PublishRequest,
+  RemoveOutcome,
+} from '../src/publishing/provider.js';
+import {
+  FakeDiscord,
+  INVALID_WEBHOOK_TOKEN,
+  UNKNOWN_WEBHOOK,
+  WEBHOOK_TOKEN,
+  WEBHOOK_URL,
+} from './fake-discord.js';
 import { createBrand, createOrganisation, createWorkspace, withDb } from './helpers.js';
 
 const SECRET = 'discord-provider-secret-not-real';
@@ -306,5 +317,209 @@ describe('recovering an interrupted attempt', () => {
     const result = await recover({ stage: 'publishing', startedAt: '1' });
     expect(result.kind).toBe('uncertain');
     expect(discord.calls).toHaveLength(0);
+  });
+});
+
+describe('deleting and checking a published message', () => {
+  const MESSAGE_ID = MESSAGE.id;
+
+  function makeProvider(
+    db: Parameters<typeof createDiscordProvider>[0]['db'],
+    secret: string | null,
+  ) {
+    return createDiscordProvider({
+      db,
+      secret: secret ?? undefined,
+      client: createDiscordClient({ fetch: discord.fetch }),
+      logger: capturingLogger,
+      now: () => NOW,
+    });
+  }
+
+  const referenceFor = (account: { id: string; handle: string }) => ({
+    variantId: crypto.randomUUID(),
+    account: {
+      id: account.id,
+      platform: 'discord' as const,
+      handle: account.handle,
+      connectionStatus: 'connected' as const,
+    },
+    externalPostId: MESSAGE_ID,
+  });
+
+  const remove = (account: { id: string; handle: string }, secret: string | null = SECRET) =>
+    withDb(async (db): Promise<RemoveOutcome> => {
+      const run = makeProvider(db, secret).remove;
+      if (run === undefined) throw new Error('Discord has no remove');
+      return run(referenceFor(account));
+    });
+  const exists = (account: { id: string; handle: string }, secret: string | null = SECRET) =>
+    withDb(async (db): Promise<ExistsOutcome> => {
+      const run = makeProvider(db, secret).exists;
+      if (run === undefined) throw new Error('Discord has no exists');
+      return run(referenceFor(account));
+    });
+
+  it('offers both', async () => {
+    const provider = await withDb((db) =>
+      createDiscordProvider({
+        db,
+        secret: SECRET,
+        client: createDiscordClient({ fetch: discord.fetch }),
+        logger: capturingLogger,
+      }),
+    );
+    expect(provider.remove).toBeDefined();
+    expect(provider.exists).toBeDefined();
+  });
+
+  describe('remove', () => {
+    it('deletes the message through the webhook: 204 is removed', async () => {
+      const account = await makeAccount();
+      discord.nextDeleted();
+      expect(await remove(account)).toEqual({ kind: 'removed' });
+      expect(discord.calls).toHaveLength(1);
+      expect(discord.calls[0]?.method).toBe('DELETE');
+      expect(discord.calls[0]?.url).toBe(`${WEBHOOK_URL}/messages/${MESSAGE_ID}`);
+    });
+
+    it('treats Unknown Message (404, 10008) as already gone, and does not touch the account', async () => {
+      const account = await makeAccount();
+      discord.nextUnknownMessage();
+      expect(await remove(account)).toEqual({ kind: 'already_gone' });
+      expect(await status(account.id)).toBe('connected');
+    });
+
+    it.each([
+      ['404 Unknown Webhook', 404, UNKNOWN_WEBHOOK],
+      ['401 Invalid Webhook Token', 401, INVALID_WEBHOOK_TOKEN],
+      ['401 without a body', 401, undefined],
+    ])(
+      'is not connected for %s, and marks the account as needing a new webhook',
+      async (_n, code, body) => {
+        const account = await makeAccount();
+        discord.next({ status: code, body });
+        const outcome = await remove(account);
+        expect(outcome.kind).toBe('not_connected');
+        expect(await status(account.id)).toBe('needs_attention');
+      },
+    );
+
+    it('is not connected, without a call, for an account with no webhook, one needing a new one, or no secret', async () => {
+      const none = await makeAccount({ webhook: false, status: 'not_connected' });
+      expect((await remove(none)).kind).toBe('not_connected');
+      const attention = await makeAccount({ status: 'needs_attention' });
+      expect((await remove(attention)).kind).toBe('not_connected');
+      const ok = await makeAccount();
+      expect((await remove(ok, null)).kind).toBe('not_connected');
+      const changed = await makeAccount({ encryptedWith: 'another-secret' });
+      expect((await remove(changed)).kind).toBe('not_connected');
+      expect(discord.calls).toHaveLength(0);
+    });
+
+    it('is not connected when Discord refuses the webhook (403), without marking it', async () => {
+      const account = await makeAccount();
+      discord.next({ status: 403, body: { code: 50013, message: 'Missing Permissions' } });
+      expect((await remove(account)).kind).toBe('not_connected');
+      expect(await status(account.id)).toBe('connected');
+    });
+
+    it('retries later when Discord limits the webhook (429) or has a temporary problem (5xx)', async () => {
+      const account = await makeAccount();
+      discord.next({ status: 429, body: { message: 'Rate limited', retry_after: 2 } });
+      expect((await remove(account)).kind).toBe('retry');
+      discord.next({ status: 503 });
+      expect((await remove(account)).kind).toBe('retry');
+      expect(await status(account.id)).toBe('connected');
+    });
+
+    it('fails for a 404 that does not say Unknown Message, and for other refusals', async () => {
+      const account = await makeAccount();
+      discord.next({ status: 404 });
+      expect((await remove(account)).kind).toBe('failed');
+      discord.next({ status: 400, body: { code: 50035, message: 'Invalid Form Body' } });
+      expect((await remove(account)).kind).toBe('failed');
+      expect(await status(account.id)).toBe('connected');
+    });
+
+    it.each(['network', 'timeout'] as const)(
+      'asks whether the message is still there after %s, and reports removed if it is gone',
+      async (throws) => {
+        const account = await makeAccount();
+        discord.next({ throws }).nextUnknownMessage();
+        expect(await remove(account)).toEqual({ kind: 'removed' });
+        expect(discord.calls.map((call) => call.method)).toEqual(['DELETE', 'GET']);
+      },
+    );
+
+    it('asks after a timeout and says to retry when the message is still there, or cannot be checked', async () => {
+      const account = await makeAccount();
+      discord.next({ throws: 'timeout' }).nextMessage(MESSAGE_ID);
+      const still = await remove(account);
+      expect(still.kind).toBe('retry');
+      discord.next({ throws: 'network' }).next({ throws: 'network' });
+      expect((await remove(account)).kind).toBe('retry');
+    });
+
+    it('never logs or returns the webhook address or token', async () => {
+      const account = await makeAccount();
+      discord.next({ throws: 'network' }).next({ status: 500 });
+      const first = await remove(account);
+      discord.nextUnknownWebhook();
+      const second = await remove(account);
+      for (const outcome of [first, second]) {
+        expect(JSON.stringify(outcome)).not.toContain(WEBHOOK_TOKEN);
+      }
+      for (const line of logged) expect(line).not.toContain(WEBHOOK_TOKEN);
+    });
+  });
+
+  describe('exists', () => {
+    it('is exists for 200', async () => {
+      const account = await makeAccount();
+      discord.nextMessage(MESSAGE_ID);
+      expect(await exists(account)).toEqual({ kind: 'exists' });
+      expect(discord.calls[0]?.method).toBe('GET');
+      expect(discord.calls[0]?.url).toBe(`${WEBHOOK_URL}/messages/${MESSAGE_ID}`);
+    });
+
+    it('is gone only for 404 with Unknown Message (10008)', async () => {
+      const account = await makeAccount();
+      discord.nextUnknownMessage();
+      expect(await exists(account)).toEqual({ kind: 'gone' });
+    });
+
+    it.each([
+      ['404 without a code', 404, undefined],
+      ['404 Unknown Webhook', 404, UNKNOWN_WEBHOOK],
+      ['401', 401, INVALID_WEBHOOK_TOKEN],
+      ['403', 403, { code: 50013 }],
+      ['429', 429, { retry_after: 1 }],
+      ['500', 500, undefined],
+    ])('is unknown, never gone, for %s', async (_name, code, body) => {
+      const account = await makeAccount();
+      discord.next({ status: code, body });
+      const answer = await exists(account);
+      expect(answer.kind).toBe('unknown');
+      expect(await status(account.id)).toBe('connected');
+    });
+
+    it('is unknown when Discord cannot be reached', async () => {
+      const account = await makeAccount();
+      discord.next({ throws: 'network' });
+      expect((await exists(account)).kind).toBe('unknown');
+      discord.next({ throws: 'timeout' });
+      expect((await exists(account)).kind).toBe('unknown');
+    });
+
+    it('is unknown, without a call, when there is no usable webhook', async () => {
+      const none = await makeAccount({ webhook: false, status: 'not_connected' });
+      expect((await exists(none)).kind).toBe('unknown');
+      const attention = await makeAccount({ status: 'needs_attention' });
+      expect((await exists(attention)).kind).toBe('unknown');
+      const ok = await makeAccount();
+      expect((await exists(ok, null)).kind).toBe('unknown');
+      expect(discord.calls).toHaveLength(0);
+    });
   });
 });

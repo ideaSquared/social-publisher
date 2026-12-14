@@ -14,6 +14,7 @@ import {
   schedulingProblems,
   slugSchema,
   slugify,
+  variantRemoval,
   updateBrandRequestSchema,
 } from './index.js';
 import type { Platform } from './index.js';
@@ -420,5 +421,20 @@ describe('platforms posted by hand', () => {
     for (const platform of MANUAL_PLATFORMS) {
       expect(platformOpenUrl(platform, 'Hi', null).startsWith('https://'), platform).toBe(true);
     }
+  });
+});
+
+describe('variantRemoval', () => {
+  it('lets the app delete from Facebook and Discord, but only for linked accounts with a post ID', () => {
+    expect(variantRemoval('facebook', 'automatic', 'id')).toBe('api');
+    expect(variantRemoval('discord', 'automatic', '444')).toBe('api');
+    expect(variantRemoval('discord', 'manual', '444')).toBe('by_hand');
+    expect(variantRemoval('discord', 'automatic', null)).toBe('by_hand');
+    expect(variantRemoval('facebook', 'manual', 'id')).toBe('by_hand');
+  });
+
+  it('can only check Instagram, and leaves every other platform to the owner', () => {
+    expect(variantRemoval('instagram', 'automatic', 'id')).toBe('check_only');
+    expect(variantRemoval('x', 'manual', 'id')).toBe('by_hand');
   });
 });

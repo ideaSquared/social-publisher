@@ -8,7 +8,7 @@ import type {
   MarkDeletedResponse,
   Platform,
 } from '@sp/contracts';
-import { publishModeOf } from '../accounts/publish-mode.js';
+import { linkSelection, publishModeOf } from '../accounts/publish-mode.js';
 import type { Database, Post, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, notFound } from '../http/errors.js';
@@ -53,7 +53,7 @@ function loadRows(db: Database, where: ReturnType<typeof eq>): Row[] {
       variant: publicationVariants,
       platform: socialAccounts.platform,
       handle: socialAccounts.handle,
-      metaConnectionId: socialAccounts.metaConnectionId,
+      ...linkSelection,
       connectionStatus: socialAccounts.connectionStatus,
     })
     .from(publicationVariants)
@@ -61,15 +61,17 @@ function loadRows(db: Database, where: ReturnType<typeof eq>): Row[] {
     .where(where)
     .orderBy(socialAccounts.platform, socialAccounts.handle)
     .all()
-    .map((row) => ({
-      variant: row.variant,
-      platform: row.platform,
-      handle: row.handle,
-      connectionStatus: row.connectionStatus,
+    .map(({ variant, platform, handle, connectionStatus, ...link }) => ({
+      variant,
+      platform,
+      handle,
+      connectionStatus,
+      // The same per-account rule as publishing: a linked account (a Meta account assigned, or a
+      // Discord webhook stored) publishes automatically, so the app can see and act on its posts.
       removal: variantRemoval(
-        row.platform,
-        publishModeOf({ platform: row.platform, metaConnectionId: row.metaConnectionId }),
-        row.variant.externalPostId,
+        platform,
+        publishModeOf({ platform, ...link }),
+        variant.externalPostId,
       ),
     }));
 }

@@ -40,6 +40,10 @@ export interface DiscordClient {
   getWebhook(address: DiscordWebhookAddress): Promise<DiscordReply>;
   /** `POST /webhooks/{id}/{token}?wait=true`: sends a message and returns it. */
   execute(address: DiscordWebhookAddress, payload: ExecutePayload): Promise<DiscordReply>;
+  /** `DELETE /webhooks/{id}/{token}/messages/{message_id}`: answers 204 when it is deleted. */
+  deleteMessage(address: DiscordWebhookAddress, messageId: string): Promise<DiscordReply>;
+  /** `GET /webhooks/{id}/{token}/messages/{message_id}`: answers 200 with the message. */
+  getMessage(address: DiscordWebhookAddress, messageId: string): Promise<DiscordReply>;
 }
 
 export interface DiscordClientOptions {
@@ -61,7 +65,7 @@ export function createDiscordClient(options: DiscordClientOptions): DiscordClien
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   async function call(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     address: DiscordWebhookAddress,
     query: string,
     payload?: ExecutePayload,
@@ -95,6 +99,10 @@ export function createDiscordClient(options: DiscordClientOptions): DiscordClien
   return {
     getWebhook: (address) => call('GET', address, ''),
     execute: (address, payload) => call('POST', address, '?wait=true', payload),
+    deleteMessage: (address, messageId) =>
+      call('DELETE', address, `/messages/${encodeURIComponent(messageId)}`),
+    getMessage: (address, messageId) =>
+      call('GET', address, `/messages/${encodeURIComponent(messageId)}`),
   };
 }
 

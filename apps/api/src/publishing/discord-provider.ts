@@ -8,9 +8,12 @@ import { discordErrorCode, stringField } from '../discord/client.js';
 import type { DiscordClient, DiscordReply, ExecutePayload } from '../discord/client.js';
 import { decryptWebhook } from '../discord/webhook-crypto.js';
 import type {
+  ExistsOutcome,
+  PostReference,
   PublishOutcome,
   PublishRequest,
   RecoveryOutcome,
+  RemoveOutcome,
   SocialProvider,
 } from './provider.js';
 
@@ -29,6 +32,8 @@ const CONTENT_MAX = 2000;
 const REPLACE_HINT = 'Set a new webhook for this account in the workspace accounts section.';
 
 /** Discord's own words for "the webhook is gone" or "this token is wrong". */
+/** Discord's code for a message that does not exist (any more) on this webhook. UNVERIFIED for a deleted one: see docs/setup/discord-webhook.md. */
+const UNKNOWN_MESSAGE = 10008;
 const WEBHOOK_GONE_CODES: ReadonlySet<number> = new Set([10015, 50027]);
 /** The request was understood and refused for what it contains. Sending it again changes nothing. */
 const REFUSED_CODES: ReadonlySet<number> = new Set([50006, 50035, 40005]);
@@ -57,9 +62,9 @@ const isFailure = (value: unknown): value is Failure =>
  * way to ask whether it arrived. A timeout, a dropped connection, or a server error without a
  * Discord error body is therefore `uncertain` and is never retried automatically.
  *
- * A later `remove` is `DELETE /webhooks/{id}/{token}/messages/{message}` and an `exists` is
- * `GET` on the same path, both with the address that `targetFor` gives and the external ID this
- * adapter stores. Neither is built here.
+ * `remove` is `DELETE /webhooks/{id}/{token}/messages/{message}` and `exists` is `GET` on the
+ * same path, both with the address that `targetFor` gives and the external ID this adapter
+ * stores (the message ID). A webhook can only delete and read its own messages.
  */
 export function createDiscordProvider(options: DiscordProviderOptions): SocialProvider {
   const { db, client, logger } = options;
@@ -119,6 +124,28 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
         message: `The stored Discord webhook for ${name} could not be read. This happens after the encryption secret changes. ${REPLACE_HINT}`,
       };
     }
+  }
+
+  /** Turns what `targetFor` could not give into a reason for a removal call. */
+  const asRemoval = (failure: Failure): RemoveOutcome =>
+    failure.kind === 'not_connected'
+      ? { kind: 'not_connected', message: failure.message }
+      : { kind: 'failed', message: failure.message };
+
+  /** `exists` and `remove` share this look. Only 200, and 404 with Unknown Message, are answers. */
+  async function lookUp(target: Target, messageId: string): Promise<ExistsOutcome> {
+    const reply = await client.getMessage(target.address, messageId);
+    if (reply.kind === 'unreachable') {
+      return { kind: 'unknown', message: 'Discord could not be reached to ask about the message.' };
+    }
+    if (reply.status >= 200 && reply.status < 300) return { kind: 'exists' };
+    if (reply.status === 404 && discordErrorCode(reply.body) === UNKNOWN_MESSAGE) {
+      return { kind: 'gone' };
+    }
+    return {
+      kind: 'unknown',
+      message: `Discord could not say whether the message is still there (status ${reply.status}).`,
+    };
   }
 
   function payloadFor(request: PublishRequest): ExecutePayload {
@@ -226,6 +253,55 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
         logger.warn('Discord publish result unclear', { variantId: request.variantId });
       }
       return outcome;
+    },
+
+    async exists(request: PostReference): Promise<ExistsOutcome> {
+      const target = await targetFor(request);
+      if (isFailure(target)) return { kind: 'unknown', message: target.message };
+      return lookUp(target, request.externalPostId);
+    },
+
+    async remove(request: PostReference): Promise<RemoveOutcome> {
+      const target = await targetFor(request);
+      if (isFailure(target)) return asRemoval(target);
+      const name = formatAccountName(request.account.platform, request.account.handle);
+      const reply = await client.deleteMessage(target.address, request.externalPostId);
+      if (reply.kind === 'unreachable') {
+        // No answer. The delete may have gone through, so ask before saying anything.
+        const seen = await lookUp(target, request.externalPostId);
+        if (seen.kind === 'gone') return { kind: 'removed' };
+        return {
+          kind: 'retry',
+          message:
+            'Contact with Discord was lost while deleting. Check whether the message is still in the channel, then try again.',
+        };
+      }
+      const { status, body } = reply;
+      const code = discordErrorCode(body);
+      if (status >= 200 && status < 300) return { kind: 'removed' };
+      if (status === 404 && code === UNKNOWN_MESSAGE) return { kind: 'already_gone' };
+      if (status === 401 || (code !== undefined && WEBHOOK_GONE_CODES.has(code))) {
+        return asRemoval(needsNewWebhook(request.account.id, name));
+      }
+      if (status === 429) {
+        return {
+          kind: 'retry',
+          message: 'Discord is limiting this webhook. Try again later.',
+        };
+      }
+      if (status === 403) {
+        return {
+          kind: 'not_connected',
+          message: `Discord refused the webhook for ${name}. ${REPLACE_HINT}`,
+        };
+      }
+      if (status >= 500) {
+        return { kind: 'retry', message: 'Discord had a temporary problem. Try again later.' };
+      }
+      return {
+        kind: 'failed',
+        message: `Discord would not delete the message (status ${status}): ${discordMessage(body)}`,
+      };
     },
 
     async recover(request): Promise<RecoveryOutcome> {

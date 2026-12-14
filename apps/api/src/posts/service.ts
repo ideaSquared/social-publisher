@@ -95,7 +95,7 @@ function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]):
       externalUrl: variant.externalUrl,
       removal: variantRemoval(
         platform,
-        publishModeOf({ platform, metaConnectionId }),
+        publishModeOf({ platform, ...link }),
         variant.externalPostId,
       ),
       failureReason: variant.failureReason,

@@ -2,77 +2,75 @@
 
 ## You need
 
-- Node.js 22 or newer
+- Node.js 22.19 or newer
 - pnpm 10 (`corepack enable` installs the pinned version)
-- PostgreSQL 16 and Redis 7, either installed locally or from Docker Compose
+
+Nothing else. The Cloudflare runtime, the database and R2 all run locally through Wrangler.
 
 ## First run
 
-```bash
-pnpm install
-```
+See "Run it on your machine" in the [README](../README.md).
+
+## Working on the web app
+
+Run the Worker in one terminal:
 
 ```bash
-cp .env.example .env
+pnpm --filter @sp/api dev
 ```
 
-Set `POSTGRES_PASSWORD` in `.env`, and use the same password inside `DATABASE_URL`.
-
-Start only the database and Redis, published on localhost:
+and the web app with reload in another:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
+pnpm --filter @sp/web dev
 ```
 
-Apply the migrations:
+Open http://localhost:5173. Vite forwards `/api` and `/media` to the Worker on port 8787.
 
-```bash
-pnpm db:migrate
-```
-
-Create the organisation, workspaces and your account (run from `apps/server`):
-
-```bash
-cd apps/server && pnpm exec tsx --env-file=../../.env src/cli.ts setup --email you@example.com --name "Your Name"
-```
-
-Start the server, worker and web app with reload:
-
-```bash
-pnpm dev
-```
-
-Open http://localhost:5173. Vite forwards `/api` to the server on port 3000.
+Local data is kept in `apps/api/.wrangler`. Delete that folder to start again from nothing.
 
 ## Checks
 
-| Command                 | Does                                                                                            |
-| ----------------------- | ----------------------------------------------------------------------------------------------- |
-| `pnpm lint`             | ESLint, strict rules, no `any`.                                                                 |
-| `pnpm format:check`     | Prettier.                                                                                       |
-| `pnpm typecheck`        | TypeScript in every package.                                                                    |
-| `pnpm test`             | Unit tests. No services needed.                                                                 |
-| `pnpm test:integration` | Tests against real PostgreSQL and Redis. Needs `DATABASE_URL` and `REDIS_URL` set in the shell. |
-| `pnpm build`            | Production bundles and the web build.                                                           |
+| Command             | Does                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm lint`         | ESLint, strict rules, no `any`.                                                                      |
+| `pnpm format:check` | Prettier.                                                                                            |
+| `pnpm typecheck`    | TypeScript in every package.                                                                         |
+| `pnpm test`         | All tests. The API tests run in the Workers runtime with a real Durable Object, SQLite and local R2. |
+| `pnpm build`        | Builds the web app, then bundles the Worker as a deploy would, without deploying.                    |
 
-CI runs all of these on every pull request, then builds the container image, starts the stack with
-Docker Compose and checks the health endpoints.
+CI runs all of these on every pull request.
+
+## Writing API tests
+
+Tests are in `apps/api/test` and use the helpers in `test/helpers.ts`.
+
+- Each test file gets its own empty storage. Tests in one file share it.
+- `new Client().signIn(email)` behaves like a browser tab with a session.
+- `withDb((db) => ...)` runs inside the Durable Object, for preparing or inspecting data.
+- Database calls are synchronous: `.get()`, `.all()`, `.run()`. A transaction's function must not
+  be `async`. Do anything slow, such as hashing or an R2 call, before or after it.
+- Time: pass `now` into the engine. Fake timers do not move the Durable Object's alarm; use
+  `runDurableObjectAlarm`.
 
 ## Change the database
 
-1. Edit `packages/database/src/schema.ts`.
+1. Edit `apps/api/src/db/schema.ts`.
 2. Generate a migration with a name that says what it does:
 
    ```bash
-   pnpm --filter @sp/database exec drizzle-kit generate --name add_workspaces
+   pnpm --filter @sp/api exec drizzle-kit generate --name add_something
    ```
 
-3. Commit the new files in `packages/database/migrations`. Never edit a migration that has been merged.
+3. Commit the new files in `apps/api/migrations`. Never edit a migration that has been deployed.
+
+Migrations are bundled into the Worker and applied when the Durable Object starts.
 
 ## Rules
 
 - Strict TypeScript. No `any`.
 - Validate all outside input with Zod.
-- Secrets live in `.env`, which is never committed. Never log tokens or passwords.
+- Secrets are set with `wrangler secret put`, or in `.dev.vars` locally, which is never committed.
+  Never log tokens or passwords.
 - Mock social platforms in automated tests. Real accounts are for manual tests only.
 - Conventional commits. One pull request per milestone.

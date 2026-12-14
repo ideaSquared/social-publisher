@@ -1,0 +1,30 @@
+import { Hono } from 'hono';
+import { accountRoutes } from './accounts/routes.js';
+import type { AppEnv } from './auth/middleware.js';
+import { calendarRoutes } from './calendar/routes.js';
+import type { Database } from './db/index.js';
+import type { Logger } from './logger.js';
+import { mediaRoutes } from './media/routes.js';
+import type { MediaStorage } from './media/storage.js';
+import { postRoutes } from './posts/routes.js';
+
+export interface ContentDeps {
+  readonly db: Database;
+  readonly storage: MediaStorage;
+  readonly logger: Logger;
+  /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
+  readonly onScheduleChanged: () => Promise<void>;
+}
+
+/**
+ * Social accounts, image upload, posts, the calendar and the publishing summary.
+ * Mount it behind `requireUser`: every handler assumes a signed-in user.
+ */
+export function contentRoutes(deps: ContentDeps): Hono<AppEnv> {
+  const router = new Hono<AppEnv>();
+  router.route('/', accountRoutes(deps.db));
+  router.route('/', mediaRoutes(deps.db, deps.storage));
+  router.route('/', postRoutes(deps));
+  router.route('/', calendarRoutes(deps.db, deps.storage));
+  return router;
+}

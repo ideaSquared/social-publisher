@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/vitest-plugin/types", "node"],
+    "lib": ["ES2023"]
+  },
+  "include": [
+    "src",
+    "test",
+    "vitest.config.ts",
+    "drizzle.config.ts",
+    "migrations/migrations.d.ts",
+    "worker-configuration.d.ts"
+  ]
+}

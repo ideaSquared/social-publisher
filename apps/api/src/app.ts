@@ -1,0 +1,73 @@
+import { sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import type { ErrorBody } from '@sp/contracts';
+import { authenticate, requireSameOrigin, requireUser } from './auth/middleware.js';
+import type { AppEnv } from './auth/middleware.js';
+import type { AttemptLimiter } from './auth/rate-limit.js';
+import { contentRoutes } from './content-routes.js';
+import type { MediaStorage } from './media/storage.js';
+import { authRoutes } from './auth/routes.js';
+import type { Database } from './db/index.js';
+import { toErrorResponse } from './http/errors.js';
+import type { Logger } from './logger.js';
+import { setupRoutes } from './setup-routes.js';
+import { workspaceRoutes } from './workspaces/routes.js';
+
+export interface AppDeps {
+  readonly db: Database;
+  readonly logger: Logger;
+  readonly loginLimiter: AttemptLimiter;
+  readonly storage: MediaStorage;
+  /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
+  readonly onScheduleChanged: () => Promise<void>;
+  /** True when the scheduler has a wake-up pending. */
+  readonly hasPendingWake: () => Promise<boolean>;
+  /** Allows the set-up routes when present. See `setup-routes.ts`. */
+  readonly setupToken?: string | undefined;
+}
+
+/** The whole API, mounted under /api/v1. */
+export function createApp(deps: AppDeps): Hono<AppEnv> {
+  const api = new Hono<AppEnv>();
+
+  // Liveness: open, so monitoring can call it unsigned.
+  api.get('/health', (c) => c.json({ status: 'ok' }));
+
+  // Readiness: the database answers, and a wake-up is pending to publish the next post.
+  api.get('/health/ready', async (c) => {
+    const database = ((): boolean => {
+      try {
+        return deps.db.get<{ ok: number }>(sql`select 1 as ok`)?.ok === 1;
+      } catch {
+        return false;
+      }
+    })();
+    const scheduler = await deps.hasPendingWake().catch(() => false);
+    const ok = database && scheduler;
+    const status = (check: boolean): 'ok' | 'failed' => (check ? 'ok' : 'failed');
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      { status: status(ok), checks: { database: status(database), scheduler: status(scheduler) } },
+      ok ? 200 : 503,
+    );
+  });
+
+  api.use(requireSameOrigin);
+  api.route('/', setupRoutes(deps.db, deps.setupToken));
+  api.use(authenticate(deps.db));
+  api.route('/', authRoutes(deps));
+
+  // Everything mounted below this line requires a signed-in user.
+  api.use(requireUser);
+  api.route('/', workspaceRoutes(deps.db));
+  api.route('/', contentRoutes(deps));
+
+  const notFoundBody: ErrorBody = { error: { code: 'not_found', message: 'No such API route.' } };
+  api.all('*', (c) => c.json(notFoundBody, 404));
+
+  const app = new Hono<AppEnv>();
+  app.route('/api/v1', api);
+  app.all('/api/*', (c) => c.json(notFoundBody, 404));
+  app.onError((error, c) => toErrorResponse(error, c, deps.logger));
+  return app;
+}

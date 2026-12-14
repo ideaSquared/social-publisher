@@ -560,8 +560,10 @@ describe('system page publishing summary', () => {
   function systemRoutes(summary: unknown) {
     return {
       'GET /auth/session': { status: 200, body: sessionDto() },
-      'GET /health/ready': { status: 200, body: { checks: { database: 'ok', redis: 'ok' } } },
-      'POST /health/worker': { status: 200, body: {} },
+      'GET /health/ready': {
+        status: 200,
+        body: { checks: { database: 'ok', scheduler: 'ok' } },
+      },
       'GET /publishing/summary': summary as { status: number; body?: unknown },
     };
   }

@@ -5,8 +5,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    // In development the API runs separately; in production the server serves this app.
-    proxy: { '/api': 'http://localhost:3000' },
+    // In development the Worker runs separately under Wrangler; when deployed it serves this app.
+    proxy: { '/api': 'http://localhost:8787', '/media': 'http://localhost:8787' },
   },
   test: {
     environment: 'jsdom',

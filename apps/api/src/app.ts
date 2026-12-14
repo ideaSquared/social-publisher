@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { secureHeaders } from 'hono/secure-headers';
 import type { ErrorBody } from '@sp/contracts';
 import { authenticate, requireSameOrigin, requireUser } from './auth/middleware.js';
 import type { AppEnv } from './auth/middleware.js';
@@ -66,6 +67,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.all('*', (c) => c.json(notFoundBody, 404));
 
   const app = new Hono<AppEnv>();
+  // The API only ever returns JSON, so nothing it sends may be framed, sniffed or run.
+  app.use(
+    secureHeaders({
+      contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+      xFrameOptions: 'DENY',
+      strictTransportSecurity: 'max-age=31536000',
+      referrerPolicy: 'no-referrer',
+    }),
+  );
   app.route('/api/v1', api);
   app.all('/api/*', (c) => c.json(notFoundBody, 404));
   app.onError((error, c) => toErrorResponse(error, c, deps.logger));

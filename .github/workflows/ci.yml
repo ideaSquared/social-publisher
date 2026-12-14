@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: social
+          POSTGRES_PASSWORD: ci-password
+          POSTGRES_DB: social
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U social -d social"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://social:ci-password@localhost:5432/social
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm test:integration
+      - run: pnpm build
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image and start the stack
+        run: |
+          echo "POSTGRES_PASSWORD=ci-password" > .env
+          docker compose up -d --build
+      - name: Check the API, database, queue and worker answer
+        run: |
+          curl --fail --silent --retry 20 --retry-delay 3 --retry-all-errors \
+            http://localhost:3000/api/v1/health/ready
+          curl --fail --silent --retry 5 --retry-delay 3 --retry-all-errors \
+            -X POST http://localhost:3000/api/v1/health/worker
+      - name: Check the web app is served
+        run: curl --fail --silent http://localhost:3000/ | grep -q '<div id="root">'
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs

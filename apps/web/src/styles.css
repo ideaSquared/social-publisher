@@ -1,0 +1,53 @@
+:root {
+  color-scheme: light dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4rem 1.5rem 0.4rem 0;
+  text-align: left;
+  font-weight: normal;
+}
+
+.badge {
+  display: inline-block;
+  min-width: 4.5rem;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  text-align: center;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.badge-ok {
+  color: light-dark(#17703a, #6fd596);
+}
+
+.badge-failed {
+  color: light-dark(#a3231c, #ff8a80);
+}
+
+.badge-pending {
+  color: light-dark(#555, #aaa);
+}

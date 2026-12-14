@@ -25,30 +25,32 @@ export function Shell() {
       <a className="skip-link" href="#main">
         Skip to main content
       </a>
-      <header className="app-header">
-        <Link to="/workspaces" className="app-name">
-          Social Publisher
-        </Link>
-        <nav aria-label="Main">
-          <NavLink to="/calendar">Calendar</NavLink>
-          <NavLink to="/workspaces">Workspaces</NavLink>
-          <NavLink to="/system">System</NavLink>
-        </nav>
-        <div className="account">
-          <span>Signed in as {userName}</span>
-          <button
-            type="button"
-            onClick={() => {
-              void signOut().then(() => navigate('/login', { replace: true }));
-            }}
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
-      <main id="main" tabIndex={-1} ref={mainRef}>
-        <Outlet />
-      </main>
+      <div className="app">
+        <header className="app-header">
+          <Link to="/workspaces" className="app-name">
+            Social Publisher
+          </Link>
+          <nav aria-label="Main">
+            <NavLink to="/calendar">Calendar</NavLink>
+            <NavLink to="/workspaces">Workspaces</NavLink>
+            <NavLink to="/system">System</NavLink>
+          </nav>
+          <div className="account">
+            <span className="account-name">Signed in as {userName}</span>
+            <button
+              type="button"
+              onClick={() => {
+                void signOut().then(() => navigate('/login', { replace: true }));
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        </header>
+        <main id="main" tabIndex={-1} ref={mainRef}>
+          <Outlet />
+        </main>
+      </div>
     </>
   );
 }

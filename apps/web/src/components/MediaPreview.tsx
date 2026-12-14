@@ -71,21 +71,23 @@ export function MediaPreview({
           onError={() => setFailed(true)}
         />
       )}
-      <p>
+      <p className="meta">
         {media.width} x {media.height} pixels
       </p>
-      <button type="button" onClick={onRemove}>
-        Remove image
-      </button>
       <p>
         Public address: <span className="media-address">{address}</span>
       </p>
-      <button type="button" disabled={check.phase === 'checking'} onClick={() => void runCheck()}>
-        Check public access
-      </button>{' '}
-      <button type="button" onClick={() => void copyAddress()}>
-        Copy address
-      </button>
+      <div className="actions">
+        <button type="button" onClick={onRemove}>
+          Remove image
+        </button>
+        <button type="button" disabled={check.phase === 'checking'} onClick={() => void runCheck()}>
+          Check public access
+        </button>
+        <button type="button" onClick={() => void copyAddress()}>
+          Copy address
+        </button>
+      </div>
       <p aria-live="polite">
         {check.phase === 'checking'
           ? 'Checking.'

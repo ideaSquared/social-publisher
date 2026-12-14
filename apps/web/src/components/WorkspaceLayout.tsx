@@ -82,17 +82,19 @@ function WorkspaceFrame({ workspaceId }: { readonly workspaceId: string }) {
   const base = `/workspaces/${encodeURIComponent(state.data.workspace.id)}`;
   return (
     <>
-      <p>
-        <Link to="/workspaces">Back to workspaces</Link>
-      </p>
-      <h1>{state.data.workspace.name}</h1>
-      <nav className="tabs" aria-label="Workspace">
-        <NavLink to={base} end>
-          Overview
-        </NavLink>
-        <NavLink to={`${base}/calendar`}>Calendar</NavLink>
-        <NavLink to={`${base}/posts`}>Posts</NavLink>
-      </nav>
+      <div className="workspace-head">
+        <p className="back-link">
+          <Link to="/workspaces">Back to workspaces</Link>
+        </p>
+        <h1>{state.data.workspace.name}</h1>
+        <nav className="tabs" aria-label="Workspace">
+          <NavLink to={base} end>
+            Overview
+          </NavLink>
+          <NavLink to={`${base}/calendar`}>Calendar</NavLink>
+          <NavLink to={`${base}/posts`}>Posts</NavLink>
+        </nav>
+      </div>
       <Outlet context={context} />
     </>
   );

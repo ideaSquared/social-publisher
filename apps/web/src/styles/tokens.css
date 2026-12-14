@@ -1,0 +1,73 @@
+/*
+ * Design tokens. Every colour is a light-dark() pair, so one set of names serves both themes.
+ * Text pairs meet 4.5:1 and the borders of controls meet 3:1 against the surface they sit on.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Type: the system font stack only. */
+  --font-sans:
+    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.625rem;
+  --leading-tight: 1.25;
+  --leading-base: 1.5;
+
+  /* Spacing scale. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  /* Radii. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  /* Neutrals. */
+  --bg: light-dark(#f4f5f8, #0f1117);
+  --surface: light-dark(#ffffff, #171a22);
+  --surface-2: light-dark(#eceef3, #1f232d);
+  --fg: light-dark(#171a23, #e8eaf0);
+  --muted: light-dark(#4d5364, #a7adbc);
+  --border: light-dark(#d3d7e0, #2c313d);
+  --border-strong: light-dark(#7a8193, #6f778a);
+
+  /* The one accent colour. */
+  --accent: light-dark(#4338ca, #a5b4fc);
+  --accent-hover: light-dark(#3730a3, #c7d2fe);
+  --accent-fg: light-dark(#ffffff, #14152e);
+  --accent-soft: light-dark(#e9e8fb, #25274a);
+  --accent-soft-fg: light-dark(#312e81, #dfe3ff);
+  --focus: light-dark(#4338ca, #c7d2fe);
+
+  /* Errors and destructive actions. */
+  --danger: light-dark(#b42318, #ff9b91);
+  --danger-soft: light-dark(#fdeceb, #3a1a18);
+  --danger-hover: light-dark(#fbd9d6, #4d2421);
+
+  /* The six statuses. fg is the text, marker and border colour; bg is the chip fill. */
+  --st-draft-fg: light-dark(#4b5263, #b6bccb);
+  --st-draft-bg: light-dark(#e8eaf0, #272b36);
+  --st-scheduled-fg: light-dark(#075985, #7fc6f0);
+  --st-scheduled-bg: light-dark(#e0f0fa, #12293a);
+  --st-publishing-fg: light-dark(#8a4b00, #f3b955);
+  --st-publishing-bg: light-dark(#fdf0d5, #33260d);
+  --st-published-fg: light-dark(#166534, #73d68f);
+  --st-published-bg: light-dark(#e1f5e7, #11301c);
+  --st-failed-fg: light-dark(#b42318, #ff9b91);
+  --st-failed-bg: light-dark(#fde8e6, #3d1a17);
+  --st-cancelled-fg: light-dark(#585e6f, #a3a9b9);
+  --st-cancelled-bg: light-dark(#e7e8ed, #23262f);
+
+  --sidebar-width: 15rem;
+}

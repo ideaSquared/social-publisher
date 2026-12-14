@@ -19,6 +19,7 @@ import { listCalendar, toApiError } from '../api/client.js';
 import type { ApiError } from '../api/client.js';
 import { VARIANT_STATUS_LABELS } from '../format.js';
 import { UNTITLED_POST } from '../pages/PostsPage.js';
+import { StatusChip } from './StatusChip.js';
 
 export type CalendarView = 'month' | 'week';
 
@@ -217,57 +218,65 @@ export function Calendar(props: CalendarProps) {
     <div className="calendar">
       {/* The organisation page draws its own heading, so that it stays the same element
           while the calendar loads. Replacing a heading loses a screen reader's place. */}
-      {isWorkspace && <h2>Calendar</h2>}
-      {canCreate && newPostHref !== undefined && (
-        <p>
-          <Link to={newPostHref}>New post</Link>
-        </p>
+      {isWorkspace && (
+        <div className="section-head">
+          <h2>Calendar</h2>
+          {canCreate && newPostHref !== undefined && (
+            <Link className="button primary" to={newPostHref}>
+              New post
+            </Link>
+          )}
+        </div>
       )}
-      <Period className="calendar-period" aria-live="polite">
-        {heading}
-      </Period>
-      <div className="calendar-toolbar">
-        <div className="calendar-buttons">
-          <button type="button" onClick={() => change({ date: step(-1) })}>
-            Previous
-          </button>
-          <button type="button" onClick={() => change({ date: today })}>
-            Today
-          </button>
-          <button type="button" onClick={() => change({ date: step(1) })}>
-            Next
-          </button>
-        </div>
-        <div className="calendar-views" role="group" aria-label="View">
-          <Link
-            to={{ search: searchWith({ view: 'month' }) }}
-            aria-current={view === 'month' ? 'true' : undefined}
-          >
-            Month
-          </Link>
-          <Link
-            to={{ search: searchWith({ view: 'week' }) }}
-            aria-current={view === 'week' ? 'true' : undefined}
-          >
-            Week
-          </Link>
-        </div>
-        <div className="calendar-filter">
-          <label htmlFor={selectId}>{filterLabel}</label>
-          <select
-            id={selectId}
-            value={filterValue}
-            onChange={(event) =>
-              change({ [filterParam]: event.target.value === '' ? undefined : event.target.value })
-            }
-          >
-            <option value="">{filterAll}</option>
-            {filterOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.name}
-              </option>
-            ))}
-          </select>
+      <div className="calendar-bar">
+        <Period className="calendar-period" aria-live="polite">
+          {heading}
+        </Period>
+        <div className="calendar-toolbar">
+          <div className="calendar-buttons">
+            <button type="button" onClick={() => change({ date: step(-1) })}>
+              Previous
+            </button>
+            <button type="button" onClick={() => change({ date: today })}>
+              Today
+            </button>
+            <button type="button" onClick={() => change({ date: step(1) })}>
+              Next
+            </button>
+          </div>
+          <div className="calendar-views" role="group" aria-label="View">
+            <Link
+              to={{ search: searchWith({ view: 'month' }) }}
+              aria-current={view === 'month' ? 'true' : undefined}
+            >
+              Month
+            </Link>
+            <Link
+              to={{ search: searchWith({ view: 'week' }) }}
+              aria-current={view === 'week' ? 'true' : undefined}
+            >
+              Week
+            </Link>
+          </div>
+          <div className="calendar-filter">
+            <label htmlFor={selectId}>{filterLabel}</label>
+            <select
+              id={selectId}
+              value={filterValue}
+              onChange={(event) =>
+                change({
+                  [filterParam]: event.target.value === '' ? undefined : event.target.value,
+                })
+              }
+            >
+              <option value="">{filterAll}</option>
+              {filterOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
       {current === undefined && <p role="status">Loading calendar.</p>}
@@ -463,16 +472,32 @@ function EntryLink({
 }) {
   const time = utcToZonedInput(entry.at, timeZone).slice(11);
   const label = entry.title !== '' ? entry.title : entry.captionPreview || UNTITLED_POST;
-  const handle = `@${entry.handle}`;
-  const meta = [
+  const handle = detailed
+    ? `${PLATFORM_RULES[entry.platform].label} @${entry.handle}`
+    : `@${entry.handle}`;
+  // The separators are read out by screen readers but not drawn: the parts are laid out as chips.
+  // Two lines under the title: the status and account, then where it belongs.
+  const lines: ReadonlyArray<ReadonlyArray<readonly [string, ReactNode]>> = [
+    [
+      ['status', <StatusChip status={entry.status} />],
+      ['handle', <span className="entry-handle">{handle}</span>],
+    ],
+    [
+      ['brand', <span>{entry.brandName}</span>],
+      ...(showWorkspace ? ([['workspace', <span>{entry.workspaceName}</span>]] as const) : []),
+    ],
+  ];
+  const summary = [
+    `${time} ${label}`,
     VARIANT_STATUS_LABELS[entry.status],
-    detailed ? `${PLATFORM_RULES[entry.platform].label} ${handle}` : handle,
+    handle,
     entry.brandName,
     ...(showWorkspace ? [entry.workspaceName] : []),
   ].join(', ');
   return (
     <Link
-      className={`entry status-${entry.status}`}
+      className={`entry status-${entry.status}${detailed ? ' entry-detailed' : ''}`}
+      title={summary}
       to={`/workspaces/${encodeURIComponent(entry.workspaceId)}/posts/${encodeURIComponent(entry.postId)}`}
     >
       {detailed && entry.imageUrl !== null && (
@@ -480,13 +505,28 @@ function EntryLink({
       )}
       <span className="entry-text">
         <span className="entry-title">
-          <span className="entry-time">{time}</span> <span>{label}</span>
+          <span className="entry-time">{time}</span> <span className="entry-label">{label}</span>
         </span>{' '}
-        <span className="entry-meta">{meta}</span>
+        <span className="entry-meta">
+          {lines.map((line, lineIndex) => (
+            <span key={line[0]?.[0]} className="entry-line">
+              {line.map(([key, part], index) => (
+                <span key={key} className="entry-part">
+                  {(lineIndex > 0 || index > 0) && (
+                    <>
+                      <span className="visually-hidden">,</span>{' '}
+                    </>
+                  )}
+                  {part}
+                </span>
+              ))}
+            </span>
+          ))}
+        </span>
         {detailed && entry.title !== '' && entry.captionPreview !== '' && (
           <>
             {' '}
-            <span className="entry-meta">{entry.captionPreview}</span>
+            <span className="entry-caption">{entry.captionPreview}</span>
           </>
         )}
       </span>

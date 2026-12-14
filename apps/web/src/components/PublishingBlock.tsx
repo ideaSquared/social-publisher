@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { PUBLISHABLE_NOW_STATUSES } from '@sp/contracts';
 import type { PublishNowRequest, VariantDto } from '@sp/contracts';
-import { VARIANT_STATUS_LABELS, formatInZone } from '../format.js';
+import { formatInZone } from '../format.js';
 import { failureExplanation } from '../publishing.js';
 import { ConfirmAction } from './ConfirmAction.js';
+import { StatusChip } from './StatusChip.js';
 
 /** What the last publish or cancel request for a variant came to. */
 export interface PublishOutcome {
@@ -50,7 +51,9 @@ export function PublishingBlock({
       <h4 id={headingId}>Publishing</h4>
       <dl className="details">
         <dt>Status</dt>
-        <dd>{VARIANT_STATUS_LABELS[variant.status]}</dd>
+        <dd>
+          <StatusChip status={variant.status} />
+        </dd>
         {variant.scheduledAt !== null && (
           <>
             <dt>Scheduled for</dt>

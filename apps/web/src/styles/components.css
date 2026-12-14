@@ -1,0 +1,422 @@
+/* Shared pieces: status chips, lists, detail lists, tables, thumbnails. */
+
+/* Status chips. The word always carries the meaning. The marker's shape also differs:
+   ring for draft, diamond for failed, square for cancelled, disc for the rest. */
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.05rem 0.5rem 0.05rem 0.4rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--chip-fg, var(--st-draft-fg));
+  background: var(--chip-bg, var(--st-draft-bg));
+  border: 1px solid var(--chip-fg, var(--st-draft-fg));
+  border-radius: 999px;
+}
+
+.status-dot {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.status-draft {
+  --chip-fg: var(--st-draft-fg);
+  --chip-bg: var(--st-draft-bg);
+}
+.status-scheduled {
+  --chip-fg: var(--st-scheduled-fg);
+  --chip-bg: var(--st-scheduled-bg);
+}
+.status-publishing {
+  --chip-fg: var(--st-publishing-fg);
+  --chip-bg: var(--st-publishing-bg);
+}
+.status-published {
+  --chip-fg: var(--st-published-fg);
+  --chip-bg: var(--st-published-bg);
+}
+.status-failed {
+  --chip-fg: var(--st-failed-fg);
+  --chip-bg: var(--st-failed-bg);
+}
+.status-cancelled {
+  --chip-fg: var(--st-cancelled-fg);
+  --chip-bg: var(--st-cancelled-bg);
+}
+
+.status-draft .status-dot {
+  background: transparent;
+  border: 2px solid currentColor;
+}
+
+.status-failed .status-dot {
+  border-radius: 1px;
+  transform: rotate(45deg) scale(0.9);
+}
+
+.status-cancelled .status-dot {
+  border-radius: 1px;
+}
+
+/* Lists. */
+
+.item-list,
+.plain-list,
+.post-list {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+}
+
+.item-list > li {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.panel .item-list > li {
+  background: var(--bg);
+}
+
+.item-list p {
+  margin: var(--space-1) 0;
+}
+
+.item-list,
+.post-list,
+.panel {
+  overflow-wrap: anywhere;
+}
+
+.item-name {
+  font-weight: 650;
+  font-size: var(--text-md);
+}
+
+.workspace-list > li {
+  padding: 0;
+}
+
+.workspace-list > li > a {
+  display: inline-block;
+  margin: var(--space-3) var(--space-4) 0;
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.workspace-list > li > p {
+  margin: var(--space-1) var(--space-4);
+}
+
+.workspace-list > li > p:last-child {
+  margin-bottom: var(--space-3);
+}
+
+/* The social accounts of one brand, inside the brand's row. */
+.accounts {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.accounts h3 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-md);
+}
+
+.accounts h4 {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.accounts .item-list > li {
+  background: var(--surface);
+}
+
+.accounts form {
+  max-width: 36rem;
+}
+
+/* Detail lists. */
+
+.details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+  margin: 0 0 var(--space-4);
+}
+
+.details dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.detail-row {
+  display: contents;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-3);
+}
+
+.stat-grid .detail-row {
+  display: block;
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.stat-grid dt {
+  font-size: var(--text-sm);
+}
+
+.stat-grid dd {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: var(--leading-tight);
+}
+
+/* Tables. */
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  font-weight: normal;
+}
+
+.health-table {
+  width: 100%;
+  max-width: 28rem;
+  margin: 0 0 var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.health-table th,
+.health-table td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.health-table tr:last-child th,
+.health-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.health-table th {
+  font-weight: 600;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 5.5rem;
+  padding: 0.05rem 0.6rem 0.05rem 0.5rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.badge::before {
+  content: '';
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.badge-ok {
+  color: var(--st-published-fg);
+  background: var(--st-published-bg);
+}
+
+.badge-failed {
+  color: var(--st-failed-fg);
+  background: var(--st-failed-bg);
+}
+
+.badge-failed::before {
+  border-radius: 1px;
+  transform: rotate(45deg) scale(0.9);
+}
+
+.badge-pending {
+  color: var(--st-draft-fg);
+  background: var(--st-draft-bg);
+}
+
+.badge-pending::before {
+  background: transparent;
+  border: 2px solid currentColor;
+}
+
+/* Posts list. */
+
+.post-list > li {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.thumbnail,
+.image-failure {
+  flex: none;
+  width: 5.5rem;
+  height: 5.5rem;
+  object-fit: cover;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.image-failure {
+  width: auto;
+  max-width: 24rem;
+  height: auto;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  border-color: var(--danger);
+}
+
+.image-failure p {
+  margin: 0 0 var(--space-1);
+}
+
+.post-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.post-body .item-name {
+  margin: 0;
+}
+
+.post-body .meta {
+  margin: 0 0 var(--space-2);
+}
+
+.post-variants > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-1);
+}
+
+.variant-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.variant-time {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.variant-note {
+  flex-basis: 100%;
+  margin-left: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The publishing block of one account. */
+
+.publishing {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.publishing h4 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+}
+
+.publishing p {
+  margin: var(--space-1) 0;
+}
+
+.publishing .details {
+  margin-bottom: var(--space-2);
+}
+
+.failure {
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger);
+  border-left-width: 6px;
+  border-radius: var(--radius-md);
+}
+
+.failure h5 {
+  margin: 0 0 var(--space-1);
+  color: var(--danger);
+}
+
+.failure p {
+  margin: var(--space-1) 0;
+}
+
+@media (max-width: 40rem) {
+  .post-list > li {
+    flex-direction: column;
+  }
+
+  .details {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .details dd {
+    margin-bottom: var(--space-2);
+  }
+
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (forced-colors: active) {
+  .status-dot,
+  .badge::before {
+    forced-color-adjust: none;
+  }
+}

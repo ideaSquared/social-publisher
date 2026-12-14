@@ -33,7 +33,7 @@ export function BrandsSection({
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   return (
-    <section aria-labelledby="brands-heading">
+    <section className="panel" aria-labelledby="brands-heading">
       <h2 id="brands-heading" tabIndex={-1} ref={headingRef}>
         Brands
       </h2>

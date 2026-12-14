@@ -34,7 +34,7 @@ export function SystemPage() {
   return (
     <>
       <h1>System status</h1>
-      <table>
+      <table className="health-table">
         <tbody>
           {ROWS.map(({ key, label }) => (
             <tr key={key}>
@@ -63,7 +63,7 @@ function PublishingSummary() {
     useCallback((signal: AbortSignal) => getPublishingSummary(signal), []),
   );
   return (
-    <section aria-labelledby="publishing-summary-heading">
+    <section className="panel" aria-labelledby="publishing-summary-heading">
       <h2 id="publishing-summary-heading">Publishing</h2>
       {state.status === 'loading' && <p role="status">Loading publishing summary.</p>}
       {state.status === 'error' && (
@@ -74,7 +74,7 @@ function PublishingSummary() {
       )}
       {state.status === 'ready' && (
         <>
-          <dl className="details">
+          <dl className="details stat-grid">
             {SUMMARY_ROWS.map(({ key, label }) => (
               <div key={key} className="detail-row">
                 <dt>{label}</dt>

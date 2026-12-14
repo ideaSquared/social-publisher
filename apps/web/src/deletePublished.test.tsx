@@ -657,7 +657,9 @@ describe('delete from accounts', () => {
         'You must delete it on Instagram yourself. The app then checks that it is gone.',
       ),
     ).toBeVisible();
-    expect(within(confirm).getByText(/Posted by hand. This app cannot delete it on X/)).toBeVisible();
+    expect(
+      within(confirm).getByText(/Posted by hand. This app cannot delete it on X/),
+    ).toBeVisible();
     expect(within(confirm).getByRole('link', { name: 'Open the post' })).toHaveAttribute(
       'href',
       'https://x.com/alpha_x/status/1',

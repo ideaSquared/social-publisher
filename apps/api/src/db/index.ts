@@ -5,6 +5,7 @@ export { schema };
 export type {
   Brand,
   MediaAsset,
+  MetaConnection,
   Organisation,
   Post,
   PublicationVariant,

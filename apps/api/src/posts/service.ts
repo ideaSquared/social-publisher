@@ -76,6 +76,7 @@ function toPostDtos(db: Database, storage: MediaStorage, rows: readonly Post[]):
       scheduledAt: variant.scheduledAt?.toISOString() ?? null,
       publishedAt: variant.publishedAt?.toISOString() ?? null,
       externalPostId: variant.externalPostId,
+      externalUrl: variant.externalUrl,
       failureReason: variant.failureReason,
       failureKind: variant.failureKind,
     });

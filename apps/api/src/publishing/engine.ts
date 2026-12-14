@@ -148,6 +148,7 @@ function settle(
         status: 'published',
         publishedAt: now,
         externalPostId: outcome.externalPostId,
+        externalUrl: outcome.permalink ?? null,
         failureKind: null,
         failureReason: null,
         nextAttemptAt: null,

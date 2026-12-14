@@ -254,7 +254,62 @@ export interface SocialAccountDto {
   readonly displayName: string;
   /** Posts can be drafted and scheduled for any account, but only published to a connected one. */
   readonly connectionStatus: ConnectionStatus;
+  /** When the platform login stops working, if the platform said. Null when unknown or not connected. */
+  readonly connectionExpiresAt: string | null;
 }
+
+// ---------- Instagram connection (Meta login) ----------
+
+/**
+ * How a Meta login ended. The server redirects to the app with one of these as `?meta=`, so
+ * the app can show a fixed message and nothing else from Meta ever reaches the address bar.
+ */
+export const META_RESULTS = [
+  'connected',
+  'denied',
+  'state_invalid',
+  'not_configured',
+  'exchange_failed',
+  'no_accounts',
+] as const;
+export type MetaResult = (typeof META_RESULTS)[number];
+
+export function isMetaResult(value: string | null | undefined): value is MetaResult {
+  return value !== null && value !== undefined && (META_RESULTS as readonly string[]).includes(value);
+}
+
+/** An Instagram account the Meta login granted access to. */
+export interface MetaDiscoveredAccountDto {
+  /** Instagram's own ID for the account. Digits only. */
+  readonly instagramUserId: string;
+  readonly username: string;
+  /** The account in this workspace that is already linked to this Instagram account, if any. */
+  readonly linkedAccountId: string | null;
+  /** An unlinked account in this workspace with the same handle, if any. */
+  readonly matchingAccountId: string | null;
+}
+
+/** A completed Meta login whose accounts have not been assigned to this workspace yet. */
+export interface MetaPendingConnectionDto {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly expiresAt: string | null;
+  readonly accounts: readonly MetaDiscoveredAccountDto[];
+}
+
+const instagramUserIdSchema = z.string().regex(/^\d{1,32}$/, 'Not a valid Instagram ID.');
+
+/** Links one discovered Instagram account to an existing account, or adds it to a brand. */
+export const metaLinkSchema = z.union([
+  z.object({ instagramUserId: instagramUserIdSchema, accountId: z.uuid() }).strict(),
+  z.object({ instagramUserId: instagramUserIdSchema, brandId: z.uuid() }).strict(),
+]);
+
+export const linkMetaAccountsRequestSchema = z.object({
+  connectionId: z.uuid(),
+  links: z.array(metaLinkSchema).min(1).max(50),
+});
+export type LinkMetaAccountsRequest = z.infer<typeof linkMetaAccountsRequestSchema>;
 
 // ---------- Media ----------
 
@@ -376,6 +431,8 @@ export interface VariantDto {
   readonly scheduledAt: string | null;
   readonly publishedAt: string | null;
   readonly externalPostId: string | null;
+  /** The post's public address on the platform, when the platform gave one. */
+  readonly externalUrl: string | null;
   readonly failureReason: string | null;
   readonly failureKind: FailureKind | null;
 }

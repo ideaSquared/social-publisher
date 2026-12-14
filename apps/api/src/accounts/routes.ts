@@ -15,11 +15,32 @@ import {
   parseBody,
   uuidParam,
 } from '../http/errors.js';
+import { removeConnectionIfUnused } from '../meta/connections.js';
 import { getBrandAccess, getWorkspaceAccess } from '../workspaces/access.js';
 
-const { socialAccounts, brands } = schema;
+const { socialAccounts, brands, metaConnections } = schema;
 
-export function toAccountDto(account: SocialAccount, brandName: string): SocialAccountDto {
+/**
+ * A login that has passed its expiry no longer works, so the account shows as needing to be
+ * connected again even though nothing has tried to use it yet.
+ */
+export function effectiveConnectionStatus(
+  status: SocialAccount['connectionStatus'],
+  expiresAt: Date | null,
+  now: Date = new Date(),
+): SocialAccount['connectionStatus'] {
+  if (status === 'connected' && expiresAt !== null && expiresAt.getTime() <= now.getTime()) {
+    return 'needs_attention';
+  }
+  return status;
+}
+
+export function toAccountDto(
+  account: SocialAccount,
+  brandName: string,
+  connectionExpiresAt: Date | null = null,
+): SocialAccountDto {
+  const connected = account.connectionStatus !== 'not_connected';
   return {
     id: account.id,
     workspaceId: account.workspaceId,
@@ -28,8 +49,39 @@ export function toAccountDto(account: SocialAccount, brandName: string): SocialA
     platform: account.platform,
     handle: account.handle,
     displayName: account.displayName,
-    connectionStatus: account.connectionStatus,
+    connectionStatus: effectiveConnectionStatus(account.connectionStatus, connectionExpiresAt),
+    connectionExpiresAt: connected ? (connectionExpiresAt?.toISOString() ?? null) : null,
   };
+}
+
+const accountSelection = {
+  account: socialAccounts,
+  brandName: brands.name,
+  expiresAt: metaConnections.expiresAt,
+};
+
+/** One account as the API shows it, or undefined when it does not exist. */
+export function getAccountDto(db: Database, accountId: string): SocialAccountDto | undefined {
+  const row = db
+    .select(accountSelection)
+    .from(socialAccounts)
+    .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
+    .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
+    .where(eq(socialAccounts.id, accountId))
+    .get();
+  return row === undefined ? undefined : toAccountDto(row.account, row.brandName, row.expiresAt);
+}
+
+export function listAccountDtos(db: Database, workspaceId: string): SocialAccountDto[] {
+  return db
+    .select(accountSelection)
+    .from(socialAccounts)
+    .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
+    .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
+    .where(eq(socialAccounts.workspaceId, workspaceId))
+    .orderBy(brands.name, socialAccounts.platform, socialAccounts.handle)
+    .all()
+    .map((row) => toAccountDto(row.account, row.brandName, row.expiresAt));
 }
 
 /** Mounted behind `requireUser`. */
@@ -39,14 +91,7 @@ export function accountRoutes(db: Database): Hono<AppEnv> {
   router.get('/workspaces/:workspaceId/accounts', (c) => {
     const access = getWorkspaceAccess(db, currentUser(c).id, uuidParam(c, 'workspaceId'));
     if (access === undefined) throw notFound('Workspace not found.');
-    const rows = db
-      .select({ account: socialAccounts, brandName: brands.name })
-      .from(socialAccounts)
-      .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
-      .where(eq(socialAccounts.workspaceId, access.workspace.id))
-      .orderBy(brands.name, socialAccounts.platform, socialAccounts.handle)
-      .all();
-    return c.json({ accounts: rows.map((row) => toAccountDto(row.account, row.brandName)) });
+    return c.json({ accounts: listAccountDtos(db, access.workspace.id) });
   });
 
   router.post('/brands/:brandId/accounts', async (c) => {
@@ -101,6 +146,7 @@ export function accountRoutes(db: Database): Hono<AppEnv> {
       }
       throw error;
     }
+    if (account.metaConnectionId !== null) removeConnectionIfUnused(db, account.metaConnectionId);
     return c.body(null, 204);
   });
 

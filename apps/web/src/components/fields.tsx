@@ -147,17 +147,19 @@ interface SelectFieldProps {
   readonly onChange: (value: string) => void;
   readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>;
   readonly error?: string | undefined;
+  readonly hint?: string | undefined;
 }
 
-export function SelectField({ label, value, onChange, options, error }: SelectFieldProps) {
+export function SelectField({ label, value, onChange, options, error, hint }: SelectFieldProps) {
   const id = useId();
+  const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   return (
     <FieldFrame
       label={label}
       inputId={id}
-      hint={undefined}
-      hintId={`${id}-hint`}
+      hint={hint}
+      hintId={hintId}
       error={error}
       errorId={errorId}
     >
@@ -165,7 +167,7 @@ export function SelectField({ label, value, onChange, options, error }: SelectFi
         id={id}
         value={value}
         aria-invalid={error !== undefined ? true : undefined}
-        aria-describedby={error !== undefined ? errorId : undefined}
+        aria-describedby={describedBy(hint, hintId, error, errorId)}
         onChange={(event) => onChange(event.target.value)}
       >
         {options.map((option) => (

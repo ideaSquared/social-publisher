@@ -10,6 +10,7 @@ import './styles/components.css';
 import './styles/calendar.css';
 import './styles/composer.css';
 import './styles/planning.css';
+import './styles/recommended.css';
 
 const root = document.getElementById('root');
 if (root === null) {

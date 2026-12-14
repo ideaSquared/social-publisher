@@ -13,6 +13,10 @@ X posts are planned and scheduled in the same composer and calendar, but never s
 an X post's time arrives it shows under "Ready to post". You post it on X yourself, then mark it as
 posted in the app. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
 
+"Save and post now" in the composer saves the post, asks you to confirm, then posts to every account
+on it that can be posted now: Instagram accounts are published at once and X accounts become ready
+to post by hand. See "Save and post now" in [Architecture](docs/ARCHITECTURE.md).
+
 Instagram is connected once for the whole organisation through Meta's Unified login. An owner or
 admin then assigns each Instagram account to a workspace and brand on the "Instagram accounts"
 page, and the app publishes to them through Meta's Graph API. This has been tested only against a

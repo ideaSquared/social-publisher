@@ -17,6 +17,7 @@ import type {
   Platform,
   PostDto,
   PublishNowRequest,
+  PublishPostNowAccountDto,
   SavePostRequest,
   SocialAccountDto,
   VariantDto,
@@ -29,11 +30,13 @@ import {
   createPost,
   deletePost,
   getPost,
+  publishPostNow,
   publishVariantNow,
   toApiError,
   updatePost,
   uploadMedia,
 } from '../api/client.js';
+import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { MediaPreview } from '../components/MediaPreview.js';
 import {
@@ -52,8 +55,15 @@ import { FORM_KEY, describeIssue, useFormState } from '../forms.js';
 import type { FieldErrors } from '../forms.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { ImageConversionError, toJpeg } from '../media/toJpeg.js';
-import { isAwaitingResult, isDirty } from '../publishing.js';
-import type { FormSnapshot } from '../publishing.js';
+import {
+  isAwaitingResult,
+  isDirty,
+  isPostNowResults,
+  joinHandles,
+  planPostNow,
+  postNowQuestion,
+} from '../publishing.js';
+import type { FormSnapshot, PostNowPlan } from '../publishing.js';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
 
@@ -242,6 +252,20 @@ function wasJustCreated(state: unknown): boolean {
   return typeof state === 'object' && state !== null && 'saved' in state && state.saved === true;
 }
 
+/** What "Save and post now" reported on the page the post was created on, carried here by the router. */
+function postNowFromState(state: unknown): {
+  readonly results: readonly PublishPostNowAccountDto[] | undefined;
+  readonly error: string | undefined;
+} {
+  if (typeof state !== 'object' || state === null) return { results: undefined, error: undefined };
+  const results = 'postNow' in state && isPostNowResults(state.postNow) ? state.postNow : undefined;
+  const error =
+    'postNowError' in state && typeof state.postNowError === 'string'
+      ? state.postNowError
+      : undefined;
+  return { results, error };
+}
+
 function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   const { workspace, brands, accounts } = useWorkspace();
   const navigate = useNavigate();
@@ -271,6 +295,14 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   const [pollRun, setPollRun] = useState(0);
   const [gaveUp, setGaveUp] = useState(false);
   const [saved, setSaved] = useState(wasJustCreated(location.state));
+  const carried = postNowFromState(location.state);
+  const [confirmingNow, setConfirmingNow] = useState<PostNowPlan | undefined>(undefined);
+  const [postingNow, setPostingNow] = useState(false);
+  const [nowResults, setNowResults] = useState(carried.results);
+  const [nowProblem, setNowProblem] = useState(carried.error);
+  const postNowButton = useRef<HTMLButtonElement | null>(null);
+  const postNowCancel = useRef<HTMLButtonElement | null>(null);
+  const postNowWasOpen = useRef(false);
   const [activeAccountId, setActiveAccountId] = useState<string | undefined>(undefined);
   const [mediaBusy, setMediaBusy] = useState<string | undefined>(undefined);
   const [mediaError, setMediaError] = useState<string | undefined>(undefined);
@@ -473,8 +505,19 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     );
   }
 
+  useEffect(() => {
+    const open = confirmingNow !== undefined;
+    if (postNowWasOpen.current !== open) {
+      if (open) postNowCancel.current?.focus();
+      else postNowButton.current?.focus();
+      postNowWasOpen.current = open;
+    }
+  }, [confirmingNow]);
+
   function buildRequest(): { data: SavePostRequest } | { errors: FieldErrors } {
     setSaved(false);
+    setNowResults(undefined);
+    setNowProblem(undefined);
     const errors: Record<string, string> = {};
     if (brandId === '') errors['brandId'] = 'Choose a brand.';
 
@@ -520,6 +563,19 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     return { data: parsed.data };
   }
 
+  /** Turns a refused save into messages against the accounts it names. */
+  function saveErrors(error: ApiError): FieldErrors | undefined {
+    if (error.code !== 'cannot_schedule') return undefined;
+    const errors: Record<string, string> = {};
+    for (const field of error.fields) {
+      const key = /^variants\.\d+$/.test(field.path) ? field.path : FORM_KEY;
+      const existing = errors[key];
+      errors[key] = existing === undefined ? field.message : `${existing}\n${field.message}`;
+    }
+    if (Object.keys(errors).length === 0) errors[FORM_KEY] = error.message;
+    return errors;
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void form.submit({
@@ -533,18 +589,87 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
           setSaved(true);
         }
       },
-      onError: (error) => {
-        if (error.code !== 'cannot_schedule') return undefined;
-        const errors: Record<string, string> = {};
-        for (const field of error.fields) {
-          const key = /^variants\.\d+$/.test(field.path) ? field.path : FORM_KEY;
-          const existing = errors[key];
-          errors[key] = existing === undefined ? field.message : `${existing}\n${field.message}`;
-        }
-        if (Object.keys(errors).length === 0) errors[FORM_KEY] = error.message;
-        return errors;
-      },
+      onError: saveErrors,
     });
+  }
+
+  /** Asks first. Nothing is saved or posted until the question is confirmed. */
+  function askPostNow() {
+    setNowResults(undefined);
+    setNowProblem(undefined);
+    const plan = planPostNow(
+      variants.map((variant) => ({
+        accountId: variant.accountId,
+        platform: variant.platform,
+        handle: variant.handle,
+        caption: variant.locked?.caption ?? variant.caption,
+        schedule: variant.schedule,
+        locked: variant.locked !== undefined,
+      })),
+      serverPost?.variants ?? [],
+      media,
+      new Date(),
+    );
+    if (plan.automatic.length + plan.byHand.length === 0) {
+      setNowProblem(
+        variants.length === 0
+          ? 'There is nothing to post. Choose at least one account.'
+          : `Nothing can be posted now. ${plan.skipped
+              .map((item) => `@${item.handle}: ${item.reasons.join(' ')}`)
+              .join(' ')}`,
+      );
+      return;
+    }
+    setConfirmingNow(plan);
+  }
+
+  /** Saves exactly as Save does. Only if that works, posts to every account that can be posted now. */
+  function confirmPostNow(plan: PostNowPlan) {
+    setPostingNow(true);
+    void form
+      .submit({
+        validate: buildRequest,
+        send: async (data) => {
+          const savedPost =
+            post === undefined
+              ? await createPost(workspace.id, data)
+              : await updatePost(post.id, data);
+          let posted: Awaited<ReturnType<typeof publishPostNow>> | undefined;
+          let problem: string | undefined;
+          try {
+            posted = await publishPostNow(savedPost.id, {
+              uncertainAccountIds: [...plan.uncertainAccountIds],
+            });
+          } catch (error) {
+            problem = `The post was saved, but posting failed: ${toApiError(error).message} Nothing was posted.`;
+          }
+          if (post === undefined) {
+            void navigate(`${base}/${encodeURIComponent(savedPost.id)}`, {
+              state: {
+                saved: true,
+                ...(posted === undefined ? {} : { postNow: posted.results }),
+                ...(problem === undefined ? {} : { postNowError: problem }),
+              },
+            });
+            return;
+          }
+          applySaved(posted?.post ?? savedPost);
+          setSaved(true);
+          setNowResults(posted?.results);
+          setNowProblem(problem);
+          const started = posted?.results.filter((item) => item.outcome === 'publishing') ?? [];
+          if (started.length > 0) {
+            setWatching((current) => [...current, ...started.map((item) => item.variantId)]);
+            setGaveUp(false);
+            setPollRun((run) => run + 1);
+          }
+        },
+        onError: saveErrors,
+      })
+      .finally(() => {
+        setPostingNow(false);
+        setConfirmingNow(undefined);
+      });
   }
 
   const previewSource =
@@ -719,15 +844,49 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
 
           <FormError errors={form.errors} />
           {saved && <p role="status">Post saved.</p>}
-          <div className="actions">
-            <button
-              type="submit"
-              className="primary"
-              disabled={form.pending || mediaBusy !== undefined}
+          {confirmingNow === undefined ? (
+            <div className="actions">
+              <button
+                type="submit"
+                className="primary"
+                disabled={form.pending || postingNow || mediaBusy !== undefined}
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                ref={postNowButton}
+                disabled={form.pending || postingNow || mediaBusy !== undefined}
+                onClick={askPostNow}
+              >
+                Save and post now
+              </button>
+            </div>
+          ) : (
+            <ConfirmAction
+              groupLabel="Confirm save and post now"
+              question={postNowQuestion(confirmingNow)}
+              confirmLabel="Save and post now"
+              pending={postingNow}
+              cancelRef={postNowCancel}
+              onConfirm={() => confirmPostNow(confirmingNow)}
+              onCancel={() => setConfirmingNow(undefined)}
             >
-              Save
-            </button>
-          </div>
+              {confirmingNow.skipped.length > 0 && (
+                <>
+                  <p className="meta">Not posted:</p>
+                  <ul>
+                    {confirmingNow.skipped.map((item) => (
+                      <li key={item.handle}>
+                        @{item.handle}: {item.reasons.join(' ')}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </ConfirmAction>
+          )}
+          <PostNowResult results={nowResults} problem={nowProblem} />
         </form>
 
         {post !== undefined && !hasLocked && (
@@ -736,6 +895,60 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       </div>
       <PostPreview media={media} variant={previewVariant} />
     </div>
+  );
+}
+
+function PostNowResult({
+  results,
+  problem,
+}: {
+  readonly results: readonly PublishPostNowAccountDto[] | undefined;
+  readonly problem: string | undefined;
+}) {
+  if (results === undefined && problem === undefined) return null;
+  const publishing = results?.filter((item) => item.outcome === 'publishing') ?? [];
+  const byHand = results?.filter((item) => item.outcome === 'ready_to_post') ?? [];
+  const skipped = results?.filter((item) => item.outcome === 'skipped') ?? [];
+  return (
+    <section className="panel" aria-label="Result of save and post now">
+      {problem !== undefined && (
+        <p className="field-error" role="alert">
+          <span className="error-prefix">Error: </span>
+          {problem}
+        </p>
+      )}
+      {results !== undefined && (
+        <div role="status">
+          <h3>Posted now</h3>
+          {results.length === 0 && <p>This post has no accounts, so nothing was posted.</p>}
+          {publishing.length > 0 && (
+            <p>
+              Publishing now: {joinHandles(publishing.map((item) => item.handle))}. The status of
+              each account below updates by itself.
+            </p>
+          )}
+          {byHand.length > 0 && (
+            <p>
+              Ready to post by hand: {joinHandles(byHand.map((item) => item.handle))}. Post it
+              yourself, then mark it as posted on the <Link to="/ready-to-post">Ready to post</Link>{' '}
+              page.
+            </p>
+          )}
+          {skipped.length > 0 && (
+            <>
+              <p>Not posted:</p>
+              <ul>
+                {skipped.map((item) => (
+                  <li key={item.variantId}>
+                    @{item.handle}: {item.reasons.join(' ')}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -120,6 +120,22 @@ as `missed` instead of being published late.
 
 **If a wake-up itself fails,** the error is logged and the alarm is set for one minute later.
 
+### Save and post now
+
+The composer's "Save and post now" button asks for confirmation, saves the post as "Save" does,
+and only if that works calls `POST /api/v1/posts/:postId/publish-now`. The endpoint needs a
+manager of the workspace and does everything in one transaction (`publishPostNow`):
+
+- Automatic platforms are scheduled for now, as the per-account "Publish now" does, and the
+  scheduler is woken. Manual platforms become `ready_to_post` at once.
+- Variants that are published, publishing, ready to post or already due are skipped, as are
+  variants with scheduling problems (`schedulingProblems`) and variants whose last failure was
+  `uncertain`. Those need the per-account confirmation. Saving clears the `uncertain` mark, so the
+  web app sends the affected account IDs in `uncertainAccountIds` and they stay skipped.
+- A time already set on a posted variant is replaced by now.
+- The response holds the post and one entry per account: `publishing`, `ready_to_post` or
+  `skipped` with plain reasons. A second call changes nothing.
+
 ### Posts made by hand (X)
 
 Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram) or `manual` (X). The

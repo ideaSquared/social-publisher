@@ -10,6 +10,7 @@ import type {
   ErrorBody,
   Platform,
   PostDto,
+  PublishPostNowAccountDto,
   ReadyToPostItemDto,
   SavePostRequest,
   VariantDto,
@@ -439,6 +440,93 @@ export function publishNow(
       .set({ status: 'scheduled', scheduledAt: now, ...FRESH_ATTEMPT, updatedAt: now })
       .where(eq(publicationVariants.id, variant.id))
       .run();
+  });
+}
+
+/**
+ * Posts to every account of a post that can be posted now, in one transaction.
+ *
+ * - Automatic platforms: scheduled for now, as `publishNow` does. The scheduler publishes them.
+ * - Platforms posted by hand: `ready_to_post` straight away. Their time is set to now.
+ * - Left alone, with a reason: variants that are published, publishing, ready to post, already
+ *   due, or whose last attempt was `uncertain` (those need the per-account confirmation), and
+ *   variants with scheduling problems. One account being skipped never stops the others.
+ *
+ * Calling it again changes nothing, because everything it started is now skipped.
+ */
+export function publishPostNow(
+  db: Database,
+  postId: string,
+  options: { readonly uncertainAccountIds?: readonly string[]; readonly now?: Date } = {},
+): PublishPostNowAccountDto[] {
+  const now = options.now ?? new Date();
+  const uncertainBeforeSave = new Set(options.uncertainAccountIds ?? []);
+  return db.transaction((tx) => {
+    const rows = tx
+      .select({
+        variant: publicationVariants,
+        platform: socialAccounts.platform,
+        handle: socialAccounts.handle,
+        media: mediaAssets,
+      })
+      .from(publicationVariants)
+      .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
+      .innerJoin(posts, eq(posts.id, publicationVariants.postId))
+      .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
+      .where(eq(publicationVariants.postId, postId))
+      .orderBy(socialAccounts.platform, socialAccounts.handle)
+      .all();
+
+    return rows.map(({ variant, platform, handle, media }): PublishPostNowAccountDto => {
+      const base = {
+        variantId: variant.id,
+        socialAccountId: variant.socialAccountId,
+        platform,
+        handle,
+      };
+      const skip = (...reasons: string[]): PublishPostNowAccountDto => ({
+        ...base,
+        outcome: 'skipped',
+        reasons,
+      });
+
+      switch (variant.status) {
+        case 'published':
+          return skip('This has already been published.');
+        case 'publishing':
+          return skip('This is being published now.');
+        case 'ready_to_post':
+          return skip('This is already ready to be posted by hand.');
+        default:
+          break;
+      }
+      if (variant.failureKind === 'uncertain' || uncertainBeforeSave.has(variant.socialAccountId)) {
+        return skip(
+          'The last attempt may have been published. Check the account, then use Publish now for this account and confirm.',
+        );
+      }
+      if (
+        variant.status === 'scheduled' &&
+        variant.scheduledAt !== null &&
+        variant.scheduledAt.getTime() <= now.getTime()
+      ) {
+        return skip('This is already due and is being handled.');
+      }
+      const problems = schedulingProblems(platform, variant, media);
+      if (problems.length > 0) return skip(...problems);
+
+      const manual = isManualPlatform(platform);
+      tx.update(publicationVariants)
+        .set({
+          status: manual ? 'ready_to_post' : 'scheduled',
+          scheduledAt: now,
+          ...FRESH_ATTEMPT,
+          updatedAt: now,
+        })
+        .where(eq(publicationVariants.id, variant.id))
+        .run();
+      return { ...base, outcome: manual ? 'ready_to_post' : 'publishing', reasons: [] };
+    });
   });
 }
 

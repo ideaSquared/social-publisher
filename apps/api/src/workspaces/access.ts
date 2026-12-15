@@ -47,9 +47,13 @@ function accessQuery(db: Database, userId: string) {
 }
 
 /** The SQL form of "this user may see this workspace". */
-const visible = or(
-  inArray(organisationMemberships.role, ORGANISATION_MANAGER_ROLES),
-  sql`${workspaceMemberships.id} is not null`,
+const visible = and(
+  or(
+    inArray(organisationMemberships.role, ORGANISATION_MANAGER_ROLES),
+    sql`${workspaceMemberships.id} is not null`,
+  ),
+  // The hidden workspace that holds connection-test posts is never visible to anyone.
+  eq(workspaces.isInternal, false),
 );
 
 function toAccess(row: {

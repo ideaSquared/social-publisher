@@ -153,6 +153,12 @@ export type RemoveOutcome =
    * the platform and marks it as deleted.
    */
   | { readonly kind: 'delete_by_hand'; readonly message: string }
+  /**
+   * The platform refused because this app has not been given the permission to delete posts
+   * (Instagram without `instagram_manage_contents`). The login itself is fine, so the account
+   * is not marked as needing to be connected again. The person deletes the post on the platform.
+   */
+  | { readonly kind: 'permission_refused'; readonly message: string }
   /** The account cannot be reached until it is connected again. Nothing was deleted. */
   | { readonly kind: 'not_connected'; readonly message: string }
   /** A temporary problem. It may be tried again. */

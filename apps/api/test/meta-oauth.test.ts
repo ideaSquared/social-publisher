@@ -452,6 +452,20 @@ describe('the callback and its state', () => {
     expect(await withDb((db) => db.select().from(schema.metaConnections).all())).toHaveLength(0);
   });
 
+  it('forgets what it learned about deleting Instagram posts when the login is made again', async () => {
+    await connect([{ id: '17841000000000009', username: 'delete_state' }]);
+    expect((await overview()).connection?.instagramDeletion).toBe('unknown');
+    await withDb((db) => {
+      db.update(schema.metaConnections)
+        .set({ instagramDeleteState: 'refused', instagramDeleteCheckedAt: new Date() })
+        .run();
+    });
+    expect((await overview()).connection?.instagramDeletion).toBe('refused');
+    // A new login may carry the permission, so the answer is no longer known.
+    await connect([{ id: '17841000000000009', username: 'delete_state' }]);
+    expect((await overview()).connection?.instagramDeletion).toBe('unknown');
+  });
+
   it('reports a login that shared no Instagram accounts, and leaves an existing connection alone', async () => {
     metaGrants([]);
     meta.on('GET', 'me/accounts', { body: { data: [{ id: 'page', name: 'A page' }] } });

@@ -28,7 +28,7 @@ export function brandsOf(db: Database, organisationId: string): ResolvedBrand[] 
     .select({ brand: brands, workspace: workspaces })
     .from(brands)
     .innerJoin(workspaces, eq(workspaces.id, brands.workspaceId))
-    .where(eq(workspaces.organisationId, organisationId))
+    .where(and(eq(workspaces.organisationId, organisationId), eq(workspaces.isInternal, false)))
     .orderBy(workspaces.name, brands.name)
     .all();
 }

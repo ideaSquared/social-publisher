@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm';
-import type { ConnectionStatus, FacebookPagesState } from '@sp/contracts';
+import type { ConnectionStatus, FacebookPagesState, InstagramDeleteState } from '@sp/contracts';
 import type { Database, MetaConnection, Transaction } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { DiscoveredAccount, DiscoveredPage } from './discovery.js';
@@ -256,4 +256,21 @@ export function recordPagesState(
       )
       .run();
   }
+}
+
+/**
+ * Records what the latest attempt to delete an Instagram post learned, so the app can say
+ * before a test starts whether it can delete posts itself. `refused` does not touch the
+ * login's status: the login works, it only lacks a permission.
+ */
+export function recordInstagramDeleteState(
+  db: Db,
+  connectionId: string,
+  state: InstagramDeleteState,
+  now: Date,
+): void {
+  db.update(metaConnections)
+    .set({ instagramDeleteState: state, instagramDeleteCheckedAt: now, updatedAt: now })
+    .where(eq(metaConnections.id, connectionId))
+    .run();
 }

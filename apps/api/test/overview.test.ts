@@ -428,6 +428,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: 3,
       readyToPost: 2,
       awaitingApproval: 1,
+      testPostsLeftLive: 0,
     });
     expect(body.oldestReadyToPostAt).toBe('2031-01-01T08:00:00.000Z');
   });
@@ -510,6 +511,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: 1,
       readyToPost: 1,
       awaitingApproval: 1,
+      testPostsLeftLive: 0,
     });
     expect(alpha.oldestReadyToPostAt).toBe('2031-01-02T09:00:00.000Z');
     const beta = (await alice.get(`/api/v1/attention?workspaceId=${ids.beta}`)).body;
@@ -519,6 +521,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: 2,
       readyToPost: 1,
       awaitingApproval: 0,
+      testPostsLeftLive: 0,
     });
     expect(beta.unknownResult).toEqual([]);
   });
@@ -537,6 +540,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: ATTENTION_LIST_LIMIT + 5,
       readyToPost: 0,
       awaitingApproval: 0,
+      testPostsLeftLive: 0,
     });
     expect(body.failed).toHaveLength(ATTENTION_LIST_LIMIT);
     expect(body.unknownResult).toHaveLength(ATTENTION_LIST_LIMIT);
@@ -554,6 +558,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: 1,
       readyToPost: 1,
       awaitingApproval: 1,
+      testPostsLeftLive: 0,
     });
     expect(JSON.stringify(bobs)).not.toMatch(/beta|gamma/i);
     const daves = (await dave.get('/api/v1/attention')).body;

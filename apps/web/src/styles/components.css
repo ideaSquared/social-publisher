@@ -652,3 +652,61 @@ td {
 .video-marker {
   font-weight: 600;
 }
+
+/* Connection tests ("Test this account"). */
+
+.test-confirm,
+.test-run {
+  max-width: 44rem;
+  margin: var(--sp-3) 0 var(--sp-4);
+}
+
+.test-preview {
+  margin: 0 0 var(--sp-4);
+}
+
+.test-preview img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.test-preview figcaption {
+  margin-top: var(--sp-1);
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+}
+
+.test-accounts > li {
+  margin: 0 0 var(--sp-3);
+}
+
+.test-accounts .meta {
+  margin: var(--sp-1) 0 0 1.6rem;
+}
+
+.test-steps {
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.test-steps > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0 0 var(--sp-2);
+}
+
+.test-step-name {
+  min-width: 8rem;
+  font-weight: 600;
+}
+
+.test-failed {
+  color: var(--danger-fg, var(--fg));
+  font-weight: 600;
+}

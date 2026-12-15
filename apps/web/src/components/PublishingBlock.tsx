@@ -65,7 +65,9 @@ export function PublishingBlock({
   const published = variant.status === 'published';
   const canCheck = canManage && published && variant.removal !== 'by_hand';
   const canDelete = canManage && published && variant.removal === 'api';
-  const canMarkDeleted = canManage && published && variant.removal !== 'api';
+  // Instagram is tried by the app, but Meta may refuse: Mark as deleted stays as the fallback.
+  const canMarkDeleted =
+    canManage && published && (variant.removal !== 'api' || variant.platform === 'instagram');
   const label = PLATFORM_RULES[variant.platform].label;
   const failed = variant.status === 'failed';
 
@@ -268,14 +270,14 @@ function MarkDeletedControl({
   return (
     <ConfirmAction
       groupLabel={`Confirm marking as deleted for ${name}`}
-      question={`This app cannot delete posts on ${label}. Delete this post from ${name} on ${label} yourself, then confirm here that it is deleted.`}
+      question={`${variant.removal === 'api' ? `If ${label} refused to let this app delete the post.` : `This app cannot delete posts on ${label}.`} Delete this post from ${name} on ${label} yourself, then confirm here that it is deleted.`}
       confirmLabel="Confirm mark as deleted"
       pending={busy}
       cancelRef={cancel}
       onConfirm={() => void onConfirm().then(() => setConfirming(false))}
       onCancel={() => setConfirming(false)}
     >
-      {variant.removal === 'check_only' && (
+      {variant.removal !== 'by_hand' && (
         <p>The app will check with {label} that the post is gone.</p>
       )}
       {variant.externalUrl !== null && (

@@ -1,6 +1,10 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
   AccountListItemDto,
+  AccountTestDto,
+  AccountTestResponse,
+  StartAccountTestsRequest,
+  StartAccountTestsResponse,
   ApplyPlanRequest,
   ApplyPlanResponse,
   ApprovalFilter,
@@ -826,4 +830,41 @@ export async function createImportKey(
 
 export async function revokeImportKey(keyId: string): Promise<ImportKeyDto> {
   return pick(await request('POST', `/import-keys/${id(keyId)}/revoke`, { body: {} }), 'key');
+}
+
+// ---------- Connection tests ("Test this account") ----------
+
+/** The address of the picture a test posts, for the preview in the confirmation. */
+export const ACCOUNT_TEST_IMAGE_URL = `${API_BASE}/account-tests/image`;
+
+/** Tests that are queued or running, that need dealing with, or that started in the last day. */
+export async function listAccountTests(
+  workspaceId: string | undefined,
+  signal?: AbortSignal,
+): Promise<readonly AccountTestDto[]> {
+  const query = workspaceId === undefined ? '' : `?workspaceId=${id(workspaceId)}`;
+  return pick(await request('GET', `/account-tests${query}`, { signal }), 'tests');
+}
+
+/** Queues a test for each account. The server runs them one after another. */
+export async function startAccountTests(
+  body: StartAccountTestsRequest,
+): Promise<StartAccountTestsResponse> {
+  return (await request('POST', '/account-tests', { body })) as StartAccountTestsResponse;
+}
+
+/** Asks the server to delete a test post again. */
+export async function retryTestDelete(testId: string): Promise<AccountTestDto> {
+  const result = (await request('POST', `/account-tests/${id(testId)}/retry-delete`, {
+    body: {},
+  })) as AccountTestResponse;
+  return result.test;
+}
+
+/** Says the test post was deleted by hand. The server checks where it can. */
+export async function resolveAccountTest(testId: string): Promise<AccountTestDto> {
+  const result = (await request('POST', `/account-tests/${id(testId)}/resolve`, {
+    body: {},
+  })) as AccountTestResponse;
+  return result.test;
 }

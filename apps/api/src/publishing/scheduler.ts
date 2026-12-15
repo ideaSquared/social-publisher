@@ -33,6 +33,15 @@ export function createScheduler(options: {
   readonly engine: EngineDeps;
   readonly alarms: AlarmStorage;
   readonly logger: Logger;
+  /**
+   * Connection tests ("Test this account"): `advance` moves them on, before and after publishing
+   * so a test's post is published and checked in one wake-up, and `nextWake` says when to look
+   * again. Failures are logged.
+   */
+  readonly accountTests?: {
+    readonly advance: () => Promise<number>;
+    readonly nextWake: (now: Date) => Date | null;
+  };
   /** Extra work to do on each wake-up, such as removing old images. Failures are logged. */
   readonly housekeeping?: () => Promise<void>;
 }): Scheduler {
@@ -40,7 +49,11 @@ export function createScheduler(options: {
   const now = (): number => (engine.now?.() ?? new Date()).getTime();
 
   const plan = async (): Promise<void> => {
-    const next = nextWakeTime(engine.db);
+    const publishing = nextWakeTime(engine.db);
+    const testing = options.accountTests?.nextWake(new Date(now())) ?? null;
+    const next = [publishing, testing]
+      .filter((time): time is Date => time !== null)
+      .sort((a, b) => a.getTime() - b.getTime())[0];
     const latest = now() + MAX_SLEEP_MS;
     // Never in the past: an alarm set for a past time runs at once, which is what is wanted.
     await alarms.setAlarm(Math.min(next?.getTime() ?? latest, latest));
@@ -50,7 +63,19 @@ export function createScheduler(options: {
     plan,
     async wake() {
       try {
+        const tests = options.accountTests;
+        // A test's hidden post is created here and published by the engine just below.
+        if (tests !== undefined) {
+          await tests
+            .advance()
+            .catch((error: unknown) => logger.error('Account tests failed', { error }));
+        }
         const result = await runTick(engine);
+        if (tests !== undefined) {
+          await tests
+            .advance()
+            .catch((error: unknown) => logger.error('Account tests failed', { error }));
+        }
         if (result.recovered + result.ready + result.missed + result.results.length > 0) {
           logger.info('Scheduler ran', {
             recovered: result.recovered,

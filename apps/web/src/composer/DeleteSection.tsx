@@ -12,12 +12,15 @@ import {
   offersDeleteFromAccounts,
   planDeleteFromAccounts,
   planDeletePost,
+  refusalClause,
 } from '../publishing.js';
 
 /** What the app can do about one published account, in one sentence. */
 function removalSentence(variant: VariantDto, name: string): string {
   const label = PLATFORM_RULES[variant.platform].label;
-  if (variant.removal === 'api') return `${name}: the app deletes it on ${label}.`;
+  if (variant.removal === 'api') {
+    return `${name}: the app deletes it on ${label}.${refusalClause(variant.platform, label)}`;
+  }
   if (variant.removal === 'check_only') {
     return `${name}: you delete it on ${label} yourself, then the app checks that it is gone.`;
   }

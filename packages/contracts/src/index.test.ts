@@ -435,8 +435,9 @@ describe('variantRemoval', () => {
     expect(variantRemoval('facebook', 'manual', 'id')).toBe('by_hand');
   });
 
-  it('can only check Instagram, and leaves every other platform to the owner', () => {
-    expect(variantRemoval('instagram', 'automatic', 'id')).toBe('check_only');
+  it('tries to delete from Instagram, and leaves every other platform to the owner', () => {
+    expect(variantRemoval('instagram', 'automatic', 'id')).toBe('api');
+    expect(variantRemoval('instagram', 'manual', 'id')).toBe('by_hand');
     expect(variantRemoval('x', 'manual', 'id')).toBe('by_hand');
   });
 });

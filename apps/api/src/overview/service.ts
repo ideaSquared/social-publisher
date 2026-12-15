@@ -11,6 +11,7 @@ import type {
   SearchPostDto,
   SearchResultsDto,
 } from '@sp/contracts';
+import { unresolvedTests } from '../account-tests/service.js';
 import { effectiveConnectionStatus } from '../accounts/routes.js';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
@@ -159,16 +160,19 @@ export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto 
         accountsNeedingReconnection: 0,
         readyToPost: 0,
         awaitingApproval: 0,
+        testPostsLeftLive: 0,
       },
       failed: [],
       unknownResult: [],
       accountsNeedingReconnection: [],
+      testPostsLeftLive: [],
       oldestReadyToPostAt: null,
     };
   }
   // The same function as the publishing summary, so the two can never disagree.
   const summary = summarisePublishing(db, scope.ids);
   const reconnect = accountsNeedingReconnection(db, scope);
+  const leftLive = unresolvedTests(db, scope.ids, new Date());
   // Raw SQL returns the stored integer, in milliseconds.
   const oldest = db
     .select({ at: sql<number | null>`min(${publicationVariants.scheduledAt})` })
@@ -187,10 +191,21 @@ export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto 
       accountsNeedingReconnection: reconnect.length,
       readyToPost: summary.readyToPost,
       awaitingApproval: summary.awaitingApproval,
+      testPostsLeftLive: leftLive.length,
     },
     failed: listAttentionVariants(db, scope.ids, failedCondition, scope.names),
     unknownResult: listAttentionVariants(db, scope.ids, unknownResultCondition, scope.names),
     accountsNeedingReconnection: reconnect.slice(0, ATTENTION_LIST_LIMIT),
+    testPostsLeftLive: leftLive.slice(0, ATTENTION_LIST_LIMIT).map((test) => ({
+      testId: test.id,
+      accountId: test.socialAccountId,
+      workspaceId: test.workspaceId,
+      workspaceName: scope.names.get(test.workspaceId) ?? '',
+      platform: test.platform,
+      handle: test.handle,
+      address: test.address,
+      message: test.message ?? '',
+    })),
     oldestReadyToPostAt:
       oldest === null || oldest === undefined ? null : new Date(oldest).toISOString(),
   };

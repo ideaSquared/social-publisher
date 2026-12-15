@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import type { SQLWrapper } from 'drizzle-orm';
 import { ATTENTION_LIST_LIMIT, PLATFORMS, SEARCH_GROUP_LIMIT } from '@sp/contracts';
 import type {
@@ -50,7 +51,7 @@ function countVariants(
     db
       .select({ count: sql<number>`count(*)` })
       .from(publicationVariants)
-      .where(and(inArray(publicationVariants.workspaceId, [...workspaceIds]), condition))
+      .where(and(inList(publicationVariants.workspaceId, [...workspaceIds]), condition))
       .get()?.count ?? 0
   );
 }
@@ -81,7 +82,7 @@ function listAttentionVariants(
       .innerJoin(posts, eq(posts.id, publicationVariants.postId))
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
       .innerJoin(brands, eq(brands.id, posts.brandId))
-      .where(and(inArray(publicationVariants.workspaceId, [...workspaceIds]), condition))
+      .where(and(inList(publicationVariants.workspaceId, [...workspaceIds]), condition))
       // A variant with no time sorts last.
       .orderBy(desc(publicationVariants.scheduledAt), desc(publicationVariants.id))
       .limit(ATTENTION_LIST_LIMIT)
@@ -122,7 +123,7 @@ function accountsNeedingReconnection(db: Database, scope: WorkspaceScope): Atten
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .where(
       and(
-        inArray(socialAccounts.workspaceId, [...scope.ids]),
+        inList(socialAccounts.workspaceId, [...scope.ids]),
         ne(socialAccounts.connectionStatus, 'not_connected'),
       ),
     )
@@ -179,7 +180,7 @@ export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto 
     .from(publicationVariants)
     .where(
       and(
-        inArray(publicationVariants.workspaceId, [...scope.ids]),
+        inList(publicationVariants.workspaceId, [...scope.ids]),
         eq(publicationVariants.status, 'ready_to_post'),
       ),
     )
@@ -238,7 +239,7 @@ function searchPosts(db: Database, scope: WorkspaceScope, query: string): Search
     .innerJoin(brands, eq(brands.id, posts.brandId))
     .where(
       and(
-        inArray(posts.workspaceId, [...scope.ids]),
+        inList(posts.workspaceId, [...scope.ids]),
         or(
           like(posts.title, pattern),
           like(posts.postCode, pattern),
@@ -262,7 +263,7 @@ function searchPosts(db: Database, scope: WorkspaceScope, query: string): Search
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
     .where(
-      inArray(
+      inList(
         publicationVariants.postId,
         rows.map((row) => row.id),
       ),
@@ -303,7 +304,7 @@ function searchCampaigns(db: Database, scope: WorkspaceScope, query: string): Se
     .innerJoin(brands, eq(brands.id, campaigns.brandId))
     .where(
       and(
-        inArray(campaigns.workspaceId, [...scope.ids]),
+        inList(campaigns.workspaceId, [...scope.ids]),
         like(campaigns.name, containsPattern(query)),
       ),
     )
@@ -337,7 +338,7 @@ function searchAccounts(db: Database, scope: WorkspaceScope, query: string): Sea
     .innerJoin(workspaces, eq(workspaces.id, socialAccounts.workspaceId))
     .where(
       and(
-        inArray(socialAccounts.workspaceId, [...scope.ids]),
+        inList(socialAccounts.workspaceId, [...scope.ids]),
         or(
           like(socialAccounts.handle, containsPattern(handleText)),
           like(socialAccounts.displayName, containsPattern(query)),

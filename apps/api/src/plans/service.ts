@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import {
   formatAccountName,
   isHeldForApproval,
@@ -144,7 +145,7 @@ function loadPlanPosts(
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
     .where(
-      inArray(
+      inList(
         publicationVariants.postId,
         rows.map((post) => post.id),
       ),
@@ -547,7 +548,7 @@ export function recommendedTimes(
       handle: socialAccounts.handle,
     })
     .from(socialAccounts)
-    .where(and(inArray(socialAccounts.id, accountIds), eq(socialAccounts.workspaceId, workspaceId)))
+    .where(and(inList(socialAccounts.id, accountIds), eq(socialAccounts.workspaceId, workspaceId)))
     .all();
   if (accountRows.length !== accountIds.length) {
     throw invalid([

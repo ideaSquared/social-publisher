@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import {
   DEFAULT_POSTING_TIMES,
   LEGACY_DEFAULT_SLOT_RULES,
@@ -197,7 +198,7 @@ function fillTimes(
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
     .where(
       and(
-        inArray(
+        inList(
           publicationVariants.postId,
           held.map((post) => post.id),
         ),

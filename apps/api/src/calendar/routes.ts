@@ -1,4 +1,5 @@
-import { and, asc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNotNull, lt, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import { Hono } from 'hono';
 import { calendarQuerySchema, effectivePostFormat } from '@sp/contracts';
 import type { CalendarEntryDto } from '@sp/contracts';
@@ -73,7 +74,7 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
       .leftJoin(campaigns, eq(campaigns.id, posts.campaignId))
       .where(
         and(
-          inArray(publicationVariants.workspaceId, workspaceIds),
+          inList(publicationVariants.workspaceId, workspaceIds),
           isNotNull(at),
           gte(at, new Date(query.from).getTime()),
           lt(at, new Date(query.to).getTime()),

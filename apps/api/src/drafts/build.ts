@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, eq, gt, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
+import { and, asc, eq, gt, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { DRAFT_LEASE_MS, DRAFT_LIST_MAX } from '@sp/contracts';
 import type {
   ClaimedDraftDto,
@@ -73,7 +74,7 @@ export function claimDrafts(
       and(
         eq(drafts.organisationId, organisationId),
         claimable(now),
-        wanted === undefined ? undefined : inArray(sql`lower(${drafts.key})`, wanted),
+        wanted === undefined ? undefined : inList(sql`lower(${drafts.key})`, wanted),
       ),
     )
     .orderBy(asc(drafts.createdAt), asc(drafts.key))

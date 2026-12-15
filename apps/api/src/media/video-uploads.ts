@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
+import { and, asc, eq, lt, or, sql } from 'drizzle-orm';
 import {
   VIDEO_EXTENSION,
   VIDEO_MAX_BYTES,
@@ -247,7 +248,7 @@ export async function startVideoUpload(deps: VideoDeps, input: StartInput): Prom
     .where(
       and(
         eq(mediaUploads.workspaceId, input.workspaceId),
-        inArray(mediaUploads.state, ['uploading', 'completing']),
+        inList(mediaUploads.state, ['uploading', 'completing']),
       ),
     )
     .get();
@@ -624,7 +625,7 @@ export async function cleanUpVideoUploads(
     .from(mediaUploads)
     .where(
       and(
-        inArray(mediaUploads.state, ['uploading', 'completing']),
+        inList(mediaUploads.state, ['uploading', 'completing']),
         lt(mediaUploads.updatedAt, cutoff),
       ),
     )
@@ -647,7 +648,7 @@ export async function cleanUpVideoUploads(
   if (finished.length > 0) {
     db.delete(mediaUploads)
       .where(
-        inArray(
+        inList(
           mediaUploads.id,
           finished.map((row) => row.id),
         ),

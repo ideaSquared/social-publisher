@@ -1,4 +1,5 @@
 import { and, inArray, isNotNull, not, or, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import {
   ALWAYS_AUTOMATIC_PLATFORMS,
   ALWAYS_MANUAL_PLATFORMS,
@@ -66,16 +67,16 @@ function linked() {
  */
 export function accountIsAutomatic() {
   return or(
-    inArray(socialAccounts.platform, [...ALWAYS_AUTOMATIC_PLATFORMS]),
-    and(inArray(socialAccounts.platform, [...EITHER_PLATFORMS]), linked()),
+    inList(socialAccounts.platform, [...ALWAYS_AUTOMATIC_PLATFORMS]),
+    and(inList(socialAccounts.platform, [...EITHER_PLATFORMS]), linked()),
   );
 }
 
 /** The opposite condition: the platform is always manual, or it decides per account and the account is not linked. */
 export function accountIsManual() {
   return or(
-    inArray(socialAccounts.platform, [...ALWAYS_MANUAL_PLATFORMS]),
-    and(inArray(socialAccounts.platform, [...EITHER_PLATFORMS]), not(linked())),
+    inList(socialAccounts.platform, [...ALWAYS_MANUAL_PLATFORMS]),
+    and(inList(socialAccounts.platform, [...EITHER_PLATFORMS]), not(linked())),
   );
 }
 

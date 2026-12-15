@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
+import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import {
   CAMPAIGN_SUGGESTION_CREATE_LIMIT,
   CAMPAIGN_SUGGESTION_CREATE_WINDOW_MS,
@@ -400,7 +401,7 @@ export function listSuggestionDtos(
   return suggestionRows(
     db,
     and(
-      inArray(campaignSuggestions.workspaceId, [...manageable.keys()]),
+      inList(campaignSuggestions.workspaceId, [...manageable.keys()]),
       state === undefined ? undefined : eq(campaignSuggestions.state, state),
     ),
   ).map((row) => toDto(row, manageable.get(row.suggestion.workspaceId) ?? false));

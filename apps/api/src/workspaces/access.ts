@@ -1,4 +1,5 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import type { WorkspaceDto } from '@sp/contracts';
 import type { Brand, Database, Workspace } from '../db/index.js';
 import { schema } from '../db/index.js';
@@ -49,7 +50,7 @@ function accessQuery(db: Database, userId: string) {
 /** The SQL form of "this user may see this workspace". */
 const visible = and(
   or(
-    inArray(organisationMemberships.role, ORGANISATION_MANAGER_ROLES),
+    inList(organisationMemberships.role, ORGANISATION_MANAGER_ROLES),
     sql`${workspaceMemberships.id} is not null`,
   ),
   // The hidden workspace that holds connection-test posts is never visible to anyone.
@@ -114,7 +115,7 @@ export function canManageOrganisation(
         and(
           eq(organisationMemberships.organisationId, organisationId),
           eq(organisationMemberships.userId, userId),
-          inArray(organisationMemberships.role, ORGANISATION_MANAGER_ROLES),
+          inList(organisationMemberships.role, ORGANISATION_MANAGER_ROLES),
         ),
       )
       .get() !== undefined
@@ -129,7 +130,7 @@ export function listManagedOrganisationIds(db: Database, userId: string): string
     .where(
       and(
         eq(organisationMemberships.userId, userId),
-        inArray(organisationMemberships.role, ORGANISATION_MANAGER_ROLES),
+        inList(organisationMemberships.role, ORGANISATION_MANAGER_ROLES),
       ),
     )
     .orderBy(organisationMemberships.organisationId)

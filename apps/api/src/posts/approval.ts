@@ -1,4 +1,5 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import { addDays, planPosts, utcToZonedDate, utcToZonedInput } from '@sp/contracts';
 import type {
   ApprovalFilter,
@@ -326,7 +327,7 @@ export function listApprovals(
     .from(posts)
     .where(
       and(
-        inArray(
+        inList(
           posts.workspaceId,
           workspaces_.map((workspace) => workspace.id),
         ),

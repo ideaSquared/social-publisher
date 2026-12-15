@@ -1,4 +1,5 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import { Hono } from 'hono';
 import {
   createSocialAccountRequestSchema,
@@ -173,7 +174,7 @@ export function listAccountItems(
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .leftJoin(tiktokConnections, eq(tiktokConnections.socialAccountId, socialAccounts.id))
     .leftJoin(youtubeConnections, eq(youtubeConnections.socialAccountId, socialAccounts.id))
-    .where(inArray(socialAccounts.workspaceId, [...workspaceIds]))
+    .where(inList(socialAccounts.workspaceId, [...workspaceIds]))
     .orderBy(
       sql`${workspaces.name} collate nocase`,
       sql`${brands.name} collate nocase`,

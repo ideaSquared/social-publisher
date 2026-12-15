@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, exists, inArray, isNull, ne, not, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, isNull, ne, not, or, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import {
   LOCKED_VARIANT_STATUSES,
   MANUAL_PLATFORMS,
@@ -117,13 +118,13 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
     })
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
-    .where(inArray(publicationVariants.postId, postIds))
+    .where(inList(publicationVariants.postId, postIds))
     .orderBy(socialAccounts.platform, socialAccounts.handle)
     .all();
   const brandRows = db
     .select({ id: brands.id, name: brands.name })
     .from(brands)
-    .where(inArray(brands.id, brandIds))
+    .where(inList(brands.id, brandIds))
     .all();
   const mediaByPost = loadPostMedia(db, postIds);
   const videoByPost = loadPostVideos(db, postIds);
@@ -137,7 +138,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       : db
           .select({ id: campaigns.id, name: campaigns.name })
           .from(campaigns)
-          .where(inArray(campaigns.id, campaignIds))
+          .where(inList(campaigns.id, campaignIds))
           .all()
     ).map((campaign) => [campaign.id, campaign.name]),
   );
@@ -152,7 +153,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       : db
           .select({ id: users.id, name: users.name })
           .from(users)
-          .where(inArray(users.id, deciderIds))
+          .where(inList(users.id, deciderIds))
           .all()
     ).map((user) => [user.id, user.name]),
   );
@@ -172,7 +173,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       })
       .from(drafts)
       .where(
-        inArray(
+        inList(
           drafts.postId,
           rows.map((post) => post.id),
         ),
@@ -614,7 +615,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
           .from(socialAccounts)
           .where(
             and(
-              inArray(
+              inList(
                 socialAccounts.id,
                 body.variants.map((variant) => variant.socialAccountId),
               ),
@@ -878,7 +879,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
     .filter((variant) => !isLocked(variant) && !requested.has(variant.socialAccountId))
     .map((variant) => variant.id);
   if (removed.length > 0) {
-    tx.delete(publicationVariants).where(inArray(publicationVariants.id, removed)).run();
+    tx.delete(publicationVariants).where(inList(publicationVariants.id, removed)).run();
   }
 
   for (const write of writes) {
@@ -1150,7 +1151,7 @@ export function cancelVariant(db: Database, variantId: string, now = new Date())
     .where(
       and(
         eq(publicationVariants.id, variantId),
-        inArray(publicationVariants.status, ['scheduled', 'ready_to_post']),
+        inList(publicationVariants.status, ['scheduled', 'ready_to_post']),
         // A video the platform is already processing may go public on its own.
         isNull(publicationVariants.processingStartedAt),
       ),
@@ -1375,10 +1376,10 @@ export function listReadyToPost(
     .innerJoin(workspaces, eq(workspaces.id, publicationVariants.workspaceId))
     .where(
       and(
-        inArray(publicationVariants.workspaceId, [...workspaceIds]),
+        inList(publicationVariants.workspaceId, [...workspaceIds]),
         eq(publicationVariants.status, 'ready_to_post'),
         // An account on a platform that can be posted by hand, or a post that is by hand on any.
-        or(inArray(socialAccounts.platform, [...MANUAL_PLATFORMS]), variantIsManual(db)),
+        or(inList(socialAccounts.platform, [...MANUAL_PLATFORMS]), variantIsManual(db)),
       ),
     )
     .orderBy(asc(publicationVariants.scheduledAt), asc(publicationVariants.id))

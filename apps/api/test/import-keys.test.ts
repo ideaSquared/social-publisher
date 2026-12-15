@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { IMPORT_KEY_LIMIT } from '@sp/contracts';
-import type { CreatedImportKeyDto, ImportKeyDto } from '@sp/contracts';
+import type { CreatedImportKeyDto, ImportKeyDto, ImportKeyScope } from '@sp/contracts';
 import { schema } from '../src/db/index.js';
 import { Client, anonymous, createOrganisation, createUser, withDb } from './helpers.js';
 import { importCall } from './import-helpers.js';
@@ -23,8 +23,13 @@ let outsider: Client;
 const listPath = (organisationId: string): string =>
   `/api/v1/organisations/${organisationId}/import-keys`;
 
-async function createKey(client: Client, organisationId: string, name: string) {
-  const response = await client.post(listPath(organisationId), { name });
+async function createKey(
+  client: Client,
+  organisationId: string,
+  name: string,
+  scope: ImportKeyScope = 'full',
+) {
+  const response = await client.post(listPath(organisationId), { name, scope });
   expect(response.status, JSON.stringify(response.body)).toBe(201);
   return response.body as CreatedImportKeyDto;
 }
@@ -77,7 +82,7 @@ describe('making a key', () => {
   });
 
   it('is never cached', async () => {
-    const response = await kay.post(listPath(ids.orgA), { name: 'No cache' });
+    const response = await kay.post(listPath(ids.orgA), { name: 'No cache', scope: 'full' });
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
@@ -88,11 +93,11 @@ describe('making a key', () => {
   });
 
   it.each([
-    ['empty', { name: '' }],
-    ['blank', { name: '   ' }],
-    ['too long', { name: 'x'.repeat(81) }],
-    ['no name', {}],
-    ['an unknown field', { name: 'Fine', role: 'owner' }],
+    ['empty', { name: '', scope: 'full' }],
+    ['blank', { name: '   ', scope: 'full' }],
+    ['too long', { name: 'x'.repeat(81), scope: 'full' }],
+    ['no name', { scope: 'full' }],
+    ['an unknown field', { name: 'Fine', scope: 'full', role: 'owner' }],
   ])('refuses a name that is %s', async (_label, body) => {
     expect((await kay.post(listPath(ids.orgA), body)).status).toBe(400);
   });
@@ -103,16 +108,20 @@ describe('making a key', () => {
     const owner = await new Client().signIn('keys_limit@example.test');
     const first = await createKey(owner, orgId, 'Key 0');
     for (let i = 1; i < IMPORT_KEY_LIMIT; i += 1) await createKey(owner, orgId, `Key ${i}`);
-    const refused = await owner.post(listPath(orgId), { name: 'One too many' });
+    const refused = await owner.post(listPath(orgId), { name: 'One too many', scope: 'full' });
     expect(refused.status).toBe(409);
     expect((await owner.post(`/api/v1/import-keys/${first.key.id}/revoke`)).status).toBe(200);
-    expect((await owner.post(listPath(orgId), { name: 'Room again' })).status).toBe(201);
+    expect((await owner.post(listPath(orgId), { name: 'Room again', scope: 'full' })).status).toBe(
+      201,
+    );
   });
 });
 
 describe('who may manage keys', () => {
   it('lets an owner and an admin list and make keys', async () => {
-    expect((await adam.post(listPath(ids.orgA), { name: 'Made by admin' })).status).toBe(201);
+    expect(
+      (await adam.post(listPath(ids.orgA), { name: 'Made by admin', scope: 'build' })).status,
+    ).toBe(201);
     const listed = await adam.get(listPath(ids.orgA));
     expect(listed.status).toBe(200);
     const names = (listed.body.keys as ImportKeyDto[]).map((key) => key.name);
@@ -122,12 +131,12 @@ describe('who may manage keys', () => {
 
   it('refuses an ordinary member, with a reason', async () => {
     expect((await mel.get(listPath(ids.orgA))).status).toBe(403);
-    expect((await mel.post(listPath(ids.orgA), { name: 'Nope' })).status).toBe(403);
+    expect((await mel.post(listPath(ids.orgA), { name: 'Nope', scope: 'full' })).status).toBe(403);
   });
 
   it('treats an organisation the user is not in as not existing', async () => {
     expect((await olly.get(listPath(ids.orgA))).status).toBe(404);
-    expect((await olly.post(listPath(ids.orgA), { name: 'Nope' })).status).toBe(404);
+    expect((await olly.post(listPath(ids.orgA), { name: 'Nope', scope: 'full' })).status).toBe(404);
     expect((await outsider.get(listPath(ids.orgA))).status).toBe(404);
     expect((await kay.get(listPath(ids.orgB))).status).toBe(404);
     expect((await kay.get('/api/v1/organisations/not-an-id/import-keys')).status).toBe(404);
@@ -135,7 +144,9 @@ describe('who may manage keys', () => {
 
   it('needs a signed-in user', async () => {
     expect((await anonymous().get(listPath(ids.orgA))).status).toBe(401);
-    expect((await anonymous().post(listPath(ids.orgA), { name: 'x' })).status).toBe(401);
+    expect((await anonymous().post(listPath(ids.orgA), { name: 'x', scope: 'full' })).status).toBe(
+      401,
+    );
     expect(
       (await anonymous().post(`/api/v1/import-keys/${crypto.randomUUID()}/revoke`)).status,
     ).toBe(401);

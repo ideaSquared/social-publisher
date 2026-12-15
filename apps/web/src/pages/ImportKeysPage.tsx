@@ -1,14 +1,25 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router';
-import { IMPORT_KEY_LIMIT, createImportKeyRequestSchema } from '@sp/contracts';
-import type { CreatedImportKeyDto, ImportKeyDto } from '@sp/contracts';
+import {
+  IMPORT_KEY_LIMIT,
+  IMPORT_KEY_SCOPES,
+  IMPORT_KEY_SCOPE_DESCRIPTIONS,
+  createImportKeyRequestSchema,
+} from '@sp/contracts';
+import type { CreatedImportKeyDto, ImportKeyDto, ImportKeyScope } from '@sp/contracts';
 import { createImportKey, listImportKeys, revokeImportKey, toApiError } from '../api/client.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { TextField } from '../components/fields.js';
 import { formatUtcDate } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';
+
+const SCOPE_LABELS: Readonly<Record<ImportKeyScope, string>> = {
+  drafts: 'Drafts only',
+  build: 'Build',
+  full: 'Full',
+};
 
 /** Import keys: what the post generator uses to send posts to this app. */
 export function ImportKeysPage() {
@@ -23,7 +34,8 @@ export function ImportKeysPage() {
       <p>
         An import key lets the post generator send posts to this app. Posts it sends wait in Needs
         approval until you approve them. A key can only be used for importing: it cannot sign in,
-        and it cannot read or change anything else.
+        and it cannot read or change anything else. Each key has a scope that limits what it may do
+        when importing.
       </p>
       {organisation === undefined ? (
         <p>Only an organisation owner or admin can manage import keys.</p>
@@ -91,6 +103,7 @@ function ImportKeys({ organisationId }: { readonly organisationId: string }) {
               <thead>
                 <tr>
                   <th scope="col">Name</th>
+                  <th scope="col">Scope</th>
                   <th scope="col">Starts with</th>
                   <th scope="col">Created</th>
                   <th scope="col">Last used</th>
@@ -131,6 +144,9 @@ function CreateForm({
   readonly onCreated: (result: CreatedImportKeyDto) => void;
 }) {
   const [name, setName] = useState('');
+  const [scope, setScope] = useState<ImportKeyScope | undefined>(undefined);
+  const [scopeError, setScopeError] = useState<string | undefined>(undefined);
+  const scopeGroup = useId();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [nameError, setNameError] = useState<string | undefined>(undefined);
@@ -138,18 +154,25 @@ function CreateForm({
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(undefined);
-    const parsed = createImportKeyRequestSchema.safeParse({ name });
+    const parsed = createImportKeyRequestSchema.safeParse({ name, scope });
     if (!parsed.success) {
       setNameError(
-        name.trim() === '' ? 'Enter a name.' : 'The name must be at most 80 characters.',
+        name.trim() === ''
+          ? 'Enter a name.'
+          : name.trim().length > 80
+            ? 'The name must be at most 80 characters.'
+            : undefined,
       );
+      setScopeError(scope === undefined ? 'Choose what the key may do.' : undefined);
       return;
     }
     setNameError(undefined);
+    setScopeError(undefined);
     setPending(true);
     try {
       onCreated(await createImportKey(organisationId, parsed.data));
       setName('');
+      setScope(undefined);
     } catch (failure) {
       setError(toApiError(failure).message);
     } finally {
@@ -168,6 +191,29 @@ function CreateForm({
           error={nameError}
           onChange={setName}
         />
+        <fieldset aria-describedby={scopeError === undefined ? undefined : `${scopeGroup}-error`}>
+          <legend>What the key may do</legend>
+          {IMPORT_KEY_SCOPES.map((option) => (
+            <label key={option} className="check">
+              <input
+                type="radio"
+                name={scopeGroup}
+                value={option}
+                checked={scope === option}
+                onChange={() => setScope(option)}
+              />
+              <span>
+                <strong>{SCOPE_LABELS[option]}.</strong> {IMPORT_KEY_SCOPE_DESCRIPTIONS[option]}
+              </span>
+            </label>
+          ))}
+          {scopeError !== undefined && (
+            <p className="form-error" id={`${scopeGroup}-error`} role="alert">
+              <span className="error-prefix">Error: </span>
+              {scopeError}
+            </p>
+          )}
+        </fieldset>
         {error !== undefined && <ErrorLine message={error} />}
         {full && (
           <p>
@@ -211,6 +257,7 @@ function KeyRow({
   return (
     <tr>
       <th scope="row">{item.name}</th>
+      <td>{SCOPE_LABELS[item.scope]}</td>
       <td>
         <code>{item.prefix}</code>
       </td>

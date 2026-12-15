@@ -14,6 +14,7 @@ function keyDto(overrides: Partial<ImportKeyDto> = {}): ImportKeyDto {
     organisationId: 'o1',
     name: 'Generator on the laptop',
     prefix: 'sp_import_EXAM',
+    scope: 'full',
     createdAt: '2027-01-05T09:00:00.000Z',
     createdByName: 'Sam Example',
     lastUsedAt: null,
@@ -81,11 +82,15 @@ describe('the import keys page', () => {
     renderApp();
     expect(await screen.findByText('There are no import keys yet.')).toBeInTheDocument();
     await user.type(screen.getByLabelText('Name'), 'Laptop');
+    await user.click(screen.getByRole('radio', { name: /Drafts only/ }));
     await user.click(screen.getByRole('button', { name: 'Make import key' }));
 
     expect(await screen.findByText(SECRET)).toBeInTheDocument();
     expect(screen.getByText(/the only time the whole key is shown/)).toBeInTheDocument();
-    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ name: 'Laptop' });
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      name: 'Laptop',
+      scope: 'drafts',
+    });
     expect(within(screen.getByRole('table')).getByText('Laptop')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'I have copied it' }));
@@ -105,6 +110,53 @@ describe('the import keys page', () => {
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
   });
 
+  it('explains each scope in a line and makes the user choose one', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      'GET /organisations/o1/import-keys': { status: 200, body: { keys: [] } },
+    });
+    renderApp();
+    const group = await screen.findByRole('group', { name: 'What the key may do' });
+    const radios = within(group).getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    for (const radio of radios) expect(radio).not.toBeChecked();
+    expect(within(group).getByText(/cannot create posts/)).toBeInTheDocument();
+    expect(within(group).getByText(/cannot write drafts/)).toBeInTheDocument();
+    expect(within(group).getByText(/fully trust/)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Name'), 'Laptop');
+    await user.click(screen.getByRole('button', { name: 'Make import key' }));
+    expect(await screen.findByText('Choose what the key may do.')).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+
+  it('shows each key’s scope in the list', async () => {
+    mockApi({
+      ...session,
+      'GET /organisations/o1/import-keys': {
+        status: 200,
+        body: {
+          keys: [
+            keyDto({ id: 'k1', name: 'One', scope: 'drafts' }),
+            keyDto({ id: 'k2', name: 'Two', scope: 'build' }),
+            keyDto({ id: 'k3', name: 'Three', scope: 'full' }),
+          ],
+        },
+      },
+    });
+    renderApp();
+    const table = await screen.findByRole('table');
+    for (const [name, label] of [
+      ['One', 'Drafts only'],
+      ['Two', 'Build'],
+      ['Three', 'Full'],
+    ] as const) {
+      const row = within(table).getByRole('row', { name: new RegExp(`^${name}\\b`) });
+      expect(within(row).getByText(label)).toBeInTheDocument();
+    }
+  });
+
   it('shows the server’s reason when a key cannot be made', async () => {
     const user = userEvent.setup();
     mockApi({
@@ -118,6 +170,7 @@ describe('the import keys page', () => {
     });
     renderApp();
     await user.type(await screen.findByLabelText('Name'), 'Another');
+    await user.click(screen.getByRole('radio', { name: /Build/ }));
     await user.click(screen.getByRole('button', { name: 'Make import key' }));
     expect(await screen.findByText('There are already 20 keys.')).toBeInTheDocument();
   });

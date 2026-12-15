@@ -15,6 +15,7 @@ import type { MediaStorage } from '../media/storage.js';
 import { importAuth } from './auth.js';
 import type { ImportEnv } from './auth.js';
 import { mediaTypeOf, readJson, readLimited } from './body.js';
+import { importScope } from './scopes.js';
 import { brandsOf, resolveBrand } from './matching.js';
 import {
   IMPORT_JSON_MAX_BYTES,
@@ -47,7 +48,7 @@ export interface ImportRouteDeps {
 export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
   const { db, storage, logger, onScheduleChanged } = deps;
   const router = new Hono<ImportEnv>();
-  router.use('*', importAuth({ db, logger, limiter: deps.limiter }));
+  router.use('*', importAuth({ db, logger, limiter: deps.limiter }), importScope());
 
   /** Every call is logged with the key's id and the post's key, never with a caption or a key. */
   const audit = (
@@ -127,6 +128,7 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
     const workspaceList = [...new Map(entries.map((e) => [e.workspace.id, e.workspace])).values()];
     audit(c, 'whoami', null, 'ok');
     return c.json({
+      scope: c.get('importKey').scope,
       organisation: { name: organisation?.name ?? '' },
       workspaces: workspaceList.map((workspace) => ({
         id: workspace.id,

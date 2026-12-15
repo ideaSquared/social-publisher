@@ -87,7 +87,10 @@ beforeAll(async () => {
       .run();
   });
   const client = await new Client().signIn('ivp_alice@example.test');
-  const made = await client.post(`/api/v1/organisations/${org}/import-keys`, { name: 'Generator' });
+  const made = await client.post(`/api/v1/organisations/${org}/import-keys`, {
+    name: 'Generator',
+    scope: 'full',
+  });
   key = (made.body as CreatedImportKeyDto).secret;
 });
 

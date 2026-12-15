@@ -1,0 +1,1 @@
+ALTER TABLE `import_keys` ADD `scope` text DEFAULT 'full' NOT NULL;

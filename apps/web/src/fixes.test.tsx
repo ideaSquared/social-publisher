@@ -39,6 +39,7 @@ describe('the import keys page', () => {
             organisationId: 'o1',
             name: 'Laptop',
             prefix: 'sp_import_A',
+            scope: 'build',
             createdAt: '2027-01-05T09:00:00.000Z',
             createdByName: null,
             lastUsedAt: null,
@@ -50,6 +51,7 @@ describe('the import keys page', () => {
     });
     renderApp('/system/import-keys');
     await user.type(await screen.findByLabelText('Name'), 'Laptop');
+    await user.click(screen.getByRole('radio', { name: /Build/ }));
     const main = screen.getByRole('main');
     expect(main.querySelector('.primary')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Make import key' }));

@@ -39,6 +39,8 @@ Authorization: Bearer sp_import_<43 characters>
   and imported posts, and it works on these routes only. It cannot sign in, and the rest of the API
   does not accept it.
 - Revoking a key takes effect at once.
+- Every key has a **scope** that says what it may do. You choose it when you make the key, and it
+  cannot be changed afterwards: make a new key instead. See [Key scopes](#key-scopes).
 - The browser session cookie is never accepted on these routes.
 - Keep the key in a secret store or an environment variable of the generator. Never commit it. If
   one leaks, revoke it in the app.
@@ -59,6 +61,20 @@ key, until the window passes. Do not retry a 401 in a loop.
 These routes skip the app's same-origin check on purpose. That check exists to stop another website
 using a signed-in browser's cookie. These routes do not read cookies, and the caller is a script,
 so there is nothing for another website to borrow.
+
+### Key scopes
+
+| Scope    | May call                                                                                                                     |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `drafts` | `GET /whoami` only, for now. This scope is for writing drafts, and the draft routes are not part of the API yet.             |
+| `build`  | `GET /whoami`, and everything that builds posts: `POST /media`, the video routes, and `PUT`, `GET` and `DELETE /posts/:key`. |
+| `full`   | Every import route, including any added later.                                                                               |
+
+- Keys made before scopes existed are `full`, so nothing that works today stops working.
+- A request outside the key's scope is refused with `403` and `key_scope`, before the route does
+  anything. A `drafts` key is also refused on a path that does not exist (`403`, not `404`), so a
+  key learns nothing about routes it may not use. A `full` key gets the usual `404`.
+- A request without a valid key is still `401`, whatever the scope.
 
 ## 2. Suggested push order
 
@@ -98,10 +114,11 @@ it is.
 
 ## 3. `GET /api/v1/import/whoami`
 
-Shows what the key can reach, so you can check your mapping.
+Shows what the key can reach, so you can check your mapping. Every scope may call it.
 
 ```json
 {
+  "scope": "full",
   "organisation": { "name": "Example Studios" },
   "workspaces": [
     {
@@ -146,6 +163,7 @@ Shows what the key can reach, so you can check your mapping.
 }
 ```
 
+- `scope` is the key's scope: `drafts`, `build` or `full`.
 - `name` is what to send in a variant's `account`. `displayName` is how the app shows it.
 - `scheduleSettingsSaved: false` means posts for that workspace get no planned times yet.
 - It never contains tokens, webhook addresses, platform ids or anything about another organisation.
@@ -468,6 +486,7 @@ Every error is `{ "error": { "code", "message", "fields"? } }`. `fields` is a li
 | ------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 400    | `validation_failed` | The body or query is not valid: not JSON, a missing or unknown field, a bad value, a bad post key, an unusable image id.                                                |
 | 401    | `unauthenticated`   | No key, or a wrong, malformed or revoked one. Always the same body.                                                                                                     |
+| 403    | `key_scope`         | The key's scope does not allow this request. See [Key scopes](#key-scopes). Nothing was changed.                                                                        |
 | 404    | `not_found`         | No imported post has that key, or no such route.                                                                                                                        |
 | 409    | `conflict`          | The post cannot be changed or deleted in its current state, belongs to another brand, or clashes with a post made in the app. The message says why.                     |
 | 413    | `payload_too_large` | The body is over the limit. Checked before the body is read.                                                                                                            |

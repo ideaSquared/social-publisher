@@ -54,6 +54,7 @@ function toDto(row: ImportKey, createdByName: string | null): ImportKeyDto {
     organisationId: row.organisationId,
     name: row.name,
     prefix: row.keyPrefix,
+    scope: row.scope,
     createdAt: row.createdAt.toISOString(),
     createdByName,
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
@@ -105,7 +106,7 @@ export function importKeyRoutes({ db, logger }: ImportKeyRouteDeps): Hono<AppEnv
     const user = currentUser(c);
     const organisationId = uuidParam(c, 'organisationId');
     manageable(user.id, organisationId);
-    const { name } = await parseBody(createImportKeyRequestSchema, c);
+    const { name, scope } = await parseBody(createImportKeyRequestSchema, c);
 
     const active =
       db
@@ -125,13 +126,14 @@ export function importKeyRoutes({ db, logger }: ImportKeyRouteDeps): Hono<AppEnv
       .values({
         organisationId,
         name,
+        scope,
         keyPrefix: made.prefix,
         keyHash: made.hash,
         createdBy: user.id,
       })
       .returning()
       .get();
-    logger.info('Import key created', { keyId: row.id, organisationId, userId: user.id });
+    logger.info('Import key created', { keyId: row.id, organisationId, userId: user.id, scope });
     const body: CreatedImportKeyDto = { key: toDto(row, user.name), secret: made.secret };
     // The key is in this response and nowhere else, so it must never be kept by a cache.
     c.header('Cache-Control', 'no-store');

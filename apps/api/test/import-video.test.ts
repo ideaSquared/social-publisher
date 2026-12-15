@@ -28,6 +28,7 @@ function video(options: Parameters<typeof buildMp4OfSize>[1] = {}): Uint8Array {
 async function makeKey(client: Client, organisationId: string): Promise<string> {
   const made = await client.post(`/api/v1/organisations/${organisationId}/import-keys`, {
     name: 'Video generator',
+    scope: 'full',
   });
   expect(made.status).toBe(201);
   return (made.body as CreatedImportKeyDto).secret;

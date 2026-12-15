@@ -141,13 +141,14 @@ beforeAll(async () => {
   alice = await new Client().signIn('imp_alice@example.test');
   const made = await alice.post(`/api/v1/organisations/${ids.orgA}/import-keys`, {
     name: 'Test generator',
+    scope: 'full',
   });
   expect(made.status).toBe(201);
   key = (made.body as CreatedImportKeyDto).secret;
   keyId = (made.body as CreatedImportKeyDto).key.id;
   const olly = await new Client().signIn('imp_olly@example.test');
   orgBKey = (
-    (await olly.post(`/api/v1/organisations/${ids.orgB}/import-keys`, { name: 'B' }))
+    (await olly.post(`/api/v1/organisations/${ids.orgB}/import-keys`, { name: 'B', scope: 'full' }))
       .body as CreatedImportKeyDto
   ).secret;
 
@@ -169,7 +170,10 @@ describe('authentication', () => {
 
   it('answers a missing, unknown, malformed or revoked key identically', async () => {
     const revoked = (
-      await alice.post(`/api/v1/organisations/${ids.orgA}/import-keys`, { name: 'Soon revoked' })
+      await alice.post(`/api/v1/organisations/${ids.orgA}/import-keys`, {
+        name: 'Soon revoked',
+        scope: 'full',
+      })
     ).body as CreatedImportKeyDto;
     await alice.post(`/api/v1/import-keys/${revoked.key.id}/revoke`);
     const attempts = [

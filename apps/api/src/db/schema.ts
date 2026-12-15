@@ -18,6 +18,7 @@ import {
   CONNECTION_STATUSES,
   FACEBOOK_PAGES_STATES,
   FAILURE_KINDS,
+  IMPORT_KEY_SCOPES,
   ORGANISATION_ROLES,
   PLATFORMS,
   POST_FORMATS,
@@ -526,6 +527,8 @@ export const importKeys = sqliteTable(
     keyPrefix: text('key_prefix').notNull(),
     /** SHA-256 (hex) of the whole key. */
     keyHash: text('key_hash').notNull().unique(),
+    /** What the key may do. Keys made before scopes existed are `full`. */
+    scope: text('scope', { enum: IMPORT_KEY_SCOPES }).notNull().default('full'),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     lastUsedAt: time('last_used_at'),

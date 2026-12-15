@@ -5,7 +5,8 @@ script for one post: the words, the format and where it goes. The app builds a p
 on its own, and that post then waits for the owner's approval, as every imported post does.
 
 A key that holds a draft can do three things with it: write it, change it by writing it again, and
-read it back. It can never publish, approve, schedule or delete anything.
+read it back. A different key, the builder's, takes drafts, builds the posts and reports the result.
+No key can publish, approve, schedule or delete anything.
 
 All paths are under `/api/v1/import`, and every request carries an import key, as in
 [IMPORT-API.md](IMPORT-API.md#1-authentication). The app's address in the examples is
@@ -19,9 +20,10 @@ All paths are under `/api/v1/import`, and every request carries an import key, a
 4. [The content script](#4-the-content-script)
 5. [`GET /drafts/:key`](#5-get-apiv1importdraftskey)
 6. [States and what writing again does](#6-states-and-what-writing-again-does)
-7. [Errors](#7-errors)
-8. [Limits](#8-limits)
-9. [An example in shell](#9-an-example-in-shell)
+7. [Building: list, claim, extend, result](#7-building-list-claim-extend-result)
+8. [Errors](#8-errors)
+9. [Limits](#9-limits)
+10. [An example in shell](#10-an-example-in-shell)
 
 ## 1. Which key to use
 
@@ -246,8 +248,96 @@ Writing a key that already has a draft:
 - **A post with that key exists and was not built from this draft:** `409`. Choose another key.
 
 Only the owner can reject, reopen, build again or delete a draft, in the app. A key cannot.
+The builder takes a draft with a claim (section 7).
 
-## 7. Errors
+## 7. Building: list, claim, extend, result
+
+For the builder: a key with the `build` or `full` scope. A `drafts` key gets `403` and `key_scope` on
+all of these. The builder takes drafts, builds the post for each with `PUT /posts/:key` (using the
+draft's key as the post's key), and then reports the result.
+
+A draft in the answers below has the field names of the `PUT` body (`brand` and `campaign` are
+names), plus `key`, `state`, `revision` and `leaseExpiresAt`.
+
+### `GET /drafts?state=queued`
+
+The drafts in a state, oldest first, at most 100, as `{ "drafts": [...] }`. `state` is `queued` when
+left out. `queued` also lists drafts being built whose claim has run out, because they can be
+claimed. It changes nothing. A draft in `GET /drafts/:key` and in this list has no `claimToken`.
+
+### `POST /drafts/claim`
+
+Takes drafts to build. Body, all optional: `{ "limit": 10, "builder": "laptop", "keys": ["EX-013"] }`.
+`limit` is 1 to 20 (10 if left out). `builder` is up to 100 characters, shown to the owner. `keys`
+is up to 20 keys: take only those, and only if they can be claimed.
+
+It takes drafts that are `queued`, or `building` with a claim that has run out, oldest first. Each
+becomes `building`, with a claim that lasts 30 minutes and a new `claimToken`. The token is shown
+here once and the app keeps only a hash of it. Two claims never get the same draft.
+
+```json
+{
+  "drafts": [
+    {
+      "key": "EX-013",
+      "state": "building",
+      "revision": 2,
+      "claimToken": "Zk3...43 characters",
+      "leaseExpiresAt": "2027-02-01T09:30:00.000Z",
+      "brand": "Example Brand",
+      "title": "Move-in day checklist",
+      "format": "carousel",
+      "platform": "instagram",
+      "alsoPostTo": ["linkedin"],
+      "campaign": "Spring launch",
+      "content": "Slides:\n1. ...",
+      "plannedWeek": 3,
+      "plannedWeekday": 2
+    }
+  ]
+}
+```
+
+The list has every field of `GET /drafts/:key`. If nothing can be claimed, `drafts` is empty.
+
+### `POST /drafts/:key/extend`
+
+Body `{ "claimToken": "..." }`. Gives 30 minutes more, counted from now, for a slow build such as a
+video. Answer `{ "key", "leaseExpiresAt" }`. `409` and `stale_claim` if the claim is no longer
+held (below).
+
+### `POST /drafts/:key/result`
+
+Body:
+
+```json
+{
+  "claimToken": "Zk3...",
+  "revision": 2,
+  "outcome": "built",
+  "messages": [{ "level": "warning", "rule": "alt_text", "detail": "The alt text is short." }]
+}
+```
+
+- `outcome` is `built` or `failed`. `messages` is up to 100 of `{ level: "error" | "warning", rule,
+detail }` (rule up to 100 characters, detail up to 1,000). The owner sees them.
+- **`built`** needs the post to exist already: send it with `PUT /posts/:key` first. If no
+  imported post has the draft's key, the answer is `422` and `post_missing`, and the claim stays
+  valid, so the builder can send the post and try again. The post is linked to the draft, and the
+  draft becomes `built`. The post waits for the owner's approval as usual.
+- **`failed`** makes the draft `failed`, with the messages. Nothing is linked.
+- Answer: `{ "key", "state", "revision", "post": { "id", "approvalState" } | null }`.
+- **A claim that is no longer held** gets `409` and `stale_claim`, and nothing changes. A claim is
+  no longer held when the token is not the current one, the 30 minutes have run out, the draft is
+  not `building` (the owner rejected it, or edited it and so queued it again), or `revision` is
+  not the draft's. The builder should just move on: the next claim gets the new version.
+- **The same result sent again** (same token, revision and outcome) after it was accepted gets
+  `200` and the same answer, and changes nothing. So a result that got no answer can be sent again.
+
+The owner's edit during a build, a rejection, and a claim that ran out and was given to another
+builder all make the first builder's result stale.
+
+## 8. Errors
 
 The shape is the one in [IMPORT-API.md](IMPORT-API.md#10-errors). These are the ones drafts add.
 
@@ -261,16 +351,20 @@ The shape is the one in [IMPORT-API.md](IMPORT-API.md#10-errors). These are the 
 | 422    | `validation_failed` | The brand cannot be matched.                                                                  |
 | 422    | `unknown_campaign`  | The campaign does not exist for that brand. Nothing is created.                               |
 | 422    | `invalid_content`   | The content does not fit its format. `fields` lists each problem.                             |
+| 409    | `stale_claim`       | The claim on the draft is no longer held. Nothing was changed.                                |
+| 422    | `post_missing`      | `built` was reported but no imported post has the draft's key. Send the post first.           |
 | 429    | `draft_limit`       | The key has made 20 drafts in the last 24 hours. `Retry-After` says how many seconds to wait. |
 
-## 8. Limits
+## 9. Limits
 
 - 20 new drafts for each key in any 24 hours. Writing a draft that already exists does not count.
   The count is kept by the app, so it is the same after the app restarts.
 - 256 KiB for a request body.
+- A claim lasts 30 minutes and can be extended. A claim takes 1 to 20 drafts.
+- The key `claim` cannot be used for a draft.
 - Content up to 20,000 characters, 30 sources, 100 result messages.
 
-## 9. An example in shell
+## 10. An example in shell
 
 ```sh
 KEY="sp_import_..."          # a key with the drafts scope

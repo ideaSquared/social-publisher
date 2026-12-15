@@ -157,6 +157,11 @@ export function saveSuggestion(
   };
   const hash = contentHashOf(fields);
   const existing = findSuggestionByKey(db, organisationId, key);
+  if (existing !== undefined && existing.brandId !== brand.id) {
+    throw conflict(
+      `The suggestion ${key} belongs to a different brand, so nothing was changed. Use a different key.`,
+    );
+  }
   const sameName =
     existing !== undefined
       ? undefined

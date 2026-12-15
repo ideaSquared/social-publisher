@@ -203,6 +203,13 @@ export function saveDraft(
 ): SaveDraftResult {
   const { organisationId, now } = ctx;
   const { brand, workspace } = resolveBrand(db, organisationId, request);
+  // Checked first: a key belongs to the brand it was made for, whatever else is wrong.
+  const owned = writer.kind === 'key' ? findDraftByKey(db, organisationId, key) : undefined;
+  if (writer.kind === 'key' && owned !== undefined && owned.brandId !== brand.id) {
+    throw conflict(
+      `The draft ${key} belongs to a different brand, so nothing was changed. Use a different key, or ask the owner to move it.`,
+    );
+  }
 
   let campaignId: string | null = null;
   if (request.campaign != null) {

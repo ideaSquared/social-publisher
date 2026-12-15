@@ -19,23 +19,30 @@ const { socialAccounts, publicationVariants, posts, postMedia } = schema;
 export interface LinkColumns {
   readonly metaConnectionId: string | null;
   readonly discordWebhookCiphertext: string | null;
+  readonly tiktokConnectionId: string | null;
 }
 
 /** The same columns, for a `select`. */
 export const linkSelection = {
   metaConnectionId: socialAccounts.metaConnectionId,
   discordWebhookCiphertext: socialAccounts.discordWebhookCiphertext,
+  tiktokConnectionId: socialAccounts.tiktokConnectionId,
 };
 
 /**
  * An account is "linked" when it has what its platform's `linkVia` asks for: it is assigned to a
  * Meta account (Instagram, Facebook) through the organisation's login, or it has a stored
- * Discord webhook. Disconnecting or an expired login does not unlink it: it stays linked and its
- * posts fail as "not connected" instead of falling back to being posted by hand. Only "Do not
- * use" (Meta) or removing the webhook (Discord) unlinks.
+ * Discord webhook, or (TikTok) it has its own TikTok login. An expired login does not unlink it:
+ * it stays linked and its posts fail as "not connected" instead of falling back to being posted
+ * by hand. Only "Do not use" (Meta), removing the webhook (Discord) or disconnecting (TikTok)
+ * unlinks.
  */
 export function isLinked(account: LinkColumns): boolean {
-  return account.metaConnectionId !== null || account.discordWebhookCiphertext !== null;
+  return (
+    account.metaConnectionId !== null ||
+    account.discordWebhookCiphertext !== null ||
+    account.tiktokConnectionId !== null
+  );
 }
 
 /** How one account's posts go out. The one place the per-account rule is applied in code. */
@@ -47,7 +54,7 @@ export function publishModeOf(
 
 /** The same test as `isLinked`, as a database condition on `social_accounts`. */
 function linked() {
-  return sql`(${isNotNull(socialAccounts.metaConnectionId)} or ${isNotNull(socialAccounts.discordWebhookCiphertext)})`;
+  return sql`(${isNotNull(socialAccounts.metaConnectionId)} or ${isNotNull(socialAccounts.discordWebhookCiphertext)} or ${isNotNull(socialAccounts.tiktokConnectionId)})`;
 }
 
 /**
@@ -116,11 +123,18 @@ function postIsByHandForVariant() {
     videoPlatforms.map((name) => sql`${name}`),
     sql`, `,
   );
-  // The same four rules as `variantPublishMode`, in the same order: a stored video is by hand
-  // unless the platform can send one, and only then do the format and image rules apply.
+  // A platform that is sent videos only (TikTok) is by hand for any post without a video.
+  const videoOnlyPlatforms = PLATFORMS.filter((name) => PLATFORM_RULES[name].videoOnly);
+  const videoOnly = sql.join(
+    videoOnlyPlatforms.map((name) => sql`${name}`),
+    sql`, `,
+  );
+  // The same rules as `variantPublishMode`, in the same order: a stored video is by hand
+  // unless the platform can send one, and only then do the video-only, format and image rules apply.
   return sql`(case
     when ${hasVideo} then ${platform} not in (${videoOk})
-    else (${format} = 'video'
+    else (${platform} in (${videoOnly})
+      or ${format} = 'video'
       or (${format} = 'carousel' and ${imageCount} < ${CAROUSEL_MIN_IMAGES})
       or (${imageCount} >= ${CAROUSEL_MIN_IMAGES} and ${platform} not in (${multi})))
     end)`;

@@ -41,8 +41,10 @@
     "META_APP_ID": "1178866044543681",
     "META_CONFIG_ID": "2003164810643876",
     // Public client key of the TikTok app. This is the SANDBOX key: replace it with the production
-    // key when TikTok approves the app. Nothing reads it yet. The client secret is not here: it
-    // will be the Worker secret TIKTOK_CLIENT_SECRET. See docs/setup/tiktok-app.md.
+    // key when TikTok approves the app (and change the Worker secret TIKTOK_CLIENT_SECRET to the
+    // production secret at the same time, then connect each TikTok account again). The client
+    // secret is not here: it is the Worker secret TIKTOK_CLIENT_SECRET, which the deploy workflow
+    // stores from the GitHub repository secret of that name. See docs/setup/tiktok-app.md.
     "TIKTOK_CLIENT_KEY": "sbawn6fudl2hklwso6",
   },
 

@@ -155,6 +155,7 @@ export function accountDto(overrides: Partial<SocialAccountDto> = {}): SocialAcc
     connectionStatus: 'not_connected',
     connectionExpiresAt: null,
     discordWebhook: null,
+    tiktok: null,
     appDeletion: 'app',
     lastTest: null,
     ...overrides,
@@ -195,6 +196,7 @@ export function variantDto(overrides: Partial<VariantDto> = {}): VariantDto {
     externalUrl: null,
     failureReason: null,
     failureKind: null,
+    tiktok: null,
     ...overrides,
   };
 }

@@ -1,9 +1,13 @@
-import { schedulingProblems } from '@sp/contracts';
-import type { PostFormat, VideoFacts } from '@sp/contracts';
+import { eq } from 'drizzle-orm';
+import { schedulingProblems, tiktokScheduleProblems } from '@sp/contracts';
+import type { PostFormat, TiktokPostSettings, VideoFacts } from '@sp/contracts';
 import { variantModeOf } from '../accounts/publish-mode.js';
 import type { LinkColumns } from '../accounts/publish-mode.js';
-import type { MediaAsset, SocialAccount } from '../db/index.js';
+import type { Database, MediaAsset, SocialAccount, Transaction } from '../db/index.js';
+import { schema } from '../db/index.js';
 import type { PostContent } from '../media/post-media.js';
+
+const { tiktokConnections } = schema;
 
 /** What the video rules need, from a stored video's row. */
 export function videoFactsOf(asset: MediaAsset): VideoFacts {
@@ -20,21 +24,48 @@ export function videoFactsOf(asset: MediaAsset): VideoFacts {
   };
 }
 
+/** What a variant is, for the checks: its caption, its account, and (TikTok) what was chosen for it. */
+export interface VariantToCheck {
+  readonly caption: string;
+  readonly socialAccountId: string;
+  readonly tiktokSettings?: TiktokPostSettings | null | undefined;
+}
+
 /**
  * Why a variant of this account cannot be scheduled yet: `schedulingProblems`, given what the
  * post holds and how the variant would go out (the video rules apply to an account the app posts
- * to). Every place that checks a variant before scheduling it calls this.
+ * to). For a TikTok account the app posts to, the settings TikTok's guidelines make the person
+ * choose must be there, and they and the video are checked against what TikTok last said about
+ * the account (its visibility options, its switches, the longest video it can post). Every place
+ * that checks a variant before scheduling it calls this.
  */
 export function variantProblems(
+  db: Database | Transaction,
   account: Pick<SocialAccount, 'platform'> & LinkColumns,
-  variant: { readonly caption: string },
+  variant: VariantToCheck,
   content: PostContent,
   format: PostFormat | null,
 ): string[] {
   const video = content.video === null ? null : videoFactsOf(content.video.video);
   const publishMode = variantModeOf(account, format, content.images.length, null, video !== null);
-  return schedulingProblems(account.platform, variant, content.images, format, {
+  const problems = schedulingProblems(account.platform, variant, content.images, format, {
     video,
     publishMode,
   });
+  if (account.platform === 'tiktok' && publishMode === 'automatic' && video !== null) {
+    const creator =
+      db
+        .select({ facts: tiktokConnections.creatorFacts })
+        .from(tiktokConnections)
+        .where(eq(tiktokConnections.socialAccountId, variant.socialAccountId))
+        .get()?.facts ?? null;
+    problems.push(
+      ...tiktokScheduleProblems({
+        settings: variant.tiktokSettings ?? null,
+        creator,
+        durationMs: video.durationMs,
+      }),
+    );
+  }
+  return problems;
 }

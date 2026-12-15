@@ -392,6 +392,8 @@ describe('workspaces and brands', () => {
       checks: { database: 'ok', scheduler: 'ok' },
       // A boolean only: the test environment has the app ID, configuration ID and a secret.
       meta: { configured: true },
+      // The stand-in TikTok has a made-up secret, so TikTok counts as configured in tests.
+      tiktok: { configured: true },
     });
   });
 

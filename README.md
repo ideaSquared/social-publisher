@@ -60,6 +60,13 @@ fake Meta, not a real account: see
 [Set up the Meta app](docs/setup/meta-app.md). The stand-in platform can be turned on with
 `MOCK_PUBLISHING` to try the app without real accounts.
 
+TikTok is connected one account at a time ("Connect TikTok" on the account), and the app then posts
+videos to it with TikTok's Direct Post: you choose who can view the video, the interaction settings, commercial content disclosure
+and consent in the composer, as TikTok's guidelines require. While TikTok has not audited the app
+every post is private to the account. Photo and text posts, and accounts not connected, stay by hand.
+TikTok cannot delete posts, so those are deleted in TikTok. Needs the Worker secret
+`TIKTOK_CLIENT_SECRET`. See [Set up the TikTok app](docs/setup/tiktok-app.md).
+
 | #   | Milestone                                                                              | State                                  |
 | --- | -------------------------------------------------------------------------------------- | -------------------------------------- |
 | 0   | Foundation                                                                             | Built                                  |
@@ -115,3 +122,4 @@ Open http://localhost:8787 and sign in.
 - [Development](docs/DEVELOPMENT.md)
 - [Deploying to Cloudflare](docs/DEPLOY.md)
 - [Set up the Meta app](docs/setup/meta-app.md)
+- [Set up the TikTok app](docs/setup/tiktok-app.md)

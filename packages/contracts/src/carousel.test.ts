@@ -41,7 +41,7 @@ describe('variant publish mode, every platform and format, with and without imag
           const account = accountPublishMode(platform, true);
           const mode = variantPublishMode(account, format, platform, count);
           let expected = account;
-          if (format === 'video') expected = 'manual';
+          if (format === 'video' || PLATFORM_RULES[platform].videoOnly) expected = 'manual';
           else if (count >= 2) {
             expected = PLATFORM_RULES[platform].multiImagePublishing ? account : 'manual';
           } else if (format === 'carousel') expected = 'manual';

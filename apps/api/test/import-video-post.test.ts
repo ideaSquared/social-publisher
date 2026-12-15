@@ -107,8 +107,8 @@ describe('PUT /posts/:key with a video', () => {
     const [instagram, tiktok] = created.body.variants as Array<{ warnings: string[] }>;
     // A file written with the index at the front, 30 fps, 9:16: Instagram has nothing to say.
     expect(instagram?.warnings).toEqual([]);
-    // TikTok is posted by hand, which the warning says.
-    expect(tiktok?.warnings.join(' ')).toContain('does not post videos to TikTok');
+    // The TikTok account is not connected, so it is posted by hand, which the warning says.
+    expect(tiktok?.warnings.join(' ')).toContain('This TikTok account is not connected');
     // The video format with a video stored is not described as "by hand" in the general warnings.
     expect(created.body.warnings.join(' ')).not.toMatch(/no video is stored/);
   });

@@ -190,99 +190,98 @@
   padding: 0;
 }
 
-/* One entry: a compact chip. Line one is the time and title, line two the status and where
-   it goes. The left bar and the chip carry the status next to its word. */
+/* One post on one day. The left stripe is the venture's colour and is decoration: the venture's
+   name is written in the box when it is not already chosen. */
 
-.entry {
-  display: block;
+.venture-1 {
+  --venture: var(--venture-1);
+}
+
+.venture-2 {
+  --venture: var(--venture-2);
+}
+
+.venture-3 {
+  --venture: var(--venture-3);
+}
+
+.venture-4 {
+  --venture: var(--venture-4);
+}
+
+.post-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
   padding: var(--sp-1) var(--sp-2);
   color: var(--fg);
   font-size: var(--fs-small);
   line-height: 1.35;
   text-decoration: none;
-  background: var(--chip-bg);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--chip-fg);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--venture, var(--venture-1));
   border-radius: var(--radius-sm);
 }
 
-.entry:hover {
+.post-box:hover {
   color: var(--fg);
-  border-color: var(--chip-fg);
+  background: var(--bg-sunken);
 }
 
-.entry:focus-visible {
+.post-box:focus-visible {
   outline-offset: 1px;
 }
 
-.entry-text {
-  display: block;
-  min-width: 0;
+.post-box-awaiting {
+  border-left-style: dashed;
 }
 
-.entry-title {
-  display: flex;
-  gap: var(--sp-2);
-  min-width: 0;
+.post-box-title {
+  overflow-wrap: anywhere;
 }
 
-.entry-time {
-  flex: none;
+.post-box-time {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.entry-label,
-.entry-caption,
-.entry-handle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.entry-label {
-  min-width: 0;
-}
-
-.entry-meta {
+.post-box-meta {
   display: flex;
-  flex-direction: column;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
   color: var(--fg-muted);
   font-size: var(--fs-caption);
 }
 
-.entry-line {
+.post-box-venture {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.post-box-platforms {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
+  font-weight: 600;
+}
+
+.post-box-status {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0 var(--sp-2);
-  min-width: 0;
-}
-
-.entry-part {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.entry-part:has(.status-chip) {
-  flex: none;
-  overflow: visible;
-}
-
-.entry-line .status-chip {
-  flex: none;
-  padding: 0 0.4rem 0 0.3rem;
   font-size: var(--fs-caption);
+}
+
+.post-box-status .status-chip {
+  padding-left: 0;
   background: transparent;
   border-color: transparent;
 }
 
-.entry-caption {
-  display: block;
-  color: var(--fg-muted);
+.post-box-status .week-status-note {
   font-size: var(--fs-caption);
 }
 
@@ -328,55 +327,6 @@
 
 .week-day.is-today {
   border: 2px solid var(--accent-line);
-}
-
-.entry-detailed {
-  padding: var(--sp-2);
-}
-
-.entry-detailed .entry-text {
-  display: block;
-}
-
-.entry-detailed .entry-title {
-  flex-wrap: wrap;
-  gap: 0 var(--sp-2);
-}
-
-.entry-detailed .entry-label {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.entry-detailed .entry-meta {
-  margin-top: var(--sp-1);
-}
-
-.entry-detailed .entry-line {
-  flex-wrap: wrap;
-}
-
-.entry-detailed .entry-part {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.entry-image {
-  display: block;
-  width: 100%;
-  aspect-ratio: 2 / 1;
-  margin-bottom: var(--sp-2);
-  object-fit: cover;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-
-.entry-detailed .entry-caption {
-  margin-top: var(--sp-1);
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
 @container (min-width: 44rem) {
@@ -434,7 +384,7 @@
     text-decoration: underline;
   }
 
-  .entry {
+  .post-box {
     border: 1px solid CanvasText;
     border-left-width: 4px;
   }
@@ -443,26 +393,5 @@
   .week-day.is-today {
     outline: 3px solid Highlight;
     outline-offset: -3px;
-  }
-}
-
-/* On a narrow screen the week view is one long column. A small thumbnail beside the text
-   keeps each entry short, so a week does not take dozens of screens to scroll. */
-@media (max-width: 52rem) {
-  .entry-detailed {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--sp-2);
-  }
-
-  .entry-detailed .entry-image {
-    flex: none;
-    width: 3.5rem;
-    aspect-ratio: 1;
-    margin-bottom: 0;
-  }
-
-  .entry-detailed .entry-text {
-    min-width: 0;
   }
 }

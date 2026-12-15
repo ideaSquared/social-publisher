@@ -14,8 +14,43 @@
 .list-filters {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-3) var(--sp-6);
-  margin: 0 0 var(--sp-4);
+  gap: var(--sp-3) var(--sp-4);
+  margin: 0 0 var(--sp-3);
+}
+
+.list-filters .calendar-filter input {
+  width: 14rem;
+  max-width: 100%;
+}
+
+.list-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0 0 var(--sp-3);
+  font-weight: 600;
+}
+
+@media (max-width: 40rem) {
+  .list-filters .calendar-filter {
+    flex: 1 1 8rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-1);
+    min-width: 0;
+  }
+
+  .list-filters .calendar-filter:first-child {
+    flex-basis: 100%;
+  }
+
+  .list-filters .calendar-filter select,
+  .list-filters .calendar-filter input {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .post-approval {
@@ -45,18 +80,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--sp-4);
-}
-
-/* A calendar entry for a post that is only a plan. The bar is dashed, so it is not mistaken for a schedule. */
-.entry.entry-awaiting {
-  --chip-fg: var(--st-approval-fg);
-  --chip-bg: var(--st-approval-bg);
-  border-left-style: dashed;
-}
-
-.entry-code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
 }
 
 /* Campaigns. */

@@ -1,25 +1,34 @@
-import { useCallback, useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import type { ApprovalState, PostListFilter, PostListItemDto, VariantDto } from '@sp/contracts';
+import type {
+  ApprovalState,
+  Platform,
+  PostListFilter,
+  PostListItemDto,
+  VariantDto,
+} from '@sp/contracts';
 import {
   APPROVAL_STATES,
   APPROVAL_STATE_LABELS,
   POST_FORMAT_LABELS,
+  PLATFORMS,
+  PLATFORM_RULES,
   POST_LIST_FILTERS,
   formatAccountWithPlatform,
 } from '@sp/contracts';
-import { listAllPosts } from '../api/client.js';
+import { listAllPosts, toApiError } from '../api/client.js';
+import type { ApiError } from '../api/client.js';
 import { ApprovalChip } from '../components/ApprovalChip.js';
 import { ImageLoadFailure } from '../components/MediaPreview.js';
 import { StatusChip } from '../components/StatusChip.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { UNTITLED_POST, VARIANT_STATUS_LABELS, formatInZone } from '../format.js';
-import { useDocumentTitle, useResource } from '../hooks.js';
+import { useDocumentTitle } from '../hooks.js';
 import { useVenture } from '../venture.js';
 
 const NO_CAMPAIGN = 'none';
 
-/** The words for the "Show" choices. Part 3 adds more filters beside these. */
+/** The words for the "Show" choices. */
 export const POST_FILTER_LABELS: Readonly<Record<PostListFilter, string>> = {
   failed: 'Failed',
   unknown_result: 'Unknown result',
@@ -48,35 +57,144 @@ function isPostListFilter(value: string | null): value is PostListFilter {
   return value !== null && (POST_LIST_FILTERS as readonly string[]).includes(value);
 }
 
-/** Keeps the posts that match the campaign and approval filters from the address. */
+/** The filters that are applied in the browser, to the posts already loaded. */
+export interface LocalFilters {
+  readonly campaign: string;
+  readonly approval: ApprovalState | '';
+  readonly platform: Platform | '';
+  readonly brand: string;
+  readonly query: string;
+}
+
+/** Everything on a post that the search looks in, in lower case. */
+function searchText(post: PostListItemDto): string {
+  return [
+    post.title,
+    post.postCode ?? '',
+    post.brandName,
+    post.campaignName ?? '',
+    ...post.variants.flatMap((variant) => [variant.caption, variant.handle]),
+  ]
+    .join('\n')
+    .toLowerCase();
+}
+
+/** Keeps the posts that match the search and the filters from the address. */
 export function filterPosts(
   posts: readonly PostListItemDto[],
-  campaign: string,
-  approval: ApprovalState | '',
+  filters: LocalFilters,
 ): PostListItemDto[] {
+  const query = filters.query.trim().toLowerCase();
   return posts.filter(
     (post) =>
-      (campaign === '' ||
-        (campaign === NO_CAMPAIGN ? post.campaignId === null : post.campaignId === campaign)) &&
-      (approval === '' || post.approvalState === approval),
+      (filters.campaign === '' ||
+        (filters.campaign === NO_CAMPAIGN
+          ? post.campaignId === null
+          : post.campaignId === filters.campaign)) &&
+      (filters.approval === '' || post.approvalState === filters.approval) &&
+      (filters.platform === '' ||
+        post.variants.some((variant) => variant.platform === filters.platform)) &&
+      (filters.brand === '' || post.brandId === filters.brand) &&
+      (query === '' || searchText(post).includes(query)),
   );
 }
+
+type Loaded =
+  | { readonly key: string; readonly status: 'ready'; readonly posts: readonly PostListItemDto[] }
+  | { readonly key: string; readonly status: 'error'; readonly error: ApiError };
+
+const FILTER_PARAMS = ['q', 'platform', 'brand', 'campaign', 'approval', 'filter'] as const;
 
 /** Every post of every venture, or of the chosen venture, newest first. */
 export function PostsPage() {
   useDocumentTitle('Posts');
   const { venture } = useVenture();
   const [searchParams, setSearchParams] = useSearchParams();
-  const showId = useId();
+  const ids = {
+    search: useId(),
+    show: useId(),
+    platform: useId(),
+    brand: useId(),
+    campaign: useId(),
+    approval: useId(),
+  };
   const rawFilter = searchParams.get('filter');
   const filter = isPostListFilter(rawFilter) ? rawFilter : undefined;
+  const workspaceId = venture?.id;
+  const requestKey = `${workspaceId ?? ''}|${filter ?? ''}`;
 
-  const setFilter = (value: string): void => {
+  const [loaded, setLoaded] = useState<Loaded | undefined>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    const key = `${workspaceId ?? ''}|${filter ?? ''}`;
+    listAllPosts(
+      {
+        ...(workspaceId === undefined ? {} : { workspaceId }),
+        ...(filter === undefined ? {} : { filter }),
+      },
+      controller.signal,
+    ).then(
+      (posts) => {
+        if (!controller.signal.aborted) setLoaded({ key, status: 'ready', posts });
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) {
+          setLoaded({ key, status: 'error', error: toApiError(error) });
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [workspaceId, filter]);
+  // Posts loaded for another venture or filter count as still loading.
+  const current = loaded?.key === requestKey ? loaded : undefined;
+  const posts = current?.status === 'ready' ? current.posts : [];
+
+  const change = (name: string, value: string): void => {
     const next = new URLSearchParams(searchParams);
-    if (value === '') next.delete('filter');
-    else next.set('filter', value);
+    if (value === '') next.delete(name);
+    else next.set(name, value);
+    // Typing in the search field must not fill the browser's history.
+    setSearchParams(next, { replace: name === 'q' });
+  };
+  const clearAll = (): void => {
+    const next = new URLSearchParams(searchParams);
+    for (const name of FILTER_PARAMS) next.delete(name);
     setSearchParams(next);
   };
+
+  const campaigns = new Map<string, string>();
+  const brands = new Map<string, string>();
+  const platforms = new Set<Platform>();
+  for (const post of posts) {
+    if (post.campaignId !== null && post.campaignName !== null) {
+      campaigns.set(post.campaignId, post.campaignName);
+    }
+    brands.set(post.brandId, post.brandName);
+    for (const variant of post.variants) platforms.add(variant.platform);
+  }
+  const platformOptions = PLATFORMS.filter((platform) => platforms.has(platform));
+  const brandOptions = [...brands].sort((a, b) => a[1].localeCompare(b[1]));
+  const query = searchParams.get('q') ?? '';
+  const rawCampaign = searchParams.get('campaign') ?? '';
+  const rawPlatform = searchParams.get('platform') ?? '';
+  const rawBrand = searchParams.get('brand') ?? '';
+  const rawApproval = searchParams.get('approval') ?? '';
+  const localFilters: LocalFilters = {
+    campaign: rawCampaign === NO_CAMPAIGN || campaigns.has(rawCampaign) ? rawCampaign : '',
+    approval: APPROVAL_STATES.find((value) => value === rawApproval) ?? '',
+    platform: platformOptions.find((value) => value === rawPlatform) ?? '',
+    brand: brands.has(rawBrand) && brands.size > 1 ? rawBrand : '',
+    query,
+  };
+  const anySet =
+    filter !== undefined ||
+    localFilters.query.trim() !== '' ||
+    localFilters.campaign !== '' ||
+    localFilters.approval !== '' ||
+    localFilters.platform !== '' ||
+    localFilters.brand !== '';
+  const hasPosts = current?.status === 'ready' && posts.length > 0;
+  const shown = filterPosts(posts, localFilters);
 
   return (
     <>
@@ -84,11 +202,20 @@ export function PostsPage() {
       <VentureNote />
       <div className="list-filters" role="group" aria-label="Filter posts">
         <div className="calendar-filter">
-          <label htmlFor={showId}>Show</label>
+          <label htmlFor={ids.search}>Search posts</label>
+          <input
+            id={ids.search}
+            type="search"
+            value={query}
+            onChange={(event) => change('q', event.target.value)}
+          />
+        </div>
+        <div className="calendar-filter">
+          <label htmlFor={ids.show}>Show</label>
           <select
-            id={showId}
+            id={ids.show}
             value={filter ?? ''}
-            onChange={(event) => setFilter(event.target.value)}
+            onChange={(event) => change('filter', event.target.value)}
           >
             <option value="">All posts</option>
             {POST_LIST_FILTERS.map((value) => (
@@ -98,138 +225,121 @@ export function PostsPage() {
             ))}
           </select>
         </div>
-      </div>
-      <PostResults
-        key={`${venture?.id ?? ''}|${filter ?? ''}`}
-        workspaceId={venture?.id}
-        ventureName={venture?.name}
-        filter={filter}
-        onShowAll={() => setFilter('')}
-      />
-    </>
-  );
-}
-
-function PostResults({
-  workspaceId,
-  ventureName,
-  filter,
-  onShowAll,
-}: {
-  readonly workspaceId: string | undefined;
-  readonly ventureName: string | undefined;
-  readonly filter: PostListFilter | undefined;
-  readonly onShowAll: () => void;
-}) {
-  const { state } = useResource(
-    useCallback(
-      (signal: AbortSignal) =>
-        listAllPosts(
-          {
-            ...(workspaceId === undefined ? {} : { workspaceId }),
-            ...(filter === undefined ? {} : { filter }),
-          },
-          signal,
-        ),
-      [workspaceId, filter],
-    ),
-  );
-  const [searchParams, setSearchParams] = useSearchParams();
-  const campaignId = useId();
-  const approvalId = useId();
-
-  if (state.status === 'loading') return <p role="status">Loading posts.</p>;
-  if (state.status === 'error') {
-    return (
-      <p className="form-error" role="alert">
-        <span className="error-prefix">Error: </span>
-        {state.error.message}
-      </p>
-    );
-  }
-  const posts = state.data;
-  if (posts.length === 0) {
-    const where = ventureName === undefined ? 'any venture' : ventureName;
-    return (
-      <div className="empty">
-        <p>
-          {filter === undefined
-            ? ventureName === undefined
-              ? 'There are no posts yet.'
-              : `${ventureName} has no posts yet.`
-            : `${NOTHING_FOUND[filter]} in ${where}.`}
-        </p>
-        {filter !== undefined && (
-          <button type="button" onClick={onShowAll}>
-            Show all posts
-          </button>
+        {hasPosts && (
+          <>
+            <div className="calendar-filter">
+              <label htmlFor={ids.platform}>Platform</label>
+              <select
+                id={ids.platform}
+                value={localFilters.platform}
+                onChange={(event) => change('platform', event.target.value)}
+              >
+                <option value="">All platforms</option>
+                {platformOptions.map((platform) => (
+                  <option key={platform} value={platform}>
+                    {PLATFORM_RULES[platform].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {brandOptions.length > 1 && (
+              <div className="calendar-filter">
+                <label htmlFor={ids.brand}>Brand</label>
+                <select
+                  id={ids.brand}
+                  value={localFilters.brand}
+                  onChange={(event) => change('brand', event.target.value)}
+                >
+                  <option value="">All brands</option>
+                  {brandOptions.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="calendar-filter">
+              <label htmlFor={ids.campaign}>Campaign</label>
+              <select
+                id={ids.campaign}
+                value={localFilters.campaign}
+                onChange={(event) => change('campaign', event.target.value)}
+              >
+                <option value="">All campaigns</option>
+                <option value={NO_CAMPAIGN}>Not in a campaign</option>
+                {[...campaigns].map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="calendar-filter">
+              <label htmlFor={ids.approval}>Approval</label>
+              <select
+                id={ids.approval}
+                value={localFilters.approval}
+                onChange={(event) => change('approval', event.target.value)}
+              >
+                <option value="">Any</option>
+                {APPROVAL_STATES.map((approval) => (
+                  <option key={approval} value={approval}>
+                    {APPROVAL_STATE_LABELS[approval]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
         )}
       </div>
-    );
-  }
-
-  const campaigns = new Map<string, string>();
-  for (const post of posts) {
-    if (post.campaignId !== null && post.campaignName !== null) {
-      campaigns.set(post.campaignId, post.campaignName);
-    }
-  }
-  const rawCampaign = searchParams.get('campaign') ?? '';
-  const campaignFilter =
-    rawCampaign === NO_CAMPAIGN || campaigns.has(rawCampaign) ? rawCampaign : '';
-  const rawApproval = searchParams.get('approval') ?? '';
-  const approvalFilter = APPROVAL_STATES.find((value) => value === rawApproval) ?? '';
-  const change = (name: string, value: string): void => {
-    const next = new URLSearchParams(searchParams);
-    if (value === '') next.delete(name);
-    else next.set(name, value);
-    setSearchParams(next);
-  };
-  const shown = filterPosts(posts, campaignFilter, approvalFilter);
-
-  return (
-    <>
-      <div className="list-filters" role="group" aria-label="Filter these posts">
-        <div className="calendar-filter">
-          <label htmlFor={campaignId}>Campaign</label>
-          <select
-            id={campaignId}
-            value={campaignFilter}
-            onChange={(event) => change('campaign', event.target.value)}
-          >
-            <option value="">All campaigns</option>
-            <option value={NO_CAMPAIGN}>Not in a campaign</option>
-            {[...campaigns].map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
+      {current === undefined && <p role="status">Loading posts.</p>}
+      {current?.status === 'error' && (
+        <p className="form-error" role="alert">
+          <span className="error-prefix">Error: </span>
+          {current.error.message}
+        </p>
+      )}
+      {current?.status === 'ready' && posts.length === 0 && (
+        <div className="empty">
+          <p>
+            {filter === undefined
+              ? venture === undefined
+                ? 'There are no posts yet.'
+                : `${venture.name} has no posts yet.`
+              : `${NOTHING_FOUND[filter]} in ${venture === undefined ? 'any venture' : venture.name}.`}
+          </p>
+          {filter !== undefined && (
+            <button type="button" onClick={() => change('filter', '')}>
+              Show all posts
+            </button>
+          )}
         </div>
-        <div className="calendar-filter">
-          <label htmlFor={approvalId}>Approval</label>
-          <select
-            id={approvalId}
-            value={approvalFilter}
-            onChange={(event) => change('approval', event.target.value)}
-          >
-            <option value="">Any</option>
-            {APPROVAL_STATES.map((approval) => (
-              <option key={approval} value={approval}>
-                {APPROVAL_STATE_LABELS[approval]}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      {shown.length === 0 ? (
-        <p className="empty">No posts match these filters.</p>
-      ) : (
-        <ul className="post-list">
-          {shown.map((post) => (
-            <PostItem key={post.id} post={post} showVenture={ventureName === undefined} />
-          ))}
-        </ul>
+      )}
+      {hasPosts && (
+        <>
+          <p className="list-count">
+            <span role="status">
+              {shown.length === 0
+                ? 'No posts match these filters.'
+                : shown.length === 1
+                  ? '1 post'
+                  : `${shown.length} posts`}
+            </span>
+            {anySet && (
+              <button type="button" onClick={clearAll}>
+                Clear filters
+              </button>
+            )}
+          </p>
+          {shown.length > 0 && (
+            <ul className="post-list">
+              {shown.map((post) => (
+                <PostItem key={post.id} post={post} showVenture={venture === undefined} />
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </>
   );

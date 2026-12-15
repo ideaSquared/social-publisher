@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { INSTAGRAM_DELETE_PERMISSION_MESSAGE } from '@sp/contracts';
 import type { Platform, VariantStatus } from '@sp/contracts';
 import { schema } from '../src/db/index.js';
 import type { Database } from '../src/db/index.js';
@@ -372,10 +373,18 @@ describe('deleting a published post from Facebook', () => {
     const draft = await made('facebook', 'draft');
     expect((await del(draft.variantId)).status).toBe(409);
 
+    // Instagram is tried, and Meta says the app has no permission to delete: the person does it.
     const instagram = await made('instagram');
+    meta.on(
+      'DELETE',
+      instagram.externalPostId,
+      graphError(10, 'Application does not have permission for this action'),
+    );
     const refused = await del(instagram.variantId);
     expect(refused.status).toBe(409);
-    expect(refused.body.error.message).toContain('This app cannot delete posts on Instagram');
+    expect(refused.body.error.message).toContain(INSTAGRAM_DELETE_PERMISSION_MESSAGE);
+    expect(refused.body.error.message).toContain('then use Mark as deleted');
+    expect((await read(instagram.variantId)).status).toBe('published');
 
     const byHand = await made('x');
     expect((await del(byHand.variantId)).status).toBe(409);
@@ -385,7 +394,7 @@ describe('deleting a published post from Facebook', () => {
       externalPostId: null,
     });
     expect((await del(unlinked.variantId)).status).toBe(409);
-    expect(meta.calls).toHaveLength(0);
+    expect(meta.calls.every((call) => call.path === instagram.externalPostId)).toBe(true);
   });
 });
 
@@ -510,7 +519,7 @@ describe('marking a post as deleted', () => {
 describe('deleting a whole post', () => {
   beforeEach(useMock);
 
-  it('deletes from Facebook, confirms Instagram, and removes the post and its variants', async () => {
+  it('deletes from Facebook and Instagram, and removes the post and its variants', async () => {
     const facebook = await made('facebook');
     const instagram = await made('instagram', 'published', { postId: facebook.postId });
     const x = await made('x', 'published', { postId: facebook.postId });
@@ -520,8 +529,8 @@ describe('deleting a whole post', () => {
     const response = await alice.delete(`/api/v1/posts/${facebook.postId}`);
     expect(response.status).toBe(204);
     expect(mock.removeCalls(facebook.variantId)).toBe(1);
-    expect(mock.removeCalls(instagram.variantId)).toBe(0);
-    expect(mock.existsCalls(instagram.variantId)).toBe(1);
+    expect(mock.removeCalls(instagram.variantId)).toBe(1);
+    expect(mock.existsCalls(instagram.variantId)).toBe(0);
     expect(mock.removeCalls(x.variantId)).toBe(0);
     expect(mock.existsCalls(x.variantId)).toBe(0);
     expect(await postExists(facebook.postId)).toBe(false);
@@ -530,15 +539,17 @@ describe('deleting a whole post', () => {
     expect((await alice.get(`/api/v1/posts/${facebook.postId}`)).status).toBe(404);
   });
 
-  it('refuses, and deletes nothing, while Instagram still has the post', async () => {
+  it('refuses while Instagram will not let the app delete, and carries on once it is gone', async () => {
     const facebook = await made('facebook');
     const instagram = await made('instagram', 'published', { postId: facebook.postId });
+    mock.scriptRemove(instagram.variantId, [
+      { kind: 'permission_refused', message: INSTAGRAM_DELETE_PERMISSION_MESSAGE },
+    ]);
     const response = await alice.delete(`/api/v1/posts/${facebook.postId}`);
     expect(response.status).toBe(409);
-    expect(response.body.error.code).toBe('still_on_platform');
-    expect(response.body.error.message).toContain('Instagram');
-    expect(mock.removeCalls(facebook.variantId)).toBe(0);
-    expect((await read(facebook.variantId)).status).toBe('published');
+    expect(response.body.error.message).toContain(INSTAGRAM_DELETE_PERMISSION_MESSAGE);
+    expect(response.body.error.message).toContain('Delete it on Instagram yourself');
+    expect((await read(instagram.variantId)).status).toBe('published');
     expect(await postExists(facebook.postId)).toBe(true);
 
     // Once it is deleted there, the same request goes through.
@@ -744,9 +755,9 @@ describe('deleted variants in the rest of the app', () => {
 });
 
 describe('the platform adapters', () => {
-  it('give Instagram no delete, because the permission it needs is not requested', async () => {
+  it('give Instagram a delete, which Meta may refuse for lack of a permission', async () => {
     const providers = await withDb((db) => realProviders(db));
-    expect(providers.get('instagram')?.remove).toBeUndefined();
+    expect(providers.get('instagram')?.remove).toBeDefined();
     expect(providers.get('instagram')?.exists).toBeDefined();
     expect(providers.get('facebook')?.remove).toBeDefined();
     expect(providers.get('facebook')?.exists).toBeDefined();
@@ -837,7 +848,12 @@ describe('deleting from accounts of a post', () => {
     await made('linkedin', 'draft', { postId: facebookOne.postId });
     mock.deleteExternally(facebookTwo.externalPostId);
     mock.deleteExternally(instagramGone.externalPostId);
-    mock.scriptExists(instagramUnknown.variantId, [{ kind: 'unknown', message: 'No answer.' }]);
+    mock.scriptRemove(instagramHere.variantId, [
+      { kind: 'permission_refused', message: INSTAGRAM_DELETE_PERMISSION_MESSAGE },
+    ]);
+    mock.scriptRemove(instagramUnknown.variantId, [
+      { kind: 'retry', message: 'Instagram could not delete the post now.' },
+    ]);
 
     const response = await all(facebookOne.postId);
     expect(response.status).toBe(200);
@@ -847,12 +863,15 @@ describe('deleting from accounts of a post', () => {
     });
     expect(resultFor(response.body, instagramGone.variantId)?.outcome).toBe('already_gone');
     expect(resultFor(response.body, instagramHere.variantId)).toMatchObject({
-      outcome: 'still_on_platform',
-      message: 'This post is still on Instagram. Delete it there first.',
+      outcome: 'must_delete_yourself',
     });
-    expect(resultFor(response.body, instagramUnknown.variantId)?.outcome).toBe(
-      'must_delete_yourself',
+    expect(resultFor(response.body, instagramHere.variantId)?.message).toContain(
+      INSTAGRAM_DELETE_PERMISSION_MESSAGE,
     );
+    expect(resultFor(response.body, instagramUnknown.variantId)).toMatchObject({
+      outcome: 'failed',
+      message: 'Instagram could not delete the post now.',
+    });
     const byHand = resultFor(response.body, x.variantId);
     expect(byHand?.outcome).toBe('must_delete_yourself');
     expect(byHand?.url).toBe('https://x.com/someone/status/1');

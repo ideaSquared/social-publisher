@@ -287,6 +287,16 @@ export function isPostNowResults(value: unknown): value is readonly PublishPostN
   );
 }
 
+/**
+ * Instagram only lets the app delete when its login was given a permission. The app tries, and
+ * says what happens if Instagram refuses.
+ */
+export function refusalClause(platform: Platform, label: string): string {
+  return platform === 'instagram'
+    ? ` If ${label} refuses, you delete it on ${label} yourself, then use Mark as deleted.`
+    : '';
+}
+
 /** What deleting a whole post will do for each account it was published to. */
 export interface DeletePostPlan {
   /** One sentence for each account that was published, in the order given. */
@@ -313,8 +323,11 @@ export function planDeletePost(variants: readonly VariantDto[]): DeletePostPlan 
     } else if (variant.status === 'publishing') {
       lines.push(`${name} is being published now. Wait for that to finish.`);
     } else if (variant.status === 'published') {
-      if (variant.removal === 'api') lines.push(`${name} will be deleted from ${label}.`);
-      else if (variant.removal === 'check_only') {
+      if (variant.removal === 'api') {
+        lines.push(
+          `${name} will be deleted from ${label}.${refusalClause(variant.platform, label)}`,
+        );
+      } else if (variant.removal === 'check_only') {
         lines.push(
           `${name} must be deleted on ${label} by you first. The app will check that it is gone.`,
         );
@@ -387,7 +400,7 @@ export function planDeleteFromAccounts(
     const name = `${names.get(variant.socialAccountId) ?? variant.handle} (${label})`;
     const text =
       variant.removal === 'api'
-        ? `Will be deleted on ${label}.`
+        ? `Will be deleted on ${label}.${refusalClause(variant.platform, label)}`
         : variant.removal === 'check_only'
           ? `You must delete it on ${label} yourself. The app then checks that it is gone.`
           : `Posted by hand. This app cannot delete it on ${label}: delete it there yourself, then use Mark as deleted.`;

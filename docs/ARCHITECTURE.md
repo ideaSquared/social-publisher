@@ -636,18 +636,22 @@ one.
 What the app can do about a published post is `variantRemoval` in `packages/contracts`, sent with
 each variant as `removal`:
 
-| `removal`    | When                                                                                                                | The app can                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `api`        | Facebook linked to a Page, or Discord with a webhook, and the app holds the post's ID                               | Check, and delete on Facebook or Discord |
-| `check_only` | Instagram, and the app holds the post's ID                                                                          | Check. The owner deletes it              |
-| `by_hand`    | Every other platform, a Facebook or Discord account that is not linked, and any post the app did not publish itself | Nothing. The owner says it is deleted    |
+| `removal`    | When                                                                                                                | The app can                           |
+| ------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `api`        | Instagram, Facebook linked to a Page, or Discord with a webhook, and the app holds the post's ID                    | Check, and try to delete              |
+| `check_only` | Nothing at present (kept for a platform that can be asked but not told)                                             | Check. The owner deletes it           |
+| `by_hand`    | Every other platform, a Facebook or Discord account that is not linked, and any post the app did not publish itself | Nothing. The owner says it is deleted |
 
 Provider capabilities are optional. `remove(request)` answers `removed`, `already_gone`,
-`not_supported`, `not_connected`, `retry` or `failed` (the last three with a message).
+`not_supported`, `permission_refused`, `not_connected`, `retry` or `failed` (the last four with a
+message). `permission_refused` is Instagram's answer when Meta says the app lacks
+`instagram_manage_contents`: the login works, so the account is **not** marked as needing to be
+connected again, and the flows answer "must delete yourself" with the literal message, so Mark as
+deleted stays the fallback.
 `exists(request)` answers `exists`, `gone` or `unknown` (with a message). The Facebook adapter
 implements both, with the same login and Page token handling and error classification as
 publishing, and never logs a token. The Discord adapter implements both with the account's
-webhook (see "The Discord adapter"). The Instagram adapter implements `exists` only. The stand-in
+webhook (see "The Discord adapter"). The Instagram adapter implements both: `remove` is `DELETE /<media>` (see "Deleting posts" in `docs/setup/meta-app.md` for the UNVERIFIED DELETE-or-POST question and the one constant that switches it), and it records on the Meta connection what the attempt learned (`instagram_delete_state`: `unknown`, `works` or `refused`, cleared when the login is made again). The stand-in
 platform implements both, and can be told a post was deleted elsewhere.
 
 - **Facebook delete:** `DELETE /<post_id>` with the Page token. Error 100 with subcode 33 is
@@ -711,6 +715,68 @@ platform implements both, and can be told a post was deleted elsewhere.
    accounts keeps the plain "Confirm delete". Focus goes to Cancel when the confirmation opens. The
    post page is the only place the whole post is deleted; the posts list has no delete action.
    The server rules above are unchanged.
+
+### Connection tests ("Test this account")
+
+Code: `apps/api/src/account-tests/` (`service.ts`, `routes.ts`, `test-image.ts`), table
+`account_tests`, web `components/AccountTests.tsx` on the Accounts page.
+
+A test posts a labelled post to one automatic account, checks it is there, deletes it and checks it
+is gone, and records each step. It is a first-class, persisted run that the scheduler drives, not
+something an HTTP request waits for.
+
+- **Who:** an organisation owner or admin, or the admin of the account's workspace
+  (`getWorkspaceAccess(...).canManage`). Anyone who can see the account can read the result. A
+  stranger gets 404.
+- **Start:** `POST /account-tests` with `{ accountIds, caption?, confirmManualDeletion? }`. It writes
+  one `queued` row per account and returns at once with the rows and a `refused` list (account, literal
+  reason). Refusals: the app does not post there; not connected; already queued or running (one per
+  account); an earlier test post that may still be live; the hourly limit (3 per account, said in
+  words, and that a test counts toward the platform's limits); an Instagram account that has refused
+  deleting unless the account is in `confirmManualDeletion`.
+- **One at a time:** a queued test starts only when none is running, so "Test all connected
+  accounts" runs one after another.
+- **Posting reuses the engine.** When a test starts, the scheduler gives the engine an ordinary post
+  and variant (a `card` with the bundled 1080 by 1080 "Connection test" JPEG stored in R2 like an
+  upload, and the caption, scheduled now) in a hidden **internal workspace** (`workspaces.is_internal`,
+  one per organisation, "Connection tests"). The engine's claim, checkpoint, `in_progress`,
+  interrupted-attempt recovery and "an unclear result is settled by asking, never by sending again"
+  rules all apply with the same provider code. The test follows the variant: `published` moves it on,
+  `failed` ends it (`uncertain` leaves the post state `unknown`), and a temporary error (the engine
+  would retry in minutes) ends the test as "nothing was posted, run it again later" rather than
+  waiting. Long processing keeps the test running while the engine waits (it gives up after 30
+  minutes).
+- **Why a hidden workspace:** every list, count, calendar, search, campaign, plan, approval, import
+  match and "Needs you" read goes through the workspaces a user can access
+  (`workspaces/access.ts`), which never includes an internal one, and the Meta assignment options
+  skip it. So test posts need no filter in each query. The post, variant and image are removed as
+  soon as publishing ends (the engine is done with them); the platform's ID, address and checkpoint
+  are copied to the `account_tests` row. A leftover (a restart between steps) is removed on the next
+  wake-up.
+- **The other steps** call the provider's `exists` and `remove` directly, recorded before and after.
+  Both are safe to repeat, so a restart only asks again. If a delete does not report success, the test
+  asks `exists` before saying anything: gone counts as deleted.
+- **Steps:** Posting, On <platform>, Deleting, Gone. Each has a status (`pending`, `running`,
+  `done`, `failed`, `skipped`), start and finish times and a message. If "On <platform>" cannot be
+  answered the step fails but the post is still deleted, and the test does not pass.
+- **Failure messages say what state the platform is in** (`post_state`: `not_posted`, `live`,
+  `unknown`, `deleted`), for example "The test post was published but could not be deleted. It is
+  still on Instagram at <address>. Delete it there." Instagram's refusal adds the literal permission
+  message. A test that is `failed` with the post `live` or `unknown` and not resolved is **unresolved**:
+  it shows on the Accounts page (the row says the post may still be on the platform, the test stays
+  listed with its steps) and under "Needs you" on This week (`testPostsLeftLive` in the attention
+  counts and list), and blocks another test of that account. Two buttons: **Try deleting again**
+  (`POST /account-tests/:id/retry-delete`, back to the Deleting step) and **Mark as deleted**
+  (`POST /account-tests/:id/resolve`, which asks the platform and refuses while the post is still
+  there, as for real posts).
+- **Reads:** `GET /account-tests` (active, unresolved and the last day's tests, optional
+  `workspaceId` and `accountId`), `GET /account-tests/:id`, `GET /account-tests/image` (the picture
+  shown in the confirmation). The account list carries `lastTest` and `appDeletion`
+  (`app`, `unknown`, `by_hand`) for each account. The web app polls while a test is queued or
+  running (every second at first, then every three), and shows running tests again after a reload.
+- **Mock platform:** captions steer the end of a test: `[delete-permission]`, `[delete-fail]`,
+  `[delete-retry]`, `[delete-ignored]` (says deleted, stays), `[exists-unknown]`, as well as the
+  existing `[reject]`, `[retry]` and `[uncertain]`.
 
 #### The Discord adapter
 

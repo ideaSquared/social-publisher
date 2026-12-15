@@ -24,6 +24,7 @@ import {
   updateAccount,
 } from '../api/client.js';
 import { formatUtcDate } from '../format.js';
+import { lastTestedText } from './AccountTests.js';
 import { DiscordWebhookControls } from './DiscordWebhookControls.js';
 import { ConfirmDelete } from './ConfirmDelete.js';
 import { FormError, SelectField, TextField, useFocusFirstError } from './fields.js';
@@ -295,6 +296,7 @@ export function AccountPanel({
   managesOrganisation,
   note,
   onUpdated,
+  onTest,
   onDeleted,
   onClose,
 }: {
@@ -304,6 +306,8 @@ export function AccountPanel({
   /** Said under the heading, for example which venture the account is in. */
   readonly note?: string | undefined;
   readonly onUpdated: (account: SocialAccountDto) => void;
+  /** Opens the connection test for this account. Undefined when it cannot be tested now. */
+  readonly onTest?: (() => void) | undefined;
   readonly onDeleted: () => void;
   readonly onClose: () => void;
 }) {
@@ -369,6 +373,7 @@ export function AccountPanel({
         Status:{' '}
         {byHand ? <PostedByHandChip /> : <ConnectionChip status={account.connectionStatus} />}
       </p>
+      <p>{lastTestedText(account)}</p>
       {byHand && (
         <p>
           Posts for this account are not sent by the app. When one is due it appears under Ready to
@@ -417,6 +422,11 @@ export function AccountPanel({
         <ProfileAddressForm account={account} name={name} onUpdated={onUpdated} />
       )}
       <div className="actions">
+        {onTest !== undefined && !confirming && (
+          <button type="button" onClick={onTest}>
+            Test this account
+          </button>
+        )}
         {canManage && !confirming && (
           <button type="button" ref={deleteButton} onClick={() => setConfirming(true)}>
             Delete account

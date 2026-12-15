@@ -255,6 +255,42 @@ function NeedsList({
     );
   }
 
+  if (counts.testPostsLeftLive > 0) {
+    rows.push(
+      <NeedsRow
+        key="test-posts"
+        tone="danger"
+        marker={
+          <span className="status-chip status-failed">
+            <span className="status-dot" aria-hidden="true" />
+            Test post
+          </span>
+        }
+        count={counts.testPostsLeftLive}
+        label={plural(
+          counts.testPostsLeftLive,
+          'test post may still be live',
+          'test posts may still be live',
+        )}
+        linkLabel="Open the account"
+        to={
+          attention.testPostsLeftLive[0] === undefined
+            ? '/accounts'
+            : `/accounts?account=${encodeURIComponent(attention.testPostsLeftLive[0].accountId)}`
+        }
+      >
+        <ul className="needs-lines">
+          {attention.testPostsLeftLive.slice(0, FAILED_LINES).map((item) => (
+            <li key={item.testId}>
+              {formatPlatformAccount(item.platform, item.handle)}
+              {showVenture && <> ({item.workspaceName})</>}. {item.message}
+            </li>
+          ))}
+        </ul>
+      </NeedsRow>,
+    );
+  }
+
   if (counts.readyToPost > 0) {
     const oldest = attention.oldestReadyToPostAt;
     const oldestDate = oldest === null ? undefined : utcToZonedDate(oldest, timeZone);

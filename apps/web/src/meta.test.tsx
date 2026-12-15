@@ -45,6 +45,7 @@ function overview(overrides: Partial<MetaOverviewDto> = {}): MetaOverviewDto {
       state: 'connected',
       expiresAt: '2027-02-12T12:00:00.000Z',
       refreshedAt: '2026-12-14T12:00:00.000Z',
+      instagramDeletion: 'unknown',
     },
     accounts: [],
     facebook: { state: 'not_checked', message: null, checkedAt: null, pages: [] },
@@ -77,6 +78,39 @@ const assigned = instagramAccount({
 });
 
 describe('the Instagram accounts page', () => {
+  it.each([
+    [
+      'unknown',
+      /Not tried yet\. The app will try, and if Instagram refuses you delete the post there\./,
+    ],
+    ['works', /Works\. The app deleted an Instagram post with this login\./],
+    [
+      'refused',
+      /Refused\. Add instagram_manage_contents to the Meta login configuration, then reconnect\./,
+    ],
+  ] as const)('says whether the app can delete Instagram posts: %s', async (state, expected) => {
+    mockApi({
+      'GET /auth/session': { status: 200, body: sessionDto('owner') },
+      [PAGE]: {
+        status: 200,
+        body: {
+          overview: overview({
+            connection: {
+              id: 'c1',
+              state: 'connected',
+              expiresAt: '2027-02-12T12:00:00.000Z',
+              refreshedAt: '2026-12-14T12:00:00.000Z',
+              instagramDeletion: state,
+            },
+          }),
+        },
+      },
+    });
+    renderApp('/accounts/meta');
+    expect(await screen.findByText('Deleting Instagram posts')).toBeVisible();
+    expect(screen.getByText(expected)).toBeVisible();
+  });
+
   it('is linked from the Accounts page for an organisation owner or admin, and not for a member', async () => {
     mockApi({
       'GET /auth/session': { status: 200, body: sessionDto('admin') },
@@ -173,6 +207,7 @@ describe('the Instagram accounts page', () => {
               state: 'needs_attention',
               expiresAt: null,
               refreshedAt: null,
+              instagramDeletion: 'unknown',
             },
             accounts: [
               {
@@ -204,7 +239,13 @@ describe('the Instagram accounts page', () => {
         status: 200,
         body: {
           overview: overview({
-            connection: { id: 'c1', state: 'not_connected', expiresAt: null, refreshedAt: null },
+            connection: {
+              id: 'c1',
+              state: 'not_connected',
+              expiresAt: null,
+              refreshedAt: null,
+              instagramDeletion: 'unknown',
+            },
             accounts: [assigned],
           }),
         },
@@ -459,6 +500,7 @@ describe('refreshing and disconnecting', () => {
                       state: 'needs_attention',
                       expiresAt: '2027-02-12T12:00:00.000Z',
                       refreshedAt: '2026-12-14T12:00:00.000Z',
+                      instagramDeletion: 'unknown',
                     },
                   }
                 : {}),
@@ -489,7 +531,13 @@ describe('refreshing and disconnecting', () => {
         status: 200,
         body: {
           overview: overview({
-            connection: { id: 'c1', state: 'not_connected', expiresAt: null, refreshedAt: null },
+            connection: {
+              id: 'c1',
+              state: 'not_connected',
+              expiresAt: null,
+              refreshedAt: null,
+              instagramDeletion: 'unknown',
+            },
             accounts: [
               {
                 ...assigned,

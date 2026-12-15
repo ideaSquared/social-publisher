@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
+import { INSTAGRAM_DELETE_PERMISSION_MESSAGE } from '@sp/contracts';
 import type { Platform, VariantDto } from '@sp/contracts';
 import { describe, expect, it } from 'vitest';
 import { App } from './App.js';
@@ -193,7 +194,11 @@ describe('checking whether a post is still there', () => {
 
   it.each([
     ['exists', null, 'This post is still on Instagram.'],
-    ['gone', null, 'This post is no longer on Instagram. Use Mark as deleted to record that.'],
+    [
+      'gone',
+      null,
+      'This post is no longer on Instagram. Use Delete from Instagram to record that it is deleted.',
+    ],
     [
       'unknown',
       'Instagram could not be reached.',
@@ -233,31 +238,36 @@ describe('checking whether a post is still there', () => {
 });
 
 describe('a published post the app cannot delete', () => {
-  it('Instagram: says plainly that the owner must delete it, with a link, then marks it', async () => {
+  it('Instagram: the app tries, and Mark as deleted stays as the fallback when Instagram refuses', async () => {
     const user = userEvent.setup();
     const variant = published('instagram', { externalUrl: 'https://www.instagram.com/p/abc/' });
     const done = { ...variant, status: 'deleted' as const, deletedAt: DELETED_AT };
+    const refusal = `${INSTAGRAM_DELETE_PERMISSION_MESSAGE} Delete it on Instagram yourself, then use Mark as deleted.`;
     const { calls } = mockApi({
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(variant) } },
+      'POST /variants/v-instagram/delete-from-platform': errorReply(409, 'conflict', refusal),
       'POST /variants/v-instagram/mark-deleted': {
         status: 200,
         body: { post: postOf(done), checked: 'gone' },
       },
     });
     renderApp('/posts/p1');
-    expect(screen.queryByRole('button', { name: 'Delete from Instagram' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Delete from Instagram' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
+    expect(await screen.findByText(refusal)).toBeVisible();
+
     await user.click(await screen.findByRole('button', { name: 'Mark as deleted' }));
     expect(
       screen.getByText(
-        'This app cannot delete posts on Instagram. Delete this post from @alpha_ig on Instagram yourself, then confirm here that it is deleted.',
+        'If Instagram refused to let this app delete the post. Delete this post from @alpha_ig on Instagram yourself, then confirm here that it is deleted.',
       ),
     ).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open the post on Instagram' })).toHaveAttribute(
       'href',
       'https://www.instagram.com/p/abc/',
     );
-    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    expect(calls.some((call) => call.path.endsWith('/mark-deleted'))).toBe(false);
 
     await user.click(screen.getByRole('button', { name: 'Confirm mark as deleted' }));
     expect(
@@ -379,7 +389,7 @@ describe('deleting the whole post', () => {
     ).toBeVisible();
     expect(
       within(confirm).getByText(
-        '@alpha_ig (Instagram) must be deleted on Instagram by you first. The app will check that it is gone.',
+        '@alpha_ig (Instagram) will be deleted from Instagram. If Instagram refuses, you delete it on Instagram yourself, then use Mark as deleted.',
       ),
     ).toBeVisible();
     expect(
@@ -670,7 +680,7 @@ describe('delete from accounts', () => {
     expect(within(confirm).getByText('Will be deleted on Facebook.')).toBeVisible();
     expect(
       within(confirm).getByText(
-        'You must delete it on Instagram yourself. The app then checks that it is gone.',
+        'Will be deleted on Instagram. If Instagram refuses, you delete it on Instagram yourself, then use Mark as deleted.',
       ),
     ).toBeVisible();
     expect(

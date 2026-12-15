@@ -61,6 +61,7 @@ function overview(overrides: Partial<MetaOverviewDto> = {}): MetaOverviewDto {
       state: 'connected',
       expiresAt: null,
       refreshedAt: '2026-12-14T12:00:00.000Z',
+      instagramDeletion: 'unknown',
     },
     accounts: [],
     facebook: facebook(),

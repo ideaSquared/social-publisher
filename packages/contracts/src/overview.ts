@@ -31,6 +31,7 @@ export type WorkspaceScopeQuery = z.infer<typeof workspaceScopeQuerySchema>;
  * - `accountsNeedingReconnection`: social accounts whose connection status is `needs_attention`.
  * - `readyToPost`: variants waiting to be posted by hand (the "Ready to post" list).
  * - `awaitingApproval`: posts (not accounts) waiting for approval.
+ * - `testPostsLeftLive`: connection tests whose test post may still be on the platform.
  */
 export interface AttentionCountsDto {
   readonly failed: number;
@@ -38,6 +39,8 @@ export interface AttentionCountsDto {
   readonly accountsNeedingReconnection: number;
   readonly readyToPost: number;
   readonly awaitingApproval: number;
+  /** Test posts that may still be on a platform because deleting them failed. */
+  readonly testPostsLeftLive: number;
 }
 
 /** One account of one post that failed, or whose result is unknown. */
@@ -70,6 +73,19 @@ export interface AttentionAccountDto {
   readonly connectionStatus: ConnectionStatus;
 }
 
+/** A connection test whose post may still be live. */
+export interface AttentionTestDto {
+  readonly testId: string;
+  readonly accountId: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly platform: Platform;
+  readonly handle: string;
+  /** The test post's address, when known. */
+  readonly address: string | null;
+  readonly message: string;
+}
+
 /** The most items of one kind returned with the counts. The counts are never capped. */
 export const ATTENTION_LIST_LIMIT = 20;
 
@@ -81,6 +97,8 @@ export interface AttentionDto {
   readonly unknownResult: readonly AttentionVariantDto[];
   /** By workspace name, then platform, then handle, at most `ATTENTION_LIST_LIMIT`. */
   readonly accountsNeedingReconnection: readonly AttentionAccountDto[];
+  /** Newest first, at most `ATTENTION_LIST_LIMIT`. */
+  readonly testPostsLeftLive: readonly AttentionTestDto[];
   /** When the oldest "Ready to post" item was due. Null when there is none. */
   readonly oldestReadyToPostAt: string | null;
 }

@@ -132,7 +132,12 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
       .from(socialAccounts)
       .innerJoin(schema.brands, eq(schema.brands.id, socialAccounts.brandId))
       .innerJoin(schema.workspaces, eq(schema.workspaces.id, schema.brands.workspaceId))
-      .where(eq(schema.workspaces.organisationId, organisationId))
+      .where(
+        and(
+          eq(schema.workspaces.organisationId, organisationId),
+          eq(schema.workspaces.isInternal, false),
+        ),
+      )
       .orderBy(socialAccounts.platform, socialAccounts.handle)
       .all();
     const withSettings = new Set(

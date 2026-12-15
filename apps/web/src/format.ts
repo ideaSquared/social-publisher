@@ -68,3 +68,21 @@ export function formatDateRange(first: string, last: string): string {
     return `${formatDayShort(first)} to ${formatDayShort(last)} ${lastYear}`;
   return `${formatDayShort(first)} ${firstYear} to ${formatDayShort(last)} ${lastYear}`;
 }
+
+/** "14 Dec 2026, 12:05 UTC": a UTC instant with its time, for where no workspace time zone applies. */
+export function formatUtcDateTime(instant: string): string {
+  const date = new Date(instant);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${formatUtcDate(instant)}, ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
+}
+
+/** "under 1 second", "8 seconds" or "1 minute 12 seconds": how long something took. */
+export function formatDuration(milliseconds: number): string {
+  const seconds = Math.round(milliseconds / 1000);
+  if (milliseconds < 1000) return 'under 1 second';
+  if (seconds < 60) return seconds === 1 ? '1 second' : `${seconds} seconds`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  const minuteText = minutes === 1 ? '1 minute' : `${minutes} minutes`;
+  return rest === 0 ? minuteText : `${minuteText} ${rest === 1 ? '1 second' : `${rest} seconds`}`;
+}

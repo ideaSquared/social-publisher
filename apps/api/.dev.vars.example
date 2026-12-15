@@ -18,3 +18,8 @@ META_APP_SECRET=replace-with-the-meta-app-secret
 # TikTok account. It also derives the key that encrypts stored TikTok tokens. TIKTOK_CLIENT_KEY is in
 # wrangler.jsonc. With MOCK_PUBLISHING=true a stand-in TikTok is used and this is not needed.
 # TIKTOK_CLIENT_SECRET=replace-with-the-tiktok-client-secret
+
+# The YouTube OAuth client's secret, from the Google Cloud console (Credentials). Needed to connect a
+# YouTube account. It also derives the key that encrypts stored YouTube tokens. YOUTUBE_CLIENT_ID is
+# in wrangler.jsonc. With MOCK_PUBLISHING=true a stand-in YouTube is used and this is not needed.
+# YOUTUBE_CLIENT_SECRET=replace-with-the-youtube-client-secret

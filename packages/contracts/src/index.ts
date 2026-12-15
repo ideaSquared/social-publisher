@@ -12,6 +12,8 @@ import { isCalendarDate } from './time.js';
 import type { AccountLastTestDto, AppDeletion, InstagramDeleteState } from './accountTests.js';
 import { tiktokPostSettingsSchema } from './tiktok.js';
 import type { TiktokAccountDto, TiktokPostSettings } from './tiktok.js';
+import { youtubePostSettingsSchema } from './youtube.js';
+import type { YoutubeAccountDto, YoutubePostSettings } from './youtube.js';
 
 export {
   InvalidLocalTimeError,
@@ -43,6 +45,7 @@ export * from './externalPosts.js';
 export * from './video.js';
 export * from './accountTests.js';
 export * from './tiktok.js';
+export * from './youtube.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -263,9 +266,11 @@ export type AccountNameKind = 'handle' | 'display_name';
  * - `webhook`: an incoming webhook address is stored for it (Discord).
  * - `tiktok_login`: the account has been connected to TikTok with its own login (one login, one
  *   TikTok account, so there is no organisation-wide login as there is for Meta).
+ * - `youtube_login`: the account has been connected to YouTube with its own Google login (one login,
+ *   one channel).
  * - null: the platform is never linked; it is posted by hand.
  */
-export type LinkVia = 'meta_login' | 'webhook' | 'tiktok_login' | null;
+export type LinkVia = 'meta_login' | 'webhook' | 'tiktok_login' | 'youtube_login' | null;
 
 export interface PlatformRules {
   readonly label: string;
@@ -452,8 +457,10 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   },
   youtube: {
     label: 'YouTube',
-    publishMode: 'manual',
-    linkVia: null,
+    // A YouTube account connected with its own Google login publishes automatically (videos
+    // only); any other YouTube account is posted by hand.
+    publishMode: 'either',
+    linkVia: 'youtube_login',
     captionMaxLength: 5000,
     maxHashtags: null,
     imageRequired: false,
@@ -461,8 +468,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: null,
     maxImages: null,
     multiImagePublishing: false,
-    videoPublishing: false,
-    videoOnly: false,
+    videoPublishing: true,
+    videoOnly: true,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._-]{3,30}$/,
@@ -763,6 +770,11 @@ export interface SocialAccountDto {
    */
   readonly tiktok: TiktokAccountDto | null;
   /**
+   * YouTube only: how the account's own Google login stands. Null when the account has none (it
+   * is posted by hand), and for every other platform. No token is ever in it.
+   */
+  readonly youtube: YoutubeAccountDto | null;
+  /**
    * Whether the app can delete a post on this account itself, as far as it knows. Instagram is
    * `unknown` until a delete has been tried, then `app` or `by_hand` (refused).
    */
@@ -948,6 +960,7 @@ export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = [
   'instagram',
   'facebook',
   'discord',
+  'youtube',
 ];
 
 /**
@@ -1151,6 +1164,11 @@ const variantInputSchema = z.object({
    * other platform ignores it.
    */
   tiktok: tiktokPostSettingsSchema.nullable().optional(),
+  /**
+   * YouTube only: title, visibility, made for kids, category, tags, notify subscribers. Leaving
+   * it out keeps what the variant has; null clears it. Any other platform ignores it.
+   */
+  youtube: youtubePostSettingsSchema.nullable().optional(),
 });
 export type VariantInput = z.infer<typeof variantInputSchema>;
 
@@ -1435,6 +1453,14 @@ export interface VariantDto {
    * ahead). The app never publishes it. See `handledOutsideLabel`.
    */
   readonly handledOutside: boolean;
+  /** YouTube variants only: what was chosen for the video. Null for every other variant. */
+  readonly youtube: YoutubePostSettings | null;
+  /**
+   * What the platform said about the post once it was published, for the person to read: for
+   * YouTube, what the video's visibility was read back as, or that YouTube kept it private.
+   * Null when there is nothing to say.
+   */
+  readonly publishNote: string | null;
 }
 
 /** Whether a published post is still on its platform, as the platform answered when asked. */

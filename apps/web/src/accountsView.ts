@@ -37,11 +37,12 @@ export function isStateFilter(value: string | null): value is StateFilter {
  * The one next step shown on a row.
  * - `meta`: a link to the Instagram and Facebook connection page.
  * - `tiktok`: a link that starts the TikTok login for this account.
+ * - `youtube`: a link that starts the Google login for this account.
  * - `panel`: opens the account's panel, where the step is done.
  * - `results`: goes to the connection test results at the top of the page.
  * - `test`: opens the confirmation to test this account.
  */
-export type NextActionKind = 'meta' | 'tiktok' | 'panel' | 'results' | 'test';
+export type NextActionKind = 'meta' | 'tiktok' | 'youtube' | 'panel' | 'results' | 'test';
 
 export interface NextAction {
   readonly kind: NextActionKind;
@@ -76,6 +77,8 @@ function reconnectionReason(account: AccountListItemDto, now: Date): string {
   switch (account.platform) {
     case 'tiktok':
       return account.tiktok?.message ?? 'TikTok login no longer works';
+    case 'youtube':
+      return account.youtube?.message ?? 'Google login no longer works';
     case 'discord':
       return 'Discord no longer accepts the webhook';
     default: {
@@ -90,6 +93,9 @@ function reconnectionReason(account: AccountListItemDto, now: Date): string {
 function reconnectionAction(account: AccountListItemDto, ctx: ViewContext): NextAction | undefined {
   if (account.platform === 'tiktok') {
     return ctx.canManage ? { kind: 'tiktok', label: 'Reconnect TikTok' } : undefined;
+  }
+  if (account.platform === 'youtube') {
+    return ctx.canManage ? { kind: 'youtube', label: 'Reconnect YouTube' } : undefined;
   }
   if (account.platform === 'discord') {
     return ctx.canManage ? { kind: 'panel', label: 'Replace webhook' } : undefined;
@@ -114,6 +120,10 @@ export function describeAccount(account: AccountListItemDto, ctx: ViewContext): 
       tiktok: {
         detail: 'Not connected to TikTok',
         action: ctx.canManage ? { kind: 'tiktok', label: 'Connect TikTok' } : undefined,
+      },
+      youtube: {
+        detail: 'Not connected to YouTube',
+        action: ctx.canManage ? { kind: 'youtube', label: 'Connect YouTube' } : undefined,
       },
       discord: {
         detail: 'No Discord webhook',

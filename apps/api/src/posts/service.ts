@@ -28,6 +28,7 @@ import type {
   ReadyToPostItemDto,
   SavePostRequest,
   TiktokPostSettings,
+  YoutubePostSettings,
   VariantDto,
 } from '@sp/contracts';
 import { linkSelection, variantIsManual, variantModeOf } from '../accounts/publish-mode.js';
@@ -95,6 +96,8 @@ export const FRESH_ATTEMPT = {
   publishStartedAt: null,
   processingStartedAt: null,
   providerCheckpoint: null,
+  /** What the platform said about an earlier publication (YouTube's read-back) no longer applies. */
+  publishNote: null,
 } as const;
 
 // ---------- Reading ----------
@@ -210,6 +213,8 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       failureKind: variant.failureKind,
       tiktok: variant.tiktokSettings ?? null,
       handledOutside: variant.handledOutside,
+      youtube: variant.youtubeSettings ?? null,
+      publishNote: variant.publishNote,
     });
     variants.set(variant.postId, list);
   }
@@ -696,6 +701,8 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
     readonly keepUncertain: boolean;
     /** TikTok accounts only: what was chosen for the post. Null for every other account. */
     readonly tiktokSettings: TiktokPostSettings | null;
+    /** YouTube accounts only: what was chosen for the video. Null for every other account. */
+    readonly youtubeSettings: YoutubePostSettings | null;
   }> = [];
 
   body.variants.forEach((variant, index) => {
@@ -710,6 +717,12 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
         : variant.tiktok === undefined
           ? (previous?.tiktokSettings ?? null)
           : variant.tiktok;
+    const youtubeSettings =
+      account.platform !== 'youtube'
+        ? null
+        : variant.youtube === undefined
+          ? (previous?.youtubeSettings ?? null)
+          : variant.youtube;
     const scheduledAt = variant.scheduledAt === null ? null : new Date(variant.scheduledAt);
     const sameTime =
       (previous?.scheduledAt?.getTime() ?? null) === (scheduledAt?.getTime() ?? null);
@@ -743,6 +756,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
         keepReady: false,
         keepUncertain: true,
         tiktokSettings,
+        youtubeSettings,
       });
       return;
     }
@@ -764,6 +778,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
         keepReady: false,
         keepUncertain: false,
         tiktokSettings,
+        youtubeSettings,
       });
       return;
     }
@@ -779,7 +794,12 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
       for (const message of variantProblems(
         tx,
         account,
-        { caption: variant.caption, socialAccountId: account.id, tiktokSettings },
+        {
+          caption: variant.caption,
+          socialAccountId: account.id,
+          tiktokSettings,
+          youtubeSettings,
+        },
         { images: media, video: video === null ? null : { video, cover } },
         details.format,
       )) {
@@ -796,6 +816,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
       keepReady: previous?.status === 'ready_to_post' && sameTime && scheduledAt !== null,
       keepUncertain: false,
       tiktokSettings,
+      youtubeSettings,
     });
   });
   if (problems.length > 0) {
@@ -872,6 +893,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
       caption: write.caption,
       scheduledAt: write.scheduledAt,
       tiktokSettings: write.tiktokSettings,
+      youtubeSettings: write.youtubeSettings,
       plannedAt: write.plannedAt,
       plannedAtSource: write.plannedAtSource,
       status: write.keepReady
@@ -1214,6 +1236,7 @@ export function markPosted(
       publishedAt: now,
       externalUrl: options.postUrl,
       externalPostId: null,
+      publishNote: null,
       failureKind: null,
       failureReason: null,
       updatedAt: now,
@@ -1247,6 +1270,7 @@ export function undoPosted(db: Database, variantId: string, now = new Date()): v
       publishedAt: null,
       externalUrl: null,
       externalPostId: null,
+      publishNote: null,
       updatedAt: now,
     })
     .where(

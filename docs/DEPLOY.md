@@ -48,6 +48,7 @@ In GitHub, open the repository's **Settings > Secrets and variables > Actions** 
 | `SETUP_TOKEN`           | A long random value you make up, at least 24 characters. Keep a copy: you use it in step 4. |
 | `META_APP_SECRET`       | Optional until you connect Instagram. The Meta app secret: see below.                       |
 | `TIKTOK_CLIENT_SECRET`  | Optional until you connect TikTok. The TikTok app's client secret: see below.               |
+| `YOUTUBE_CLIENT_SECRET` | Optional until you connect YouTube. The Google OAuth client's secret: see below.            |
 
 `META_APP_SECRET` is the app secret from the Meta app's **App settings > Basic**, not the
 "Instagram app secret". If the secret is set, the deploy stores it as a Worker secret, the same way
@@ -69,6 +70,13 @@ changing it (for example from the sandbox secret to the production one) means co
 account again. The client key is public, in `apps/api/wrangler.jsonc`. See
 [Set up the TikTok app](setup/tiktok-app.md).
 
+`YOUTUBE_CLIENT_SECRET` is the client secret of the Google OAuth client (Web application) in the
+Google Cloud project, from **Google Auth Platform > Clients**. It is stored as a Worker secret the same
+way, and skipped without an error when it is not set; the Accounts page then says "The YouTube client
+ID or client secret is not set on the server" and YouTube stays by hand. It also derives the key that
+encrypts stored YouTube tokens, so changing it means connecting each YouTube channel again. The client
+ID is public, in `apps/api/wrangler.jsonc` (`YOUTUBE_CLIENT_ID`). See [Set up YouTube](setup/youtube-app.md).
+
 ## 3. Deploy
 
 Merge a pull request into `main`, or re-run the latest CI run on `main`. After the checks pass, CI:
@@ -77,7 +85,7 @@ Merge a pull request into `main`, or re-run the latest CI run on `main`. After t
 2. deploys through shipper (`deploy` job): checks the commit, builds the web app, uploads the Worker,
    checks `/api/v1/health` answers and rolls the Worker back if it does not, and posts the result to
    Discord;
-3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET` and `TIKTOK_CLIENT_SECRET` as secrets of the Worker (`worker-secrets` job).
+3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET`, `TIKTOK_CLIENT_SECRET` and `YOUTUBE_CLIENT_SECRET` as secrets of the Worker (`worker-secrets` job).
 
 You can also deploy `main` with `ship deploy social-publisher production`, roll back with
 `ship rollback social-publisher production`, and see what is live with `ship status social-publisher`.
@@ -120,7 +128,7 @@ In the Cloudflare dashboard, open **Zero Trust > Access > Applications**. The la
    your own email address.
 2. Add a second self-hosted application for `social.ideasquared.co.uk/media/*`. Instagram fetches
    images and videos from here and cannot sign in.
-3. Add a third for `social.ideasquared.co.uk/api/v1/oauth/*`. Meta and TikTok send you back here after you
+3. Add a third for `social.ideasquared.co.uk/api/v1/oauth/*`. Meta, TikTok and Google (YouTube) send you back here after you
    connect an account. The two routes there check the app's own sign-in, so the bypass is safe.
 4. Add a fourth for `social.ideasquared.co.uk/api/v1/health`. shipper checks it after every deploy and
    cannot sign in. Without it, every deploy fails its health check and is rolled back. It returns only

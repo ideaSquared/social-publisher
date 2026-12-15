@@ -94,7 +94,7 @@ describe('adding accounts on platforms posted by hand', () => {
       'Facebook (posted by hand unless linked)',
       'LinkedIn (posted by hand)',
       'TikTok (posted by hand unless connected)',
-      'YouTube (posted by hand)',
+      'YouTube (posted by hand unless connected)',
       'Discord (posted by hand unless a webhook is set)',
     ]);
   });

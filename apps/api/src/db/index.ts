@@ -20,6 +20,7 @@ export type {
   PublicationVariant,
   SocialAccount,
   TiktokConnection,
+  YoutubeConnection,
   User,
   Workspace,
 } from './schema.js';

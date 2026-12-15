@@ -29,6 +29,8 @@ const HOW: Partial<Record<Platform, string>> = {
   facebook: ' as a Page reel',
   discord: ' (attached when it is under 20 MB, otherwise as a link in the message)',
   tiktok: ' as a TikTok video, with the TikTok settings below',
+  youtube:
+    ' as a YouTube video (a Short when it is vertical and short), with the YouTube settings below',
 };
 
 /** What the app does with the video for each account of the post. */

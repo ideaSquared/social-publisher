@@ -132,6 +132,9 @@ function describeVideoLayout(platform: Platform): string {
   if (platform === 'facebook') {
     return `${rules.label} account, posted as a Page reel. The cover is shown.`;
   }
+  if (platform === 'youtube') {
+    return `${rules.label} account, uploaded as a video (a Short when it is vertical and short), with the caption as its description. The cover is shown.`;
+  }
   return `${rules.label} account, posted as one message with the video. The cover is shown.`;
 }
 

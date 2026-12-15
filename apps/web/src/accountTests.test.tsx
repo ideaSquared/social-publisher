@@ -271,6 +271,58 @@ describe('the confirmation before a test', () => {
   });
 });
 
+describe('testing a YouTube account', () => {
+  const youtube = accountListItemDto({
+    id: 'a9',
+    workspaceId: ISQ,
+    workspaceName: 'ideaSquared',
+    brandName: 'Wellyboot Games',
+    platform: 'youtube',
+    handle: 'wellybootgames',
+    publishMode: 'automatic',
+    connectionStatus: 'connected',
+    appDeletion: 'app',
+  });
+
+  it('is ticked by default in Test all, says the video is private and that the app deletes it', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...routes([facebook, youtube]),
+      'POST /account-tests': {
+        status: 201,
+        body: { tests: [testDto({ socialAccountId: 'a9' })], refused: [] },
+      },
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test all connected accounts' }));
+    const section = screen.getByRole('region', { name: 'Test all connected accounts' });
+    expect(within(section).getByRole('checkbox', { name: /wellybootgames/ })).toBeChecked();
+    expect(
+      within(section).getByText(/A test video will be uploaded to YouTube as private/),
+    ).toBeVisible();
+    expect(
+      within(section).getByText(
+        'The test video is uploaded as private, so nobody else can see it. The app deletes it itself and checks that it is gone.',
+      ),
+    ).toBeVisible();
+    await user.click(within(section).getByRole('button', { name: 'Post a test and delete it' }));
+    const body = calls.find((call) => call.method === 'POST')?.body as { accountIds: string[] };
+    expect(body.accountIds).toEqual(['a2', 'a9']);
+  });
+
+  it('offers a private test video when YouTube is the only account', async () => {
+    const user = userEvent.setup();
+    mockApi(routes([youtube]));
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test YouTube @wellybootgames' }));
+    const section = screen.getByRole('region', { name: 'Test YouTube @wellybootgames' });
+    expect(within(section).queryByText(/A real post will appear publicly/)).toBeNull();
+    expect(
+      within(section).getByRole('button', { name: 'Post a private test video' }),
+    ).toBeVisible();
+  });
+});
+
 describe('a test in progress', () => {
   it('shows the four steps with literal statuses and times, and ends with a result', async () => {
     const user = userEvent.setup();

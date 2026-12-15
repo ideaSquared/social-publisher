@@ -27,6 +27,7 @@ import { formatUtcDate } from '../format.js';
 import { lastTestedText } from './AccountTests.js';
 import { DiscordWebhookControls } from './DiscordWebhookControls.js';
 import { TiktokControls } from './TiktokControls.js';
+import { YoutubeControls } from './YoutubeControls.js';
 import { ConfirmDelete } from './ConfirmDelete.js';
 import { FormError, SelectField, TextField, useFocusFirstError } from './fields.js';
 import { useFormState, validateWith } from '../forms.js';
@@ -86,7 +87,7 @@ function platformOptionLabel(platform: Platform): string {
     const unless =
       rules.linkVia === 'webhook'
         ? 'a webhook is set'
-        : rules.linkVia === 'tiktok_login'
+        : rules.linkVia === 'tiktok_login' || rules.linkVia === 'youtube_login'
           ? 'connected'
           : 'linked';
     return `${rules.label} (posted by hand unless ${unless})`;
@@ -101,6 +102,9 @@ function publishModeHint(platform: Platform): string {
   if (rules.publishMode === 'either') {
     if (rules.linkVia === 'tiktok_login') {
       return ` ${rules.label} is posted to by hand until you connect the account to TikTok here, after adding it. The app posts videos only.`;
+    }
+    if (rules.linkVia === 'youtube_login') {
+      return ` ${rules.label} is posted to by hand until you connect the account to YouTube here, after adding it. The app uploads videos only.`;
     }
     return rules.linkVia === 'webhook'
       ? ` ${rules.label} is posted to by hand until you set a webhook for the account here, after adding it.`
@@ -359,6 +363,8 @@ export function AccountPanel({
   }, [onClose]);
 
   const byHand = account.publishMode === 'manual';
+  // TikTok and YouTube accounts have their own login, shown by their own controls below.
+  const ownLogin = account.platform === 'tiktok' || account.platform === 'youtube';
   const label = PLATFORM_RULES[account.platform].label;
 
   return (
@@ -384,14 +390,14 @@ export function AccountPanel({
         {byHand ? <PostedByHandChip /> : <ConnectionChip status={account.connectionStatus} />}
       </p>
       <p>{lastTestedText(account)}</p>
-      {byHand && account.platform !== 'tiktok' && (
+      {byHand && !ownLogin && (
         <p>
           Posts for this account are not sent by the app. When one is due it appears under Ready to
           post, and you post it on {PLATFORM_RULES[account.platform].label} yourself.
         </p>
       )}
       {!byHand &&
-        account.platform !== 'tiktok' &&
+        !ownLogin &&
         account.connectionStatus === 'connected' &&
         account.connectionExpiresAt !== null && (
           <p>Connection expires on {formatUtcDate(account.connectionExpiresAt)}.</p>
@@ -407,7 +413,7 @@ export function AccountPanel({
       {!byHand &&
         account.connectionStatus === 'needs_attention' &&
         account.platform !== 'discord' &&
-        account.platform !== 'tiktok' && (
+        !ownLogin && (
           <p>
             {label} no longer accepts this connection, or it has expired
             {account.connectionExpiresAt !== null &&
@@ -424,6 +430,14 @@ export function AccountPanel({
         )}
       {PLATFORM_RULES[account.platform].linkVia === 'tiktok_login' && (
         <TiktokControls
+          account={account}
+          name={name}
+          canManage={canManage && !confirming}
+          onUpdated={onUpdated}
+        />
+      )}
+      {PLATFORM_RULES[account.platform].linkVia === 'youtube_login' && (
+        <YoutubeControls
           account={account}
           name={name}
           canManage={canManage && !confirming}

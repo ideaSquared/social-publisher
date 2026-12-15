@@ -1,6 +1,11 @@
 import { eq } from 'drizzle-orm';
-import { schedulingProblems, tiktokScheduleProblems } from '@sp/contracts';
-import type { PostFormat, TiktokPostSettings, VideoFacts } from '@sp/contracts';
+import { schedulingProblems, tiktokScheduleProblems, youtubeScheduleProblems } from '@sp/contracts';
+import type {
+  PostFormat,
+  TiktokPostSettings,
+  VideoFacts,
+  YoutubePostSettings,
+} from '@sp/contracts';
 import { variantModeOf } from '../accounts/publish-mode.js';
 import type { LinkColumns } from '../accounts/publish-mode.js';
 import type { Database, MediaAsset, SocialAccount, Transaction } from '../db/index.js';
@@ -29,6 +34,7 @@ export interface VariantToCheck {
   readonly caption: string;
   readonly socialAccountId: string;
   readonly tiktokSettings?: TiktokPostSettings | null | undefined;
+  readonly youtubeSettings?: YoutubePostSettings | null | undefined;
 }
 
 /**
@@ -64,6 +70,14 @@ export function variantProblems(
         settings: variant.tiktokSettings ?? null,
         creator,
         durationMs: video.durationMs,
+      }),
+    );
+  }
+  if (account.platform === 'youtube' && publishMode === 'automatic' && video !== null) {
+    problems.push(
+      ...youtubeScheduleProblems({
+        settings: variant.youtubeSettings ?? null,
+        caption: variant.caption,
       }),
     );
   }

@@ -139,6 +139,7 @@ describe('searching', () => {
       'Posts',
       'Needs approval',
       'Ready to post',
+      'Trends',
       'Campaigns',
       'Accounts',
       'Ventures',
@@ -361,7 +362,7 @@ describe('choosing a result', () => {
 
 describe('the helpers', () => {
   it('matches pages ignoring case and lists all of them for no text', () => {
-    expect(matchPages('', []).length).toBe(12);
+    expect(matchPages('', []).length).toBe(13);
     expect(matchPages('SYSTEM', []).map((page) => page.to)).toEqual(['/system']);
     expect(matchPages('x', [{ id: 'v1', name: 'Boot Camp' }])).toEqual([]);
   });

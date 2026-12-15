@@ -39,6 +39,13 @@ const PATHS = {
       <path d="m8 12 3 3 5-6" />
     </>
   ),
+  trends: (
+    <>
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+    </>
+  ),
   campaigns: (
     <>
       <path d="M3 11v2a1 1 0 0 0 1 1h3l8 4V6L7 10H4a1 1 0 0 0-1 1z" />

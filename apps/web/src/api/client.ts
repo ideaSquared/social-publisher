@@ -74,6 +74,7 @@ import type {
   PublishPostNowResponse,
   PublishingSummaryDto,
   ReadyToPostDto,
+  TrendListDto,
   SavePostRequest,
   SearchResultsDto,
   SessionDto,
@@ -651,7 +652,14 @@ export async function getReadyToPost(
   return { items: pick(body, 'items'), count: pick(body, 'count') };
 }
 
-/** Records that a ready-to-post variant has been posted by hand. */
+/** The trend posts of one venture, or every venture: the Trends page. */
+export async function getTrends(signal?: AbortSignal, workspaceId?: string): Promise<TrendListDto> {
+  const query = workspaceId === undefined ? '' : `?workspaceId=${id(workspaceId)}`;
+  const body = await request('GET', `/trends${query}`, { signal });
+  return { items: pick(body, 'items'), openCount: pick(body, 'openCount') };
+}
+
+/** Records that a ready-to-post variant, or an account of a trend, has been posted by hand. */
 export async function markVariantPosted(
   variantId: string,
   body: MarkPostedRequest,

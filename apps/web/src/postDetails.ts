@@ -18,6 +18,12 @@ export interface PostDetailsState {
   readonly date: string;
   /** The post needs approval before anything is scheduled. */
   readonly hold: boolean;
+  /** A trend post: posted by hand from Trends, never approved or scheduled. */
+  readonly trend: boolean;
+  /** The sound or trend to use. */
+  readonly trendSound: string;
+  /** "YYYY-MM-DD", or empty. */
+  readonly trendUseBy: string;
 }
 
 export const EMPTY_DETAILS: PostDetailsState = {
@@ -32,6 +38,9 @@ export const EMPTY_DETAILS: PostDetailsState = {
   weekday: '',
   date: '',
   hold: false,
+  trend: false,
+  trendSound: '',
+  trendUseBy: '',
 };
 
 export function detailsFromPost(post: PostDto | undefined): PostDetailsState {
@@ -49,6 +58,9 @@ export function detailsFromPost(post: PostDto | undefined): PostDetailsState {
     weekday: slot?.kind === 'week' ? String(slot.weekday) : '',
     date: slot?.kind === 'date' ? slot.date : '',
     hold: isHeldForApproval(post.approvalState),
+    trend: post.kind === 'trend',
+    trendSound: post.trendSound ?? '',
+    trendUseBy: post.trendUseBy ?? '',
   };
 }
 
@@ -65,6 +77,9 @@ export type DetailsRequest = Pick<
   | 'plannedWeekday'
   | 'plannedDate'
   | 'holdForApproval'
+  | 'kind'
+  | 'trendSound'
+  | 'trendUseBy'
 >;
 
 /**
@@ -99,7 +114,17 @@ export function detailsToRequest(
           plannedDate: details.plan === 'date' && details.date !== '' ? details.date : null,
         }
       : {}),
-    ...(changed('hold') ? { holdForApproval: details.hold } : {}),
+    // A trend needs no approval, so the approval box is not sent for one.
+    ...(changed('hold') && !details.trend ? { holdForApproval: details.hold } : {}),
+    ...(changed('trend')
+      ? { kind: details.trend ? ('trend' as const) : ('standard' as const) }
+      : {}),
+    ...(changed('trendSound')
+      ? { trendSound: details.trendSound.trim() === '' ? null : details.trendSound.trim() }
+      : {}),
+    ...(changed('trendUseBy')
+      ? { trendUseBy: details.trendUseBy === '' ? null : details.trendUseBy }
+      : {}),
   };
 }
 

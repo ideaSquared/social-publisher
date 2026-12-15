@@ -30,6 +30,7 @@ import {
   ORGANISATION_ROLES,
   PLATFORMS,
   POST_FORMATS,
+  POST_KINDS,
   POST_SOURCES,
   VARIANT_STATUSES,
   WORKSPACE_ROLES,
@@ -841,6 +842,16 @@ export const posts = sqliteTable(
     contentHash: text('content_hash'),
     /** When imported content last arrived: the post was created, or its content changed. */
     lastImportedAt: time('last_imported_at'),
+    /**
+     * `trend` for a post that needs a platform's trending sound, which only the platform's own app
+     * can add. It is never approved, scheduled or published by the app: every variant is by hand
+     * (`variantModeOf` and its SQL twin), and it is posted from the Trends page. See trends/.
+     */
+    kind: text('kind', { enum: POST_KINDS }).notNull().default('standard'),
+    /** Trend posts: the sound or trend to use, a name or a link. */
+    trendSound: text('trend_sound'),
+    /** Trend posts: the last day worth posting it, "YYYY-MM-DD". */
+    trendUseBy: text('trend_use_by'),
     ...timestamps,
   },
   (table) => [

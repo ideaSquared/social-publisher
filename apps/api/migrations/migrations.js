@@ -21,6 +21,7 @@ import m0018 from './0018_add_handled_outside.sql';
 import m0019 from './0019_add_youtube_connections.sql';
 import m0020 from './0020_add_linkedin_connections.sql';
 import m0021 from './0021_add_workspace_colour.sql';
+import m0022 from './0022_add_trend_posts.sql';
 
   export default {
     journal,
@@ -46,7 +47,8 @@ m0017,
 m0018,
 m0019,
 m0020,
-m0021
+m0021,
+m0022
     }
   }
   

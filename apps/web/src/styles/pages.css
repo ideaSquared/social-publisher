@@ -391,3 +391,139 @@ code {
   width: 2.5rem;
   height: 2.5rem;
 }
+
+/* ---------- Trends ---------- */
+
+.trend-list {
+  margin: 0 0 var(--sp-6);
+  padding: 0;
+}
+
+.trend-card {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.trend-past {
+  border-color: var(--danger);
+}
+
+.trend-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+
+.trend-head p,
+.trend-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.trend-title {
+  font-size: 1.125rem;
+}
+
+.trend-body {
+  display: grid;
+  grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+
+@media (max-width: 40rem) {
+  .trend-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.trend-media p {
+  margin: var(--sp-1) 0 0;
+}
+
+.trend-video,
+.trend-image {
+  display: block;
+  width: 100%;
+  max-height: 24rem;
+  object-fit: contain;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.trend-image {
+  height: auto;
+}
+
+.trend-info > p:first-child {
+  margin-top: 0;
+}
+
+.trend-sound {
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.trend-label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.trend-accounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+}
+
+.trend-account {
+  padding: var(--sp-3);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.trend-account-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.trend-account-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.trend-caption {
+  max-height: 9rem;
+  overflow: auto;
+  margin: var(--sp-2) 0;
+  white-space: pre-wrap;
+}
+
+.trend-done > summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: var(--sp-3);
+}
+
+.post-kind-tag {
+  display: inline-block;
+  margin-left: var(--sp-2);
+  padding: 0 var(--sp-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}

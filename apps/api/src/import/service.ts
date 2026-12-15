@@ -15,7 +15,7 @@ import {
   isHeldForApproval,
   multiImageByHandNotice,
 } from '@sp/contracts';
-import type { ApprovalState, Platform, SavePostRequest } from '@sp/contracts';
+import type { ApprovalState, Platform, PostKind, SavePostRequest } from '@sp/contracts';
 import type { Database, MediaAsset, Post, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, isUniqueViolation, notFound } from '../http/errors.js';
@@ -62,6 +62,8 @@ export interface ImportPostResponse {
   /** Where to review the post in the web app. */
   readonly webPath: string;
   readonly approvalState: ApprovalState;
+  /** `trend` for a post that is posted by hand from the Trends page. */
+  readonly kind: PostKind;
   /** True when the post was rejected and has now received new content. It stays rejected. */
   readonly newContentSinceRejection: boolean;
   /** One plain sentence saying what happened. */
@@ -276,6 +278,7 @@ export function importPost(
       caption: match.caption,
     })),
     handledOutside: handled.hashEntries,
+    trend: { kind: request.kind, sound: request.trendSound, useBy: request.trendUseBy },
   };
   const hash = contentHashOf(hashed);
   const calendar = loadPlanCalendar(db, workspace.id);
@@ -300,6 +303,9 @@ export function importPost(
       );
     }
   }
+
+  // A push that leaves `kind` out keeps the post's kind, so the owner's switch is not undone.
+  const trend = (request.kind ?? existing?.kind ?? 'standard') === 'trend';
 
   let outcome: ImportOutcome;
   /** True when the push only gives the post its planned day (decision 273): nothing else changes. */
@@ -350,7 +356,7 @@ export function importPost(
         }
       }
       outcome =
-        before === 'awaiting_approval' || before === 'rejected'
+        trend || before === 'awaiting_approval' || before === 'rejected'
           ? 'updated'
           : 'reopened_for_approval';
     }
@@ -416,12 +422,16 @@ export function importPost(
       plannedWeekday: request.plannedWeekday ?? null,
       plannedDate: request.plannedDate ?? null,
       // A rejected post stays rejected: leaving this out keeps its state and its reason.
-      // A post whose every account is handled outside the app has nothing to approve.
+      // A post whose every account is handled outside the app has nothing to approve, and nor
+      // has a trend (the save ignores this for one).
       holdForApproval: allHandled
         ? false
         : before === 'rejected' && outcome === 'updated'
           ? undefined
           : true,
+      ...(request.kind === undefined ? {} : { kind: request.kind }),
+      ...(request.trendSound === undefined ? {} : { trendSound: request.trendSound }),
+      ...(request.trendUseBy === undefined ? {} : { trendUseBy: request.trendUseBy }),
     };
     try {
       post = db.transaction((tx) => {
@@ -562,7 +572,7 @@ export function importPost(
   const everyAccountHandled = stored.length > 0 && handledCount === stored.length;
   const plannedSlot = plannedSlotOf(post);
   const plannedDay = plannedDayOf(post, calendar);
-  if (everyAccountHandled) {
+  if (everyAccountHandled || post.kind === 'trend') {
     // Nothing is planned for a post the app will not post, so no schedule advice applies.
   } else if (plannedSlot === null) {
     warnings.push(
@@ -579,7 +589,12 @@ export function importPost(
       `The planned day, ${formatDay(plannedDay, true)}, is in the past, so no times were worked out. The owner chooses a time when approving.`,
     );
   }
-  if (video === null && !everyAccountHandled && formatIsByHand(format, media.length)) {
+  if (
+    video === null &&
+    !everyAccountHandled &&
+    post.kind !== 'trend' &&
+    formatIsByHand(format, media.length)
+  ) {
     warnings.push(
       `The format is ${format}. ${byHandFormatNotice(format)} The caption and time are only a reminder.`,
     );
@@ -603,6 +618,15 @@ export function importPost(
   })();
   const message = ((): string => {
     const state = describeState(post.approvalState);
+    if (post.kind === 'trend') {
+      const trendNote =
+        'It is a trend: it needs no approval and the app does not post it. Someone posts it by hand from Trends.';
+      return outcome === 'created'
+        ? `Created. ${trendNote}`
+        : outcome === 'unchanged'
+          ? `Nothing changed. ${trendNote}`
+          : `Updated. ${trendNote}`;
+    }
     switch (outcome) {
       case 'created':
         return everyAccountHandled ? 'Created.' : `Created. The post is ${state}.`;
@@ -633,6 +657,7 @@ export function importPost(
       postId: post.id,
       webPath: webPathOf(post),
       approvalState: post.approvalState,
+      kind: post.kind,
       newContentSinceRejection: newContent,
       message: `${message}${outsideNote}`,
       variants,
@@ -659,6 +684,9 @@ export interface ImportedPostState {
   readonly postId: string;
   readonly webPath: string;
   readonly approvalState: ApprovalState;
+  readonly kind: PostKind;
+  readonly trendSound: string | null;
+  readonly trendUseBy: string | null;
   readonly lastImportedAt: string | null;
   readonly newContentSinceRejection: boolean;
   readonly variants: readonly ImportedVariantState[];
@@ -682,6 +710,9 @@ export function readImportedPost(db: Database, post: Post, key: string): Importe
     postId: post.id,
     webPath: webPathOf(post),
     approvalState: post.approvalState,
+    kind: post.kind,
+    trendSound: post.trendSound,
+    trendUseBy: post.trendUseBy,
     lastImportedAt: post.lastImportedAt?.toISOString() ?? null,
     newContentSinceRejection:
       post.approvalState === 'rejected' &&

@@ -1,4 +1,4 @@
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, ne, or } from 'drizzle-orm';
 import { inList } from '../db/in-list.js';
 import { addDays, planPosts, utcToZonedDate, utcToZonedInput } from '@sp/contracts';
 import type {
@@ -388,6 +388,8 @@ export function listApprovals(
           workspaces_.map((workspace) => workspace.id),
         ),
         eq(posts.approvalState, state),
+        // A trend never needs approval; it is posted by hand from Trends.
+        ne(posts.kind, 'trend'),
       ),
     )
     .all();

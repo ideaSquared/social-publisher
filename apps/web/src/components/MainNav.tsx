@@ -5,7 +5,7 @@ import { useReadyCount } from '../attention.js';
 import { Icon } from './Icons.js';
 import type { IconName } from './Icons.js';
 
-type CountKey = 'approval' | 'ready' | 'reconnect' | 'drafts';
+type CountKey = 'approval' | 'ready' | 'reconnect' | 'drafts' | 'trends';
 
 interface Section {
   readonly to: string;
@@ -15,7 +15,7 @@ interface Section {
   readonly count?: CountKey;
 }
 
-/** The nine sections, in the order they are listed everywhere. */
+/** The ten sections, in the order they are listed everywhere. */
 export const SECTIONS: readonly Section[] = [
   { to: '/', label: 'This week', icon: 'home', end: true },
   { to: '/calendar', label: 'Calendar', icon: 'calendar' },
@@ -23,6 +23,7 @@ export const SECTIONS: readonly Section[] = [
   { to: '/drafts', label: 'Drafts', icon: 'drafts', count: 'drafts' },
   { to: '/needs-approval', label: 'Needs approval', icon: 'approval', count: 'approval' },
   { to: '/ready-to-post', label: 'Ready to post', icon: 'ready', count: 'ready' },
+  { to: '/trends', label: 'Trends', icon: 'trends', count: 'trends' },
   { to: '/campaigns', label: 'Campaigns', icon: 'campaigns' },
   { to: '/accounts', label: 'Accounts', icon: 'accounts', count: 'reconnect' },
   { to: '/ventures', label: 'Ventures', icon: 'ventures' },
@@ -33,11 +34,18 @@ const COUNT_WORDS: Readonly<Record<CountKey, string>> = {
   ready: 'waiting',
   reconnect: 'need reconnection',
   drafts: 'waiting or failed',
+  trends: 'to post',
 };
 
 function useCounts(): Readonly<Record<CountKey, number>> {
-  const { count, approvalCount, reconnectCount, draftCount } = useReadyCount();
-  return { approval: approvalCount, ready: count, reconnect: reconnectCount, drafts: draftCount };
+  const { count, approvalCount, reconnectCount, draftCount, trendCount } = useReadyCount();
+  return {
+    approval: approvalCount,
+    ready: count,
+    reconnect: reconnectCount,
+    drafts: draftCount,
+    trends: trendCount,
+  };
 }
 
 function CountBadge({ count, word }: { readonly count: number; readonly word: string }) {
@@ -101,7 +109,7 @@ export function TabBar() {
   const counts = useCounts();
   const sheet = useRef<HTMLDialogElement | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
-  const moreCount = counts.approval + counts.reconnect + counts.drafts;
+  const moreCount = counts.approval + counts.reconnect + counts.drafts + counts.trends;
 
   function open() {
     sheet.current?.showModal();

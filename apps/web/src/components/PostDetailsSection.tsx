@@ -70,8 +70,8 @@ export function PostDetailsSection({
   hasVideo,
 }: Props) {
   const hasContent =
-    JSON.stringify({ ...details, hold: false }) !== JSON.stringify(EMPTY_DETAILS) ||
-    DETAILS_ERROR_KEYS.some((key) => errors[key] !== undefined);
+    JSON.stringify({ ...details, hold: false, trend: false, trendSound: '', trendUseBy: '' }) !==
+      JSON.stringify(EMPTY_DETAILS) || DETAILS_ERROR_KEYS.some((key) => errors[key] !== undefined);
   const chosenFormat = details.format === '' ? null : details.format;
   // A stored video is sent as a reel where the platform allows it, whatever format was chosen.
   const byHand = !hasVideo && chosenFormat !== null && formatIsByHand(chosenFormat, imageCount);
@@ -194,26 +194,30 @@ export function PostDetailsSection({
           onChange={(checkNotes) => onChange({ checkNotes })}
           error={errors['checkNotes']}
         />
-        <div className="field">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={details.hold}
-              onChange={(event) => onChange({ hold: event.target.checked })}
-            />
-            <span>Needs approval before it is scheduled</span>
-          </label>
-          <p className="hint">
-            While this is ticked, nothing is scheduled or published. The times below are kept as
-            plans, and an account with no time gets one from the schedule settings. Approve the post
-            on the Needs approval page.
-          </p>
-          {post !== undefined && (
-            <p className="meta">
-              {APPROVAL_STATE_LABELS[post.approvalState]}. {approvalText ?? ''}
+        {details.trend ? (
+          <p className="meta">A trend post needs no approval and is never scheduled.</p>
+        ) : (
+          <div className="field">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={details.hold}
+                onChange={(event) => onChange({ hold: event.target.checked })}
+              />
+              <span>Needs approval before it is scheduled</span>
+            </label>
+            <p className="hint">
+              While this is ticked, nothing is scheduled or published. The times below are kept as
+              plans, and an account with no time gets one from the schedule settings. Approve the
+              post on the Needs approval page.
             </p>
-          )}
-        </div>
+            {post !== undefined && (
+              <p className="meta">
+                {APPROVAL_STATE_LABELS[post.approvalState]}. {approvalText ?? ''}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </details>
   );

@@ -271,6 +271,9 @@ The body describes the **whole** post. A field left out is empty, not "unchanged
 | `coverMediaAssetId`             | no           | The video's cover image: an id from `POST /media`, same workspace. Only with `videoAssetId` (`400` otherwise). Left out: the cover the video was started with, if it had one. `null`: no cover. A video id is `400`.                                                                                                                                                                                                                 |
 | `variants`                      | yes          | 1 to 20 items, each `{ "platform", "caption", "account"? }`. Unknown fields are refused anywhere in the body.                                                                                                                                                                                                                                                                                                                        |
 | `handledOutside`                | no           | 0 to 20 items, each `{ "platform", "at", "account"? }`: accounts already posted, or scheduled, on the platform itself. `full` key only. See "Already handled outside the app" below.                                                                                                                                                                                                                                                 |
+| `kind`                          | no           | `"trend"` or `"standard"`. A trend is posted by hand from the Trends page with the platform's trending sound. Left out: the post keeps the kind it has (a new post is standard). See "Trends" below.                                                                                                                                                                                                                                 |
+| `trendSound`                    | no           | The sound or trend to use: a name or a link, up to 500 characters. Left out: kept. `null` or `""`: cleared.                                                                                                                                                                                                                                                                                                                          |
+| `trendUseBy`                    | no           | `YYYY-MM-DD`: the last day the trend is worth posting. Left out: kept. `null`: cleared.                                                                                                                                                                                                                                                                                                                                              |
 
 Variant: `platform` is a name as the sheet writes it (`Instagram`, `Facebook`, `TikTok`,
 `LinkedIn`, `X`, also `Twitter`, `IG`, `FB`, `YouTube`, `Discord`). `caption` is 1 to 63,206
@@ -331,6 +334,44 @@ Video:
   after approval). Pushing images where a video was, or the reverse, replaces one with the other.
 - Once any account has published, or is publishing, the video and cover cannot change (`409`, as
   for images).
+
+### Trends
+
+A trend (for example a TikTok or Reels trend such as "I'm only staying for one drink") needs the
+platform's own trending sound, which only the TikTok or Instagram app can add. Send
+`"kind": "trend"` for one, with `trendSound` and `trendUseBy` if you have them:
+
+```json
+{
+  "brand": "Wellyboot Games",
+  "title": "I'm only staying for one drink",
+  "kind": "trend",
+  "trendSound": "https://www.tiktok.com/music/original-sound-123",
+  "trendUseBy": "2027-01-31",
+  "videoAssetId": "6f1c0b6e-0000-4000-8000-000000000020",
+  "variants": [
+    { "platform": "TikTok", "caption": "Only one drink. #farmlife" },
+    { "platform": "Instagram", "caption": "Only one drink, honest." }
+  ]
+}
+```
+
+- A trend is **never approved, scheduled or published by the app**. It needs no approval
+  (`approvalState` is `not_needed`), no times are worked out (planned slots are stored but not
+  used, and no slot warnings are given), and the response `message` says it is posted by hand from
+  Trends. Someone downloads it there, adds the sound, uploads it and marks each account as posted.
+- `kind`, `trendSound` and `trendUseBy` are **kept when left out**, unlike the other fields. The
+  owner can switch a post to a trend in the app, and a later push without `kind` does not undo
+  that. Send `"kind": "standard"` to make it a normal post again (it then waits for approval).
+- Any key that may push posts (`build` or `full`) may send them.
+- They are part of the fingerprint only when a push sets one of them (`"kind": "trend"`, a sound or
+  a date), so posts pushed before trends existed, and standard posts, keep their fingerprint and
+  stay `unchanged`.
+- Making an existing post a trend is refused (`409`) once the app has published one of its
+  accounts, is publishing one, or may have published one (the same accounts that stop any change).
+  An account marked as posted by hand stays posted.
+- `GET /posts/:key` answers `kind`, `trendSound` and `trendUseBy`, and the `PUT` response answers
+  `kind`.
 
 ### Already handled outside the app
 

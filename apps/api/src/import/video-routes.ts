@@ -19,6 +19,7 @@ import {
 } from '../media/video-uploads.js';
 import type { VideoDeps } from '../media/video-uploads.js';
 import { importAuth } from './auth.js';
+import { importScope } from './scopes.js';
 import type { ImportEnv } from './auth.js';
 import { readJson } from './body.js';
 import { resolveBrand } from './matching.js';
@@ -71,7 +72,7 @@ export function importVideoRoutes(deps: ImportVideoRouteDeps): Hono<ImportEnv> {
   const { db, storage, logger } = deps;
   const router = new Hono<ImportEnv>();
   const videoDeps: VideoDeps = { db, storage };
-  router.use('/media/video/*', importAuth({ db, logger, limiter: deps.limiter }));
+  router.use('/media/video/*', importAuth({ db, logger, limiter: deps.limiter }), importScope());
 
   const audit = (c: Context<ImportEnv>, action: string, outcome: string): void => {
     logger.info('Import API call', {

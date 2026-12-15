@@ -177,6 +177,7 @@ export const ERROR_CODES = [
   'invalid_credentials',
   'too_many_attempts',
   'forbidden',
+  'key_scope',
   'not_found',
   'conflict',
   'bad_origin',

@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { MiddlewareHandler } from 'hono';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
+import type { ImportKeyScope } from '@sp/contracts';
 import { HttpError } from '../http/errors.js';
 import type { Logger } from '../logger.js';
 import type { AttemptLimiter } from '../auth/rate-limit.js';
@@ -12,6 +13,8 @@ export interface ImportKeyContext {
   readonly id: string;
   readonly organisationId: string;
   readonly name: string;
+  /** What the key may do. Checked by `importScope`. */
+  readonly scope: ImportKeyScope;
 }
 
 export type ImportEnv = { Variables: { importKey: ImportKeyContext } };
@@ -73,7 +76,12 @@ export function importAuth({ db, logger, limiter }: ImportAuthDeps): MiddlewareH
         .where(eq(schema.importKeys.id, row.id))
         .run();
     }
-    c.set('importKey', { id: row.id, organisationId: row.organisationId, name: row.name });
+    c.set('importKey', {
+      id: row.id,
+      organisationId: row.organisationId,
+      name: row.name,
+      scope: row.scope,
+    });
     // Responses are about one organisation's posts and must not be kept by any cache.
     c.header('Cache-Control', 'no-store');
     await next();

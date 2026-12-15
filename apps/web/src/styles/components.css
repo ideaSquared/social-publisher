@@ -315,6 +315,15 @@ td {
   font-weight: 600;
 }
 
+.keys-table {
+  min-width: 54rem;
+}
+
+/* A heading never breaks mid-word; the table scrolls in its own box when it is too wide. */
+.keys-table thead th {
+  white-space: nowrap;
+}
+
 .assign-controls {
   display: flex;
   flex-direction: column;

@@ -1320,6 +1320,14 @@ and rules are in [IMPORT-API.md](IMPORT-API.md); this is how they are built.
   (base64url). Only its SHA-256 is stored, the same way as a session token, plus the first 14
   characters to tell keys apart. The whole key is in the answer to the request that makes it, once.
   Revoking sets `revoked_at`, and the next request already fails.
+- **Scopes** (`import/scopes.ts`). `import_keys.scope` is `drafts`, `build` or `full` (default `full`,
+  so keys that existed before it keep working), chosen when the key is made and never changed. The
+  scope list and the one-line explanations shown in the app are in `packages/contracts/src/imports.ts`.
+  `importScope()` runs straight after `importAuth` on every import router, and checks the method and
+  path against one table, `IMPORT_ROUTE_SCOPES`. A request outside the scope is 403 `key_scope`
+  before any handler runs. A request that matches no row is allowed only for `full`, so a route
+  added without a row is refused to scoped keys instead of open to them. A new import route needs
+  a row in the table and a test in `import-scopes.test.ts`.
 - **Authentication** (`import/auth.ts`). The routes are mounted in `app.ts` before the same-origin
   check and the cookie session, so neither runs for them, and the cookie is never read there. The
   key is found by its hash, so no secret is compared in code. A missing, unknown, revoked or

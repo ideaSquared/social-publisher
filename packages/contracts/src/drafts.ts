@@ -12,6 +12,7 @@
  */
 import { z } from 'zod';
 import type { ApprovalState, Platform, PostFormat } from './index.js';
+import type { ImportContextSuggestion } from './campaignSuggestions.js';
 import { matchPlatform } from './bulkAccounts.js';
 import { MAX_PLANNED_WEEK } from './schedule.js';
 import { isCalendarDate } from './time.js';
@@ -588,6 +589,8 @@ export interface ImportContextBrand {
   readonly timezone: string;
   readonly accounts: readonly ImportContextAccount[];
   readonly campaigns: readonly ImportContextCampaign[];
+  /** Campaigns already suggested (waiting for the owner) or dismissed by the owner. Do not suggest them again. */
+  readonly campaignSuggestions: readonly ImportContextSuggestion[];
   /** Every pillar used by a post or draft of the brand, sorted. */
   readonly pillars: readonly string[];
   /** What was made or planned in the last 28 days, and anything planned later. */

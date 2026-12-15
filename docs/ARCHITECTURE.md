@@ -1455,6 +1455,50 @@ else `403`. A draft in a workspace the user cannot see is `404`, as is a bad id.
   Deleting frees the key.
 - The web path of a draft is `/drafts#<id>`.
 
+### Campaign suggestions
+
+The weekly drafting task writes content based on existing campaigns and never creates one. It may
+**suggest** a campaign. A suggestion is a row in `campaign_suggestions`, not a campaign: it is not in
+any campaign list, not in the context's `campaigns`, and a draft cannot name it (422
+`unknown_campaign`). It becomes a campaign only when the owner approves it on the Campaigns screen.
+The key-holder's side is in [DRAFTS-API.md](DRAFTS-API.md#11-suggesting-a-campaign).
+
+- **Table.** `campaign_suggestions` (migration `0014_add_campaign_suggestions`): per organisation, the
+  key unique ignoring case; the brand and workspace; `name`, `goal`, `audience`, `call_to_action`,
+  `start_date`, `end_date` (both or neither), `reason`, `sources` (JSON); `state` (`suggested`,
+  `approved`, `dismissed`); `campaign_id` (set on approval); `content_hash`; `created_by_key_id`.
+  `(brand_id, lower(name))` is unique too, so a name is suggested once for a brand, whatever the key.
+  Dismissed rows are kept, so the name is not suggested again.
+- **One writer.** `campaigns/suggestions.ts` `saveSuggestion` handles `PUT /import/campaign-suggestions/:key`
+  (scopes `drafts` and `full`, rows in `IMPORT_ROUTE_SCOPES`). By state of the key or of the name for the
+  brand: dismissed gives outcome `dismissed` and approved gives `approved`, both changing nothing; a
+  campaign of that name for the brand (ignoring case) gives `exists`, storing nothing; a new key is
+  `created` unless the key has already created 2 rows in the last 24 hours (429 `suggestion_limit`,
+  `Retry-After`; counted from `created_at` of rows with this `created_by_key_id`, so it survives
+  restarts); a waiting one is `updated` or `unchanged` by `content_hash`.
+- **Approval uses the normal campaign code.** `campaigns/service.ts` `createCampaign` is the one
+  function that inserts a campaign, used by `POST /workspaces/:id/campaigns` and by approval. It
+  checks the brand is in the workspace, the allowed statuses, and the unique name (409). Approval
+  (`approveSuggestion`) merges the suggestion with the fields the owner sent, validates the result with
+  `createCampaignRequestSchema` (a campaign needs both dates, 400 if not), and creates the campaign and
+  marks the suggestion `approved` with `campaign_id` in one transaction, so a refusal leaves both as they
+  were. Only a `suggested` row can be approved (409 otherwise).
+- **Owner API** (`campaigns/suggestion-routes.ts`, behind `requireUser`). Anyone who can see a
+  workspace sees its suggestions; approving and dismissing need the right to manage campaigns there
+  (403), and a workspace the user cannot see is 404.
+
+| Route                                           | Body                                       | Answers                                             |
+| ----------------------------------------------- | ------------------------------------------ | --------------------------------------------------- |
+| `GET /api/v1/campaign-suggestions`              | `?state=suggested`                         | `{ suggestions: CampaignSuggestionDto[] }`          |
+| `POST /api/v1/campaign-suggestions/:id/approve` | optional campaign fields, except the brand | 201 `{ suggestion, campaign }`                      |
+| `POST /api/v1/campaign-suggestions/:id/dismiss` | none                                       | `{ suggestion }`. Dismissing twice changes nothing. |
+
+- **Context.** `import/context.ts` adds `campaignSuggestions: [{ key, name, state }]` to each brand,
+  for `suggested` and `dismissed` rows.
+- **Web.** The Campaigns page shows `SuggestedCampaigns` above the list only when there are
+  suggestions. "Review and create" opens `CampaignForm` filled in (brand fixed); saving it calls
+  approve with the form's fields. "Dismiss" asks first.
+
 ## API
 
 Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
@@ -1510,6 +1554,7 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `GET /api/v1/import/drafts`, `POST /api/v1/import/drafts/claim`, `POST /api/v1/import/drafts/:key/extend`, `POST /api/v1/import/drafts/:key/result` | List, claim, extend and report drafts to build. Import key, `build` or `full`. See [DRAFTS-API.md](DRAFTS-API.md). |
 | `GET /api/v1/drafts`, `GET`, `PATCH`, `DELETE /api/v1/drafts/:id`                                                                                   | Lists, reads, changes or deletes drafts. See "Drafts".                                                             |
 | `POST /api/v1/drafts/:id/reject`, `reopen`, `requeue`                                                                                               | Rejects a draft, puts a rejected one back, or builds a failed or built one again.                                  |
+| `GET /api/v1/campaign-suggestions`, `POST /api/v1/campaign-suggestions/:id/approve`, `dismiss`                                                      | Lists campaign suggestions, makes a campaign from one, or dismisses it. See "Campaign suggestions".                |
 | `/api/v1/import/*`                                                                                                                                  | The import API, for the generator, with an import key only. See [IMPORT-API.md](IMPORT-API.md).                    |
 
 ## Not built yet

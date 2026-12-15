@@ -129,11 +129,16 @@ describe('a full key', () => {
 describe('the scope table', () => {
   it('lets every scope read, and only the right scopes write', () => {
     const everyone = new Set(['GET /whoami', 'GET /context', 'GET /drafts/:key']);
+    const writers = new Set([
+      'PUT /drafts/:key',
+      'PUT /campaign-suggestions/:key',
+      'GET /campaign-suggestions/:key',
+    ]);
     for (const rule of IMPORT_ROUTE_SCOPES) {
       const name = `${rule.method} ${rule.path}`;
       const expected = everyone.has(name)
         ? IMPORT_KEY_SCOPES
-        : name === 'PUT /drafts/:key'
+        : writers.has(name)
           ? (['drafts', 'full'] as const)
           : (['build', 'full'] as const);
       expect(rule.scopes, name).toEqual(expected);

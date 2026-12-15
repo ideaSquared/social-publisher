@@ -7,6 +7,7 @@ import {
   draftResultRequestSchema,
   extendDraftRequestSchema,
   importDraftListQuerySchema,
+  importCampaignSuggestionRequestSchema,
   importDraftRequestSchema,
   MEDIA_MAX_BYTES,
   MEDIA_MIME_TYPE,
@@ -24,6 +25,11 @@ import { readJpegSize } from '../media/jpeg.js';
 import type { MediaStorage } from '../media/storage.js';
 import { claimDrafts, extendDraft, listDraftsForBuilder, recordResult } from '../drafts/build.js';
 import { putDraftResponse, readImportDraft, saveDraft } from '../drafts/service.js';
+import {
+  putSuggestionResponse,
+  readImportSuggestion,
+  saveSuggestion,
+} from '../campaigns/suggestions.js';
 import { importAuth } from './auth.js';
 import type { ImportEnv } from './auth.js';
 import { mediaTypeOf, readJson, readLimited } from './body.js';
@@ -102,6 +108,9 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
 
   const draftKeyParam = (c: Context<ImportEnv>): string =>
     parse(draftKeySchema, c.req.param('key') ?? '');
+
+  const suggestionKeyParam = (c: Context<ImportEnv>): string =>
+    parse(postKeySchema, c.req.param('key') ?? '');
 
   const scheduleChanged = async (): Promise<void> => {
     try {
@@ -437,6 +446,42 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
       (result) => result.state,
     );
     return c.json(done);
+  });
+
+  // ---------- campaign suggestions ----------
+
+  router.put('/campaign-suggestions/:key', async (c) => {
+    const { organisationId, id: keyId } = c.get('importKey');
+    const key = suggestionKeyParam(c);
+    const body = parse(
+      importCampaignSuggestionRequestSchema,
+      await readJson(c, IMPORT_JSON_MAX_BYTES),
+    );
+    const result = await audited(
+      c,
+      'put_campaign_suggestion',
+      key,
+      () => saveSuggestion(db, { organisationId, now: new Date() }, key, body, keyId),
+      (done) => done.outcome,
+    );
+    return c.json(putSuggestionResponse(result, key), result.status);
+  });
+
+  router.get('/campaign-suggestions/:key', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const key = suggestionKeyParam(c);
+    const found = await audited(
+      c,
+      'get_campaign_suggestion',
+      key,
+      () => {
+        const suggestion = readImportSuggestion(db, organisationId, key);
+        if (suggestion === undefined) throw notFound('No campaign suggestion has that key.');
+        return suggestion;
+      },
+      () => 'ok',
+    );
+    return c.json(found);
   });
 
   // Nothing else is under /import. Answering here keeps an unknown path from reaching the

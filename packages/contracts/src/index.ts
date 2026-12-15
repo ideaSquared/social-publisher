@@ -29,6 +29,7 @@ export {
 export * from './bulkAccounts.js';
 export * from './schedule.js';
 export * from './campaigns.js';
+export * from './campaignSuggestions.js';
 export * from './approvals.js';
 export * from './overview.js';
 export * from './recommend.js';
@@ -184,6 +185,7 @@ export const ERROR_CODES = [
   'invalid_content',
   'post_locked',
   'draft_limit',
+  'suggestion_limit',
   'stale_claim',
   'post_missing',
   'not_found',

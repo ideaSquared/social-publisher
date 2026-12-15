@@ -1,22 +1,28 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { effectiveCampaignStatus, utcToZonedDate } from '@sp/contracts';
+import {
+  DATED_CAMPAIGN_STATUS_MESSAGE,
+  effectiveCampaignStatus,
+  utcToZonedDate,
+} from '@sp/contracts';
 import type {
   CampaignCountsDto,
   CampaignDeletionPreviewDto,
   CampaignDetailDto,
   CampaignDto,
+  CreateCampaignRequest,
   DeleteCampaignPostResultDto,
   DeleteCampaignResponse,
   Platform,
   PostDto,
 } from '@sp/contracts';
-import type { Campaign, Database } from '../db/index.js';
+import type { Campaign, Database, Transaction } from '../db/index.js';
 import { schema } from '../db/index.js';
-import { HttpError } from '../http/errors.js';
+import { HttpError, conflict, invalid, isUniqueViolation } from '../http/errors.js';
 import type { MediaStorage } from '../media/storage.js';
 import { deletePostEverywhere } from '../posts/removal.js';
 import type { RemovalDeps } from '../posts/removal.js';
 import { toPostDtos } from '../posts/service.js';
+import { defined } from '../workspaces/routes.js';
 
 const { campaigns, posts, publicationVariants, brands, workspaces } = schema;
 
@@ -278,4 +284,60 @@ export function deleteCampaignKeepingPosts(db: Database, campaign: Campaign): nu
     tx.delete(campaigns).where(eq(campaigns.id, campaign.id)).run();
     return kept.length;
   });
+}
+
+/** The only statuses a client may send for a campaign: pause it, or resume it. */
+const DATED_CAMPAIGN_STATUSES = ['paused', 'active'];
+
+export const DUPLICATE_CAMPAIGN_NAME = 'This brand already has a campaign with that name.';
+
+/**
+ * Makes a campaign in a workspace. The one place campaigns are created: the Campaigns screen and
+ * approving a campaign suggestion both come here, so they obey the same rules. `body` has been
+ * validated against `createCampaignRequestSchema`. Refuses a brand outside the workspace (422),
+ * a status the dates decide (422) and a name the brand already uses, ignoring case (409).
+ */
+export function createCampaign(
+  db: Database | Transaction,
+  workspaceId: string,
+  body: CreateCampaignRequest,
+): Campaign {
+  const inWorkspace =
+    db
+      .select({ id: brands.id })
+      .from(brands)
+      .where(and(eq(brands.id, body.brandId), eq(brands.workspaceId, workspaceId)))
+      .get() !== undefined;
+  if (!inWorkspace) {
+    throw invalid([{ path: 'brandId', message: 'That brand is not in this workspace.' }]);
+  }
+  if (body.status !== undefined && !DATED_CAMPAIGN_STATUSES.includes(body.status)) {
+    throw invalid([{ path: 'status', message: DATED_CAMPAIGN_STATUS_MESSAGE }]);
+  }
+  try {
+    return db
+      .insert(campaigns)
+      .values({
+        workspaceId,
+        brandId: body.brandId,
+        name: body.name,
+        startDate: body.startDate,
+        endDate: body.endDate,
+        ...defined({
+          stage: body.stage,
+          type: body.type,
+          status: body.status,
+          pacing: body.pacing,
+          goal: body.goal,
+          audience: body.audience,
+          callToAction: body.callToAction,
+          watchFor: body.watchFor,
+        }),
+      })
+      .returning()
+      .get();
+  } catch (error) {
+    if (isUniqueViolation(error)) throw conflict(DUPLICATE_CAMPAIGN_NAME);
+    throw error;
+  }
 }

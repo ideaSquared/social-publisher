@@ -10,7 +10,12 @@ import type {
   ApproveManyResponse,
   ApprovePostRequest,
   ApprovePostResponse,
+  ApproveCampaignSuggestionRequest,
+  ApproveCampaignSuggestionResponse,
   CampaignDetailDto,
+  CampaignSuggestionDto,
+  CampaignSuggestionState,
+  DismissCampaignSuggestionResponse,
   CampaignDto,
   CampaignPlanRequest,
   CreateCampaignRequest,
@@ -643,6 +648,36 @@ export async function updateCampaign(
   body: UpdateCampaignRequest,
 ): Promise<CampaignDto> {
   return pick(await request('PATCH', `/campaigns/${id(campaignId)}`, { body }), 'campaign');
+}
+
+/** Campaigns the weekly drafting task has suggested, in every venture the user can see. */
+export async function listCampaignSuggestions(
+  state: CampaignSuggestionState,
+  signal?: AbortSignal,
+): Promise<readonly CampaignSuggestionDto[]> {
+  return pick(
+    await request('GET', `/campaign-suggestions?state=${encodeURIComponent(state)}`, { signal }),
+    'suggestions',
+  );
+}
+
+/** Makes a campaign from a suggestion. The fields sent replace the suggested ones. */
+export async function approveCampaignSuggestion(
+  suggestionId: string,
+  body: ApproveCampaignSuggestionRequest,
+): Promise<ApproveCampaignSuggestionResponse> {
+  return (await request('POST', `/campaign-suggestions/${id(suggestionId)}/approve`, {
+    body,
+  })) as ApproveCampaignSuggestionResponse;
+}
+
+export async function dismissCampaignSuggestion(
+  suggestionId: string,
+): Promise<DismissCampaignSuggestionResponse> {
+  return (await request(
+    'POST',
+    `/campaign-suggestions/${id(suggestionId)}/dismiss`,
+  )) as DismissCampaignSuggestionResponse;
 }
 
 /** Deletes the campaign and, post by post, its posts. A post that cannot be deleted is kept. */

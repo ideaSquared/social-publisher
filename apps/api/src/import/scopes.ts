@@ -33,6 +33,9 @@ export const IMPORT_ROUTE_SCOPES: readonly ScopeRule[] = [
   { method: 'POST', path: '/drafts/:key/extend', scopes: BUILD },
   { method: 'POST', path: '/drafts/:key/result', scopes: BUILD },
 
+  { method: 'PUT', path: '/campaign-suggestions/:key', scopes: WRITE_DRAFTS },
+  { method: 'GET', path: '/campaign-suggestions/:key', scopes: WRITE_DRAFTS },
+
   { method: 'POST', path: '/media', scopes: BUILD },
   { method: 'POST', path: '/media/video/start', scopes: BUILD },
   { method: 'PUT', path: '/media/video/:uploadId/parts/:partNumber', scopes: BUILD },

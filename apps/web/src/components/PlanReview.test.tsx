@@ -95,25 +95,15 @@ describe('the plan review', () => {
     ).toBeInTheDocument();
   });
 
-  it('lists each row with its columns, reason, phase and problems', () => {
+  it('lists each row as a block with its times, reason, phase, action and problems', () => {
     renderReview(TWO_ROWS);
-    const table = screen.getByRole('table', { name: 'Proposed times' });
-    expect(
-      within(table)
-        .getAllByRole('columnheader')
-        .map((header) => header.textContent),
-    ).toEqual([
-      'Include',
-      'Post',
-      'Account',
-      'Current time',
-      'Proposed time',
-      'Reason',
-      'On accept',
-      'Problems',
-    ]);
-    const first = within(table).getByRole('row', { name: /Launch post/ });
-    expect(within(first).getByRole('rowheader')).toHaveTextContent('Launch post (L-1)');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Proposed times' });
+    const items = within(list).getAllByRole('listitem');
+    const first = items.find((item) => item.textContent?.includes('Launch post'));
+    if (first === undefined) throw new Error('The first row is missing.');
+    expect(first).toHaveTextContent('Launch post (L-1) \u2014 alpha-li');
+    expect(within(first).getByText('Current time')).toBeInTheDocument();
     expect(within(first).getByText('None')).toBeInTheDocument();
     expect(within(first).getByLabelText('Proposed time for Launch post on alpha-li')).toHaveValue(
       '2099-03-03T12:00',
@@ -122,14 +112,15 @@ describe('the plan review', () => {
       within(first).getByText('Tuesday 3 March 12:00: recommended window for LinkedIn'),
     ).toBeInTheDocument();
     expect(within(first).getByText('Phase: last call')).toBeInTheDocument();
-    expect(within(first).getByText('Sets the planned time')).toBeInTheDocument();
+    expect(within(first).getByText('On accept: Sets the planned time')).toBeInTheDocument();
     expect(
       within(first).getByText(
         'Problem: This is post 3 on this account on Tuesday 3 March; the limit is 2 a day.',
       ),
     ).toBeInTheDocument();
-    const second = within(table).getByRole('row', { name: /Second post/ });
-    expect(within(second).getByText('Schedules this account')).toBeInTheDocument();
+    const second = items.find((item) => item.textContent?.includes('Second post'));
+    if (second === undefined) throw new Error('The second row is missing.');
+    expect(within(second).getByText('On accept: Schedules this account')).toBeInTheDocument();
   });
 
   it('shows the current time in the workspace time zone', () => {
@@ -256,7 +247,7 @@ describe('the plan review', () => {
     });
     renderReview(TWO_ROWS);
     const field = screen.getByLabelText('Proposed time for Launch post on alpha-li');
-    const other = screen.getByRole('button', { name: 'Use Wed 4 Mar 2099 09:00' });
+    const other = screen.getByRole('button', { name: 'Use Wed 4 Mar 2099, 09:00 (Europe/London)' });
     expect(other).toHaveAccessibleDescription(
       expect.stringContaining('Wednesday 4 March 09:00: recommended window'),
     );
@@ -328,7 +319,7 @@ describe('the plan review', () => {
     const details = screen.getByText('No change (1)').closest('details');
     expect(details).not.toHaveAttribute('open');
     expect(within(details as HTMLElement).getByText(/Same time post on alpha-li/)).toBeDefined();
-    expect(screen.getByRole('table', { name: 'Proposed times' })).not.toHaveTextContent(
+    expect(screen.getByRole('list', { name: 'Proposed times' })).not.toHaveTextContent(
       'Same time post',
     );
     await user.click(screen.getByRole('button', { name: 'Accept 1 time' }));
@@ -379,9 +370,22 @@ describe('the plan review', () => {
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
 
-  it('says so when there is nothing to propose', () => {
+  it('says so when there is nothing to propose, with no accept button', () => {
     renderReview(planDto({ rows: [] }));
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Proposed times' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Every account in this plan's scope already has a time, or nothing needs one. Nothing to accept.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
+  it('says there is nothing to accept when every row already has its time', () => {
+    renderReview(
+      planDto({ rows: [planRowDto({ currentAt: '2099-03-03T12:00:00.000Z', changed: false })] }),
+    );
     expect(screen.getByRole('button', { name: 'Accept 0 times' })).toBeDisabled();
     expect(screen.getByText('There are no proposed times to accept.')).toBeVisible();
   });

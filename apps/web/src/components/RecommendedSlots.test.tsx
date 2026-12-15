@@ -149,14 +149,20 @@ describe('the recommended times for a post', () => {
       ),
     );
     const { onUse } = renderSlots();
-    expect(await screen.findByText('Recommended: Tue 3 Mar 2099 12:00')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Recommended: Tue 3 Mar 2099, 12:00 (Europe/London)'),
+    ).toBeInTheDocument();
     expect(screen.getByText('First reason.')).toBeInTheDocument();
     expect(screen.getByText('Other times:')).toBeInTheDocument();
-    const second = screen.getByRole('button', { name: 'Use Wed 4 Mar 2099 09:00' });
+    const second = screen.getByRole('button', {
+      name: 'Use Wed 4 Mar 2099, 09:00 (Europe/London)',
+    });
     expect(second).toHaveAccessibleDescription(expect.stringContaining('Second reason.'));
-    expect(screen.getByRole('button', { name: 'Use Thu 5 Mar 2099 09:00' })).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Use Fri 6 Mar 2099 09:00' }),
+      screen.getByRole('button', { name: 'Use Thu 5 Mar 2099, 09:00 (Europe/London)' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Use Fri 6 Mar 2099, 09:00 (Europe/London)' }),
     ).not.toBeInTheDocument();
     await user.click(second);
     expect(onUse).toHaveBeenCalledWith(ACCOUNT_ID, '2099-03-04T09:00:00.000Z');
@@ -245,14 +251,34 @@ describe('the recommended times for a post', () => {
     expect(screen.queryByText(/is outside the campaign period/)).not.toBeInTheDocument();
   });
 
-  it('flags a planned day outside the period', async () => {
+  it('flags a planned day outside the period and labels the recommendation as inside it', async () => {
     mockApi(reply(recommendedTimesDto()));
-    renderSlots({ plannedDay: '2099-04-07' });
+    const { onUse } = renderSlots({ plannedDay: '2099-04-07' });
     expect(
       await screen.findByText(
         'Problem: The planned day, Tuesday 7 April 2099, is outside the campaign period (Sunday 1 March 2099 to Saturday 21 March 2099).',
       ),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Recommended, inside the campaign period: Tue 3 Mar 2099, 12:00 (Europe/London)',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The post's planned week and weekday stay as they are. Change them in Details if the post should move for every account.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Use this time' }));
+    expect(onUse).toHaveBeenCalledWith(ACCOUNT_ID, SLOT);
+  });
+
+  it('uses the plain label and no planned-day sentence when the planned day is inside the period', async () => {
+    mockApi(reply(recommendedTimesDto()));
+    renderSlots({ plannedDay: '2099-03-03' });
+    await screen.findByText('Recommended: Tue 3 Mar 2099, 12:00 (Europe/London)');
+    expect(screen.queryByText(/inside the campaign period/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/planned week and weekday stay/)).not.toBeInTheDocument();
   });
 
   it('says when the account already has the recommended time, with no button', async () => {
@@ -301,7 +327,7 @@ describe('the recommended times for a post', () => {
         account({ accountId: SECOND_ID, platform: 'linkedin', label: 'alpha-li' }),
       ],
     });
-    await screen.findByText('Recommended: Tue 3 Mar 2099 10:00');
+    await screen.findByText('Recommended: Tue 3 Mar 2099, 10:00 (Europe/London)');
     const items = screen
       .getAllByRole('listitem')
       .filter((item) => item.className === 'recommended-account');

@@ -131,6 +131,12 @@ export function RecommendedSlots({
   if (!wanted) return null;
   const Heading = `h${headingLevel}` as const;
 
+  const plannedOutside =
+    load.status === 'ready' &&
+    plannedDay !== null &&
+    load.data.period !== null &&
+    outsidePeriodMessage(plannedDay, load.data.period) !== null;
+
   return (
     <section className="recommended-slots" aria-labelledby={`${id}-heading`}>
       <Heading id={`${id}-heading`}>Recommended times</Heading>
@@ -159,6 +165,7 @@ export function RecommendedSlots({
                   (item) => item.socialAccountId === account.accountId,
                 )}
                 period={load.data.period}
+                plannedOutside={plannedOutside}
                 timeZone={timeZone}
                 canUse={canManage && onUse !== undefined}
                 onUse={(at) => onUse?.(account.accountId, at)}
@@ -175,6 +182,7 @@ function AccountSlots({
   account,
   result,
   period,
+  plannedOutside,
   timeZone,
   canUse,
   onUse,
@@ -182,6 +190,8 @@ function AccountSlots({
   readonly account: RecommendedSlotsAccount;
   readonly result: RecommendedTimesDto['accounts'][number] | undefined;
   readonly period: RecommendedTimesDto['period'];
+  /** The post's planned day is outside the period, so the times offered are inside it. */
+  readonly plannedOutside: boolean;
   readonly timeZone: string;
   readonly canUse: boolean;
   readonly onUse: (atIso: string) => void;
@@ -216,7 +226,10 @@ function AccountSlots({
         <p>{result.noFit ?? 'No recommended time fits.'}</p>
       ) : (
         <>
-          <p>Recommended: {formatSlotLabel(first.at, timeZone)}</p>
+          <p>
+            {plannedOutside ? 'Recommended, inside the campaign period' : 'Recommended'}:{' '}
+            {formatSlotLabel(first.at, timeZone)}
+          </p>
           <p className="meta">{first.reason}</p>
           {first.warnings.map((warning) => (
             <p key={warning} className="plan-problem">
@@ -227,6 +240,12 @@ function AccountSlots({
             <p>This account already has the recommended time.</p>
           ) : (
             canUse && <UseButton label="Use this time" nameId={nameId} slot={first} onUse={onUse} />
+          )}
+          {plannedOutside && (
+            <p className="meta">
+              The post&apos;s planned week and weekday stay as they are. Change them in Details if
+              the post should move for every account.
+            </p>
           )}
           {alternatives.length > 0 && (
             <div className="plan-others">

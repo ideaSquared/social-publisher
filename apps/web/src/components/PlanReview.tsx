@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import {
   InvalidLocalTimeError,
   utcToZonedDate,
@@ -24,11 +23,10 @@ const ON_ACCEPT_TEXT: Readonly<Record<PlanRowDto['onAccept'], string>> = {
 
 const accounts = (count: number): string => `${count} ${count === 1 ? 'account' : 'accounts'}`;
 
-/** "Tue 15 Dec 2026 12:00": a time as a button label, in the workspace time zone. */
+/** "Tue 15 Dec 2026, 12:00 (Europe/London)": a time with its weekday, in the workspace time zone. */
 export function formatSlotLabel(instant: string, timeZone: string): string {
-  const input = utcToZonedInput(instant, timeZone);
-  const time = input.split('T')[1] ?? '';
-  return `${formatDay(utcToZonedDate(instant, timeZone))} ${time}`;
+  const weekday = formatDay(utcToZonedDate(instant, timeZone)).split(' ')[0] ?? '';
+  return `${weekday} ${formatInZone(instant, timeZone)}`;
 }
 
 /** What a row is called in its labels. */
@@ -211,7 +209,12 @@ export function PlanReview({ plan, workspaceId, canManage, onApplied, onDiscard 
       <h3 id={`${id}-heading`} ref={heading} tabIndex={-1}>
         Review proposed times
       </h3>
-      {canManage ? (
+      {plan.rows.length === 0 ? (
+        <p>
+          Every account in this plan&apos;s scope already has a time, or nothing needs one. Nothing
+          to accept.
+        </p>
+      ) : canManage ? (
         <>
           <p>
             Accepting sets the planned time of {accounts(waitingRows)} on posts that are waiting for
@@ -234,47 +237,26 @@ export function PlanReview({ plan, workspaceId, canManage, onApplied, onDiscard 
       {leftAlone}
 
       {listed.length > 0 && (
-        <div
-          className="table-scroll plan-scroll"
-          role="region"
-          aria-label="Proposed times table"
-          tabIndex={0}
-        >
-          <table className="data-table plan-table">
-            <caption>Proposed times</caption>
-            <thead>
-              <tr>
-                <th scope="col">Include</th>
-                <th scope="col">Post</th>
-                <th scope="col">Account</th>
-                <th scope="col">Current time</th>
-                <th scope="col">Proposed time</th>
-                <th scope="col">Reason</th>
-                <th scope="col">On accept</th>
-                <th scope="col">Problems</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listed.map((row) => (
-                <PlanRow
-                  key={rowKey(row)}
-                  row={row}
-                  timeZone={timeZone}
-                  canManage={canManage}
-                  disabled={pending}
-                  value={values[rowKey(row)] ?? ''}
-                  ticked={isTicked(row)}
-                  edited={isEdited(row)}
-                  read={chosen(row)}
-                  onTick={(on) => setTicked((current) => ({ ...current, [rowKey(row)]: on }))}
-                  onValue={(value) =>
-                    setValues((current) => ({ ...current, [rowKey(row)]: value }))
-                  }
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <h4 id={`${id}-rows`}>Proposed times</h4>
+          <ul className="plan-list" aria-labelledby={`${id}-rows`}>
+            {listed.map((row) => (
+              <PlanRow
+                key={rowKey(row)}
+                row={row}
+                timeZone={timeZone}
+                canManage={canManage}
+                disabled={pending}
+                value={values[rowKey(row)] ?? ''}
+                ticked={isTicked(row)}
+                edited={isEdited(row)}
+                read={chosen(row)}
+                onTick={(on) => setTicked((current) => ({ ...current, [rowKey(row)]: on }))}
+                onValue={(value) => setValues((current) => ({ ...current, [rowKey(row)]: value }))}
+              />
+            ))}
+          </ul>
+        </>
       )}
 
       {unchanged.length > 0 && (
@@ -298,7 +280,7 @@ export function PlanReview({ plan, workspaceId, canManage, onApplied, onDiscard 
         </p>
       )}
       <div className="actions">
-        {canManage && (
+        {canManage && plan.rows.length > 0 && (
           <button
             type="button"
             className="primary"
@@ -310,10 +292,10 @@ export function PlanReview({ plan, workspaceId, canManage, onApplied, onDiscard 
           </button>
         )}
         <button type="button" disabled={pending} onClick={onDiscard}>
-          {canManage ? 'Discard' : 'Close'}
+          {canManage && plan.rows.length > 0 ? 'Discard' : 'Close'}
         </button>
       </div>
-      {canManage && count === 0 && (
+      {canManage && plan.rows.length > 0 && count === 0 && (
         <p className="hint" id={reasonId}>
           {disabledReason}
         </p>
@@ -350,18 +332,11 @@ function PlanRow({
   const id = useId();
   const name = rowName(row);
   const readProblem = read !== null && 'problem' in read ? read.problem : undefined;
-  const problems = [...row.conflicts];
   const noTime = row.proposedAt === null;
-  const cell = (label: string, children: ReactNode, className?: string) => (
-    <td data-label={label} {...(className === undefined ? {} : { className })}>
-      {children}
-    </td>
-  );
   return (
-    <tr>
-      {cell(
-        'Include',
-        canManage ? (
+    <li className="plan-row">
+      <div className="plan-row-head">
+        {canManage && (
           <label className="check">
             <input
               type="checkbox"
@@ -371,94 +346,82 @@ function PlanRow({
             />
             <span className="visually-hidden">Include {name}</span>
           </label>
-        ) : (
-          <span>View only</span>
-        ),
-      )}
-      <th scope="row" data-label="Post">
-        {row.postTitle}
-        {row.postCode !== null && <span className="meta"> ({row.postCode})</span>}
-      </th>
-      {cell('Account', row.accountLabel)}
-      {cell(
-        'Current time',
-        row.currentAt === null ? 'None' : formatInZone(row.currentAt, timeZone),
-      )}
-      {cell(
-        'Proposed time',
-        canManage ? (
-          <>
-            <label htmlFor={`${id}-time`} className="visually-hidden">
-              Proposed time for {name}
-            </label>
-            <input
-              id={`${id}-time`}
-              type="datetime-local"
-              value={value}
-              disabled={disabled}
-              aria-invalid={readProblem !== undefined ? true : undefined}
-              aria-describedby={readProblem !== undefined ? `${id}-time-error` : undefined}
-              onChange={(event) => onValue(event.target.value)}
-            />
-            {noTime && value === '' && <p className="meta">No time fits. Type one to use it.</p>}
-            {edited && <p className="plan-changed">Changed by you</p>}
-            {readProblem !== undefined && (
-              <p className="field-error" id={`${id}-time-error`} role="alert">
-                <span className="error-prefix">Error: </span>
-                {readProblem}
-              </p>
-            )}
-          </>
-        ) : row.proposedAt === null ? (
-          'None'
-        ) : (
-          formatInZone(row.proposedAt, timeZone)
-        ),
-      )}
-      {cell(
-        'Reason',
-        <>
-          {row.reason !== null && <p>{row.reason}</p>}
-          {row.phase !== null && <p className="meta">Phase: {PHASE_LABELS[row.phase]}</p>}
-          {canManage && row.alternatives.length > 0 && (
-            <div className="plan-others">
-              <p className="meta">Other times:</p>
-              <ul className="plain-list">
-                {row.alternatives.map((alternative) => (
-                  <li key={alternative.at}>
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      aria-describedby={`${id}-${alternative.at}`}
-                      onClick={() => onValue(utcToZonedInput(alternative.at, timeZone))}
-                    >
-                      Use {formatSlotLabel(alternative.at, timeZone)}
-                    </button>
-                    <span className="visually-hidden" id={`${id}-${alternative.at}`}>
-                      {alternative.reason}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+        )}
+        <p className="plan-row-title">
+          <strong>{row.postTitle}</strong>
+          {row.postCode !== null && <span className="meta"> ({row.postCode})</span>}
+          {' \u2014 '}
+          {row.accountLabel}
+        </p>
+      </div>
+      <div className="plan-row-times">
+        <div>
+          <p className="plan-label">Current time</p>
+          <p>{row.currentAt === null ? 'None' : formatInZone(row.currentAt, timeZone)}</p>
+        </div>
+        <div>
+          {canManage ? (
+            <>
+              <label htmlFor={`${id}-time`} className="plan-label">
+                Proposed time
+                <span className="visually-hidden"> for {name}</span>
+              </label>
+              <input
+                id={`${id}-time`}
+                type="datetime-local"
+                value={value}
+                disabled={disabled}
+                aria-invalid={readProblem !== undefined ? true : undefined}
+                aria-describedby={readProblem !== undefined ? `${id}-time-error` : undefined}
+                onChange={(event) => onValue(event.target.value)}
+              />
+              {noTime && value === '' && <p className="meta">No time fits. Type one to use it.</p>}
+              {edited && <p className="plan-changed">Changed by you</p>}
+              {readProblem !== undefined && (
+                <p className="field-error" id={`${id}-time-error`} role="alert">
+                  <span className="error-prefix">Error: </span>
+                  {readProblem}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="plan-label">Proposed time</p>
+              <p>{row.proposedAt === null ? 'None' : formatInZone(row.proposedAt, timeZone)}</p>
+            </>
           )}
-        </>,
-      )}
-      {cell('On accept', ON_ACCEPT_TEXT[row.onAccept])}
-      {cell(
-        'Problems',
-        problems.length === 0 ? (
-          'None'
-        ) : (
-          <>
-            {problems.map((text) => (
-              <p key={text} className="plan-problem">
-                Problem: {text}
-              </p>
+        </div>
+      </div>
+      {row.reason !== null && <p className="plan-reason">{row.reason}</p>}
+      {row.phase !== null && <p className="meta">Phase: {PHASE_LABELS[row.phase]}</p>}
+      <p className="plan-on-accept">On accept: {ON_ACCEPT_TEXT[row.onAccept]}</p>
+      {row.conflicts.map((text) => (
+        <p key={text} className="plan-problem">
+          Problem: {text}
+        </p>
+      ))}
+      {canManage && row.alternatives.length > 0 && (
+        <div className="plan-others">
+          <p className="meta">Other times:</p>
+          <ul className="plain-list">
+            {row.alternatives.map((alternative) => (
+              <li key={alternative.at}>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-describedby={`${id}-${alternative.at}`}
+                  onClick={() => onValue(utcToZonedInput(alternative.at, timeZone))}
+                >
+                  Use {formatSlotLabel(alternative.at, timeZone)}
+                </button>
+                <span className="visually-hidden" id={`${id}-${alternative.at}`}>
+                  {alternative.reason}
+                </span>
+              </li>
             ))}
-          </>
-        ),
+          </ul>
+        </div>
       )}
-    </tr>
+    </li>
   );
 }

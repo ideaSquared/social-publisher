@@ -187,3 +187,81 @@ describe('the Posts page', () => {
     expect(screen.getByLabelText('Show')).toBeInTheDocument();
   });
 });
+
+describe('searching and filtering the loaded posts', () => {
+  const posts = [
+    postListItemDto({
+      id: 'p1',
+      title: 'Spring sale',
+      postCode: 'ISQ-001',
+      brandId: 'b1',
+      brandName: 'Alpha',
+      variants: [variantDto({ id: 'v1', platform: 'instagram', caption: 'Fresh arrivals' })],
+    }),
+    postListItemDto({
+      id: 'p2',
+      title: 'Hiring',
+      brandId: 'b2',
+      brandName: 'Beta',
+      campaignId: 'c1',
+      campaignName: 'Autumn push',
+      variants: [variantDto({ id: 'v2', platform: 'linkedin', handle: 'beta-li' })],
+    }),
+  ];
+  const routes = { ...TWO_VENTURES, 'GET /posts': { status: 200, body: { posts } } };
+
+  it('searches title, code, caption, account, brand and campaign without a new request', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi(routes);
+    renderApp('/posts');
+    await screen.findByRole('link', { name: 'Hiring' });
+    expect(screen.getByRole('status')).toHaveTextContent('2 posts');
+    const search = screen.getByRole('searchbox', { name: 'Search posts' });
+    for (const [text, kept] of [
+      ['SPRING', 'Spring sale'],
+      ['isq-001', 'Spring sale'],
+      ['arrivals', 'Spring sale'],
+      ['beta-li', 'Hiring'],
+      ['beta', 'Hiring'],
+      ['autumn', 'Hiring'],
+    ] as const) {
+      await user.clear(search);
+      await user.type(search, text);
+      expect(screen.getByRole('status')).toHaveTextContent('1 post');
+      expect(screen.getByRole('link', { name: kept })).toBeInTheDocument();
+    }
+    expect(currentAddress()).toBe('/posts?q=autumn');
+    expect(postRequests(calls)).toEqual(['/posts']);
+    await user.clear(search);
+    await user.type(search, 'nothing like this');
+    expect(screen.getByRole('status')).toHaveTextContent('No posts match these filters.');
+  });
+
+  it('filters by platform and by brand, keeps them in the address and clears them', async () => {
+    const user = userEvent.setup();
+    mockApi(routes);
+    renderApp('/posts?platform=linkedin');
+    await screen.findByRole('link', { name: 'Hiring' });
+    expect(screen.queryByRole('link', { name: 'Spring sale' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Platform')).toHaveValue('linkedin');
+    await user.selectOptions(screen.getByLabelText('Platform'), '');
+    await user.selectOptions(screen.getByLabelText('Brand'), 'Alpha');
+    expect(currentAddress()).toBe('/posts?brand=b1');
+    expect(screen.queryByRole('link', { name: 'Hiring' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(currentAddress()).toBe('/posts');
+    expect(screen.getByRole('status')).toHaveTextContent('2 posts');
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Brand filter only when the posts have more than one brand', async () => {
+    mockApi({
+      ...TWO_VENTURES,
+      'GET /posts': { status: 200, body: { posts: [posts[0]] } },
+    });
+    renderApp('/posts');
+    await screen.findByRole('link', { name: 'Spring sale' });
+    expect(screen.queryByLabelText('Brand')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Platform')).toBeInTheDocument();
+  });
+});

@@ -3,29 +3,29 @@ import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   DEFAULT_TIME_ZONE,
-  POST_FORMAT_LABELS,
   addDays,
   addMonths,
-  formatAccountWithPlatform,
-  formatPlatformAccount,
   isCalendarDate,
   isoWeekday,
   monthGridDates,
   utcToZonedDate,
-  utcToZonedInput,
   weekDates,
   zonedDateRange,
 } from '@sp/contracts';
 import type { BrandDto, CalendarEntryDto, CalendarQuery, WorkspaceDto } from '@sp/contracts';
 import { listCalendar, toApiError } from '../api/client.js';
 import type { ApiError } from '../api/client.js';
-import { UNTITLED_POST, VARIANT_STATUS_LABELS } from '../format.js';
-import { ApprovalChip } from './ApprovalChip.js';
-import { StatusChip } from './StatusChip.js';
+import { useMediaQuery } from '../hooks.js';
+import { groupEntriesByPost } from '../thisWeek.js';
+import type { PostRow } from '../thisWeek.js';
+import { useVenture } from '../venture.js';
+import { PostBox, ventureColour } from './PostBox.js';
 
 export type CalendarView = 'month' | 'week';
 
-/** The most entries one day shows in the month view before linking to the week. */
+/** Below this width the calendar is a list of days, not a grid. */
+const NARROW_QUERY = '(max-width: 40rem)';
+/** The most posts one day shows in the month view before linking to the week. */
 const MONTH_CELL_LIMIT = 4;
 /** Dates outside these years are ignored, so the date arithmetic stays well inside its range. */
 const FIRST_YEAR = 1900;
@@ -189,6 +189,23 @@ export function Calendar(props: CalendarProps) {
     }
   }
 
+  // One row for each post on each day: a post whose accounts fall on two days is on both.
+  const rowsByDate = new Map<string, PostRow[]>(
+    [...entriesByDate].map(([day, list]) => [day, groupEntriesByPost(list)]),
+  );
+  const { ventures } = useVenture();
+  const colourOf = (id: string): number => ventureColour(ventures, id);
+  const narrow = useMediaQuery(NARROW_QUERY, false);
+  const month = date.slice(0, 7);
+  // On a phone the month is a list of the days that have posts, and today.
+  const agendaDates =
+    view === 'week'
+      ? dates
+      : dates.filter(
+          (day) =>
+            day.startsWith(month) && (day === today || (rowsByDate.get(day)?.length ?? 0) > 0),
+        );
+
   /** The query string with some parameters changed and every other one kept. */
   const searchWith = (changes: Readonly<Record<string, string | undefined>>): string => {
     const next = new URLSearchParams(searchParams);
@@ -273,24 +290,37 @@ export function Calendar(props: CalendarProps) {
         </p>
       )}
       {current?.status !== 'error' &&
-        (view === 'month' ? (
+        (narrow ? (
+          <Agenda
+            dates={agendaDates}
+            today={today}
+            rowsByDate={rowsByDate}
+            showVenture={!isWorkspace}
+            timeZone={timeZone}
+            colourOf={colourOf}
+            emptyMonth={view === 'month' && current !== undefined && agendaDates.length === 0}
+          />
+        ) : view === 'month' ? (
           <MonthGrid
             caption={heading}
             weeks={chunkWeeks(dates)}
-            month={date.slice(0, 7)}
+            month={month}
             today={today}
-            entriesByDate={entriesByDate}
-            showWorkspace={!isWorkspace}
+            rowsByDate={rowsByDate}
+            showVenture={!isWorkspace}
             timeZone={timeZone}
+            colourOf={colourOf}
             moreHref={(day) => ({ search: searchWith({ view: 'week', date: day }) })}
           />
         ) : (
-          <WeekDays
+          <Agenda
             dates={dates}
             today={today}
-            entriesByDate={entriesByDate}
-            showWorkspace={!isWorkspace}
+            rowsByDate={rowsByDate}
+            showVenture={!isWorkspace}
             timeZone={timeZone}
+            colourOf={colourOf}
+            emptyMonth={false}
           />
         ))}
     </div>
@@ -306,18 +336,20 @@ function MonthGrid({
   weeks,
   month,
   today,
-  entriesByDate,
-  showWorkspace,
+  rowsByDate,
+  showVenture,
   timeZone,
+  colourOf,
   moreHref,
 }: {
   readonly caption: string;
   readonly weeks: readonly (readonly string[])[];
   readonly month: string;
   readonly today: string;
-  readonly entriesByDate: ReadonlyMap<string, readonly CalendarEntryDto[]>;
-  readonly showWorkspace: boolean;
+  readonly rowsByDate: ReadonlyMap<string, readonly PostRow[]>;
+  readonly showVenture: boolean;
   readonly timeZone: string;
+  readonly colourOf: (workspaceId: string) => number;
   readonly moreHref: (date: string) => { readonly search: string };
 }) {
   return (
@@ -338,9 +370,9 @@ function MonthGrid({
           {weeks.map((week) => (
             <tr key={week[0]}>
               {week.map((day) => {
-                const entries = entriesByDate.get(day) ?? [];
-                const shown = entries.slice(0, MONTH_CELL_LIMIT);
-                const hidden = entries.length - shown.length;
+                const rows = rowsByDate.get(day) ?? [];
+                const shown = rows.slice(0, MONTH_CELL_LIMIT);
+                const hidden = rows.length - shown.length;
                 const isToday = day === today;
                 const classes = [
                   isToday ? 'is-today' : '',
@@ -359,12 +391,13 @@ function MonthGrid({
                     </p>
                     {shown.length > 0 && (
                       <ul className="entry-list">
-                        {shown.map((entry) => (
-                          <li key={entry.variantId}>
-                            <EntryLink
-                              entry={entry}
-                              showWorkspace={showWorkspace}
+                        {shown.map((row) => (
+                          <li key={row.postId}>
+                            <PostBox
+                              row={row}
                               timeZone={timeZone}
+                              colour={colourOf(row.workspaceId)}
+                              showVenture={showVenture}
                             />
                           </li>
                         ))}
@@ -389,25 +422,30 @@ function MonthGrid({
   );
 }
 
-function WeekDays({
+/** The days one under another, each with its posts: the week view, and the phone's month. */
+function Agenda({
   dates,
   today,
-  entriesByDate,
-  showWorkspace,
+  rowsByDate,
+  showVenture,
   timeZone,
+  colourOf,
+  emptyMonth,
 }: {
   readonly dates: readonly string[];
   readonly today: string;
-  readonly entriesByDate: ReadonlyMap<string, readonly CalendarEntryDto[]>;
-  readonly showWorkspace: boolean;
+  readonly rowsByDate: ReadonlyMap<string, readonly PostRow[]>;
+  readonly showVenture: boolean;
   readonly timeZone: string;
+  readonly colourOf: (workspaceId: string) => number;
+  readonly emptyMonth: boolean;
 }) {
   const prefix = useId();
-  const DayHeading = 'h3';
+  if (emptyMonth) return <p>Nothing scheduled this month.</p>;
   return (
     <div className="calendar-week">
       {dates.map((day) => {
-        const entries = entriesByDate.get(day) ?? [];
+        const rows = rowsByDate.get(day) ?? [];
         const headingId = `${prefix}-${day}`;
         return (
           <section
@@ -415,21 +453,21 @@ function WeekDays({
             aria-labelledby={headingId}
             className={day === today ? 'week-day is-today' : 'week-day'}
           >
-            <DayHeading id={headingId}>
+            <h3 id={headingId}>
               {fullDate(day)}
               <TodayMark today={day === today} />
-            </DayHeading>
-            {entries.length === 0 ? (
-              <p>Nothing scheduled</p>
+            </h3>
+            {rows.length === 0 ? (
+              <p>Nothing scheduled.</p>
             ) : (
               <ul className="entry-list">
-                {entries.map((entry) => (
-                  <li key={entry.variantId}>
-                    <EntryLink
-                      entry={entry}
-                      showWorkspace={showWorkspace}
+                {rows.map((row) => (
+                  <li key={row.postId}>
+                    <PostBox
+                      row={row}
                       timeZone={timeZone}
-                      detailed
+                      colour={colourOf(row.workspaceId)}
+                      showVenture={showVenture}
                     />
                   </li>
                 ))}
@@ -439,107 +477,5 @@ function WeekDays({
         );
       })}
     </div>
-  );
-}
-
-function EntryLink({
-  entry,
-  showWorkspace,
-  timeZone,
-  detailed = false,
-}: {
-  readonly entry: CalendarEntryDto;
-  readonly showWorkspace: boolean;
-  readonly timeZone: string;
-  readonly detailed?: boolean;
-}) {
-  const time = utcToZonedInput(entry.at, timeZone).slice(11);
-  const label = entry.title !== '' ? entry.title : entry.captionPreview || UNTITLED_POST;
-  // The platform is always named, so accounts with the same name on different platforms differ.
-  const handle = detailed
-    ? formatPlatformAccount(entry.platform, entry.handle)
-    : formatAccountWithPlatform(entry.platform, entry.handle);
-  // The separators are read out by screen readers but not drawn: the parts are laid out as chips.
-  // Two lines under the title: the status and account, then where it belongs.
-  // A post waiting for approval is a plan, not a scheduled post, and says so instead.
-  const awaitingApproval = entry.approvalState === 'awaiting_approval';
-  const statusLabel = awaitingApproval ? 'Needs approval' : VARIANT_STATUS_LABELS[entry.status];
-  const lines: ReadonlyArray<ReadonlyArray<readonly [string, ReactNode]>> = [
-    [
-      [
-        'status',
-        awaitingApproval ? (
-          <ApprovalChip state="awaiting_approval" />
-        ) : (
-          <StatusChip status={entry.status} />
-        ),
-      ],
-      ['handle', <span className="entry-handle">{handle}</span>],
-    ],
-    [
-      ['brand', <span>{entry.brandName}</span>],
-      ...(showWorkspace ? ([['workspace', <span>{entry.workspaceName}</span>]] as const) : []),
-    ],
-    // Where there is room, which campaign it belongs to and its code and format.
-    ...(detailed && (entry.campaignName !== null || entry.postCode !== null)
-      ? ([
-          [
-            ...(entry.campaignName === null
-              ? []
-              : ([['campaign', <span>{entry.campaignName}</span>]] as const)),
-            ...(entry.postCode === null
-              ? []
-              : ([['code', <span className="entry-code">{entry.postCode}</span>]] as const)),
-            ['format', <span>{POST_FORMAT_LABELS[entry.format]}</span>],
-          ],
-        ] as const)
-      : []),
-  ];
-  const summary = [
-    `${time} ${label}`,
-    statusLabel,
-    handle,
-    entry.brandName,
-    ...(entry.campaignName === null ? [] : [entry.campaignName]),
-    ...(entry.postCode === null ? [] : [entry.postCode]),
-    ...(showWorkspace ? [entry.workspaceName] : []),
-  ].join(', ');
-  return (
-    <Link
-      className={`entry status-${entry.status}${awaitingApproval ? ' entry-awaiting' : ''}${detailed ? ' entry-detailed' : ''}`}
-      title={summary}
-      to={`/posts/${encodeURIComponent(entry.postId)}`}
-    >
-      {detailed && entry.imageUrl !== null && (
-        <img className="entry-image" src={entry.imageUrl} alt="" />
-      )}
-      <span className="entry-text">
-        <span className="entry-title">
-          <span className="entry-time">{time}</span> <span className="entry-label">{label}</span>
-        </span>{' '}
-        <span className="entry-meta">
-          {lines.map((line, lineIndex) => (
-            <span key={line[0]?.[0]} className="entry-line">
-              {line.map(([key, part], index) => (
-                <span key={key} className="entry-part">
-                  {(lineIndex > 0 || index > 0) && (
-                    <>
-                      <span className="visually-hidden">,</span>{' '}
-                    </>
-                  )}
-                  {part}
-                </span>
-              ))}
-            </span>
-          ))}
-        </span>
-        {detailed && entry.title !== '' && entry.captionPreview !== '' && (
-          <>
-            {' '}
-            <span className="entry-caption">{entry.captionPreview}</span>
-          </>
-        )}
-      </span>
-    </Link>
   );
 }

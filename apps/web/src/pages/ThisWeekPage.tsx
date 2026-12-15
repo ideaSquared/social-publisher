@@ -16,8 +16,7 @@ import {
 import type { AttentionDto, AttentionVariantDto } from '@sp/contracts';
 import { listCalendar } from '../api/client.js';
 import { useAttention } from '../attention.js';
-import { ApprovalChip } from '../components/ApprovalChip.js';
-import { StatusChip } from '../components/StatusChip.js';
+import { RowStatus } from '../components/PostBox.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { UNTITLED_POST, formatDateRange, formatDayShort, formatShortDate } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
@@ -477,25 +476,7 @@ function PostRowItem({
         </ul>
       </div>
       <p className="week-status">
-        {row.awaitingApproval ? (
-          <>
-            <ApprovalChip state="awaiting_approval" />
-            <span className="visually-hidden">, </span>
-            <span className="week-status-note">not scheduled yet</span>
-          </>
-        ) : (
-          <>
-            <StatusChip status={row.summary.status} />
-            {row.summary.mixed && (
-              <>
-                <span className="visually-hidden">, </span>
-                <span className="week-status-note">
-                  {row.summary.matching} of {row.summary.total} accounts
-                </span>
-              </>
-            )}
-          </>
-        )}
+        <RowStatus row={row} />
       </p>
     </li>
   );

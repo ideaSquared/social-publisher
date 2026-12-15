@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App.js';
 import type { RecordedCall } from './test/mockApi.js';
+import { setViewportWidth } from './test/viewport.js';
 import {
   brandDto,
   calendarEntryDto,
@@ -372,6 +373,7 @@ describe('month view', () => {
     const entries = Array.from({ length: 4 }, (_, index) =>
       calendarEntryDto({
         variantId: `v${index}`,
+        postId: `p${index}`,
         title: `Post ${index}`,
         at: `2026-12-15T0${index}:00:00.000Z`,
       }),
@@ -382,18 +384,25 @@ describe('month view', () => {
     expect(screen.queryByRole('link', { name: /more/ })).not.toBeInTheDocument();
   });
 
-  it('links an entry to its post and names it with time, status, handle and title', async () => {
+  it('links a post to its page and names it with time, title, venture, platforms and status', async () => {
     mockApi(
       orgRoutes([
         calendarEntryDto({
+          variantId: 'a',
           workspaceId: W2,
           postId: 'p9',
           title: 'Spring sale',
-          handle: 'alpha_ig',
           status: 'failed',
-          brandName: 'Alpha',
           workspaceName: 'Second workspace',
           at: '2026-12-15T09:30:00.000Z',
+        }),
+        calendarEntryDto({
+          variantId: 'b',
+          workspaceId: W2,
+          postId: 'p9',
+          platform: 'x',
+          status: 'scheduled',
+          at: '2026-12-15T10:00:00.000Z',
         }),
       ]),
     );
@@ -401,21 +410,45 @@ describe('month view', () => {
     const link = await screen.findByRole('link', { name: /Spring sale/ });
     expect(link).toHaveAttribute('href', '/posts/p9');
     expect(link).toHaveAccessibleName(
-      '09:30 Spring sale Failed, @alpha_ig (Instagram), Alpha, Second workspace',
+      /^09:30 Spring sale,\s*Second workspace,\s*Instagram,\s*X,\s*Failed,\s*1 of 2 accounts$/,
     );
+    // Two accounts of one post are one box.
+    expect(screen.getAllByRole('link', { name: /Spring sale/ })).toHaveLength(1);
   });
 
-  it('names an entry by its caption, or as an untitled post when it has neither', async () => {
+  it('puts a post whose accounts fall on two days in both days, with each day’s own time', async () => {
+    mockApi(
+      orgRoutes([
+        calendarEntryDto({ variantId: 'a', postId: 'p9', at: '2026-12-15T09:00:00.000Z' }),
+        calendarEntryDto({
+          variantId: 'b',
+          postId: 'p9',
+          platform: 'x',
+          at: '2026-12-16T11:00:00.000Z',
+        }),
+      ]),
+    );
+    renderApp('/calendar?date=2026-12-14');
+    await screen.findAllByRole('link', { name: /Launch post/ });
+    const tuesday = screen.getByRole('cell', { name: /Tuesday 15 December 2026/ });
+    const wednesday = screen.getByRole('cell', { name: /Wednesday 16 December 2026/ });
+    expect(within(tuesday).getByRole('link')).toHaveTextContent('09:00');
+    expect(within(wednesday).getByRole('link')).toHaveTextContent('11:00');
+  });
+
+  it('names a post by its caption, or as an untitled post when it has neither', async () => {
     mockApi(
       orgRoutes([
         calendarEntryDto({
           variantId: 'a',
+          postId: 'pa',
           title: '',
           captionPreview: 'Caption starts here',
           at: '2026-12-15T09:00:00.000Z',
         }),
         calendarEntryDto({
           variantId: 'b',
+          postId: 'pb',
           title: '',
           captionPreview: '',
           at: '2026-12-15T10:00:00.000Z',
@@ -427,40 +460,84 @@ describe('month view', () => {
     expect(screen.getByRole('link', { name: /Untitled post/ })).toBeInTheDocument();
   });
 
-  it('shows the workspace name on the organisation calendar only', async () => {
+  it('shows the venture name on the all-ventures calendar only', async () => {
     mockApi(
       workspaceRoutes([calendarEntryDto({ workspaceId: W1, workspaceName: 'Main workspace' })]),
     );
     renderApp(`/workspaces/${W1}/calendar?date=2026-12-14`);
     const link = await screen.findByRole('link', { name: /Launch post/ });
-    expect(link).toHaveTextContent('Scheduled, @alpha_ig (Instagram), Alpha');
+    expect(link).toHaveTextContent('Scheduled');
     expect(link).not.toHaveTextContent('Main workspace');
+  });
+
+  it('shows the venture name in the box when all ventures are shown', async () => {
+    mockApi(orgRoutes([calendarEntryDto({ workspaceName: 'Main workspace' })]));
+    renderApp('/calendar?date=2026-12-14');
+    expect(await screen.findByRole('link', { name: /Launch post/ })).toHaveTextContent(
+      'Main workspace',
+    );
   });
 });
 
 describe('week view', () => {
-  it('lists seven days, says when a day is empty and shows images as decoration', async () => {
+  it('lists seven days and says when a day is empty', async () => {
     mockApi(
-      orgRoutes([
-        calendarEntryDto({
-          title: 'With picture',
-          imageUrl: '/media/pic.jpg',
-          captionPreview: 'First words',
-          at: '2026-12-16T09:30:00.000Z',
-        }),
-      ]),
+      orgRoutes([calendarEntryDto({ title: 'With picture', at: '2026-12-16T09:30:00.000Z' })]),
     );
     renderApp('/calendar?view=week&date=2026-12-14');
     await screen.findByRole('link', { name: /With picture/ });
     const wednesday = screen.getByRole('region', { name: /Wednesday 16 December 2026/ });
     expect(within(wednesday).getByRole('link', { name: /With picture/ })).toBeInTheDocument();
-    expect(within(wednesday).getByText('First words')).toBeInTheDocument();
-    expect(wednesday.querySelector('img')).toHaveAttribute('alt', '');
     expect(screen.getAllByRole('region')).toHaveLength(7);
-    expect(screen.getAllByText('Nothing scheduled')).toHaveLength(6);
+    expect(screen.getAllByText('Nothing scheduled.')).toHaveLength(6);
     expect(screen.getByRole('heading', { name: /Monday 14 December 2026/ })).toHaveTextContent(
       'Today',
     );
+  });
+});
+
+describe('calendar on a phone', () => {
+  it('shows a list of days with posts, and today, instead of the month grid', async () => {
+    setViewportWidth(390);
+    mockApi(
+      orgRoutes([
+        calendarEntryDto({ title: 'Later post', at: '2026-12-22T09:30:00.000Z' }),
+        calendarEntryDto({
+          variantId: 'b',
+          postId: 'p2',
+          title: 'Tuesday post',
+          at: '2026-12-15T09:00:00.000Z',
+        }),
+      ]),
+    );
+    renderApp('/calendar?date=2026-12-14');
+    await screen.findByRole('link', { name: /Later post/ });
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const days = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    expect(days).toEqual([
+      'Monday 14 December 2026Today',
+      'Tuesday 15 December 2026',
+      'Tuesday 22 December 2026',
+    ]);
+    expect(screen.getByText('Nothing scheduled.')).toBeInTheDocument();
+  });
+
+  it('shows the week as seven days, and the month grid again on a wide screen', async () => {
+    setViewportWidth(390);
+    mockApi(orgRoutes([]));
+    renderApp('/calendar?view=week&date=2026-12-14');
+    await screen.findByRole('heading', { name: /Monday 14 December 2026/ });
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(7);
+  });
+
+  it('draws the grid, not the list, when the window widens', async () => {
+    setViewportWidth(390);
+    mockApi(orgRoutes([]));
+    renderApp('/calendar?date=2026-12-14');
+    await screen.findByRole('heading', { name: /Monday 14 December 2026/ });
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    act(() => setViewportWidth(1280));
+    expect(await screen.findByRole('table')).toBeInTheDocument();
   });
 });
 

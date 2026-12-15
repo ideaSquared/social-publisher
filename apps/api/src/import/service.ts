@@ -3,17 +3,20 @@ import {
   CAROUSEL_MIN_IMAGES,
   PLATFORM_RULES,
   byHandFormatNotice,
+  schedulingProblems,
+  videoByHandNotice,
   formatAccountName,
   formatIsByHand,
   isHeldForApproval,
   multiImageByHandNotice,
-  schedulingProblems,
 } from '@sp/contracts';
 import type { ApprovalState, Platform, SavePostRequest } from '@sp/contracts';
 import type { Database, MediaAsset, Post, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, isUniqueViolation, notFound } from '../http/errors.js';
-import { findWorkspaceAssets } from '../media/post-media.js';
+import { assetProblem, findWorkspaceAssets } from '../media/post-media.js';
+import { variantModeOf } from '../accounts/publish-mode.js';
+import { videoFactsOf } from '../posts/problems.js';
 import { savePostIn } from '../posts/service.js';
 import { loadSlotSettings } from '../schedule/service.js';
 import { contentHashOf } from './content-hash.js';
@@ -146,20 +149,59 @@ export function importPost(
       : request.mediaAssetId == null
         ? []
         : [request.mediaAssetId];
-  const found = findWorkspaceAssets(db, workspace.id, requestedIds);
+  const videoId = request.videoAssetId ?? null;
+  const found = findWorkspaceAssets(db, workspace.id, [
+    ...requestedIds,
+    ...(videoId === null ? [] : [videoId]),
+    ...(request.coverMediaAssetId == null ? [] : [request.coverMediaAssetId]),
+  ]);
   const media: MediaAsset[] = [];
   requestedIds.forEach((assetId, index) => {
     const asset = found.get(assetId);
+    const path = request.mediaAssetIds === undefined ? 'mediaAssetId' : `mediaAssetIds.${index}`;
     if (asset === undefined) {
       throw invalid([
         {
-          path: request.mediaAssetIds === undefined ? 'mediaAssetId' : `mediaAssetIds.${index}`,
+          path,
           message: `That image is not in the ${workspace.name} workspace. Upload it with this brand.`,
         },
       ]);
     }
+    // The image fields never take a video (decision 206).
+    const problem = assetProblem(asset, 'image');
+    if (problem !== null) throw invalid([{ path, message: problem }]);
     media.push(asset);
   });
+  let video: MediaAsset | null = null;
+  let cover: MediaAsset | null = null;
+  if (videoId !== null) {
+    video = found.get(videoId) ?? null;
+    if (video === null) {
+      throw invalid([
+        {
+          path: 'videoAssetId',
+          message: `That video is not in the ${workspace.name} workspace. Upload it with this brand.`,
+        },
+      ]);
+    }
+    const videoProblem = assetProblem(video, 'video');
+    if (videoProblem !== null) throw invalid([{ path: 'videoAssetId', message: videoProblem }]);
+    const coverId =
+      request.coverMediaAssetId === undefined ? video.coverMediaAssetId : request.coverMediaAssetId;
+    if (coverId !== null) {
+      cover =
+        found.get(coverId) ?? findWorkspaceAssets(db, workspace.id, [coverId]).get(coverId) ?? null;
+      const coverProblem = assetProblem(cover ?? undefined, 'image');
+      if (cover === null || coverProblem !== null) {
+        throw invalid([
+          {
+            path: 'coverMediaAssetId',
+            message: coverProblem ?? `That cover is not in the ${workspace.name} workspace.`,
+          },
+        ]);
+      }
+    }
+  }
 
   const format = request.format ?? null;
   const hash = contentHashOf({
@@ -174,6 +216,13 @@ export function importPost(
     plannedWeekday: request.plannedWeekday ?? null,
     plannedDate: request.plannedDate ?? null,
     images: media.map((asset) => asset.sha256 ?? `id:${asset.id}`),
+    video:
+      video === null
+        ? null
+        : {
+            sha256: video.sha256 ?? `id:${video.id}`,
+            cover: cover === null ? null : (cover.sha256 ?? `id:${cover.id}`),
+          },
     variants: matches.map((match) => ({
       platform: match.platform,
       accountId: match.account?.id ?? null,
@@ -248,7 +297,9 @@ export function importPost(
     const saveBody: SavePostRequest = {
       brandId: brand.id,
       title: request.title,
-      mediaAssetIds: media.map((asset) => asset.id),
+      ...(video === null
+        ? { mediaAssetIds: media.map((asset) => asset.id) }
+        : { videoAssetId: video.id, coverMediaAssetId: cover?.id ?? null }),
       variants: chosen.flatMap((match) =>
         match.account === undefined
           ? []
@@ -329,7 +380,13 @@ export function importPost(
       skipReason: null,
       plannedAt: plannedBy.get(account.id)?.plannedAt?.toISOString() ?? null,
       warnings: [
-        ...schedulingProblems(match.platform, { caption: match.caption }, media, format),
+        ...schedulingProblems(match.platform, { caption: match.caption }, media, format, {
+          video: video === null ? null : videoFactsOf(video),
+          publishMode: variantModeOf(account, format, media.length, null, video !== null),
+        }),
+        ...(video !== null && !PLATFORM_RULES[match.platform].videoPublishing
+          ? [videoByHandNotice(match.platform)]
+          : []),
         ...(media.length >= CAROUSEL_MIN_IMAGES &&
         !PLATFORM_RULES[match.platform].multiImagePublishing
           ? [multiImageByHandNotice(match.platform)]
@@ -352,7 +409,7 @@ export function importPost(
       'No planned slot (week and weekday, or date) was sent, so no times were worked out.',
     );
   }
-  if (formatIsByHand(format, media.length)) {
+  if (video === null && formatIsByHand(format, media.length)) {
     warnings.push(
       `The format is ${format}. ${byHandFormatNotice(format)} The caption and time are only a reminder.`,
     );

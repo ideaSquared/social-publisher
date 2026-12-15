@@ -219,3 +219,13 @@
 .bulk-bar {
   margin: 0 0 var(--sp-3);
 }
+
+/* A video's cover, or its placeholder, in an approval card. */
+.approval-card-head .approval-cover {
+  flex: none;
+  width: 6rem;
+  height: 6rem;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}

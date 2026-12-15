@@ -19,6 +19,8 @@ import {
 } from '../api/client.js';
 import { SelectField, TextField } from '../components/fields.js';
 import { ImageDownloads } from '../components/ImageDownloads.js';
+import { VideoDownloads } from '../components/VideoDownloads.js';
+import { VideoCover, videoDescription, videoMarkerText } from '../components/VideoMarker.js';
 import { ResultBanner } from '../components/ResultBanner.js';
 import type { Banner } from '../components/ResultBanner.js';
 import { UNTITLED_POST, formatWhen } from '../format.js';
@@ -359,6 +361,12 @@ function ReadyRow({
           <Link to={`/posts/${encodeURIComponent(item.postId)}`}>{title}</Link>
           {showVenture && <span className="meta"> · {item.workspaceName}</span>}
         </p>
+        {item.video !== null && (
+          <p className="meta video-line">
+            <VideoCover video={item.video} title={title} />{' '}
+            <span className="video-marker">{videoMarkerText(item.video)}</span>
+          </p>
+        )}
         <p className="meta ready-due">
           Due {formatWhen(item.scheduledAt, item.workspaceTimezone)}
           {showZone ? ` (${item.workspaceTimezone})` : ''}
@@ -392,6 +400,7 @@ function ReadyRow({
             Download image
           </a>
         )}
+        {item.video !== null && <VideoDownloads video={item.video} />}
         <button
           type="button"
           className="secondary"
@@ -474,6 +483,20 @@ function ReadyDetails({
   }, [open, post, item.postId]);
   return (
     <div className="ready-details-body">
+      {item.video !== null && (
+        <>
+          <video
+            className="ready-video"
+            controls
+            preload="none"
+            playsInline
+            src={item.video.url}
+            {...(item.video.cover === null ? {} : { poster: item.video.cover.url })}
+            aria-label={`Video for ${title}`}
+          />
+          <p className="meta">{videoDescription(item.video)}.</p>
+        </>
+      )}
       {item.images.length >= CAROUSEL_MIN_IMAGES && (
         <p className="meta">{item.images.length} images, in the order they are posted.</p>
       )}
@@ -508,14 +531,22 @@ function ReadyDetails({
         {length > rules.captionMaxLength ? ' (over the limit)' : ''}. Brand: {item.brandName}.
         {item.postCode !== null && <> Code: {item.postCode}.</>}
       </p>
-      {formatIsByHand(item.postFormat, item.images.length) && (
+      {item.video === null && formatIsByHand(item.postFormat, item.images.length) && (
         <p className="hint">{byHandFormatNotice(item.postFormat)}</p>
       )}
-      {rules.videoFirst && !formatIsByHand(item.postFormat, item.images.length) && (
+      {item.video !== null && (
         <p className="hint">
-          This app stores images only. Add the video on {rules.label} yourself.
+          Download the video{item.video.cover === null ? '' : ' and its cover image'}, then upload
+          {item.video.cover === null ? ' it' : ' them'} on {rules.label} yourself.
         </p>
       )}
+      {item.video === null &&
+        rules.videoFirst &&
+        !formatIsByHand(item.postFormat, item.images.length) && (
+          <p className="hint">
+            This app stores images only. Add the video on {rules.label} yourself.
+          </p>
+        )}
       {post !== undefined && post.checkNotes !== '' && (
         <p>
           <strong>Check before posting:</strong> {post.checkNotes}

@@ -352,6 +352,7 @@ describe('recovering an interrupted attempt', () => {
         caption: 'Hello',
         image: null,
         images: [],
+        video: null,
         checkpoint,
       }),
     );

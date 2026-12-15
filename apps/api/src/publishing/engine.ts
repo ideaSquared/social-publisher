@@ -2,10 +2,16 @@ import { and, eq, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Logger } from '../logger.js';
 import type { FailureKind } from '@sp/contracts';
 import { variantIsAutomatic, variantIsManual } from '../accounts/publish-mode.js';
-import type { Database, PublicationVariant } from '../db/index.js';
-import { loadPostMedia } from '../media/post-media.js';
+import type { Database, MediaAsset, PublicationVariant } from '../db/index.js';
+import { loadPostContent } from '../media/post-media.js';
 import { schema } from '../db/index.js';
-import type { Checkpoint, ProviderRegistry, PublishOutcome, RecoveryOutcome } from './provider.js';
+import type {
+  Checkpoint,
+  ProviderRegistry,
+  PublishOutcome,
+  PublishRequest,
+  RecoveryOutcome,
+} from './provider.js';
 
 const { publicationVariants, socialAccounts } = schema;
 
@@ -37,6 +43,16 @@ export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000] as
 export const MISSED_AFTER_MS = 6 * 60 * 60 * 1000;
 /** An attempt still "publishing" after this long is taken to have been interrupted. */
 export const STALE_ATTEMPT_MS = 10 * 60 * 1000;
+/**
+ * The longest a platform may take to process a video once it has been handed over (the `in_progress`
+ * outcome), counted from the first time it was still processing. Then the variant fails: as
+ * `gave_up` when nothing can have been published, as `uncertain` when the platform may still
+ * publish it by itself. Meta documents no typical time; 30 minutes is generous for a reel of up
+ * to 15 minutes, and short enough that nothing waits for a day.
+ */
+export const MAX_PROCESSING_MS = 30 * 60 * 1000;
+/** The shortest wait between two checks of a video being processed, whatever the adapter says. */
+export const MIN_PROCESSING_WAIT_MS = 15_000;
 
 /**
  * Variants the engine publishes: the account is published to by the app (Instagram always, a
@@ -66,6 +82,8 @@ export type PublishResult =
   | { readonly kind: 'skipped' }
   | { readonly kind: 'published'; readonly externalPostId: string }
   | { readonly kind: 'retry_scheduled'; readonly nextAttemptAt: Date }
+  /** The platform is still processing a video. It will be asked again; no attempt was used. */
+  | { readonly kind: 'processing'; readonly nextAttemptAt: Date }
   | { readonly kind: 'failed'; readonly failureKind: FailureKind };
 
 /**
@@ -110,6 +128,8 @@ export function failMissedVariants(deps: EngineDeps): number {
       and(
         eq(publicationVariants.status, 'scheduled'),
         eq(publicationVariants.attemptCount, 0),
+        // A video the platform is processing has been handed over: it is not "never tried".
+        isNull(publicationVariants.processingStartedAt),
         lt(publicationVariants.scheduledAt, new Date(now.getTime() - MISSED_AFTER_MS)),
         // A post made by hand is never missed: it waits as "ready to post" however late.
         forAutomaticVariants(deps.db),
@@ -158,16 +178,33 @@ function loadRequest(deps: EngineDeps, variant: PublicationVariant) {
     .where(eq(socialAccounts.id, variant.socialAccountId))
     .get();
   if (account === undefined) return undefined;
-  const images = (loadPostMedia(deps.db, [variant.postId]).get(variant.postId) ?? []).map(
-    (media) => ({
-      id: media.id,
-      url: deps.media.publicUrl(media.storageKey),
-      publiclyReachable: deps.media.publiclyReachable,
-      width: media.width,
-      height: media.height,
-    }),
-  );
-  return {
+  const content = loadPostContent(deps.db, [variant.postId]).get(variant.postId);
+  const toImage = (media: MediaAsset) => ({
+    id: media.id,
+    url: deps.media.publicUrl(media.storageKey),
+    publiclyReachable: deps.media.publiclyReachable,
+    width: media.width,
+    height: media.height,
+  });
+  const images = (content?.images ?? []).map(toImage);
+  const stored = content?.video ?? null;
+  const video =
+    stored === null
+      ? null
+      : {
+          id: stored.video.id,
+          url: deps.media.publicUrl(stored.video.storageKey),
+          publiclyReachable: deps.media.publiclyReachable,
+          storageKey: stored.video.storageKey,
+          filename: stored.video.filename,
+          mimeType: stored.video.mimeType,
+          fileSize: stored.video.fileSize,
+          width: stored.video.width,
+          height: stored.video.height,
+          durationMs: stored.video.durationMs ?? 0,
+          cover: stored.cover === null ? null : toImage(stored.cover),
+        };
+  const request: Omit<PublishRequest, 'saveCheckpoint'> = {
     variantId: variant.id,
     account: {
       id: account.id,
@@ -178,8 +215,10 @@ function loadRequest(deps: EngineDeps, variant: PublicationVariant) {
     caption: variant.caption,
     image: images[0] ?? null,
     images,
+    video,
     checkpoint: variant.providerCheckpoint,
   };
+  return request;
 }
 
 /** Writes how an attempt ended. Only ever changes a variant that is still "publishing". */
@@ -207,12 +246,46 @@ function settle(
         failureReason: null,
         nextAttemptAt: null,
         publishStartedAt: null,
+        processingStartedAt: null,
         updatedAt: now,
       })
       .where(stillPublishing)
       .run();
     deps.logger.info('Variant published', { ...log, externalPostId: outcome.externalPostId });
     return { kind: 'published', externalPostId: outcome.externalPostId };
+  }
+
+  if (outcome.kind === 'in_progress') {
+    // The platform has the video and is processing it. The checkpoint stays, because it names
+    // what the platform holds (nothing is sent again), and the wait is not an attempt. The wait
+    // is bounded in total: past `MAX_PROCESSING_MS` the variant fails, clearly.
+    const startedAt = variant.processingStartedAt ?? now;
+    if (now.getTime() - startedAt.getTime() >= MAX_PROCESSING_MS) {
+      const minutes = Math.round(MAX_PROCESSING_MS / 60_000);
+      const message = outcome.mayPublish
+        ? `The platform was still processing the video after ${minutes} minutes and has not said that it is published. It may still appear. Check the account to see whether the post is there before trying again. (${outcome.message})`
+        : `The platform was still processing the video after ${minutes} minutes, so the app stopped waiting. Nothing was published. Try again later. (${outcome.message})`;
+      return failWith(deps, variant, outcome.mayPublish ? 'uncertain' : 'gave_up', message);
+    }
+    const nextAttemptAt = new Date(
+      now.getTime() + Math.max(outcome.retryAfterMs, MIN_PROCESSING_WAIT_MS),
+    );
+    deps.db
+      .update(publicationVariants)
+      .set({
+        status: 'scheduled',
+        nextAttemptAt,
+        failureReason: outcome.message,
+        publishStartedAt: null,
+        processingStartedAt: startedAt,
+        // The claim counted an attempt. Waiting for the platform is not one.
+        attemptCount: sql`max(${publicationVariants.attemptCount} - 1, 0)`,
+        updatedAt: now,
+      })
+      .where(stillPublishing)
+      .run();
+    deps.logger.info('Variant is still being processed', { ...log, nextAttemptAt });
+    return { kind: 'processing', nextAttemptAt };
   }
 
   if (outcome.kind === 'retry' && variant.attemptCount < MAX_ATTEMPTS) {
@@ -229,6 +302,7 @@ function settle(
         nextAttemptAt,
         failureReason: outcome.message,
         publishStartedAt: null,
+        processingStartedAt: null,
         // A retry means nothing was sent, so there is nothing to check next time. A provider
         // may keep what it made that is still valid (carousel uploads), which is not public.
         providerCheckpoint:
@@ -246,6 +320,16 @@ function settle(
     outcome.kind === 'retry'
       ? `Gave up after ${variant.attemptCount} attempts. The last error was: ${outcome.message}`
       : outcome.message;
+  return failWith(deps, variant, failureKind, failureReason);
+}
+
+function failWith(
+  deps: EngineDeps,
+  variant: PublicationVariant,
+  failureKind: FailureKind,
+  failureReason: string,
+): PublishResult {
+  const now = clock(deps);
   deps.db
     .update(publicationVariants)
     .set({
@@ -254,11 +338,19 @@ function settle(
       failureReason,
       nextAttemptAt: null,
       publishStartedAt: null,
+      processingStartedAt: null,
       updatedAt: now,
     })
-    .where(stillPublishing)
+    .where(
+      and(eq(publicationVariants.id, variant.id), eq(publicationVariants.status, 'publishing')),
+    )
     .run();
-  deps.logger.error('Variant failed', { ...log, failureKind, reason: failureReason });
+  deps.logger.error('Variant failed', {
+    variantId: variant.id,
+    attempt: variant.attemptCount,
+    failureKind,
+    reason: failureReason,
+  });
   return { kind: 'failed', failureKind };
 }
 
@@ -381,6 +473,8 @@ export async function recoverInterruptedVariants(deps: EngineDeps): Promise<numb
       result: recovery.kind,
     });
     if (recovery.kind === 'published') {
+      settle(deps, variant, recovery);
+    } else if (recovery.kind === 'in_progress') {
       settle(deps, variant, recovery);
     } else if (recovery.kind === 'not_published') {
       settle(deps, variant, {

@@ -1,6 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { PLATFORM_RULES, formatPlatformAccount, schedulingProblems } from '@sp/contracts';
-import type { MediaAssetDto, PostFormat } from '@sp/contracts';
+import {
+  PLATFORM_RULES,
+  formatPlatformAccount,
+  schedulingProblems,
+  variantPublishMode,
+} from '@sp/contracts';
+import type { MediaAssetDto, PostFormat, VideoFacts } from '@sp/contracts';
 import { TextAreaField, TextField } from '../components/fields.js';
 import type { FieldErrors } from '../forms.js';
 import { captionCounts, captionOf, describeCount, overLimitSentence, scheduleOf } from './model.js';
@@ -14,6 +19,8 @@ interface Props {
   readonly timeZone: string;
   readonly held: boolean;
   readonly media: readonly MediaAssetDto[];
+  /** The post's stored video, if it has one. Then `media` is empty. */
+  readonly video: VideoFacts | null;
   readonly format: PostFormat | null;
   readonly errors: FieldErrors;
   /** Names of the accounts the disclosure must show, because their caption is too long or refused. */
@@ -34,6 +41,7 @@ export function AccountOverrides({
   timeZone,
   held,
   media,
+  video,
   format,
   errors,
   attention,
@@ -86,6 +94,7 @@ export function AccountOverrides({
               timeZone={timeZone}
               held={held}
               media={media}
+              video={video}
               format={format}
               errors={errors}
               onOwnCaption={(value) => {
@@ -113,6 +122,7 @@ function OverrideRow({
   timeZone,
   held,
   media,
+  video,
   format,
   errors,
   onOwnCaption,
@@ -131,7 +141,16 @@ function OverrideRow({
   const caption = captionOf(account, sharedCaption);
   const schedule = scheduleOf(account, sharedSchedule);
   const scheduling = schedule.trim() !== '';
-  const problems = schedulingProblems(account.platform, { caption }, media, format);
+  const problems = schedulingProblems(account.platform, { caption }, media, format, {
+    video,
+    publishMode: variantPublishMode(
+      account.publishMode,
+      format,
+      account.platform,
+      media.length,
+      video !== null,
+    ),
+  });
   const [count] = captionCounts(caption, [account.platform]);
   const reasons = errors[`variants.${index}`]?.split('\n');
   const key = account.accountId;

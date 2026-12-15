@@ -58,6 +58,8 @@ export interface PostRow {
   readonly awaitingApproval: boolean;
   /** How many images the post has. The marker "n images" shows from two. */
   readonly imageCount: number;
+  /** The post holds a video. The marker "Video" shows. */
+  readonly hasVideo: boolean;
 }
 
 /** Groups the calendar's one-entry-per-account list into one row per post, earliest first. */
@@ -89,6 +91,7 @@ export function groupEntriesByPost(entries: readonly CalendarEntryDto[]): PostRo
       summary: summariseStatuses(sorted.map((entry) => entry.status)),
       awaitingApproval: sorted.some((entry) => entry.approvalState === 'awaiting_approval'),
       imageCount: first.imageCount,
+      hasVideo: first.hasVideo,
     });
   }
   return rows.sort((a, b) => a.at.localeCompare(b.at) || a.label.localeCompare(b.label));

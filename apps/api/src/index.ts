@@ -10,6 +10,8 @@ import { schema } from './db/index.js';
 import type { Database } from './db/index.js';
 import { createLogger } from './logger.js';
 import { cleanUpMedia } from './media/cleanup.js';
+import { createR2VideoStorage } from './media/video-storage.js';
+import { cleanUpVideoUploads } from './media/video-uploads.js';
 import { publicMedia } from './media/public-address.js';
 import { serveMedia } from './media/serve.js';
 import { MEDIA_ROUTE, createR2Storage } from './media/storage.js';
@@ -91,6 +93,8 @@ export class AppObject extends DurableObject<Env> {
       appEncryptionSecret: env.APP_ENCRYPTION_SECRET,
       metaAppSecret: env.META_APP_SECRET,
     });
+    const storage = createR2Storage(env.MEDIA);
+    const videoStorage = createR2VideoStorage(env.MEDIA);
     const providers = new Map<Platform, SocialProvider>();
     if (env.MOCK_PUBLISHING === 'true') {
       this.mockProvider = createMockProvider('instagram');
@@ -101,18 +105,35 @@ export class AppObject extends DurableObject<Env> {
     } else {
       providers.set(
         'instagram',
-        createInstagramProvider({ db: this.db, appSecret: env.META_APP_SECRET, graph, logger }),
+        createInstagramProvider({
+          db: this.db,
+          appSecret: env.META_APP_SECRET,
+          graph,
+          logger,
+          fetch: (input, init) => this.metaFetch(input, init),
+        }),
       );
       providers.set(
         'facebook',
-        createFacebookProvider({ db: this.db, appSecret: env.META_APP_SECRET, graph, logger }),
+        createFacebookProvider({
+          db: this.db,
+          appSecret: env.META_APP_SECRET,
+          graph,
+          logger,
+          fetch: (input, init) => this.metaFetch(input, init),
+        }),
       );
       providers.set(
         'discord',
-        createDiscordProvider({ db: this.db, secret: encryptionSecret, client: discord, logger }),
+        createDiscordProvider({
+          db: this.db,
+          secret: encryptionSecret,
+          client: discord,
+          logger,
+          videoStorage,
+        }),
       );
     }
-    const storage = createR2Storage(env.MEDIA);
     this.scheduler = createScheduler({
       logger,
       alarms: ctx.storage,
@@ -120,6 +141,9 @@ export class AppObject extends DurableObject<Env> {
         const removed = await cleanUpMedia(this.db, storage);
         if (removed.abandoned + removed.published > 0)
           logger.info('Removed old images', { ...removed });
+        const videos = await cleanUpVideoUploads({ db: this.db, storage: videoStorage });
+        if (videos.aborted + videos.forgotten > 0)
+          logger.info('Cleaned up video uploads', { ...videos });
       },
       engine: {
         db: this.db,
@@ -153,6 +177,7 @@ export class AppObject extends DurableObject<Env> {
       },
       discord: { client: discord, secret: encryptionSecret },
       storage,
+      videoStorage,
       providers,
       onScheduleChanged: () => this.scheduler.plan(),
       hasPendingWake: async () => (await ctx.storage.getAlarm()) !== null,

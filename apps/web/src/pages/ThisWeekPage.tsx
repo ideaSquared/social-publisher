@@ -474,6 +474,7 @@ function PostRowItem({
             </li>
           ))}
           {row.imageCount >= 2 && <li className="platform-chip">{row.imageCount} images</li>}
+          {row.hasVideo && <li className="platform-chip">Video</li>}
         </ul>
       </div>
       <p className="week-status">

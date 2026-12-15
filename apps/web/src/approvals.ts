@@ -102,7 +102,10 @@ export function accountProblems(
   if ('problem' in time) problems.push(time.problem);
   else if (time.at.getTime() <= now.getTime()) problems.push('This time has passed.');
   problems.push(
-    ...schedulingProblems(variant.platform, { caption: variant.caption }, post.media, post.format),
+    ...schedulingProblems(variant.platform, { caption: variant.caption }, post.media, post.format, {
+      video: post.video,
+      publishMode: variant.publishMode,
+    }),
   );
   return problems;
 }

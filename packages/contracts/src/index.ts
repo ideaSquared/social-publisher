@@ -3,6 +3,8 @@
  * schemas and the web app uses the same types, so the two cannot drift apart.
  */
 import { z } from 'zod';
+import { DISCORD_LINK_RESERVE, discordSendsVideoAsLink, videoProblems } from './video.js';
+import type { VideoAssetDto, VideoFacts } from './video.js';
 import type { PostSource } from './imports.js';
 import { MAX_PLANNED_WEEK } from './schedule.js';
 import { isCalendarDate } from './time.js';
@@ -31,6 +33,7 @@ export * from './overview.js';
 export * from './recommend.js';
 export * from './plans.js';
 export * from './imports.js';
+export * from './video.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -271,6 +274,12 @@ export interface PlatformRules {
    * post with several images is posted by hand on every platform where this is false.
    */
   readonly multiImagePublishing: boolean;
+  /**
+   * True when this app's provider for the platform can send a stored video (an Instagram
+   * reel, a Facebook Page reel, a Discord attachment or link). A post with a video is posted by
+   * hand on every platform where this is false.
+   */
+  readonly videoPublishing: boolean;
   readonly nameKind: AccountNameKind;
   /** What the account name field is called in forms: "Handle", "Page name", "Server name". */
   readonly nameLabel: string;
@@ -284,7 +293,7 @@ export interface PlatformRules {
   readonly homeUrl: string;
   /** Opens the platform's composer with the caption filled in, for platforms that have one. */
   readonly captionUrl: ((caption: string) => string) | null;
-  /** True when posts here are normally video, which this app does not store. */
+  /** True when posts here are normally video, which this app can store but not send here. */
   readonly videoFirst: boolean;
 }
 
@@ -311,6 +320,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: 1.91,
     maxImages: 20,
     multiImagePublishing: true,
+    videoPublishing: true,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._]{1,30}$/,
@@ -333,6 +343,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: null,
     maxImages: 4,
     multiImagePublishing: false,
+    videoPublishing: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9_]{1,15}$/,
@@ -355,6 +366,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     // A Facebook Page is known by its name, which may have spaces and capitals.
     maxImages: 10,
     multiImagePublishing: true,
+    videoPublishing: true,
     nameKind: 'display_name',
     nameLabel: 'Page name',
     namePattern: DISPLAY_NAME_PATTERN,
@@ -375,6 +387,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: null,
     maxImages: 20,
     multiImagePublishing: false,
+    videoPublishing: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9-]{3,100}$/,
@@ -395,6 +408,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: null,
     maxImages: 35,
     multiImagePublishing: false,
+    videoPublishing: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._]{2,24}$/,
@@ -415,6 +429,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: null,
     maxImages: null,
     multiImagePublishing: false,
+    videoPublishing: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._-]{3,30}$/,
@@ -437,6 +452,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     // A Discord server is known by its name, which may have spaces and capitals.
     maxImages: 10,
     multiImagePublishing: true,
+    videoPublishing: true,
     nameKind: 'display_name',
     nameLabel: 'Server name',
     namePattern: DISPLAY_NAME_PATTERN,
@@ -919,8 +935,9 @@ export const CAPTION_MAX_LENGTH = Math.max(
  * - `text`: words only. The default for a post with no image.
  * - `card`: a single image with words, such as a text card, stat card or quote card. The default
  *   for a post with an image.
- * - `carousel`: several images. The app stores one JPEG only, so it cannot publish these.
- * - `video`: a video. The app cannot store video, so it cannot publish these.
+ * - `carousel`: several images. Posted by the app where the platform's provider can send them.
+ * - `video`: a video. Posted by the app where the platform's provider can send one (a reel on
+ *   Instagram and Facebook), and only when a video is stored. Otherwise by hand.
  */
 export const POST_FORMATS = ['text', 'card', 'carousel', 'video'] as const;
 export type PostFormat = (typeof POST_FORMATS)[number];
@@ -936,8 +953,13 @@ export const POST_FORMAT_LABELS: Readonly<Record<PostFormat, string>> = {
 export const CAROUSEL_MIN_IMAGES = 2;
 
 /** The format a post has, for a post with this many images. */
-export function effectivePostFormat(format: PostFormat | null, imageCount: number): PostFormat {
-  if (format === 'video') return 'video';
+export function effectivePostFormat(
+  format: PostFormat | null,
+  imageCount: number,
+  hasVideo = false,
+): PostFormat {
+  // Attaching a video makes the post a video, whatever format was chosen.
+  if (hasVideo || format === 'video') return 'video';
   // Several images are a carousel, whatever format was chosen (decision 188).
   if (imageCount >= CAROUSEL_MIN_IMAGES) return 'carousel';
   return format ?? (imageCount > 0 ? 'card' : 'text');
@@ -945,7 +967,8 @@ export function effectivePostFormat(format: PostFormat | null, imageCount: numbe
 
 /**
  * True when the app has nothing to send for the post's format, so every account is posted by
- * hand: a video (video is not stored yet), or a carousel with fewer than two images stored.
+ * hand: a video format with no video stored (call this only for a post with no stored video:
+ * `variantPublishMode` handles a stored one), or a carousel with fewer than two images stored.
  */
 export function formatIsByHand(format: PostFormat | null, imageCount: number): boolean {
   if (format === 'video') return true;
@@ -954,14 +977,17 @@ export function formatIsByHand(format: PostFormat | null, imageCount: number): b
 
 /**
  * How one variant goes out. This is the one place the account's own mode, the platform, the
- * post's format and its images are put together:
+ * post's format and its media are put together:
  *
- * - a video is by hand;
+ * - a post with a stored video is by hand unless the platform's provider can send a video
+ *   (`videoPublishing`: Instagram, Facebook, Discord; the account must also be automatic);
+ * - a video format with no video stored is by hand (there is nothing to send);
  * - a post with two or more images is by hand unless the platform's provider can send several
  *   images (`multiImagePublishing`);
  * - a carousel with fewer than two images is by hand (there is nothing to send);
  * - anything else follows the account.
  *
+ * `hasVideo` and `imageCount` are what the post holds: a post has either images or one video.
  * Everything that asks whether the app posts a variant goes through this, or its database form,
  * `variantIsAutomatic` in the API.
  */
@@ -970,7 +996,9 @@ export function variantPublishMode(
   format: PostFormat | null,
   platform: Platform,
   imageCount: number,
+  hasVideo = false,
 ): AccountPublishMode {
+  if (hasVideo) return PLATFORM_RULES[platform].videoPublishing ? accountMode : 'manual';
   if (formatIsByHand(format, imageCount)) return 'manual';
   if (imageCount >= CAROUSEL_MIN_IMAGES && !PLATFORM_RULES[platform].multiImagePublishing) {
     return 'manual';
@@ -981,8 +1009,13 @@ export function variantPublishMode(
 /** The sentence shown wherever a post is by hand because of its format. */
 export function byHandFormatNotice(format: PostFormat | null): string {
   return format === 'video'
-    ? 'The app cannot store videos yet. This post is posted by hand: the video is uploaded on the platform yourself, and the caption and time here are your reminder.'
+    ? 'This post has the format Video but no video is stored here, so it is posted by hand: the video is uploaded on the platform yourself, and the caption and time here are your reminder. Add a video to have the app post it to Instagram, Facebook and Discord.'
     : 'This carousel has no images stored here, so it is posted by hand: the slides are uploaded on the platform yourself. Add two or more images to have the app post it to Instagram, Facebook and Discord.';
+}
+
+/** Said under a post with a stored video, for each account the app cannot send it to. */
+export function videoByHandNotice(platform: Platform): string {
+  return `The app does not post videos to ${PLATFORM_RULES[platform].label}. This post is posted by hand there: download the video and upload it yourself.`;
 }
 
 /** Said under a post with several images, for each account the app cannot send them to. */
@@ -1039,6 +1072,16 @@ export const savePostRequestSchema = z
     mediaAssetIds: z.array(z.uuid()).max(MEDIA_MAX_PER_POST).optional(),
     /** The single image, as before. Ignored when `mediaAssetIds` is sent. */
     mediaAssetId: z.uuid().nullable().optional(),
+    /**
+     * The post's video, from the video upload. A post has images or one video, never both.
+     * Null removes it. Leaving it out keeps the video the post has.
+     */
+    videoAssetId: z.uuid().nullable().optional(),
+    /**
+     * The video's cover image (an image of the same workspace). Leaving it out uses the cover
+     * the video was uploaded with, if any; null means no cover. Only with a video.
+     */
+    coverMediaAssetId: z.uuid().nullable().optional(),
     /** May be empty: a post with no accounts is a draft that is not going anywhere yet. */
     variants: z.array(variantInputSchema).max(20),
     // The details below are optional. Leaving one out keeps what the post has; null clears it.
@@ -1091,11 +1134,37 @@ export const savePostRequestSchema = z
     holdForApproval: z.boolean().optional(),
   })
   .superRefine((value, context) => {
-    if (value.mediaAssetIds === undefined && value.mediaAssetId === undefined) {
+    if (
+      value.mediaAssetIds === undefined &&
+      value.mediaAssetId === undefined &&
+      value.videoAssetId == null
+    ) {
       context.addIssue({
         code: 'custom',
         path: ['mediaAssetIds'],
         message: 'Send the images of the post, or an empty list for none.',
+      });
+    }
+    if (value.videoAssetId != null) {
+      const images =
+        value.mediaAssetIds !== undefined
+          ? value.mediaAssetIds.length
+          : value.mediaAssetId != null
+            ? 1
+            : 0;
+      if (images > 0) {
+        context.addIssue({
+          code: 'custom',
+          path: ['videoAssetId'],
+          message: 'A post has images or a video, not both. Remove the images or the video.',
+        });
+      }
+    }
+    if (value.coverMediaAssetId != null && value.videoAssetId == null) {
+      context.addIssue({
+        code: 'custom',
+        path: ['coverMediaAssetId'],
+        message: 'A cover goes with a video. Send videoAssetId as well.',
       });
     }
     const hasWeek = value.plannedWeek != null;
@@ -1345,6 +1414,11 @@ export interface PostDto {
   readonly title: string;
   /** The post's images in order. The first is the cover. Empty for a post with no image. */
   readonly media: readonly MediaAssetDto[];
+  /**
+   * The post's video, or null. A post has images or a video, never both: when this is set,
+   * `media` is empty. The video's cover, if it has one, is `video.cover`.
+   */
+  readonly video: VideoAssetDto | null;
   readonly variants: readonly VariantDto[];
   readonly campaignId: string | null;
   readonly campaignName: string | null;
@@ -1354,7 +1428,7 @@ export interface PostDto {
   readonly format: PostFormat | null;
   /**
    * The format in use: the one chosen, or the default for a post with or without an image. Two
-   * or more images make it a carousel, and a video stays a video.
+   * or more images make it a carousel, and a stored video makes it a video.
    */
   readonly effectiveFormat: PostFormat;
   readonly checkNotes: string;
@@ -1407,21 +1481,38 @@ export interface ImageSize {
  *
  * `media` is the post's images in order. One image is checked as it always was. With two or
  * more, each image is checked against the platform's shape rule (the message says which one),
- * and the count against the platform's limit. A video, or a carousel with fewer than two
- * images, has nothing the app would send, so only the caption is checked.
+ * and the count against the platform's limit. A video format with no video stored, or a carousel
+ * with fewer than two images, has nothing the app would send, so only the caption is checked.
+ * A stored video (`options.video`) is checked against the platform's video rules instead of
+ * any image rule, for an account the app posts to (`options.publishMode`).
  */
 export function schedulingProblems(
   platform: Platform,
   variant: { readonly caption: string },
   media: readonly ImageSize[],
   format: PostFormat | null = null,
+  options: {
+    /** The post's stored video, if it has one. Then `media` is empty. */
+    readonly video?: VideoFacts | null;
+    /** How this account's posts go out. Platform video rules apply to automatic accounts. */
+    readonly publishMode?: AccountPublishMode;
+  } = {},
 ): string[] {
   const rules = PLATFORM_RULES[platform];
+  const video = options.video ?? null;
   const problems: string[] = [];
   const length = [...variant.caption].length;
-  if (length > rules.captionMaxLength) {
+  // A video too big to attach to a Discord message goes as a link, which takes room in it.
+  const linkReserve =
+    platform === 'discord' && video !== null && discordSendsVideoAsLink(video.fileSize)
+      ? DISCORD_LINK_RESERVE
+      : 0;
+  const captionMax = rules.captionMaxLength - linkReserve;
+  if (length > captionMax) {
     problems.push(
-      `The caption is ${length} characters. ${rules.label} allows ${rules.captionMaxLength}.`,
+      linkReserve === 0
+        ? `The caption is ${length} characters. ${rules.label} allows ${rules.captionMaxLength}.`
+        : `The caption is ${length} characters. ${rules.label} allows ${rules.captionMaxLength}, and the link to the video takes about ${linkReserve} of them, so the caption can be ${captionMax}.`,
     );
   }
   const hashtags = countHashtags(variant.caption);
@@ -1430,7 +1521,12 @@ export function schedulingProblems(
       `The caption has ${hashtags} hashtags. ${rules.label} allows ${rules.maxHashtags}.`,
     );
   }
-  // The app does not send the files of a video or an empty carousel, so they are not checked.
+  if (video !== null) {
+    problems.push(...videoProblems(platform, video, options.publishMode ?? 'automatic'));
+    return problems;
+  }
+  // The app does not send the files of a video format with no video stored, or an empty
+  // carousel, so they are not checked.
   if (formatIsByHand(format, media.length)) return problems;
   if (media.length === 0) {
     if (rules.imageRequired) problems.push(`${rules.label} posts need an image.`);
@@ -1498,6 +1594,20 @@ export interface ReadyToPostItemDto {
   readonly image: ReadyToPostImageDto | null;
   /** Every image in order, including the first. Empty when the post has no image. */
   readonly images: readonly ReadyToPostImageDto[];
+  /** The post's stored video, or null. Then `image` and `images` are empty. */
+  readonly video: ReadyToPostVideoDto | null;
+}
+
+export interface ReadyToPostVideoDto {
+  readonly url: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly fileSize: number;
+  readonly width: number;
+  readonly height: number;
+  readonly durationMs: number;
+  /** The cover image, or null when the video has none. */
+  readonly cover: ReadyToPostImageDto | null;
 }
 
 export interface ReadyToPostImageDto {
@@ -1564,10 +1674,12 @@ export interface CalendarEntryDto {
    * time, and `approvalState` says so.
    */
   readonly at: string;
-  /** The first image's address. */
+  /** The first image's address, or a video's cover (null when it has none). */
   readonly imageUrl: string | null;
-  /** How many images the post has. */
+  /** How many images the post has. Zero for a post with a video. */
   readonly imageCount: number;
+  /** True when the post has a stored video. */
+  readonly hasVideo: boolean;
   readonly campaignName: string | null;
   readonly postCode: string | null;
   readonly format: PostFormat;

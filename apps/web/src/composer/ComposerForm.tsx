@@ -14,8 +14,11 @@ import {
   formatPlatformAccount,
   isHeldForApproval,
   multiImageByHandNotice,
+  videoByHandNotice,
   savePostRequestSchema,
+  schedulingProblems,
   utcToZonedInput,
+  videoNotes,
   variantPublishMode,
   zonedInputToUtc,
   LOCKED_VARIANT_STATUSES,
@@ -31,6 +34,7 @@ import type {
   SavePostRequest,
   SocialAccountDto,
   VariantDto,
+  VideoAssetDto,
 } from '@sp/contracts';
 import type { ApiError } from '../api/client.js';
 import {
@@ -79,8 +83,10 @@ import { DeleteSection } from './DeleteSection.js';
 import { ErrorSummary } from './ErrorSummary.js';
 import type { SummaryItem } from './ErrorSummary.js';
 import { ImageDownloads } from '../components/ImageDownloads.js';
+import { VideoDownloads } from '../components/VideoDownloads.js';
+import { MediaSection } from './MediaSection.js';
+import type { MediaKind } from './MediaSection.js';
 import { LINKEDIN_PDF_LINE } from '../pages/ReadyToPostPage.js';
-import { ImageList } from './ImageList.js';
 import {
   buildVariantInputs,
   captionCounts,
@@ -164,6 +170,7 @@ function snapshotOf(
   brandId: string,
   title: string,
   media: readonly MediaAssetDto[],
+  video: VideoAssetDto | null,
   accounts: readonly AccountForm[],
   sharedCaption: string,
   sharedSchedule: string,
@@ -173,6 +180,7 @@ function snapshotOf(
     brandId,
     title,
     mediaIds: media.map((item) => item.id),
+    ...(video === null ? {} : { video: `${video.id}:${video.cover?.id ?? ''}` }),
     details: detailsKey(details),
     variants: accounts.map((account) => ({
       accountId: account.accountId,
@@ -183,7 +191,15 @@ function snapshotOf(
 }
 
 function knownKeys(count: number): string[] {
-  const keys = ['title', 'brandId', 'mediaAssetId', 'mediaAssetIds', ...DETAILS_ERROR_KEYS];
+  const keys = [
+    'title',
+    'brandId',
+    'mediaAssetId',
+    'mediaAssetIds',
+    'videoAssetId',
+    'coverMediaAssetId',
+    ...DETAILS_ERROR_KEYS,
+  ];
   for (let index = 0; index < count; index += 1) {
     keys.push(`variants.${index}.caption`, `variants.${index}.scheduledAt`);
   }
@@ -307,6 +323,10 @@ export function ComposerForm({
   const [title, setTitle] = useState(post?.title ?? '');
   const images = useImageSlots(workspace.id, post?.media ?? []);
   const media = images.media;
+  // A post has images or one video. `mediaKind` is what the person has chosen to add.
+  const [video, setVideo] = useState<VideoAssetDto | null>(post?.video ?? null);
+  const [mediaKind, setMediaKind] = useState<MediaKind>(post?.video != null ? 'video' : 'images');
+  const [videoBusy, setVideoBusy] = useState(false);
   const addInput = useRef<HTMLInputElement | null>(null);
   const [details, setDetails] = useState<PostDetailsState>(() => detailsFromPost(post));
   const [initialDetails, setInitialDetails] = useState<PostDetailsState>(() =>
@@ -324,6 +344,7 @@ export function ComposerForm({
       post?.brandId ?? onlyBrandId,
       post?.title ?? '',
       post?.media ?? [],
+      post?.video ?? null,
       initial.accounts,
       initial.sharedCaption,
       initial.sharedSchedule,
@@ -379,6 +400,8 @@ export function ComposerForm({
     setBrandId(updated.brandId);
     setTitle(updated.title);
     images.reset(updated.media);
+    setVideo(updated.video);
+    setMediaKind(updated.video === null ? 'images' : 'video');
     setAccounts(next.accounts);
     setSharedCaption(next.sharedCaption);
     setSharedTime(next.sharedSchedule);
@@ -391,6 +414,7 @@ export function ComposerForm({
         updated.brandId,
         updated.title,
         updated.media,
+        updated.video,
         next.accounts,
         next.sharedCaption,
         next.sharedSchedule,
@@ -400,7 +424,7 @@ export function ComposerForm({
   }
 
   const dirty = isDirty(
-    snapshotOf(brandId, title, media, accounts, sharedCaption, sharedSchedule, details),
+    snapshotOf(brandId, title, media, video, accounts, sharedCaption, sharedSchedule, details),
     baseline,
   );
   const latest = useRef({ dirty, applySaved });
@@ -727,7 +751,9 @@ export function ComposerForm({
     const parsed = savePostRequestSchema.safeParse({
       brandId,
       title,
-      mediaAssetIds: media.map((item) => item.id),
+      ...(video === null
+        ? { mediaAssetIds: media.map((item) => item.id) }
+        : { videoAssetId: video.id, coverMediaAssetId: video.cover?.id ?? null }),
       variants: built.inputs,
       ...detailsToRequest(details, initialDetails),
     });
@@ -795,6 +821,7 @@ export function ComposerForm({
           format,
           account.platform,
           media.length,
+          video !== null,
         ),
         caption: captionOf(account, sharedCaption),
         schedule: scheduleOf(account, sharedSchedule),
@@ -804,6 +831,7 @@ export function ComposerForm({
       media,
       new Date(),
       format,
+      video,
     );
     if (plan.automatic.length + plan.byHand.length === 0) {
       setBanner(
@@ -902,7 +930,9 @@ export function ComposerForm({
     if (key === FORM_KEY) addItem({ target: undefined, label: '', message });
     else if (key === 'brandId') addItem({ target: 'brandId', label: 'Brand', message });
     else if (key === 'title') addItem({ target: 'title', label: 'Internal title', message });
-    else if (key === 'mediaAssetId' || key.startsWith('mediaAssetIds')) {
+    else if (key === 'videoAssetId' || key === 'coverMediaAssetId') {
+      addItem({ target: 'videoAssetId', label: 'Video', message });
+    } else if (key === 'mediaAssetId' || key.startsWith('mediaAssetIds')) {
       addItem({ target: 'mediaAssetId', label: 'Images', message });
     } else if (key === 'shared-time') addItem({ target: 'shared-time', label: 'When', message });
     else if (key in DETAIL_LABELS) {
@@ -975,8 +1005,43 @@ export function ComposerForm({
     );
   }
 
+  const hasVideo = video !== null;
+  // What the app does with the images, if there are several: who is sent them, who gets them by hand.
   const sendsSeveral = (account: AccountForm): AccountPublishMode =>
     variantPublishMode(account.publishMode, format, account.platform, Math.max(media.length, 2));
+  const videoMode = (account: AccountForm): AccountPublishMode =>
+    variantPublishMode(account.publishMode, format, account.platform, 0, true);
+  const videoAccounts = {
+    automatic: accounts
+      .filter((account) => videoMode(account) === 'automatic')
+      .map((account) => ({
+        name: formatAccountWithPlatform(account.platform, account.handle),
+        platform: account.platform,
+      })),
+    byHand: accounts
+      .filter((account) => videoMode(account) === 'manual')
+      .map((account) => formatAccountWithPlatform(account.platform, account.handle)),
+  };
+  const videoProblemsByAccount =
+    video === null
+      ? []
+      : accounts.flatMap((account) => {
+          const problems = schedulingProblems(account.platform, { caption: '' }, [], format, {
+            video,
+            publishMode: videoMode(account),
+          });
+          return problems.length === 0
+            ? []
+            : [{ name: formatAccountWithPlatform(account.platform, account.handle), problems }];
+        });
+  const videoNotesList =
+    video === null
+      ? []
+      : [
+          ...new Set(
+            accounts.flatMap((account) => videoNotes(account.platform, video, videoMode(account))),
+          ),
+        ];
   const whoPosts = {
     automatic: accounts
       .filter((account) => sendsSeveral(account) === 'automatic')
@@ -1000,7 +1065,7 @@ export function ComposerForm({
       : 'Checking for the result'
     : undefined;
   const brandName = serverPost?.brandName ?? '';
-  const formBusy = form.pending || postingNow || images.busy;
+  const formBusy = form.pending || postingNow || images.busy || videoBusy;
 
   return (
     <div className="composer">
@@ -1101,6 +1166,7 @@ export function ComposerForm({
             accounts={accounts}
             format={format}
             imageCount={media.length}
+            hasVideo={hasVideo}
             workspaceId={workspace.id}
             workspaceName={workspace.name}
             onToggle={toggleAccount}
@@ -1108,20 +1174,51 @@ export function ComposerForm({
             onSelectNone={selectNone}
           />
 
-          <ImageList
-            slots={images.slots}
-            notice={images.notice}
-            fieldError={errors['mediaAssetId'] ?? errors['mediaAssetIds']}
-            addInput={addInput}
-            onAdd={images.add}
-            onReplace={images.replace}
-            onRemove={images.remove}
-            onMove={images.move}
-            onRetry={images.retry}
-            automaticNames={whoPosts.automatic}
-            byHandNames={whoPosts.byHand}
-            shapeNotes={shapeNotes}
+          <MediaSection
+            kind={mediaKind}
+            onKind={(next) => {
+              if (next === 'video') images.reset([]);
+              else setVideo(null);
+              setMediaKind(next);
+            }}
+            imageCount={media.length}
+            hasVideo={hasVideo}
+            workspaceId={workspace.id}
+            initialVideo={post?.video ?? null}
+            onVideo={setVideo}
+            onVideoBusy={setVideoBusy}
+            videoError={errors['videoAssetId'] ?? errors['coverMediaAssetId']}
+            videoAutomatic={videoAccounts.automatic}
+            videoByHand={videoAccounts.byHand}
+            videoProblems={videoProblemsByAccount}
+            videoNotes={videoNotesList}
+            imageList={{
+              slots: images.slots,
+              notice: images.notice,
+              fieldError: errors['mediaAssetId'] ?? errors['mediaAssetIds'],
+              addInput,
+              onAdd: images.add,
+              onReplace: images.replace,
+              onRemove: images.remove,
+              onMove: images.move,
+              onRetry: images.retry,
+              automaticNames: whoPosts.automatic,
+              byHandNames: whoPosts.byHand,
+              shapeNotes,
+            }}
           />
+
+          {serverPost?.video != null &&
+            serverPost.variants.some((variant) => variant.publishMode === 'manual') && (
+              <div className="video-downloads">
+                <p>
+                  <strong>Video to post by hand</strong>
+                </p>
+                <div className="actions">
+                  <VideoDownloads video={serverPost.video} />
+                </div>
+              </div>
+            )}
 
           {serverPost !== undefined && serverPost.media.length >= CAROUSEL_MIN_IMAGES && (
             <>
@@ -1164,32 +1261,46 @@ export function ComposerForm({
                         format,
                         account.platform,
                         media.length,
+                        hasVideo,
                       ) === 'manual' &&
                       !formatIsByHand(format, media.length) &&
                       !(
                         media.length >= CAROUSEL_MIN_IMAGES &&
                         !PLATFORM_RULES[account.platform].multiImagePublishing
-                      ),
+                      ) &&
+                      !(hasVideo && !PLATFORM_RULES[account.platform].videoPublishing),
                   )
                   .map(({ account }) =>
                     formatAccountWithPlatform(account.platform, account.handle),
                   )}
                 formatNotice={
-                  formatIsByHand(format, media.length) ? byHandFormatNotice(format) : null
+                  !hasVideo && formatIsByHand(format, media.length)
+                    ? byHandFormatNotice(format)
+                    : null
                 }
                 imageNotes={
-                  media.length >= CAROUSEL_MIN_IMAGES && !formatIsByHand(format, media.length)
+                  hasVideo
                     ? [
                         ...new Set(
                           editable
                             .filter(
-                              ({ account }) =>
-                                !PLATFORM_RULES[account.platform].multiImagePublishing,
+                              ({ account }) => !PLATFORM_RULES[account.platform].videoPublishing,
                             )
-                            .map(({ account }) => multiImageByHandNotice(account.platform)),
+                            .map(({ account }) => videoByHandNotice(account.platform)),
                         ),
                       ]
-                    : []
+                    : media.length >= CAROUSEL_MIN_IMAGES && !formatIsByHand(format, media.length)
+                      ? [
+                          ...new Set(
+                            editable
+                              .filter(
+                                ({ account }) =>
+                                  !PLATFORM_RULES[account.platform].multiImagePublishing,
+                              )
+                              .map(({ account }) => multiImageByHandNotice(account.platform)),
+                          ),
+                        ]
+                      : []
                 }
               >
                 <RecommendedSlots
@@ -1231,6 +1342,7 @@ export function ComposerForm({
                 timeZone={timeZone}
                 held={held}
                 media={media}
+                video={video}
                 format={format}
                 errors={errors}
                 attention={overLimitNames}
@@ -1246,6 +1358,7 @@ export function ComposerForm({
           <PostDetailsSection
             details={details}
             imageCount={media.length}
+            hasVideo={hasVideo}
             onChange={(patch) => {
               setDetails((current) => ({
                 ...current,
@@ -1314,7 +1427,7 @@ export function ComposerForm({
           />
         )}
       </div>
-      <PostPreview media={media} variant={previewVariant} />
+      <PostPreview media={media} video={video} variant={previewVariant} />
     </div>
   );
 }

@@ -209,6 +209,7 @@ export function calendarEntryDto(overrides: Partial<CalendarEntryDto> = {}): Cal
     at: '2026-12-14T09:30:00.000Z',
     imageUrl: null,
     imageCount: 0,
+    hasVideo: false,
     campaignName: null,
     postCode: null,
     format: 'text',
@@ -225,6 +226,7 @@ export function postDto(overrides: Partial<PostDto> = {}): PostDto {
     brandName: 'Alpha',
     title: '',
     media: [],
+    video: null,
     variants: [variantDto()],
     campaignId: null,
     campaignName: null,
@@ -267,6 +269,7 @@ export function readyItemDto(overrides: Partial<ReadyToPostItemDto> = {}): Ready
     scheduledAt: '2026-12-14T09:30:00.000Z',
     image: { url: '/media/photo.jpg', filename: 'summer photo.png', width: 1080, height: 1350 },
     images: [{ url: '/media/photo.jpg', filename: 'summer photo.png', width: 1080, height: 1350 }],
+    video: null,
     ...overrides,
   };
 }

@@ -103,11 +103,15 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
         captionPreview: captionPreview(row.caption),
         status: row.status,
         at: instant.toISOString(),
-        imageUrl: cover === undefined ? null : storage.publicUrl(cover.storageKey),
+        imageUrl:
+          cover === undefined || cover.storageKey === null
+            ? null
+            : storage.publicUrl(cover.storageKey),
         imageCount: cover?.count ?? 0,
+        hasVideo: cover?.hasVideo ?? false,
         campaignName: row.campaignName,
         postCode: row.postCode,
-        format: effectivePostFormat(row.format, cover?.count ?? 0),
+        format: effectivePostFormat(row.format, cover?.count ?? 0, cover?.hasVideo ?? false),
         approvalState: row.approvalState,
       });
     }

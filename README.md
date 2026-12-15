@@ -15,8 +15,9 @@ assigned on the Instagram and Facebook connection page, or a Discord account wit
 [Discord webhook](docs/setup/discord-webhook.md)) is published automatically. For every other
 account, when a post is due it shows under "Ready to post".
 You post it on that platform yourself, then mark it as posted in the app. Each account can have a
-profile address, which "Open <platform>" uses. TikTok and YouTube posts need a video, which the app
-does not store, so you add it on the platform. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
+profile address, which "Open <platform>" uses. TikTok and YouTube posts are normally video: the app
+stores the video, and "Ready to post" gives you the video and its cover to download and upload on the
+platform. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
 
 "Save and post now" in the composer saves the post, asks you to confirm, then posts to every account
 on it that can be posted now: Instagram accounts are published at once and accounts on the other
@@ -35,7 +36,7 @@ optional break and each platform's first time of day and gap, and the app works 
 account from them, in the workspace's time zone. A post can be put into **approval**: nothing is
 scheduled or published until it is approved on the "Needs approval" page, where each post can be
 approved (with the accounts you tick), edited, or rejected, and a whole week can be approved at once.
-A post can have up to 10 images, in the order you set. With two or more it is a carousel: the app posts it to Instagram, to linked Facebook Pages and to linked Discord channels, and every other account is posted by hand, with the images to download in order or as one zip. A video cannot be stored by the app, so its accounts are always posted by hand. A campaign
+A post can have up to 10 images, in the order you set. With two or more it is a carousel: the app posts it to Instagram, to linked Facebook Pages and to linked Discord channels, and every other account is posted by hand, with the images to download in order or as one zip. A post can instead have one video (up to 500 MB, an MP4 or MOV, with an optional cover image), never both: the app posts it as a reel to Instagram and to linked Facebook Pages, and to linked Discord channels (attached when under 20 MB, otherwise as a link). Every other account is posted by hand, with the video to download. Export the video with "fast start" (ffmpeg: `-movflags +faststart`), which Instagram needs. Reels have not been tried against a real account: see [Meta app set-up](docs/setup/meta-app.md), "Video reels". A campaign
 can be deleted with its posts (the name must be typed) or without them. See "Campaigns", "Post
 details and formats", "Schedule settings" and "Approval" in [Architecture](docs/ARCHITECTURE.md).
 

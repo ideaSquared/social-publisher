@@ -631,3 +631,15 @@ td {
     width: auto;
   }
 }
+
+/* The stand-in for a video's cover when it has none. */
+.video-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-muted);
+}
+
+.video-marker {
+  font-weight: 600;
+}

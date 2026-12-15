@@ -1,11 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import {
-  addDays,
-  planPosts,
-  schedulingProblems,
-  utcToZonedDate,
-  utcToZonedInput,
-} from '@sp/contracts';
+import { addDays, planPosts, utcToZonedDate, utcToZonedInput } from '@sp/contracts';
 import type {
   ApprovalFilter,
   ApprovalItemDto,
@@ -13,10 +7,12 @@ import type {
   ApprovePostRequest,
   ErrorBody,
 } from '@sp/contracts';
+import { linkSelection } from '../accounts/publish-mode.js';
 import type { Database, Post } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, notFound } from '../http/errors.js';
-import { loadPostMedia } from '../media/post-media.js';
+import { emptyContent, loadPostContent } from '../media/post-media.js';
+import { variantProblems } from './problems.js';
 import type { MediaStorage } from '../media/storage.js';
 import { loadPostingTimes, loadTakenTimes } from '../schedule/service.js';
 import { FRESH_ATTEMPT, toPostDtos } from './service.js';
@@ -79,6 +75,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       .select({
         variant: publicationVariants,
         platform: socialAccounts.platform,
+        ...linkSelection,
       })
       .from(publicationVariants)
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
@@ -86,7 +83,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       .where(eq(publicationVariants.postId, post.id))
       .all();
     const timeZone = workspace?.timezone ?? 'Europe/London';
-    const media = loadPostMedia(tx, [post.id]).get(post.id) ?? [];
+    const content = loadPostContent(tx, [post.id]).get(post.id) ?? emptyContent;
 
     const eligible = rows.filter((row) => row.variant.status === 'draft');
     let ticked = eligible;
@@ -185,7 +182,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
           continue;
         }
       }
-      for (const message of schedulingProblems(row.platform, row.variant, media, post.format)) {
+      for (const message of variantProblems(row, row.variant, content, post.format)) {
         problems.push({ path, message });
       }
       chosen.push({ id: row.variant.id, at, moved, typed: typedTime !== undefined });

@@ -5,13 +5,16 @@ import { schema } from '../db/index.js';
 import type { Logger } from '../logger.js';
 import { markConnectionNeedsAttention } from '../meta/connections.js';
 import { GraphError, classifyGraphError, isObjectGone } from '../meta/graph.js';
-import type { GraphClient } from '../meta/graph.js';
+import type { FetchLike, GraphClient } from '../meta/graph.js';
 import { decryptToken } from '../meta/token-crypto.js';
+import { instagramReelExists, publishInstagramReel, recoverInstagramReel } from './meta-video.js';
+import type { ReelDeps } from './meta-video.js';
 import type {
   ExistsOutcome,
   PostReference,
   PublishOutcome,
   PublishRequest,
+  PublishVideo,
   RecoveryOutcome,
   SocialProvider,
 } from './provider.js';
@@ -29,6 +32,10 @@ export interface InstagramProviderOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly pollIntervalMs?: number;
   readonly maxPolls?: number;
+  /** For reels. Unused by Instagram itself, which only needs the Graph API. Defaults to `fetch`. */
+  readonly fetch?: FetchLike;
+  /** The wait the engine is asked to make between checks of a reel being processed. */
+  readonly reelRetryAfterMs?: number;
 }
 
 /** How far before the attempt began a post may be dated and still count as this attempt's. */
@@ -151,6 +158,50 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
   }
 
   const isFailure = (value: Credentials | Failure): value is Failure => 'kind' in value;
+
+  /** What the reel functions need. A reel is checked for a few seconds, then the engine is asked to wait. */
+  function reelDeps(): ReelDeps {
+    return {
+      graph,
+      fetch: options.fetch ?? ((input, init) => fetch(input, init)),
+      now,
+      sleep,
+      pollIntervalMs,
+      maxPolls: Math.min(maxPolls, 5),
+      ...(options.reelRetryAfterMs === undefined ? {} : { retryAfterMs: options.reelRetryAfterMs }),
+    };
+  }
+
+  /** A video is sent as a reel: see `meta-video.ts` for the steps and what each saves. */
+  async function publishReel(
+    request: PublishRequest,
+    creds: Credentials,
+    video: PublishVideo,
+  ): Promise<PublishOutcome> {
+    if (!video.publiclyReachable || (video.cover !== null && !video.cover.publiclyReachable)) {
+      return {
+        kind: 'rejected',
+        message:
+          'The site address (PUBLIC_ORIGIN) is not set to an https address, so Instagram cannot be told where to fetch the video.',
+      };
+    }
+    const outcome = await publishInstagramReel(
+      reelDeps(),
+      { token: creds.token, instagramUserId: creds.instagramUserId },
+      {
+        variantId: request.variantId,
+        caption: request.caption,
+        videoUrl: video.url,
+        ...(video.cover === null ? {} : { coverUrl: video.cover.url }),
+        checkpoint: request.checkpoint,
+        saveCheckpoint: request.saveCheckpoint,
+      },
+    );
+    if (outcome.kind === 'not_connected') {
+      return needsReconnect(creds.connectionId, outcome.message);
+    }
+    return outcome;
+  }
 
   /** Turns an error from before anything was published into an outcome. */
   function failureFor(error: unknown, creds: Credentials): Failure {
@@ -537,6 +588,13 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     async exists(request: PostReference): Promise<ExistsOutcome> {
       const creds = await credentials(request);
       if (isFailure(creds)) return { kind: 'unknown', message: creds.message };
+      if (request.checkpoint?.['kind'] === 'reel') {
+        return instagramReelExists(
+          reelDeps(),
+          { token: creds.token, instagramUserId: creds.instagramUserId },
+          request.externalPostId,
+        );
+      }
       try {
         await graph.get(request.externalPostId, { fields: 'id' }, creds.token);
         return { kind: 'exists' };
@@ -562,6 +620,7 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     async publish(request: PublishRequest): Promise<PublishOutcome> {
       const creds = await credentials(request);
       if (isFailure(creds)) return creds;
+      if (request.video !== null) return publishReel(request, creds, request.video);
       if (request.images.length === 0) {
         return { kind: 'rejected', message: 'This post has no image, and Instagram needs one.' };
       }
@@ -605,6 +664,21 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
       const checkpoint = request.checkpoint;
       // Nothing was recorded, or nothing had been sent to Instagram yet.
       if (checkpoint === null) return { kind: 'not_published' };
+      if (checkpoint['kind'] === 'reel') {
+        const creds = await credentials(request);
+        if (isFailure(creds)) {
+          return {
+            kind: 'uncertain',
+            message:
+              'Instagram could not be asked what happened, because the connection is not usable.',
+          };
+        }
+        return recoverInstagramReel(
+          reelDeps(),
+          { token: creds.token, instagramUserId: creds.instagramUserId },
+          { caption: request.caption, checkpoint },
+        );
+      }
       const stage = checkpoint['stage'];
       if (stage === 'creating' || stage === 'children' || stage === 'container') {
         return { kind: 'not_published' };

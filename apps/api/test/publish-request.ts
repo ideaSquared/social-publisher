@@ -20,5 +20,5 @@ export function imagesOf(overrides: RequestOverrides, fallback: TestImage | null
     images ??
     (image === undefined ? (fallback === null ? [] : [fallback]) : image === null ? [] : [image]);
   const withId = withIds(list);
-  return { ...rest, image: withId[0] ?? null, images: withId };
+  return { ...rest, video: rest.video ?? null, image: withId[0] ?? null, images: withId };
 }

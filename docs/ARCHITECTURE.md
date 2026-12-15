@@ -240,8 +240,9 @@ for one with an image. The API returns `format` (as chosen, or null) and `effect
 
 ### Images of a post
 
-A post has an ordered list of images: the `post_media` table holds `(post_id, media_asset_id,
-position)`, with position 0 the cover. Migration 0010 copies every existing post's single image to
+A post has **an ordered list of images, or one video with an optional cover image**, never both
+(see "A video of a post"). The `post_media` table holds `(post_id, media_asset_id, position, role)`;
+for images the role is `image` and position 0 is the cover. Migration 0010 copies every existing post's single image to
 position 0. The old `posts.media_asset_id` column is left in the table, emptied and ignored,
 because SQLite cannot drop a column with a foreign key without rebuilding `posts`, and dropping
 `posts` would cascade into its variants. Deleting a post removes its `post_media` rows.
@@ -256,7 +257,8 @@ because SQLite cannot drop a column with a foreign key without rebuilding `posts
 - Clean-up (`media/cleanup.ts`) keeps every image of a saved post. Unused uploads go after a day.
   When every account of a post is published, cancelled or deleted and the last went out over 30
   days ago, all its images go together, except one that another unfinished post still uses.
-- Reading code uses `media/post-media.ts` (`loadPostMedia`, `setPostMedia`, `coverImages`).
+- Reading code uses `media/post-media.ts` (`loadPostMedia` for images, `loadPostVideos`,
+  `loadPostContent`, `setPostMedia`, `setPostVideo`, `coverImages`).
 - Several images: the web composer has a list with Move earlier, Move later, Replace and Remove
   buttons for each image (no drag), uploads files one at a time in the order chosen, keeps a failed
   file as a row that can be tried again, and shows who will post the carousel. The list state is
@@ -264,10 +266,30 @@ because SQLite cannot drop a column with a foreign key without rebuilding `posts
 - The calendar, This week, the posts list and the approval page show the first image where they
   show one, and "n images" from two. Search results and the campaign timeline show no image.
 
+### A video of a post
+
+- `post_media` rows with `role = 'video'` (position 0) and `role = 'cover'` (position 1, optional)
+  hold it. The file is a `media_assets` row with `kind = 'video'` (see "Video"). Migration
+  `0011_add_video_to_posts.sql` adds `role` (default `image`, so every existing row is an image) and is
+  additive.
+- `PostDto.video` is the video (address, file name, length, size, shape, codec, sound, frame rate,
+  whether the index is at the start, the cover, the generic warnings), or null; `media` is empty for
+  it. `effectiveFormat` is `video` whatever was chosen. The save request takes `videoAssetId` and
+  `coverMediaAssetId`: no cover sent means the cover this post already has for this video, or else
+  the one the video was uploaded with; null means none. One request with images and a video is a 400.
+- **The kinds are checked everywhere an id is accepted.** An image path (post save, the import API's
+  image fields) refuses `kind = 'video'`, and a video path refuses an image; a cover must be an image
+  (decision 206).
+- Locking is the images' rule: once any account is publishing or published the video and its cover
+  cannot change, nor be replaced by images (409).
+- Clean-up treats the video and cover rows like image rows (see "Clean-up", under "Video").
+- Ready to post lists the video (`ReadyToPostItemDto.video`) and the calendar marks a post with a
+  video (`hasVideo`, and the cover as its picture).
+
 ### Carousels, videos and by hand
 
 Format: with two or more images the effective format is `carousel`, whatever was chosen
-(`effectivePostFormat(format, imageCount)`), except `video`. A post with one image is a card (or
+(`effectivePostFormat(format, imageCount, hasVideo)`); a stored video makes it `video`. A post with one image is a card (or
 the format chosen), exactly as before. Stored `format` is unchanged.
 
 Per platform, `PLATFORM_RULES[...]` has `maxImages` and `multiImagePublishing`. The app sends
@@ -275,205 +297,53 @@ several images to Instagram, Facebook (linked) and Discord (linked): `multiImage
 only for them. Everywhere else a post with several images is by hand, and **Ready to post** and
 the post page list each image to download and offer a zip.
 
-### Carousels and videos are posted by hand
+### When a post is posted by hand because of what it holds
 
-This section describes the rule as it now stands. A video, and a carousel with fewer than two
-images stored, cannot be sent. Every account of such a post is therefore **by hand**, whatever the
-account's own mode, and so is every account whose platform cannot send several images: when
-it is due it becomes "Ready to post", and the files are uploaded on the platform by hand. The
-composer, the approval page and the Ready to post page say so in one sentence.
+This describes the rule as it now stands. A post is by hand for an account, whatever the account's
+own mode, when the app has nothing it can send there:
 
-There is one predicate. In contracts, `variantPublishMode(accountMode, format, platform, imageCount)`
-returns `manual` for a video, for a carousel with fewer than two images, and for two or more
-images on a platform without `multiImagePublishing`, and the account's mode otherwise. The SQL
-twins count `post_media` rows in a correlated sub-select. A variant the app has already published
-(it has an `externalPostId`) follows its account alone, so what the app can ask or delete does not
-change when the images are cleaned up. The API has `variantModeOf` for code that has the
-rows, and `variantIsAutomatic(db)` and `variantIsManual(db)` as database conditions (in
-`apps/api/src/accounts/publish-mode.ts`). They are used by the engine's queries, so a due carousel
-variant is made ready and never claimed, retried or counted as missed; by "Save and post now"; by
-the ready list, "Mark as posted" and "Undo", which accept Instagram only for such posts; by the post
-DTOs (`VariantDto.publishMode`, `removal`) and by the web app. `schedulingProblems` takes the
-post's images and format. A video or empty carousel is not asked for an image. With several images
-each is checked for shape (the message names it) and the count against the platform's `maxImages`
-(X: 4).
+| Post holds                            | Instagram, Facebook (linked), Discord (linked)        | Every other account       |
+| ------------------------------------- | ----------------------------------------------------- | ------------------------- |
+| a video                               | automatic: a reel, a Page reel, an attachment or link | by hand                   |
+| format `video` with no video stored   | by hand                                               | by hand                   |
+| a carousel with fewer than two images | by hand                                               | by hand                   |
+| two or more images                    | automatic                                             | by hand                   |
+| one image, or none                    | as the account's own mode                             | as the account's own mode |
 
-## Schedule settings
+"Every other account" is TikTok, YouTube, X, LinkedIn and an unlinked Facebook or Discord account. When
+a by-hand variant is due it becomes "Ready to post", and the files are uploaded on the platform by
+hand. The composer, the approval page and the Ready to post page say so in one sentence.
 
-Per workspace, for managers only (`GET` and `PUT /api/v1/workspaces/:id/schedule-settings`, a 403 for
-anyone else), stored in `schedule_settings`. They hold two things.
+There is one predicate. In contracts, `variantPublishMode(accountMode, format, platform, imageCount,
+hasVideo)` returns `manual` for a stored video on a platform without `videoPublishing`, for a video
+format with no video stored, for a carousel with fewer than two images, and for two or more images on a
+platform without `multiImagePublishing`, and the account's mode otherwise. The SQL twins test for a
+`video` row first and count only `image` rows as images. A variant the app has already published (it has
+an `externalPostId`) follows its account alone, so what the app can ask or delete does not change when
+the media is cleaned up. The API has `variantModeOf` for code that has the rows, and
+`variantIsAutomatic(db)` and `variantIsManual(db)` as database conditions (in
+`apps/api/src/accounts/publish-mode.ts`). They are used by the engine's queries, so a due by-hand variant
+is made ready and never claimed, retried or counted as missed; by "Save and post now"; by the ready list,
+"Mark as posted" and "Undo", which accept Instagram only for a post that is by hand there; by the post DTOs
+(`VariantDto.publishMode`, `removal`) and by the web app. `schedulingProblems` takes the post's images,
+format, video and the variant's mode (`options.video`, `options.publishMode`), and
+`apps/api/src/posts/problems.ts` (`variantProblems`) is what every place that schedules a variant calls.
+A video or an empty carousel is not asked for an image. With several images each is checked for shape
+(the message names it) and the count against the platform's `maxImages` (X: 4).
 
-**The plan calendar**: the Monday week 1 starts on and an optional break (a Monday and a whole number
-of weeks). It decides which date a planned week and weekday is, and nothing else. A week and weekday
-are counted from the week 1 Monday; a date on or after the break start moves later by the length of
-the break; a fixed date is never moved. `plannedDateOf` and its inverse `dayInPlan` are in
-`packages/contracts/src/schedule.ts`. Without a saved week 1, a week and weekday have no date.
+The platform's video rules are in `packages/contracts/src/video.ts` (`videoProblems`, `videoNotes`) and
+are literal sentences with the fix:
 
-**Posting times** (`times`, the `posting_times` column), per platform group (LinkedIn, X, Facebook
-with Instagram, TikTok, YouTube, Discord):
+| Platform             | A problem (stops scheduling)                                                                                                                                                                                                                        | A note (does not) |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Instagram reel       | not H.264 or H.265; sound not AAC (when known); under 3 s or over 15 min; over 300 MB; over 1920 px wide; under 23 or over 60 fps (when known); index (`moov`) at the end of the file ("re-export with fast start; ffmpeg: `-movflags +faststart`") | not 9:16          |
+| Facebook reel        | not H.264, H.265, VP9 or AV1; sound not AAC (when known); under 3 s or over 90 s; wider than 0.75 (not tall); under 540 x 960; under 24 or over 60 fps (when known)                                                                                 | tall, not 9:16    |
+| TikTok               | over 10 minutes (any account)                                                                                                                                                                                                                       |                   |
+| Discord              | the caption too long to leave room for the link, for a video of 20 MiB or more                                                                                                                                                                      | goes as a link    |
+| X, LinkedIn, YouTube | nothing is checked (limits not researched)                                                                                                                                                                                                          |                   |
 
-- up to 8 **recommended windows**: days of the week, a start and end time in the workspace's time
-  zone, and a preference from 1 to 3 (3 is the strongest);
-- **limits per account**: most posts a day, most posts a week (Monday to Sunday), and the shortest
-  gap in minutes between two posts.
-
-Posting times are the one place that decides a time of day. They replaced a first time of day and a
-gap per group.
-
-| `timesSource`       | The workspace's posting times are                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------- |
-| `defaults`          | `DEFAULT_POSTING_TIMES`: nothing has been saved. Seeded from `docs/POSTING-TIMES.md`.     |
-| `previous_settings` | Made from a first time and gap saved earlier (`postingTimesFromLegacySlots`): one window  |
-|                     | on every day from that first time for an hour, preference 3; the gap is the shortest gap. |
-| `saved`             | What the owner saved.                                                                     |
-
-The old `slots` column is kept and no longer decides anything. A request that still sends `slots` is
-refused. Saving the settings changes no post's time.
-
-## Recommended times
-
-`planPosts` in `packages/contracts/src/recommend.ts` is the one function that works out a time. It is
-pure: `now` is an input, and the same inputs give the same answer whatever the order of the accounts
-or of the times already taken.
-
-**Rules for a time on an account.** It is in the future; it is inside a recommended window of the
-account's platform group (candidate times are every 15 minutes from a window's start); it is at least
-the shortest gap, in real minutes, from every other post on that account in any campaign or none; and
-the account's posts that day and that week stay within the limits. "Other posts" are published times,
-scheduled times and the planned times of posts waiting for approval (`loadTakenTimes`); rejected,
-failed and cancelled ones do not count.
-
-**One post, one day.** The accounts of a post in one platform group share one time. A post goes out
-on one day on all its accounts where possible, each group in its own best window. An account that
-cannot fit that day gets its nearest day that fits, and its reason says so.
-
-**Which day.**
-
-- A post with its own planned day (a week and weekday, or a fixed date) keeps it. It gets the best
-  window time that day; if none fits, a time outside the windows that respects the gap, with the
-  reason. The daily and weekly limits are then warnings. A planned day outside the campaign's period
-  is a warning too, and is not moved. A planned day in the past gets no time.
-- A campaign's other posts are spread over the days left in its period (from today or the start date,
-  whichever is later, to the end date) by the campaign's pacing: `even`; `front_loaded` (positions
-  follow the square of the even position); or `phases` (teaser, launch, sustain and last call take
-  25%, 15%, 45% and 15% of the days and 20%, 30%, 30% and 20% of the posts). Each post has a target
-  day. Within a tolerance of half the average spacing, the day where every account fits and the
-  preferences add up highest is taken; otherwise the nearest day where most accounts fit.
-- A post with no planned day, in no campaign with dates, gets no time and the reason.
-
-**Clock changes.** Windows are wall-clock times. A time skipped when the clocks go forward is not
-offered, a time repeated when they go back is its first occurrence, gaps are measured in real
-minutes, and days and weeks are counted by the local date.
-
-**The answer.** For each account: the recommended time, up to two alternatives, and for each a reason
-in words, such as "Tuesday 22 December 14:00: recommended window for LinkedIn (Tuesday 14:00–17:00,
-preference 3 of 3); 6 days after the previous post on this account; post 2 of 5, even pacing". When
-nothing fits, the reason gives counts: days with no window, days at the daily limit, days in a week at
-the weekly limit, and days where every time is past or too close to another post.
-
-### When a time is stored
-
-A time the app worked out is stored on the variant as `planned_at` with the source `calculated`; a
-time typed by hand has the source `manual`.
-
-The app stores a time by itself in two cases only (`recalculateCalculatedTimes` and
-`recalculatePostTimes` in `apps/api/src/schedule/service.ts`):
-
-1. an account of a post held for approval that has a planned day and no time gets one;
-2. when a save changes a held post's own planned day, that post's calculated times are worked out
-   again for the new day.
-
-Nothing else changes a stored time: not saving the settings, not changing a campaign's dates, not
-attaching a post to a campaign, not saving another post. Those are offered as a **plan**
-(`apps/api/src/plans`):
-
-- `POST /api/v1/campaigns/:id/plan` and `POST /api/v1/workspaces/:id/plan` return a preview and write
-  nothing. A row is one account: its current time, the proposed time, the reason, the alternatives,
-  any problems, and what accepting does. A plan holds draft accounts with no time and, with
-  `recalculate: true`, times the app calculated earlier. Times typed by hand, scheduled or published
-  are only counted (`leftAlone`).
-- `POST /api/v1/workspaces/:id/plan/apply` (managers) takes rows of an account and a time. For a post
-  held for approval it sets the planned time and schedules nothing: approval schedules. For a post
-  that needs no approval it schedules the account, with the checks of a normal save. A row the owner
-  edited is stored as typed by hand. Each row is decided on its own and reported.
-- `POST /api/v1/workspaces/:id/recommended-times` answers for one post, saved or not: the
-  recommendation and alternatives for each of its accounts. It first lays out the whole campaign
-  afresh; if that gives exactly the times a saved post already has, those are the answer, so a post
-  that took its times from an accepted plan is told it already has the recommended time. Otherwise
-  every time another post has is kept fixed and the post is placed around them, as a campaign plan
-  without `recalculate` would place it. A post whose planned day is outside its campaign's period is
-  offered a time inside the period; asking changes nothing.
-
-### Where recommended times are shown
-
-- **Campaign page.** A timeline of the campaign's posts by week and day across the period, a warning
-  listing each post with a time outside the period, and "Recommend times for this campaign's posts",
-  which opens the plan review (`PlanReview`): one block per account with the current time, the
-  proposed time (editable), the reason, what accepting does, any problem and the other times. The
-  owner accepts the ticked rows or discards the plan. A row whose time was edited is stored as typed
-  by hand.
-- **Composer and approval page** (`RecommendedSlots`): for a post in a campaign or with a planned
-  day, each account shows its recommended time with the reason and up to two other times. A button
-  puts a time into that account's time field. Nothing changes until a button is pressed, so a typed
-  time is never overwritten.
-- **Schedule tab.** After a save, "See what the new settings would change" opens the same review for
-  the whole workspace with `recalculate: true`.
-
-"Move to the next free slot" on approval uses the same function over the next 60 days: the nearest
-day whose window has the strongest preference, then the first free time in it.
-
-## Approval
-
-`posts.approval_state` is `not_needed` (the default, and what the composer makes), `awaiting_approval`,
-`approved` or `rejected`. Awaiting and rejected posts are **held**.
-
-### How a held post is kept
-
-A held post's variants are `draft`, with no `scheduled_at`. The time planned for each account is in
-`publication_variants.planned_at`. The engine only reads `scheduled` variants, so nothing in it can see
-a held post: it cannot be made ready, claimed, retried or published, it does not wake the scheduler,
-and the summary and ready list do not count it. Everything that could schedule a variant checks the
-state as well: "Publish now" on a variant is a 409, and "Save and post now" skips every account with the
-reason. Saving a held post keeps it held and keeps the times as plans, with no check that a time is in
-the future. Only the calendar reads `planned_at`, and only for `awaiting_approval`.
-
-### Putting a post into approval, and out
-
-The composer's "Needs approval before it is scheduled" box sends `holdForApproval`. `true` makes the
-post `awaiting_approval` (reopening a rejected one, and turning an approved one back), and its
-scheduled accounts become drafts with their times as plans. `false` takes it out of approval and
-schedules it as saved, with the usual checks. Leaving it out keeps the state. Putting a post into
-approval is refused once an account is published or being published. Posts will later also arrive
-through an import and wait here.
-
-### The Needs approval page
-
-`GET /api/v1/approvals?state=awaiting_approval|rejected` lists posts in every workspace the user can
-see, in the order they would go out. The page groups them by week and then day. Each card shows the
-brand, campaign, code, format, pillar, planned slot and link, the image, the notes to check before
-posting in a box of their own, and for each account the caption with its character count, the
-problems the platform's rules give (`schedulingProblems`), and the time (which can be edited). The
-menu shows how many posts are waiting (`awaitingApproval` in the publishing summary, in posts).
-
-| Action                | Route                                 | Does                                                                                           |
-| --------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Approve               | `POST /api/v1/posts/:id/approve`      | Schedules every ticked account (`variantIds`, default all) at its planned time or `times[id]`. |
-| Reject                | `POST /api/v1/posts/:id/reject`       | `{ reason? }`. Keeps the post held. It shows under "Rejected".                                 |
-| Reopen                | `POST /api/v1/posts/:id/reopen`       | A rejected post goes back to "Needs approval".                                                 |
-| Approve all in a week | `POST /api/v1/approvals/approve-many` | Each post on its own. One that cannot be approved is reported and the rest go ahead.           |
-
-- All of them need manage rights on the post's workspace, 403 for an editor and 404 for anyone who
-  cannot see the workspace. Approving, rejecting and reopening record who and when
-  (`approval_decided_by`, `approval_decided_at`, and the reason in `approval_note`).
-- Approving is all or nothing for one post. It is refused with a 422 `cannot_schedule` and a message
-  for each account (path `variants.<variantId>`) if an account has no time, a time in the past, or
-  breaks a platform rule. `useNextFreeSlot: true` moves accounts whose time is in the past to the next
-  free recommended time (see "Recommended times") instead, and a time can be changed by hand with `times`. Accounts
-  that are not ticked stay drafts with their planned times. The scheduler is woken afterwards.
-- A post can only be approved while `awaiting_approval`. Approving twice, or approving a rejected or
-  unreviewed post, is a 409.
-- "Approve all in this week" first asks, listing how many posts will be approved and how many cannot
-  be and why, and offers to move times that have passed to the next free slot.
+Instagram and Facebook rules apply only to an account the app posts to. A value the app could not read
+(the frame rate of a file with no usable sample table, the sound format of a silent file) never blocks.
 
 ## Publishing
 
@@ -507,6 +377,31 @@ failed attempt the variant fails as `gave_up`.
 
 **Missed times.** A variant found more than 6 hours after its time, never having been tried, fails
 as `missed` instead of being published late.
+
+**A reel the platform is still processing.** Instagram and Facebook take a video and process it for
+a while, so an adapter can answer `in_progress` (`mayPublish`, `retryAfterMs`) instead of an outcome.
+The engine then:
+
+- puts the variant back to `scheduled` with `next_attempt_at` = now + the wait asked for (never less
+  than 15 seconds; the reel adapters ask for 60), **keeps the checkpoint** (it names the container or
+  video the platform holds, so the next call carries on and never starts another), and does **not**
+  count an attempt: the claim's increment is taken back, so waiting never uses up the five attempts that
+  temporary errors are allowed;
+- sets `processing_started_at` once, at the first `in_progress`, and keeps it through every wait;
+- gives up when `now - processing_started_at` reaches `MAX_PROCESSING_MS` (30 minutes): `gave_up`
+  ("Nothing was published") when the adapter said the platform cannot publish by itself yet (Instagram
+  before `media_publish`; Facebook before `finish`), and `uncertain` ("Check the account ...") when it
+  may (`mayPublish`: Facebook after `finish`). An unclear result is never retried;
+- never marks it stale (it is `scheduled` between looks, and the 10-minute rule is for `publishing`),
+  never counts it as missed (`processing_started_at` is set), and never lets it be cancelled, published
+  again, or edited (409), because the platform may publish it by itself;
+- after an interruption in the middle of a look, asks the adapter (`recover`), which answers
+  `in_progress` for a reel that exists and was not published, so it is resumed and not sent again.
+  A status that cannot be read after the request to publish is `in_progress` (possibly published),
+  never `retry`.
+
+`attempt_count`, `next_attempt_at`, the checkpoint and `processing_started_at` are cleared by any save
+that starts the variant afresh (`FRESH_ATTEMPT`), which a processing variant cannot reach.
 
 **If a wake-up itself fails,** the error is logged and the alarm is set for one minute later.
 
@@ -606,13 +501,15 @@ accepted or refused by the platform differently.
 | YouTube   | 5000          | Handle: 3 to 30 letters, numbers, full stops, hyphens, underscores. |
 | Discord   | 2000          | Server name: 1 to 100 characters, spaces and capitals kept.         |
 
-Only Instagram has a hashtag limit (30) and image shape limit, and only Instagram needs an image.
+Only Instagram has a hashtag limit (30) and image shape limit, and only Instagram needs an image
+(a post with a stored video needs none).
 With several images the shape rule is applied to each image and the message names it. `maxImages`
 is 20 for Instagram and LinkedIn, 10 for Facebook and Discord, 35 for TikTok, 4 for X and unknown
 for YouTube; it is checked only for a post with two or more images. A post holds at most 10.
 A Facebook Page post with no image is a text post.
-The post model keeps one optional JPEG for every account, so TikTok and YouTube cards on the Ready
-to post page say that the app stores images only and the video is added on the platform by hand.
+Where a post has no video, TikTok and YouTube cards on the Ready to post page say that the app stores
+images only and the video is added on the platform by hand. Where a video is stored, that line is
+replaced by "Download video" and the cover (see "Ready to post").
 
 "Open <platform>" on a Ready to post card goes where `platformOpenUrl` says: X opens its composer
 with the caption filled in (`captionUrl` in the rule data). Every other platform opens the account's
@@ -1097,6 +994,143 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
 
   After that the post has no image in the app. The platform keeps its own copy.
 
+## Video
+
+A video can be uploaded, checked, stored, attached to a post (see "A video of a post"), played back, and
+published as an Instagram reel, a Facebook Page reel, or a Discord attachment or link. What is still
+open is in `docs/video-wiring-notes.md`.
+
+### Storage and upload protocol
+
+- A video is a `media_assets` row with `kind = 'video'` (images have `kind = 'image'`), plus
+  `duration_ms`, `video_codec`, `has_audio`, `fast_start` and an optional `cover_media_asset_id`
+  (an image of the same workspace). `file_size`, `mime_type`, `width` and `height` are the columns
+  images already use; `width` and `height` are the size as shown, after rotation. Two more columns come
+  from the file's sample tables: `audio_codec` (the sound track's sample entry, `mp4a` is AAC) and
+  `frame_rate` (average frames per second, null when it could not be worked out). Migration
+  `0011_add_video_to_posts.sql` is additive; it is the only migration of this release.
+- The file is an R2 object `<workspace id>/<uuid>.mp4` (or `.mov`), served at `/media/<key>`.
+- A video is sent in **parts of exactly 8 MiB** (the last may be shorter) to the Worker, which streams
+  each part into an R2 **multipart upload** (`createMultipartUpload`, `uploadPart`, `complete`,
+  `abort`). The part body goes through a `FixedLengthStream`, because R2 needs a stream of known
+  length, so a part is never read into memory. R2 needs equal parts of at least 5 MiB, and the part size
+  is far below every Cloudflare plan's request body limit (100 MB Free and Pro, 200 MB Business). The
+  plan of the zone is not known (UNVERIFIED); 8 MiB works on all.
+- State lives in two tables: `media_uploads` (one row per upload: workspace, file name, size, type,
+  declared SHA-256, R2's upload id, state `uploading` / `completing` / `completed`) and
+  `media_upload_parts` (part number, ETag and size; sending a part again replaces its row).
+- Routes for signed-in people, same access rules as image upload (a workspace manager; a stranger gets
+  404, a viewer 403), in `media/video-routes.ts`:
+  `POST /workspaces/:id/media/video-uploads` (start), `GET .../video-uploads/:uploadId` (status, to
+  resume after a reload), `PUT .../video-uploads/:uploadId/parts/:n`, `POST .../:uploadId/complete`,
+  `DELETE .../:uploadId` (cancel), and `PUT /workspaces/:id/media/:mediaId/cover`.
+- The import API has the same set under `/api/v1/import/media/video/...` (`import/video-routes.ts`,
+  mounted before the other import routes, with the same key check on its own paths). See
+  `docs/IMPORT-API.md`, section 12.
+- The shared logic is `media/video-uploads.ts`. `media/video-storage.ts` is the R2 wrapper
+  (`VideoStorage`), and `media/mp4.ts` the reader.
+
+### Limits
+
+500 MiB per file, 63 parts, MP4 or QuickTime (`.mov`). H.264 in an MP4 is recommended. WebM is not
+accepted: the reader understands the MP4 family only, and Instagram and Facebook want MP4 or MOV.
+Ten unfinished uploads per workspace. A part with a wrong length, or without a `Content-Length`, is
+refused.
+
+### Checking a file
+
+On `complete` the parts are joined, then the object is checked **by range reads only**
+(`media/mp4.ts`, pure TypeScript, no dependencies). Top-level boxes are walked by reading 16-byte
+headers, so `moov` is found whether it is at the start or the end, and only `moov` is read whole (at
+most 32 MiB). It reads `mvhd` (duration), each `trak`'s `tkhd` (size and the rotation matrix),
+`mdhd`, `hdlr` (video or sound) and the first `stsd` entry (the codec). A file is refused, with a
+literal message, if it is not a video, is cut short, has no index, is fragmented, has an unreadable
+index, or has no video track. The file is then deleted and the upload forgotten.
+When the SHA-256 was declared, the stored object is streamed once through `node:crypto` and compared
+(it cannot be hashed while it arrives, because the parts are separate requests and a Worker keeps no
+hash state between them). A mismatch deletes the file. The same bytes in the same workspace are one
+video: a repeated start returns the stored video and no byte needs sending.
+Things that will probably stop a platform accepting the file (index at the end, codec, length under
+3 s or over 90 s, a wide picture, under 540 x 960, over 300 MB) are returned as `warnings`, computed
+from the stored columns. They do not stop the upload.
+
+### Serving
+
+`/media/<key>.mp4` goes through `media/serve-video.ts`: `GET` and `HEAD`, `Content-Type` from the
+object, `Content-Length`, `Accept-Ranges: bytes`, the same long cache header as images, `ETag`, `304`
+for `If-None-Match`, a single range as `206` with `Content-Range`, `416` with `Content-Range: bytes
+*/<size>` for an unsatisfiable range, and the whole file for a range it does not take (several
+ranges, another unit, `If-Range` that does not match). The object is streamed from R2. Image
+responses are unchanged. `publicMedia` gives a video the same full https address as an image: the key
+pattern in `media/storage.ts` accepts `.mp4` and `.mov`.
+
+### Clean-up
+
+- `cleanUpVideoUploads` (called from the scheduler's housekeeping, after `cleanUpMedia`) aborts an
+  upload whose last activity was over 24 hours ago, deletes its joined file if it stopped while
+  finishing, and forgets finished upload records after 24 hours.
+- A finished video that no post uses is removed by `cleanUpMedia`, **with the same query as images**:
+  no `post_media` row names it (as an image, a video or a cover) and it is over 24 hours old. A cover is
+  an image that is not a post's image, so `cleanUpMedia` also leaves an image alone while a video names
+  it as its own cover. The 30-day rule (30 days after the last account of a finished post published)
+  removes the post's video and cover together, unless another post that is not finished uses them or
+  another video still names the image as its cover. An attached video or cover is never deleted early;
+  abandoned multipart uploads are aborted by `cleanUpVideoUploads`, as above.
+
+### Meta reels
+
+`publishing/meta-video.ts` holds `publishInstagramReel`, `publishFacebookReel`, `recover...`,
+`...ReelExists` and `remove...` as plain functions, which the Instagram and Facebook providers call
+(`publishReel` in each). They take the Graph client, a token, the public video address from the
+engine's public-media helper (`https://.../media/<key>.mp4`), the caption, the cover address (Instagram
+only) and the usual `checkpoint` and `saveCheckpoint`, and return the providers' outcomes plus
+`in_progress` (see "A reel the platform is still processing"). Errors are mapped with
+`classifyGraphError`; a `not_connected` outcome makes the provider run the same side effect as for an
+image (mark the login, or only this Facebook account, as needing attention). The rules are the image
+providers': a checkpoint before each step that can make the post public, an unclear publish settled by
+asking the platform, `uncertain` only when it cannot be asked.
+
+Instagram: container with `media_type=REELS`, poll `status_code`, `media_publish`. Facebook:
+`video_reels` `start`, the `file_url` header on `rupload.facebook.com`, `finish` with
+`video_state=PUBLISHED`, poll the video's `status`. Every checkpoint has `kind: reel`; that is how the
+provider's `recover`, `exists` and `remove` know that a stored external ID is a reel's. Instagram reels
+cannot be deleted from here (no `instagram_manage_contents`); a Facebook reel is deleted with
+`DELETE /<video-id>` (UNVERIFIED). The mock provider records the video and cover addresses
+(`published[].videoUrl`, `coverUrl`) and, for a video post whose caption contains `[processing]`, first
+answers `in_progress`. Research and unverified points are in `docs/setup/meta-app.md`, "Video reels".
+
+### Discord
+
+A video under 20 MiB is attached to the message (`DiscordClient.executeWithFile`): the form
+(`payload_json` and `files[0]`) is written around the stored file's own stream, with a body of known
+length (`FixedLengthStream`), so the file is never in memory. At 20 MiB or more the message holds the
+public address of the video and the cover as its picture. Both are one request, with
+`allowed_mentions` empty, the checkpoint saved first and a lost answer `uncertain` (never retried).
+
+### Web
+
+`VideoUpload` (`apps/web/src/components/VideoUpload.tsx`) is mounted in the composer's media section
+(`composer/MediaSection.tsx`), as the alternative to the image list. It checks the file in the browser (type, size, and length and shape through a `<video>` element), sends
+parts one at a time with progress, retries a failed part three times with a growing wait, pauses and
+resumes, remembers the upload in `localStorage` so choosing the same file after a reload sends only
+the missing parts, cancels, plays the stored file with the native player (which seeks through the
+range support above), and picks a cover through the existing image upload. The Content Security Policy
+in `apps/web/public/_headers` gained `media-src 'self' blob:` (the `blob:` is for the length check).
+
+`MediaSection` has the choice "Images" or "Video". Changing it when the other kind holds something asks
+first ("... removes the 2 images from this post. Remove them?") and, once confirmed, clears the other
+kind; with nothing in the way it changes at once. In video mode it shows the stored video with the native
+player, its length, size and shape, the cover picker, which accounts post the video (as a reel, as a Page
+reel, attached or as a link on Discord) and which are by hand, each account's problems with the fix, and
+the notes. The form cannot be saved while a video is being sent. The save request carries
+`videoAssetId` and the cover's id, and no image ids.
+
+A post with a video shows "Video, 0:32" and its cover (or a plain placeholder, never a player) on the
+posts list, the approval card, the calendar boxes ("Video"), This week ("Video") and Ready to post, where
+the by-hand accounts get **Download video** and **Download cover image** (`components/VideoDownloads.tsx`)
+and a player in the details that loads nothing until it is used. The post page offers the same downloads
+when any account is by hand. `public/robots.txt` allows Meta's fetcher to read `/media/` and nothing else.
+
 ## Web app: navigation and layout
 
 The web app is React with react-router. Everything below is in `apps/web/src`.
@@ -1268,8 +1302,9 @@ Their requests and confirmations are the ones in "Deleting published posts".
 ### Ready to post
 
 One row for each account of a post, oldest first, with the platform filter. Each row has Copy
-caption, Open <platform>, Download image and Mark as posted, and a Details disclosure with the full
-caption, the image, the post address field and, read with `GET /posts/:id` when Details is first
+caption, Open <platform>, Download image (or, for a video, Download video and Download cover image) and
+Mark as posted, and a Details disclosure with the full caption, the image or the video (a player with
+controls that loads nothing until it is used), the post address field and, read with `GET /posts/:id` when Details is first
 opened, the check notes and the link. An overdue row says "Overdue by N days" or hours
 (`overdueText`). After Mark as posted the row leaves the list, a banner says what was marked and
 lists everything marked in the visit with Undo (`POST /variants/:id/undo-posted`), the counts
@@ -1304,6 +1339,10 @@ and rules are in [IMPORT-API.md](IMPORT-API.md); this is how they are built.
   held for approval with its accounts as drafts, times as plans (`planned_at`, source `calculated`),
   nothing readable by the engine until the owner approves. The state rules are in
   [IMPORT-API.md](IMPORT-API.md#8-idempotency-and-state-rules).
+- **Video.** `POST /import/media/video/*` stores a video (`import/video-routes.ts`); `PUT /posts/:key`
+  takes `videoAssetId` and `coverMediaAssetId`, checks their kinds (an image field never takes a video),
+  puts the video and its SHA-256 and the cover's in the content hash, and saves them as a video post
+  through `savePostIn`. A post that has no video hashes exactly as before.
 - **Images.** `POST /import/media` takes JPEG or PNG. A PNG is decoded in the Worker (`media/png.ts`:
   the runtime's `DecompressionStream`, then row unfiltering, for all colour types and bit depths
   except interlaced) and encoded by `jpeg-js`, a pure JavaScript encoder, at quality 92 with no
@@ -1377,10 +1416,8 @@ Refreshing Instagram connections automatically: when one expires, the account sh
 Showing "Imported" and the last import time on the approval page and the post page. The API already
 sends `source`, `importRef` and `lastImportedAt` with every post.
 
-Sending video files through the import API.
-
 Learning recommended windows from the owner's own results. The app collects no engagement data yet.
 The design is in `docs/POSTING-TIMES.md`.
 
-Storing videos. Until then their posts are made by hand: see "Carousels and videos are posted by
-hand".
+A storage total for videos on the settings page. Videos are large, and nothing shows how much is
+stored. Anything else about video that is open is in `docs/video-wiring-notes.md`.

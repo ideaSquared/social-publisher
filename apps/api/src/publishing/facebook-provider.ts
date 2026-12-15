@@ -5,14 +5,22 @@ import { schema } from '../db/index.js';
 import type { Logger } from '../logger.js';
 import { markConnectionNeedsAttention } from '../meta/connections.js';
 import { GraphError, classifyGraphError, isObjectGone } from '../meta/graph.js';
-import type { GraphClient } from '../meta/graph.js';
+import type { FetchLike, GraphClient } from '../meta/graph.js';
 import { decryptToken } from '../meta/token-crypto.js';
+import {
+  facebookReelExists,
+  publishFacebookReel,
+  recoverFacebookReel,
+  removeFacebookReel,
+} from './meta-video.js';
+import type { ReelDeps } from './meta-video.js';
 import type {
   Checkpoint,
   ExistsOutcome,
   PostReference,
   PublishOutcome,
   PublishRequest,
+  PublishVideo,
   RecoveryOutcome,
   RemoveOutcome,
   SocialProvider,
@@ -30,6 +38,14 @@ export interface FacebookProviderOptions {
   /** Waits before the second look at the Page's posts. Replaced in tests. */
   readonly sleep?: (ms: number) => Promise<void>;
   readonly lookAgainAfterMs?: number;
+  /** For reels: the upload request to `rupload.facebook.com`. Defaults to `fetch`. */
+  readonly fetch?: FetchLike;
+  readonly pollIntervalMs?: number;
+  readonly maxPolls?: number;
+  /** The wait the engine is asked to make between checks of a reel being processed. */
+  readonly reelRetryAfterMs?: number;
+  /** Meta's page gives `finish` and `complete` for the same step (UNVERIFIED): see meta-video.ts. */
+  readonly finishPhase?: 'finish' | 'complete';
 }
 
 /** How far before the attempt began a post may be dated and still count as this attempt's. */
@@ -260,6 +276,55 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
     return { ...creds, token: creds.loginToken, accountId };
   }
 
+  function reelDeps(): ReelDeps {
+    return {
+      graph,
+      fetch: options.fetch ?? ((input, init) => fetch(input, init)),
+      now,
+      sleep,
+      ...(options.pollIntervalMs === undefined ? {} : { pollIntervalMs: options.pollIntervalMs }),
+      ...(options.maxPolls === undefined ? {} : { maxPolls: options.maxPolls }),
+      ...(options.reelRetryAfterMs === undefined ? {} : { retryAfterMs: options.reelRetryAfterMs }),
+      ...(options.finishPhase === undefined ? {} : { facebookFinishPhase: options.finishPhase }),
+    };
+  }
+
+  /** A video is sent as a Page reel: see `meta-video.ts` for the steps and what each saves. */
+  async function publishReel(
+    request: PublishRequest,
+    creds: Credentials,
+    video: PublishVideo,
+  ): Promise<PublishOutcome> {
+    if (!video.publiclyReachable) {
+      return {
+        kind: 'rejected',
+        message:
+          'The site address (PUBLIC_ORIGIN) is not set to an https address, so Facebook cannot be told where to fetch the video.',
+      };
+    }
+    const access = await accessFor(creds, request.account.id);
+    if (isFailure(access)) return access;
+    const outcome = await publishFacebookReel(
+      reelDeps(),
+      { token: access.token, pageId: creds.pageId },
+      {
+        variantId: request.variantId,
+        caption: request.caption,
+        videoUrl: video.url,
+        // Facebook takes no cover address for a reel: the first frame is used (UNVERIFIED that
+        // none can be given; meta-app.md).
+        checkpoint: request.checkpoint,
+        saveCheckpoint: request.saveCheckpoint,
+      },
+    );
+    if (outcome.kind === 'not_connected') {
+      return outcome.reason === 'token'
+        ? needsReconnect(creds.connectionId, outcome.message)
+        : needsPermission(request.account.id, outcome.message);
+    }
+    return outcome;
+  }
+
   /** Looks through the Page's recent posts for the one an unclear attempt may have made. */
   async function look(
     access: Access,
@@ -488,6 +553,13 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
       if (isFailure(creds)) return { kind: 'unknown', message: creds.message };
       const access = await accessFor(creds, request.account.id);
       if (isFailure(access)) return { kind: 'unknown', message: access.message };
+      if (request.checkpoint?.['kind'] === 'reel') {
+        return facebookReelExists(
+          reelDeps(),
+          { token: access.token, pageId: creds.pageId },
+          request.externalPostId,
+        );
+      }
       return lookUp(access, request.externalPostId);
     },
 
@@ -496,6 +568,17 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
       if (isFailure(creds)) return asRemoval(creds);
       const access = await accessFor(creds, request.account.id);
       if (isFailure(access)) return asRemoval(access);
+      if (request.checkpoint?.['kind'] === 'reel') {
+        const removed = await removeFacebookReel(
+          reelDeps(),
+          { token: access.token, pageId: creds.pageId },
+          request.externalPostId,
+        );
+        if (removed.kind !== 'not_connected') return removed;
+        return removed.reason === 'token'
+          ? asRemoval(needsReconnect(creds.connectionId, removed.message))
+          : asRemoval(needsPermission(request.account.id, removed.message));
+      }
       try {
         // For a photo post the stored ID is the feed post's (`post_id`), the one Facebook shows.
         // Deleting a photo post by that ID is UNVERIFIED: see docs/setup/meta-app.md.
@@ -531,6 +614,7 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
     async publish(request: PublishRequest): Promise<PublishOutcome> {
       const creds = await credentials(request);
       if (isFailure(creds)) return creds;
+      if (request.video !== null) return publishReel(request, creds, request.video);
       if (request.images.length === 0 && request.caption.trim() === '') {
         return { kind: 'rejected', message: 'This post has no text and no image.' };
       }
@@ -648,6 +732,25 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
       const checkpoint = request.checkpoint;
       // Nothing was recorded: nothing had been sent to Facebook.
       if (checkpoint === null) return { kind: 'not_published' };
+      if (checkpoint['kind'] === 'reel') {
+        const creds = await credentials(request);
+        if (isFailure(creds)) {
+          return {
+            kind: 'uncertain',
+            message:
+              'Facebook could not be asked what happened, because the connection is not usable.',
+          };
+        }
+        const access = await accessFor(creds, request.account.id);
+        if (isFailure(access)) {
+          return { kind: 'uncertain', message: 'Facebook could not be asked what happened.' };
+        }
+        return recoverFacebookReel(
+          reelDeps(),
+          { token: access.token, pageId: creds.pageId },
+          { checkpoint },
+        );
+      }
       const startedAt = Number(checkpoint['startedAt']);
       // Photos uploaded unpublished, nothing public yet.
       if (checkpoint['stage'] === 'uploading' || checkpoint['stage'] === 'uploaded') {

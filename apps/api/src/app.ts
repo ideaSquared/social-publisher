@@ -19,6 +19,9 @@ import type { GraphClient } from './meta/graph.js';
 import { metaAccountRoutes } from './meta/meta-routes.js';
 import { importKeyRoutes } from './import/keys.js';
 import { importRoutes } from './import/routes.js';
+import { importVideoRoutes } from './import/video-routes.js';
+import { videoRoutes } from './media/video-routes.js';
+import type { VideoStorage } from './media/video-storage.js';
 import { metaOAuthRoutes } from './meta/oauth-routes.js';
 import type { Logger } from './logger.js';
 import { setupRoutes } from './setup-routes.js';
@@ -31,6 +34,8 @@ export interface AppDeps {
   /** Counts failed import-key attempts per address. */
   readonly importLimiter: AttemptLimiter;
   readonly storage: MediaStorage;
+  /** Where videos are kept while they are sent in parts, and after. */
+  readonly videoStorage: VideoStorage;
   readonly providers: ProviderRegistry;
   /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
   readonly onScheduleChanged: () => Promise<void>;
@@ -78,6 +83,16 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // The import API (for the generator tool) is authenticated by an import key alone. It is
   // mounted before the same-origin check and the cookie session on purpose: the caller is a
   // script, not a browser, and no cookie is ever read for these paths. See import/auth.ts.
+  // The video half of the import API, on its own paths (/import/media/video/...).
+  api.route(
+    '/import',
+    importVideoRoutes({
+      db: deps.db,
+      storage: deps.videoStorage,
+      logger: deps.logger,
+      limiter: deps.importLimiter,
+    }),
+  );
   api.route(
     '/import',
     importRoutes({
@@ -109,6 +124,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', workspaceRoutes(deps.db));
   api.route('/', importKeyRoutes({ db: deps.db, logger: deps.logger }));
   api.route('/', contentRoutes(deps));
+  api.route('/', videoRoutes(deps.db, { storage: deps.videoStorage }));
   api.route(
     '/',
     metaAccountRoutes({

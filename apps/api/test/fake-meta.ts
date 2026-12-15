@@ -100,6 +100,21 @@ export class FakeMeta {
     return this;
   }
 
+  /**
+   * Answers the first request with the first reply, the second with the second, and so on. The
+   * last reply is repeated once the list is used up. Used for something that changes over time,
+   * such as a video being processed.
+   */
+  onSequence(method: 'GET' | 'POST' | 'DELETE', path: string, replies: readonly FakeReply[]): this {
+    let next = 0;
+    return this.on(method, path, () => {
+      const reply = replies[Math.min(next, replies.length - 1)];
+      next += 1;
+      if (reply === undefined) throw new Error('onSequence needs at least one reply');
+      return reply;
+    });
+  }
+
   callsTo(method: string, path: string): FakeCall[] {
     return this.calls.filter((call) => call.method === method && call.path === path);
   }
@@ -151,5 +166,38 @@ export function graphError(
         fbtrace_id: 'trace',
       },
     },
+  };
+}
+
+/** What was sent to the stand-in for `rupload.facebook.com`. */
+export interface FakeUploadCall {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Headers;
+}
+
+/** A stand-in for Meta's upload host, which is not the Graph API. */
+export class FakeRupload {
+  readonly calls: FakeUploadCall[] = [];
+  /** What to answer. Replace it in a test to make the upload fail. */
+  reply: FakeReply = { body: { success: true } };
+
+  readonly fetch: FetchLike = (input, init) => {
+    this.calls.push({
+      url: input,
+      method: init?.method ?? 'GET',
+      headers: new Headers(init?.headers),
+    });
+    if ('throws' in this.reply) {
+      const error = new Error('fake failure');
+      error.name = this.reply.throws === 'timeout' ? 'TimeoutError' : 'TypeError';
+      return Promise.reject(error);
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify(this.reply.body), {
+        status: this.reply.status ?? 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
   };
 }

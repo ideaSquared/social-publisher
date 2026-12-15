@@ -10,6 +10,8 @@ import { schema } from './db/index.js';
 import type { Database } from './db/index.js';
 import { createLogger } from './logger.js';
 import { cleanUpMedia } from './media/cleanup.js';
+import { createR2VideoStorage } from './media/video-storage.js';
+import { cleanUpVideoUploads } from './media/video-uploads.js';
 import { publicMedia } from './media/public-address.js';
 import { serveMedia } from './media/serve.js';
 import { MEDIA_ROUTE, createR2Storage } from './media/storage.js';
@@ -113,6 +115,7 @@ export class AppObject extends DurableObject<Env> {
       );
     }
     const storage = createR2Storage(env.MEDIA);
+    const videoStorage = createR2VideoStorage(env.MEDIA);
     this.scheduler = createScheduler({
       logger,
       alarms: ctx.storage,
@@ -120,6 +123,9 @@ export class AppObject extends DurableObject<Env> {
         const removed = await cleanUpMedia(this.db, storage);
         if (removed.abandoned + removed.published > 0)
           logger.info('Removed old images', { ...removed });
+        const videos = await cleanUpVideoUploads({ db: this.db, storage: videoStorage });
+        if (videos.aborted + videos.forgotten > 0)
+          logger.info('Cleaned up video uploads', { ...videos });
       },
       engine: {
         db: this.db,
@@ -153,6 +159,7 @@ export class AppObject extends DurableObject<Env> {
       },
       discord: { client: discord, secret: encryptionSecret },
       storage,
+      videoStorage,
       providers,
       onScheduleChanged: () => this.scheduler.plan(),
       hasPendingWake: async () => (await ctx.storage.getAlarm()) !== null,

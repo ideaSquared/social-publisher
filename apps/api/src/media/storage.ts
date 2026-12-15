@@ -9,8 +9,14 @@ export interface MediaStorage {
 /** The path under which the Worker serves stored images. */
 export const MEDIA_ROUTE = '/media';
 
-/** Keys look like `<workspace id>/<image id>.jpg`. Nothing else is ever stored or served. */
-export const MEDIA_KEY_PATTERN = /^[a-z0-9-]+\/[a-z0-9-]+\.jpg$/;
+/**
+ * Keys look like `<workspace id>/<image id>.jpg`, or `.mp4` or `.mov` for a video. Nothing else
+ * is ever stored or served.
+ */
+export const MEDIA_KEY_PATTERN = /^[a-z0-9-]+\/[a-z0-9-]+\.(jpg|mp4|mov)$/;
+
+/** True for the key of a stored video. */
+export const isVideoKey = (key: string): boolean => /\.(mp4|mov)$/.test(key);
 
 export const MEDIA_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 

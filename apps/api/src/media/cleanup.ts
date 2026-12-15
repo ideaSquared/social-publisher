@@ -1,4 +1,5 @@
-import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, notExists, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { MediaStorage } from './storage.js';
@@ -36,6 +37,8 @@ export async function cleanUpMedia(
   storage: MediaStorage,
   now = new Date(),
 ): Promise<CleanupResult> {
+  // A video's cover is an image that no post uses. It stays while its video does.
+  const video = alias(mediaAssets, 'video');
   const abandoned = db
     .select({ id: mediaAssets.id, storageKey: mediaAssets.storageKey })
     .from(mediaAssets)
@@ -44,6 +47,12 @@ export async function cleanUpMedia(
       and(
         isNull(postMedia.postId),
         lt(mediaAssets.createdAt, new Date(now.getTime() - ABANDONED_AFTER_MS)),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(video)
+            .where(eq(video.coverMediaAssetId, mediaAssets.id)),
+        ),
       ),
     )
     .limit(BATCH)

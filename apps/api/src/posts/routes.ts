@@ -402,7 +402,9 @@ export function postRoutes({
   router.get('/posts', (c) => {
     const query = parse(postListQuerySchema, c.req.query());
     const scope = resolveScope(db, currentUser(c).id, query.workspaceId);
-    const body: PostListDto = { posts: listPostsInScope(db, storage, scope, query.filter) };
+    const body: PostListDto = listPostsInScope(db, storage, scope, query.filter, {
+      includePast: query.includePast === 'true',
+    });
     c.header('Cache-Control', 'no-store');
     return c.json(body);
   });

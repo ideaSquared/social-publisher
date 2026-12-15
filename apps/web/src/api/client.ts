@@ -858,8 +858,24 @@ export async function listAllPosts(
   const params = new URLSearchParams();
   if (query.workspaceId !== undefined) params.set('workspaceId', query.workspaceId);
   if (query.filter !== undefined) params.set('filter', query.filter);
+  if (query.includePast !== undefined) params.set('includePast', query.includePast);
   const text = params.toString();
   return pick(await request('GET', `/posts${text === '' ? '' : `?${text}`}`, { signal }), 'posts');
+}
+
+/** How many past posts the list leaves out unless asked, with the posts as `listAllPosts` gives them. */
+export async function listAllPostsWithPast(
+  query: PostListQuery,
+  signal?: AbortSignal,
+): Promise<{ readonly posts: readonly PostListItemDto[]; readonly hiddenPast: number }> {
+  const params = new URLSearchParams();
+  if (query.workspaceId !== undefined) params.set('workspaceId', query.workspaceId);
+  if (query.filter !== undefined) params.set('filter', query.filter);
+  if (query.includePast !== undefined) params.set('includePast', query.includePast);
+  const text = params.toString();
+  const body = await request('GET', `/posts${text === '' ? '' : `?${text}`}`, { signal });
+  const hidden = isRecord(body) ? body['hiddenPast'] : undefined;
+  return { posts: pick(body, 'posts'), hiddenPast: typeof hidden === 'number' ? hidden : 0 };
 }
 
 /** Social accounts in every workspace the user can see, or one. */

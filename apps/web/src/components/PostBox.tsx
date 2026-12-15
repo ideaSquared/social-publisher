@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { PLATFORM_RULES, utcToZonedInput } from '@sp/contracts';
 import type { Platform, WorkspaceDto } from '@sp/contracts';
+import { handledOutsideLabel } from '../format.js';
 import type { PostRow } from '../thisWeek.js';
 import { ApprovalChip } from './ApprovalChip.js';
 import { StatusChip } from './StatusChip.js';
@@ -27,6 +28,19 @@ export function ventureColour(ventures: readonly WorkspaceDto[], workspaceId: st
 
 /** One status for a post: its word, and for mixed accounts how many have it. */
 export function RowStatus({ row }: { readonly row: PostRow }) {
+  if (row.outside) {
+    return (
+      <>
+        <StatusChip status="published" label={handledOutsideLabel(row.at)} />
+        {row.accounts > 1 && (
+          <>
+            <span className="visually-hidden">{', '}</span>
+            <span className="week-status-note">{row.accounts} accounts</span>
+          </>
+        )}
+      </>
+    );
+  }
   if (row.awaitingApproval) {
     return (
       <>
@@ -66,7 +80,7 @@ export function PostBox({
   const time = utcToZonedInput(row.at, timeZone).slice(11);
   return (
     <Link
-      className={`post-box venture-${colour}${row.awaitingApproval ? ' post-box-awaiting' : ''}`}
+      className={`post-box venture-${colour}${row.awaitingApproval ? ' post-box-awaiting' : ''}${row.outside ? ' post-box-outside' : ''}`}
       to={`/posts/${encodeURIComponent(row.postId)}`}
     >
       <span className="post-box-title">

@@ -313,6 +313,15 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
     const { organisationId } = c.get('importKey');
     const key = keyParam(c);
     const body = parse(importPostRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
+    // Recording an account as already posted keeps the app from posting it, so it is a decision
+    // only a fully trusted key may make. An empty list says nothing and is allowed.
+    if ((body.handledOutside?.length ?? 0) > 0 && c.get('importKey').scope !== 'full') {
+      throw new HttpError(
+        403,
+        'key_scope',
+        `This import key has the "${c.get('importKey').scope}" scope. Recording accounts as handled outside the app (handledOutside) needs a key with the "full" scope.`,
+      );
+    }
     const result = await audited(
       c,
       'put_post',

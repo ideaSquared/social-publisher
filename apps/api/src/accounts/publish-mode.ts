@@ -97,7 +97,10 @@ export function variantModeOf(
   imageCount: number,
   externalPostId: string | null = null,
   hasVideo = false,
+  handledOutside = false,
 ): AccountPublishMode {
+  // Recorded as posted on the platform itself: by hand, whatever the account is.
+  if (handledOutside) return 'manual';
   if (externalPostId !== null) return publishModeOf(account);
   return variantPublishMode(publishModeOf(account), format, account.platform, imageCount, hasVideo);
 }
@@ -129,15 +132,16 @@ function postIsByHandForVariant() {
     videoOnlyPlatforms.map((name) => sql`${name}`),
     sql`, `,
   );
-  // The same rules as `variantPublishMode`, in the same order: a stored video is by hand
-  // unless the platform can send one, and only then do the video-only, format and image rules apply.
-  return sql`(case
+  // The same rules as `variantPublishMode`, in the same order: a variant recorded as handled
+  // outside the app is by hand; a stored video is by hand unless the platform can send one, and
+  // only then do the video-only, format and image rules apply.
+  return sql`(${publicationVariants.handledOutside} = 1 or (case
     when ${hasVideo} then ${platform} not in (${videoOk})
     else (${platform} in (${videoOnly})
       or ${format} = 'video'
       or (${format} = 'carousel' and ${imageCount} < ${CAROUSEL_MIN_IMAGES})
       or (${imageCount} >= ${CAROUSEL_MIN_IMAGES} and ${platform} not in (${multi})))
-    end)`;
+    end))`;
 }
 
 /**

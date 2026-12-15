@@ -1,0 +1,1 @@
+ALTER TABLE `publication_variants` ADD `handled_outside` integer DEFAULT false NOT NULL;

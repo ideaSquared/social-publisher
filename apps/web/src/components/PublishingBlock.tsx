@@ -8,7 +8,7 @@ import {
   formatPlatformAccount,
 } from '@sp/contracts';
 import type { PublishNowRequest, VariantDto } from '@sp/contracts';
-import { formatWhen } from '../format.js';
+import { formatWhen, handledOutsideLabel } from '../format.js';
 import { failureExplanation } from '../publishing.js';
 import { ConfirmAction } from './ConfirmAction.js';
 import { StatusChip } from './StatusChip.js';
@@ -70,14 +70,20 @@ export function PublishingBlock({
     canManage && published && (variant.removal !== 'api' || variant.platform === 'instagram');
   const label = PLATFORM_RULES[variant.platform].label;
   const failed = variant.status === 'failed';
+  const outside = variant.handledOutside && published;
 
   return (
     <li className="status-row">
       <div className="publishing" role="group" aria-labelledby={headingId}>
         <div className="status-row-head">
           <h3 id={headingId}>{formatPlatformAccount(variant.platform, variant.handle)}</h3>
-          <StatusChip status={variant.status} />
-          <span className="meta">{byHand ? 'Posted by hand' : 'The app posts'}</span>
+          <StatusChip
+            status={variant.status}
+            {...(outside ? { label: handledOutsideLabel(variant.publishedAt) } : {})}
+          />
+          <span className="meta">
+            {outside ? 'Handled outside the app' : byHand ? 'Posted by hand' : 'The app posts'}
+          </span>
         </div>
         <dl className="details">
           {held && variant.plannedAt !== null && (
@@ -94,7 +100,15 @@ export function PublishingBlock({
           )}
           {variant.publishedAt !== null && (
             <>
-              <dt>{byHand ? 'Posted by hand at' : 'Published at'}</dt>
+              <dt>
+                {outside
+                  ? handledOutsideLabel(variant.publishedAt) === 'Scheduled outside the app'
+                    ? 'Scheduled outside the app for'
+                    : 'Posted by hand at'
+                  : byHand
+                    ? 'Posted by hand at'
+                    : 'Published at'}
+              </dt>
               <dd>{formatWhen(variant.publishedAt, timeZone)}</dd>
             </>
           )}
@@ -125,6 +139,13 @@ export function PublishingBlock({
           <p>
             This post was deleted from {label}. It stays here as a record. To post to this account
             again, remove it from this post, save, then add it again.
+          </p>
+        )}
+        {outside && (
+          <p>
+            This account was already handled on {label} itself, so the app will not post it and it
+            does not need approval. If that is wrong, use Undo: the account goes back to this post
+            as a draft, and the post needs approval before the app posts anything.
           </p>
         )}
         {variant.status === 'published' && variant.externalPostId !== null && (
@@ -176,7 +197,7 @@ export function PublishingBlock({
               )}
               {canUndo && (
                 <button type="button" disabled={busy} onClick={() => void onUndoPosted()}>
-                  Mark as not posted
+                  {outside ? 'Undo: let the app handle this account' : 'Mark as not posted'}
                 </button>
               )}
               {canCheck && (

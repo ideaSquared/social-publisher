@@ -197,6 +197,7 @@ export function variantDto(overrides: Partial<VariantDto> = {}): VariantDto {
     failureReason: null,
     failureKind: null,
     tiktok: null,
+    handledOutside: false,
     ...overrides,
   };
 }
@@ -222,6 +223,7 @@ export function calendarEntryDto(overrides: Partial<CalendarEntryDto> = {}): Cal
     postCode: null,
     format: 'text',
     approvalState: 'not_needed',
+    handledOutside: false,
     ...overrides,
   };
 }

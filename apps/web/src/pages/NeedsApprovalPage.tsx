@@ -26,7 +26,7 @@ import { useReadyCount } from '../attention.js';
 import { RecommendedSlots } from '../components/RecommendedSlots.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { VideoCover, videoMarkerText } from '../components/VideoMarker.js';
-import { UNTITLED_POST, formatDay, formatInZone } from '../format.js';
+import { UNTITLED_POST, formatDay, formatInZone, handledOutsideSentence } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { joinNames } from '../publishing.js';
 import { slotAccountsOf } from '../recommendedSlotsInput.js';
@@ -773,7 +773,11 @@ function AccountRow({
           <strong>{name}</strong>
         )}
         <span className="meta">
-          {variant.publishMode === 'manual' ? 'Posted by hand' : 'Published by the app'}
+          {variant.handledOutside
+            ? handledOutsideSentence(variant.publishedAt, item.workspaceTimezone)
+            : variant.publishMode === 'manual'
+              ? 'Posted by hand'
+              : 'Published by the app'}
         </span>
       </div>
       <p className="caption-text">{variant.caption === '' ? 'No caption.' : variant.caption}</p>
@@ -802,6 +806,11 @@ function AccountRow({
           value={choice.time}
           onChange={(value) => onChange({ time: value })}
         />
+      ) : variant.handledOutside ? (
+        <p className="meta">
+          Already handled on {rules.label} itself. The app will not post it, and it needs no
+          approval.
+        </p>
       ) : (
         <p className="meta">
           {variant.plannedAt === null
@@ -822,7 +831,7 @@ function AccountRow({
           </ul>
         </div>
       )}
-      {!waiting && filter === 'rejected' && problems.length > 0 && (
+      {!waiting && !variant.handledOutside && filter === 'rejected' && problems.length > 0 && (
         <ul className="approval-problems">
           {problems
             .filter((text) => text !== 'This time has passed.')

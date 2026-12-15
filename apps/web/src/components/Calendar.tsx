@@ -1,14 +1,16 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   DEFAULT_TIME_ZONE,
   addDays,
   addMonths,
+  fallbackVentureColour,
   isCalendarDate,
   isoWeekday,
   monthGridDates,
   utcToZonedDate,
+  ventureColourOf,
   weekDates,
   zonedDateRange,
 } from '@sp/contracts';
@@ -19,14 +21,19 @@ import { useMediaQuery } from '../hooks.js';
 import { groupEntriesByPost } from '../thisWeek.js';
 import type { PostRow } from '../thisWeek.js';
 import { useVenture } from '../venture.js';
-import { PostBox, ventureColour } from './PostBox.js';
+import { PostBox } from './PostBox.js';
 
 export type CalendarView = 'month' | 'week';
 
 /** Below this width the calendar is a list of days, not a grid. */
 const NARROW_QUERY = '(max-width: 40rem)';
-/** The most posts one day shows in the month view before linking to the week. */
+/**
+ * The most posts one day shows in the month view before linking to the week, when the grid's
+ * height is not known. When it is, as many as fit (see `fitMonthCells`).
+ */
 const MONTH_CELL_LIMIT = 4;
+/** Never fewer than this, however short the window. */
+const MONTH_CELL_MINIMUM = 1;
 /** Dates outside these years are ignored, so the date arithmetic stays well inside its range. */
 const FIRST_YEAR = 1900;
 const LAST_YEAR = 2200;
@@ -60,6 +67,8 @@ export type CalendarProps =
   | {
       /** Every venture the user can see, shown in the default time zone. */
       readonly kind: 'organisation';
+      /** Only these ventures. Empty or left out: all of them. */
+      readonly ventureIds?: readonly string[];
     }
   | {
       /** One venture, shown in its own time zone, with a filter for its brands. */
@@ -179,9 +188,13 @@ export function Calendar(props: CalendarProps) {
   // Results for an earlier period or filter count as still loading.
   const current = loaded?.key === requestKey ? loaded : undefined;
 
+  const ventureIds = props.kind === 'organisation' ? (props.ventureIds ?? []) : [];
+  const shownVentures = new Set(ventureIds);
   const entriesByDate = new Map<string, CalendarEntryDto[]>();
   if (current?.status === 'ready') {
     for (const entry of current.entries) {
+      // Several ventures are chosen with the chips: the rest are left out here.
+      if (shownVentures.size > 0 && !shownVentures.has(entry.workspaceId)) continue;
       const day = utcToZonedDate(entry.at, timeZone);
       const list = entriesByDate.get(day);
       if (list === undefined) entriesByDate.set(day, [entry]);
@@ -194,7 +207,10 @@ export function Calendar(props: CalendarProps) {
     [...entriesByDate].map(([day, list]) => [day, groupEntriesByPost(list)]),
   );
   const { ventures } = useVenture();
-  const colourOf = (id: string): number => ventureColour(ventures, id);
+  const colourOf = (id: string): string => {
+    const venture = ventures.find((candidate) => candidate.id === id);
+    return venture === undefined ? fallbackVentureColour(id) : ventureColourOf(venture);
+  };
   const narrow = useMediaQuery(NARROW_QUERY, false);
   const month = date.slice(0, 7);
   // On a phone the month is a list of the days that have posts, and today.
@@ -226,7 +242,7 @@ export function Calendar(props: CalendarProps) {
   const heading = `${period} (${timeZone})`;
 
   return (
-    <div className="calendar">
+    <div className={view === 'month' && !narrow ? 'calendar calendar-fill' : 'calendar'}>
       {/* The page draws its own heading, so that it stays the same element while the calendar
           loads. Replacing a heading loses a screen reader's place. */}
       <div className="calendar-bar">
@@ -331,6 +347,70 @@ function TodayMark({ today }: { readonly today: boolean }): ReactNode {
   return today ? <span className="today-mark">Today</span> : null;
 }
 
+/*
+ * Heights in the month grid, in rem. They must match calendar.css (".calendar-fill"), which
+ * draws each part at exactly this height so the number of posts that fit can be worked out.
+ */
+const CELL_PADDING_REM = 0.375;
+const DAY_LABEL_REM = 1.5;
+const ENTRY_REM = 1.5;
+const ENTRY_GAP_REM = 0.125;
+const MORE_REM = 1.375;
+
+interface MonthFit {
+  /** The height of each week's row, in pixels. */
+  readonly rowHeight: number;
+  /** How many posts fit in a day with nothing else. */
+  readonly all: number;
+  /** How many fit above the "more" link. */
+  readonly withMore: number;
+}
+
+/** The posts that fit in a cell of a grid whose rows share `available` pixels. */
+export function fitMonthCells(available: number, weeks: number, rem: number): MonthFit | undefined {
+  if (available <= 0 || weeks <= 0) return undefined;
+  // One pixel a row for the border between rows.
+  const rowHeight = Math.floor((available - weeks) / weeks);
+  const inner = rowHeight - (CELL_PADDING_REM + DAY_LABEL_REM) * rem;
+  const step = (ENTRY_REM + ENTRY_GAP_REM) * rem;
+  const gap = ENTRY_GAP_REM * rem;
+  return {
+    rowHeight,
+    all: Math.max(Math.floor((inner + gap) / step), MONTH_CELL_MINIMUM),
+    withMore: Math.max(Math.floor((inner - MORE_REM * rem + gap) / step), MONTH_CELL_MINIMUM),
+  };
+}
+
+/**
+ * Measures the grid's box, which the page stretches to the bottom of the window, and shares its
+ * height between the weeks. Undefined until measured, or where nothing can be measured.
+ */
+function useMonthFit(weeks: number) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [fit, setFit] = useState<MonthFit | undefined>(undefined);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = (): void => {
+      const head = element.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const next = fitMonthCells(element.clientHeight - head, weeks, rem);
+      setFit((previous) =>
+        previous?.rowHeight === next?.rowHeight &&
+        previous?.all === next?.all &&
+        previous?.withMore === next?.withMore
+          ? previous
+          : next,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [weeks]);
+  return { ref, fit };
+}
+
 function MonthGrid({
   caption,
   weeks,
@@ -349,11 +429,12 @@ function MonthGrid({
   readonly rowsByDate: ReadonlyMap<string, readonly PostRow[]>;
   readonly showVenture: boolean;
   readonly timeZone: string;
-  readonly colourOf: (workspaceId: string) => number;
+  readonly colourOf: (workspaceId: string) => string;
   readonly moreHref: (date: string) => { readonly search: string };
 }) {
+  const { ref, fit } = useMonthFit(weeks.length);
   return (
-    <div className="calendar-scroll" role="region" aria-label="Month grid" tabIndex={0}>
+    <div className="calendar-scroll" role="region" aria-label="Month grid" tabIndex={0} ref={ref}>
       <table className="calendar-month">
         <caption className="visually-hidden">{caption}</caption>
         <thead>
@@ -368,10 +449,16 @@ function MonthGrid({
         </thead>
         <tbody>
           {weeks.map((week) => (
-            <tr key={week[0]}>
+            <tr key={week[0]} style={fit === undefined ? undefined : { height: fit.rowHeight }}>
               {week.map((day) => {
                 const rows = rowsByDate.get(day) ?? [];
-                const shown = rows.slice(0, MONTH_CELL_LIMIT);
+                const limit =
+                  fit === undefined
+                    ? MONTH_CELL_LIMIT
+                    : rows.length <= fit.all
+                      ? rows.length
+                      : fit.withMore;
+                const shown = rows.slice(0, limit);
                 const hidden = rows.length - shown.length;
                 const isToday = day === today;
                 const classes = [
@@ -398,6 +485,7 @@ function MonthGrid({
                               timeZone={timeZone}
                               colour={colourOf(row.workspaceId)}
                               showVenture={showVenture}
+                              compact
                             />
                           </li>
                         ))}
@@ -437,7 +525,7 @@ function Agenda({
   readonly rowsByDate: ReadonlyMap<string, readonly PostRow[]>;
   readonly showVenture: boolean;
   readonly timeZone: string;
-  readonly colourOf: (workspaceId: string) => number;
+  readonly colourOf: (workspaceId: string) => string;
   readonly emptyMonth: boolean;
 }) {
   const prefix = useId();

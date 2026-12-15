@@ -460,14 +460,16 @@ describe('month view', () => {
     expect(screen.getByRole('link', { name: /Untitled post/ })).toBeInTheDocument();
   });
 
-  it('shows the venture name on the all-ventures calendar only', async () => {
+  it('writes the venture name only when several ventures are shown, but always names it', async () => {
     mockApi(
       workspaceRoutes([calendarEntryDto({ workspaceId: W1, workspaceName: 'Main workspace' })]),
     );
     renderApp(`/workspaces/${W1}/calendar?date=2026-12-14`);
     const link = await screen.findByRole('link', { name: /Launch post/ });
     expect(link).toHaveTextContent('Scheduled');
-    expect(link).not.toHaveTextContent('Main workspace');
+    // One venture: its name is for screen readers only, so colour is never the only cue.
+    expect(link).toHaveAccessibleName(/Launch post,\s*Main workspace,/);
+    expect(within(link).getByText('Main workspace')).toHaveClass('visually-hidden');
   });
 
   it('shows the venture name in the box when all ventures are shown', async () => {
@@ -548,7 +550,8 @@ describe('calendar of one venture', () => {
     await screen.findByRole('table');
     expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Venture')).toHaveValue(W1);
-    expect(screen.getByText('Showing Main workspace only.')).toBeInTheDocument();
+    // With only one venture to see there is nothing to choose, so there are no venture chips.
+    expect(screen.queryByRole('group', { name: 'Ventures' })).not.toBeInTheDocument();
   });
 
   it('filters by brand, and leaves New post to the top bar', async () => {

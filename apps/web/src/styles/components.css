@@ -166,6 +166,47 @@
   margin-bottom: var(--sp-3);
 }
 
+.workspace-list .venture-name-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* A venture's colour: a swatch, the colour input and its hex value, and Save colour. */
+.venture-colour {
+  margin: var(--sp-2) var(--sp-4) var(--sp-3);
+}
+
+.venture-colour p {
+  margin: var(--sp-1) 0 0;
+}
+
+.venture-colour-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.venture-colour-line label {
+  margin: 0;
+  font-weight: 600;
+}
+
+.venture-colour input[type='color'] {
+  width: 3rem;
+  min-height: 2.25rem;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.venture-colour-hex {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+
 /* One account's controls, opened under its row on the Accounts page. */
 .account-panel {
   max-width: 44rem;

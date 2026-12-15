@@ -120,6 +120,14 @@ optionally Profile URL and Account status). The web app splits the text with `pa
 - Entries carry the campaign name, the post code and the format. The week view shows them.
 - The organisation calendar is shown in Europe/London. A workspace calendar is shown in that
   workspace's time zone. The browser's own time zone is never used. Weeks start on Monday.
+- Each workspace (venture) has a colour, `workspaces.colour`: `#rrggbb` in lower case, or null.
+  `WorkspaceDto.colour` carries it; `ventureColourOf` (contracts, `ventureColours.ts`) gives the
+  colour to draw, a palette colour chosen from the id when none is stored. `PATCH /workspaces/:id`
+  with `colour` needs an organisation owner or admin (a venture admin gets 403) and refuses
+  anything but `#rrggbb` (400). Migration 0020 adds the column and fills it by exact name, only
+  where still null: ideaSquared `#e8911a`, AdoptDontShop `#dc1a45`, CreatrGrid `#7c3aed`,
+  Wellyboot Games `#2f7d32` (a placeholder: it has no brand colour yet). Set-up and
+  `POST /organisations/:id/workspaces` give a venture with one of those names its colour.
 
 ## Attention, search and lists across workspaces
 
@@ -1415,7 +1423,7 @@ The web app is React with react-router. Everything below is in `apps/web/src`.
 | Address                                                                                    | Page                                                                                                                                 |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `/`                                                                                        | This week                                                                                                                            |
-| `/calendar`                                                                                | Calendar of all ventures, or of the chosen venture with a brand filter                                                               |
+| `/calendar`, `?ventures=<id>,<id>`                                                         | Calendar of all ventures, some of them, or one with a brand filter; full width and window height                                     |
 | `/posts`, `?filter=`                                                                       | Posts list (`GET /posts`)                                                                                                            |
 | `/posts/new`, `/posts/:postId`                                                             | Composer. The venture is the chosen one, the only one, one picked first, or the post's own                                           |
 | `/drafts`                                                                                  | Drafts the weekly task wrote, by state (`GET /drafts`), with Edit, Reject, Reopen, Build again and Delete                            |
@@ -1429,7 +1437,7 @@ The web app is React with react-router. Everything below is in `apps/web/src`.
 
 Old addresses redirect with `replace` and keep the query string and hash: `/workspaces` to `/ventures`; `/workspaces/:id` to `/ventures/:id`; `/workspaces/:id/calendar|posts|posts/new|campaigns` to `/calendar|/posts|/posts/new|/campaigns` with `?venture=:id`; `/workspaces/:id/posts/:postId` to `/posts/:postId`; `/workspaces/:id/campaigns/:campaignId` to `/campaigns/:campaignId`; `/workspaces/:id/schedule` to `/ventures/:id/schedule`; `/meta-accounts` and `/instagram-accounts` to `/accounts/meta` (the `meta` result parameter survives); `/add-accounts` to `/accounts/add`.
 
-**Venture filter.** `VentureProvider` (`venture.tsx`) reads `listWorkspaces` once and exposes `useVenture()`. The choice is in `sessionStorage` (`sp-venture`). `?venture=<id>` or `?venture=all` wins and is then removed with `replace`; an unknown id means "All ventures". Pages render only once the list is read, so they never ask for the wrong venture first. A filtered page says "Showing <venture> only." with a "Show all ventures" button. Pages that need one venture's data (`useWorkspace()`) get it from `WorkspaceProvider`, resolved from the address, the post or the campaign.
+**Venture filter.** `VentureProvider` (`venture.tsx`) reads `listWorkspaces` once and exposes `useVenture()`. The choice is in `sessionStorage` (`sp-venture`). `?venture=<id>` or `?venture=all` wins and is then removed with `replace`; an unknown id means "All ventures". Pages render only once the list is read, so they never ask for the wrong venture first. A filtered page says "Showing <venture> only." with a "Show all ventures" button, except the calendar, whose venture chips say it. Pages that need one venture's data (`useWorkspace()`) get it from `WorkspaceProvider`, resolved from the address, the post or the campaign.
 
 **Attention.** `AttentionProvider` (`attention.tsx`) reads `GET /attention?workspaceId=` after the ventures are known, every 60 seconds, when the venture changes and on `refresh()`. A failed read keeps the last answer. It feeds the counts in the navigation and the "Needs you" list on This week. It also reads `GET /drafts` on the same schedule and counts the drafts in `failed` and in `queued` or `building` for the chosen venture (`GET /attention` has no draft count); a failed draft read leaves the other numbers alone. The Drafts menu entry shows the sum, and This week shows a "Drafts" section with the two numbers, only when one of them is above 0.
 
@@ -1521,11 +1529,46 @@ Old addresses redirect with `replace` and keep the query string and hash: `/work
 | login (dark only): eyebrow signal-400 on --bg-raised  | 1.98  | 8.10  | 4.5     |
 | login (dark only): --fg-body on --bg-raised           | 14.33 | 10.75 | 4.5     |
 
+### Venture colours
+
+Measured with the WCAG formula. Stripe: `color-mix` of the colour with 25% black on light and 30%
+white on dark. Tint: 12% of the colour on white (light), 18% on navy-800 (dark). Swatches are the
+colour itself with a 1px edge in the text colour.
+
+| Venture (colour)          | Stripe on box, light | Stripe on tint, light | Stripe on box, dark | Stripe on tint, dark | --fg on tint, light / dark | --fg-muted on tint, light / dark |
+| ------------------------- | -------------------- | --------------------- | ------------------- | -------------------- | -------------------------- | -------------------------------- |
+| ideaSquared `#e8911a`     | 4.20                 | 3.79                  | 8.58                | 6.47                 | 16.78 / 11.21              | 6.51 / 4.65                      |
+| AdoptDontShop `#dc1a45`   | 7.64                 | 6.32                  | 4.85                | 4.44                 | 15.38 / 13.63              | 5.97 / 5.66                      |
+| CreatrGrid `#7c3aed`      | 8.51                 | 7.10                  | 4.89                | 4.28                 | 15.51 / 13.01              | 6.02 / 5.40                      |
+| Wellyboot Games `#2f7d32` | 7.78                 | 6.61                  | 5.51                | 4.66                 | 15.80 / 12.58              | 6.13 / 5.22                      |
+
+The fallback palette (`#0f766e`, `#1d4ed8`, `#b45309`, `#be185d`, `#0369a1`, `#4d7c0f`) keeps
+the stripe at 3.95:1 or more on its tint and text above 4.5:1. Status words in a box sit on the
+raised surface, not the tint, so the status table above still applies.
+
 ### Calendar and Posts list
 
 - `components/Calendar.tsx` groups each day's entries with `groupEntriesByPost` (`thisWeek.ts`) and
   draws each row with `PostBox` (`components/PostBox.tsx`), which This week's status words share
-  through `RowStatus`. Venture stripe colours come from `ventureColour` and the `--venture-1..4` tokens.
+  through `RowStatus`. `PostBox` sets `--venture` to the venture's colour; `calendar.css` draws
+  the stripe and tint from it. Every box's link names the venture; the month grid writes its
+  letters (`ventureInitials`), the week view and phone list its name when several are shown.
+- Venture chips (`pages/CalendarPages.tsx`): "All ventures" and one toggle button
+  (`aria-pressed`) per venture, with its swatch, shown when the user can see more than one.
+  The choice is in `?ventures=`. With none, the top-bar switcher decides. Choosing chips also
+  sets the top bar (one chip: that venture; several: "All ventures"); choosing in the top bar
+  removes `?ventures=` (`setVentureId` in `venture.tsx`; the calendar uses `followVentureId`,
+  which leaves the address alone). One venture is that venture's calendar; several are the
+  organisation calendar narrowed in the browser. See decision 291.
+- Full screen: on the calendar `main` has no maximum width and is at least the window's height.
+  In the month view the grid takes the rest of the height: `useMonthFit` measures it, shares it
+  between the weeks and works out how many one-line posts (`PostBox compact`) fit in a day
+  (`fitMonthCells`; the heights are fixed in `.calendar-fill` and must match). A day with more
+  shows as many as fit and "N more", a link to that week. With nothing to measure (tests) a day
+  shows four. Below 26rem of grid height the page scrolls instead of squashing the rows.
+- The venture switcher draws the chosen venture's swatch inside the select. The Ventures page
+  (`components/VentureColourForm.tsx`) shows each venture's colour and hex; an organisation owner
+  or admin gets a colour input and "Save colour".
 - Below 40rem (`useMediaQuery`) the calendar draws `Agenda`, a list of days, instead of the month
   grid. The week view is always `Agenda`; its seven columns come from container queries.
 - `pages/PostsPage.tsx` loads posts by venture and "Show" filter only. Search (`q`), Platform,

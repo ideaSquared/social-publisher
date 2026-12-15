@@ -167,6 +167,7 @@ export function toWorkspaceDto({ workspace, canManage }: WorkspaceAccess): Works
     description: workspace.description,
     timezone: workspace.timezone,
     status: workspace.status,
+    colour: workspace.colour,
     canManage,
   };
 }

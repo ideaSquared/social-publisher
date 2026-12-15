@@ -44,11 +44,10 @@
   --i2-danger: light-dark(#ba4238, #d06b62);
   --i2-info: light-dark(#356f9d, #4c8ec3);
 
-  /* The stripe on a calendar box, one for each of four ventures. Decoration only. */
-  --venture-1: light-dark(var(--i2-navy-900), var(--i2-ink-200));
-  --venture-2: light-dark(var(--i2-signal-600), var(--i2-signal-400));
-  --venture-3: light-dark(var(--i2-circuit-700), var(--i2-circuit-300));
-  --venture-4: light-dark(var(--i2-equity-600), var(--i2-equity-400));
+  /*
+   * Venture colours are data, not tokens: each venture's own `#rrggbb` is set as --venture on
+   * the element that shows it (see ventureColours.ts in contracts and calendar.css).
+   */
 
   /* Surfaces and text. */
   --bg: light-dark(var(--i2-ink-50), var(--i2-navy-900));

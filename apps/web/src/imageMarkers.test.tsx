@@ -44,7 +44,7 @@ describe('the "n images" marker', () => {
             key={row.postId}
             row={row}
             timeZone="Europe/London"
-            colour={1}
+            colour="#e8911a"
             showVenture={false}
           />
         ))}

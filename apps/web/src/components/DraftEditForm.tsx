@@ -47,6 +47,9 @@ interface Values {
   readonly link: string;
   readonly music: string;
   readonly sources: readonly SourceRow[];
+  readonly trend: boolean;
+  readonly trendSound: string;
+  readonly trendUseBy: string;
 }
 
 const KNOWN = [
@@ -65,6 +68,9 @@ const KNOWN = [
   'link',
   'music',
   'sources',
+  'kind',
+  'trendSound',
+  'trendUseBy',
 ];
 
 const LABELS: Readonly<Record<string, string>> = {
@@ -83,6 +89,9 @@ const LABELS: Readonly<Record<string, string>> = {
   link: 'Link',
   music: 'Music',
   sources: 'Sources',
+  kind: 'Trend',
+  trendSound: 'Sound to use',
+  trendUseBy: 'Use by',
 };
 
 const isFormat = (value: string): value is PostFormat =>
@@ -111,6 +120,9 @@ function valuesOf(draft: DraftDto, campaigns: readonly CampaignDto[]): Values {
     link: draft.link ?? '',
     music: draft.music,
     sources: draft.sources.map((row) => ({ claim: row.claim, source: row.source })),
+    trend: draft.kind === 'trend',
+    trendSound: draft.trendSound ?? '',
+    trendUseBy: draft.trendUseBy ?? '',
   };
 }
 
@@ -175,6 +187,7 @@ function Form({
   const form = useFormState(KNOWN);
   const formRef = useFocusFirstError(form.errors);
   const problemsId = useId();
+  const trendHintId = useId();
   const set = <K extends keyof Values>(key: K, value: Values[K]): void =>
     setValues((current) => ({ ...current, [key]: value }));
 
@@ -200,6 +213,10 @@ function Form({
       plannedDate: values.plannedDate === '' ? null : values.plannedDate,
       music: values.music,
       sources: values.sources,
+      // The sound and the date belong to a trend: a normal draft keeps neither.
+      kind: values.trend ? 'trend' : 'standard',
+      trendSound: values.trend ? values.trendSound : null,
+      trendUseBy: values.trend && values.trendUseBy !== '' ? values.trendUseBy : null,
     };
     const checked = validateWith(updateDraftRequestSchema, raw, LABELS);
     const errors: Record<string, string> = 'errors' in checked ? { ...checked.errors } : {};
@@ -372,10 +389,50 @@ function Form({
         error={form.errors['pillar']}
         fieldKey="pillar"
       />
+      <fieldset className="draft-trend">
+        <legend>Trend</legend>
+        <label className="check">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={values.trend}
+            aria-describedby={trendHintId}
+            onChange={(event) => set('trend', event.target.checked)}
+          />
+          <span>Trend</span>
+        </label>
+        <p className="hint" id={trendHintId}>
+          For a trend that needs the platform’s trending sound. The post built from it goes to
+          Trends, with no approval and no schedule: someone adds the sound in the app and posts it
+          by hand.
+        </p>
+        {values.trend && (
+          <>
+            <TextField
+              label="Sound to use (optional)"
+              hint="The name of the trending sound, or a link to it."
+              value={values.trendSound}
+              onChange={(value) => set('trendSound', value)}
+              error={form.errors['trendSound']}
+              fieldKey="trendSound"
+            />
+            <TextField
+              label="Use by (optional)"
+              hint="The last day the trend is worth posting."
+              type="date"
+              value={values.trendUseBy}
+              onChange={(value) => set('trendUseBy', value)}
+              error={form.errors['trendUseBy']}
+              fieldKey="trendUseBy"
+            />
+          </>
+        )}
+      </fieldset>
       <fieldset className="draft-slot">
         <legend>Planned day</legend>
         <p className="hint">
           Give a week and a weekday, or a date. Not both. Leave all empty for none.
+          {values.trend && ' A trend is never scheduled, so a planned day is kept but not used.'}
         </p>
         <TextField
           label="Planned week"

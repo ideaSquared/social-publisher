@@ -1687,7 +1687,8 @@ posted.
 - **Import.** `PUT /import/posts/:key` takes `kind`, `trendSound` and `trendUseBy`; left out, each
   keeps what the post has, so the owner's switch is not undone by the next push. They are in the
   content hash only when a push sets one (`kind: "trend"`, a sound or a date), so no standard
-  post's hash changes. Drafts carry no post kind, so the drafts API is unchanged.
+  post's hash changes. A push that leaves `kind` out for the key of a trend draft is a trend
+  (`withDraftTrend`, see Drafts > Trend drafts).
 - **Not done.** The Posts list has no selection, so there is no bulk "Make trend"; the owner switches
   posts one at a time.
 
@@ -1914,6 +1915,29 @@ the web app uses.
   lists and Needs approval all have it. It is optional in the type, like `source`.
 - **Content check.** `validateDraftContent` and `parseDraftContent` are pure and in
   `packages/contracts/src/drafts.ts`, with the request schemas, so the web edit form can use them.
+- **Trend drafts.** `drafts.kind` (`standard` or `trend`, default `standard`), `drafts.trend_sound`
+  and `drafts.trend_use_by`, migration `0023_add_draft_trends` (additive). The request fields reuse
+  `POST_KINDS`, `trendSoundSchema` and `trendUseBySchema` from `trends.ts`, so a draft accepts what
+  `PUT /import/posts/:key` accepts. Left out, `kind` is `standard` (a draft write is the whole
+  draft). They are in `contentHashOf` only when set (`draftTrendIsSet`: kind `trend`, or a sound or
+  date), so no existing draft changes hash or revision. A trend skips `dateWarnings` and gets
+  `TREND_SLOT_IGNORED_WARNING` instead when it has a planned day, which is kept. They are in
+  `ImportDraftDto` (so in `GET /import/drafts/:key`, the builder list and the claim payload),
+  `DraftDto` and `PATCH /drafts/:id`, and the context's `recent` items carry `postKind`,
+  `trendSound` and `trendUseBy` for posts and drafts (the item's own `kind` is already
+  `post`/`draft`/`external`). **The built post becomes a trend in two consistent ways:** the
+  generator sends `kind`, `trendSound` and `trendUseBy` from the claimed draft on its
+  `PUT /import/posts/:key`, and `importPost` itself runs the push through `withDraftTrend` first:
+  when the push leaves `kind` out and a draft with the same key (ignoring case) is a trend, the
+  push is taken as `kind: "trend"` with the draft's sound and date where the push leaves them out.
+  So a builder from before trend drafts still makes a trend, and both builders give the same
+  request and the same post hash. A `kind` the push sends wins, and a standard draft changes
+  nothing, so the owner's own switch of a post to a trend is not undone by a rebuild. The switch
+  goes through `savePostIn` like any import (trend rules, `trendSwitchProblem`), and
+  `recordResult` is unchanged: the linked post is `not_needed` and on Trends. The Drafts page shows
+  a "Trend" tag beside the title, "Sound to use" (a link when it is an address) and "Use by", says
+  a planned day is "not used for a trend", and points a built trend to Trends; the edit form has a
+  Trend switch with the two fields (a standard draft is sent with neither).
 
 ### The owner's API
 

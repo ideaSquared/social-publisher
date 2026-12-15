@@ -6,6 +6,7 @@ import {
   POST_FORMAT_LABELS,
   describePlannedSlot,
   plannedSlotOf,
+  trendSoundLink,
 } from '@sp/contracts';
 import type { DraftDto, DraftState, UpdateDraftResponse } from '@sp/contracts';
 import {
@@ -52,7 +53,8 @@ const SECTIONS: readonly SectionDef[] = [
     id: 'built',
     heading: 'Built',
     states: ['built'],
-    explain: 'A post was made from each of these. Approve the post in Needs approval.',
+    explain:
+      'A post was made from each of these. Approve the post in Needs approval. A trend needs no approval: post it by hand from Trends.',
   },
   {
     id: 'rejected',
@@ -192,7 +194,32 @@ function platformName(platform: DraftDto['platform']): string {
 function plannedText(draft: DraftDto): string {
   const slot = plannedSlotOf(draft);
   if (slot === null) return 'No planned day';
-  return slot.kind === 'date' ? formatDay(slot.date) : describePlannedSlot(slot);
+  const text = slot.kind === 'date' ? formatDay(slot.date) : describePlannedSlot(slot);
+  // A trend is posted by hand and never scheduled, so its planned day is kept but not used.
+  return draft.kind === 'trend' ? `${text} (not used for a trend)` : text;
+}
+
+/** The sound and the use-by date of a trend draft. Its post goes to Trends, not to approval. */
+function TrendFacts({ draft }: { readonly draft: DraftDto }) {
+  const link = trendSoundLink(draft.trendSound);
+  return (
+    <>
+      <dt>Sound to use</dt>
+      <dd>
+        {draft.trendSound === null ? (
+          'No sound given'
+        ) : link !== null ? (
+          <a href={link} target="_blank" rel="noreferrer">
+            {draft.trendSound}
+          </a>
+        ) : (
+          draft.trendSound
+        )}
+      </dd>
+      <dt>Use by</dt>
+      <dd>{draft.trendUseBy === null ? 'No date given' : formatDay(draft.trendUseBy)}</dd>
+    </>
+  );
 }
 
 type Mode = 'view' | 'edit' | 'reject' | 'delete';
@@ -257,6 +284,7 @@ function DraftCard({
     <article className="approval-card draft-card" id={draft.id} aria-labelledby={headingId}>
       <div className="draft-head">
         <h3 id={headingId}>{draft.title}</h3>
+        {draft.kind === 'trend' && <span className="post-kind-tag">Trend</span>}
         <span className={`status-chip ${chip.cls}`}>
           <span className="status-dot" aria-hidden="true" />
           {chip.label}
@@ -281,6 +309,7 @@ function DraftCard({
         <dd>{draft.campaignName ?? 'No campaign'}</dd>
         <dt>Planned day</dt>
         <dd>{plannedText(draft)}</dd>
+        {draft.kind === 'trend' && <TrendFacts draft={draft} />}
         <dt>Key</dt>
         <dd>{draft.key}</dd>
         {draft.pillar !== '' && (
@@ -323,6 +352,11 @@ function DraftCard({
                 {draft.postApprovalState !== null &&
                   ` (${APPROVAL_STATE_LABELS[draft.postApprovalState]})`}
               </Link>
+              {draft.kind === 'trend' && (
+                <>
+                  . Post it by hand from <Link to="/trends">Trends</Link>.
+                </>
+              )}
             </>
           ) : (
             'The post has not been linked to this draft yet.'

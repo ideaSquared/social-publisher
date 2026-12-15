@@ -16,6 +16,8 @@ import type { ImportContextSuggestion } from './campaignSuggestions.js';
 import { matchPlatform } from './bulkAccounts.js';
 import { MAX_PLANNED_WEEK } from './schedule.js';
 import { isCalendarDate } from './time.js';
+import { POST_KINDS, trendSoundSchema, trendUseBySchema } from './trends.js';
+import type { PostKind } from './trends.js';
 
 /** Where a draft is. See docs/DRAFTS-API.md. */
 export const DRAFT_STATES = ['queued', 'building', 'built', 'failed', 'rejected'] as const;
@@ -331,6 +333,16 @@ const draftFields = {
     .optional(),
   music: z.string().trim().max(DRAFT_MUSIC_MAX_LENGTH).optional(),
   sources: z.array(draftSourceSchema).max(DRAFT_SOURCES_MAX).optional(),
+  /**
+   * `trend` for a post that is posted by hand from the Trends page with the platform's trending
+   * sound: the post built from the draft is never approved, scheduled or published by the app.
+   * Left out: `standard`. The same schemas as the import post fields.
+   */
+  kind: z.enum(POST_KINDS).optional(),
+  /** The sound or trend to use: a name or a link. Empty is none. */
+  trendSound: trendSoundSchema.optional(),
+  /** The last day the trend is worth posting, YYYY-MM-DD. */
+  trendUseBy: trendUseBySchema.optional(),
 };
 
 /** The planned slot rule, as for import posts: a week and weekday, or a date, not both. */
@@ -400,6 +412,9 @@ export const updateDraftRequestSchema = z
     plannedDate: draftFields.plannedDate,
     music: draftFields.music,
     sources: draftFields.sources,
+    kind: draftFields.kind,
+    trendSound: draftFields.trendSound,
+    trendUseBy: draftFields.trendUseBy,
   })
   .strict()
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
@@ -465,6 +480,12 @@ export interface ImportDraftDto {
   readonly plannedDate: string | null;
   readonly music: string;
   readonly sources: readonly DraftSource[];
+  /** `trend` when the built post is to be posted by hand from Trends; else `standard`. */
+  readonly kind: PostKind;
+  /** The sound or trend to use, for a trend. Null for none. */
+  readonly trendSound: string | null;
+  /** The last day the trend is worth posting, "YYYY-MM-DD", or null. */
+  readonly trendUseBy: string | null;
   /** What the builder reported. Empty until a build has finished. */
   readonly resultMessages: readonly DraftMessage[];
   /** Why the owner rejected the draft, if they said. */
@@ -510,6 +531,12 @@ export interface DraftDto {
   readonly plannedDate: string | null;
   readonly music: string;
   readonly sources: readonly DraftSource[];
+  /** `trend` when the built post is to be posted by hand from Trends; else `standard`. */
+  readonly kind: PostKind;
+  /** The sound or trend to use, for a trend. Null for none. */
+  readonly trendSound: string | null;
+  /** The last day the trend is worth posting, "YYYY-MM-DD", or null. */
+  readonly trendUseBy: string | null;
   readonly resultMessages: readonly DraftMessage[];
   readonly rejectedNote: string | null;
   /** The post built from the draft. The web app links to `/posts/<postId>`. */
@@ -578,6 +605,12 @@ export interface ImportContextItem {
   readonly kind: 'post' | 'draft' | 'external';
   /** A post's approval state, or a draft's state. `external` for an external post. */
   readonly state: string;
+  /** `trend` for a trend post or a trend draft; `standard` otherwise (always for an external post). */
+  readonly postKind: PostKind;
+  /** A trend's sound or trend to use, or null. */
+  readonly trendSound: string | null;
+  /** A trend's use-by date, or null. */
+  readonly trendUseBy: string | null;
 }
 
 export interface ImportContextBrand {

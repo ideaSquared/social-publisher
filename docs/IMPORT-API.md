@@ -364,6 +364,10 @@ platform's own trending sound, which only the TikTok or Instagram app can add. S
   owner can switch a post to a trend in the app, and a later push without `kind` does not undo
   that. Send `"kind": "standard"` to make it a normal post again (it then waits for approval).
 - Any key that may push posts (`build` or `full`) may send them.
+- A push for the key of a **trend draft** that leaves `kind` out is a trend, with the draft's
+  `trendSound` and `trendUseBy` where the push leaves them out, so the builder's post for a trend
+  draft is a trend even from an older builder. See
+  [DRAFTS-API.md](DRAFTS-API.md#12-trend-drafts).
 - They are part of the fingerprint only when a push sets one of them (`"kind": "trend"`, a sound or
   a date), so posts pushed before trends existed, and standard posts, keep their fingerprint and
   stay `unchanged`.

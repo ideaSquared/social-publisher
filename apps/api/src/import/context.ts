@@ -159,6 +159,9 @@ export function readImportContext(
         plannedDate,
         kind: 'post',
         state: post.approvalState,
+        postKind: post.kind,
+        trendSound: post.trendSound,
+        trendUseBy: post.trendUseBy,
       });
     }
     for (const draft of brandDrafts) {
@@ -174,6 +177,9 @@ export function readImportContext(
         plannedDate,
         kind: 'draft',
         state: draft.state,
+        postKind: draft.kind,
+        trendSound: draft.trendSound,
+        trendUseBy: draft.trendUseBy,
       });
     }
     for (const external of brandExternal) {
@@ -191,6 +197,9 @@ export function readImportContext(
         plannedDate,
         kind: 'external',
         state: 'external',
+        postKind: 'standard',
+        trendSound: null,
+        trendUseBy: null,
       });
     }
     // Planned later first would hide what was done lately: order by date, undated last.

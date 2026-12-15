@@ -1092,6 +1092,12 @@ export const drafts = sqliteTable(
       .$type<DraftSource[]>()
       .notNull()
       .default(sql`'[]'`),
+    /** `trend`: the built post is posted by hand from Trends (`posts.kind`). See drafts/. */
+    kind: text('kind', { enum: POST_KINDS }).notNull().default('standard'),
+    /** Trend drafts: the sound or trend to use, a name or a link. */
+    trendSound: text('trend_sound'),
+    /** Trend drafts: the last day the trend is worth posting, "YYYY-MM-DD". */
+    trendUseBy: text('trend_use_by'),
     state: text('state', { enum: DRAFT_STATES }).notNull().default('queued'),
     /** Starts at 1 and goes up by one each time the content changes. */
     revision: integer('revision').notNull().default(1),

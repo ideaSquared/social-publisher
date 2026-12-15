@@ -167,7 +167,10 @@ Shows what the key can reach, so you can check your mapping. Every scope may cal
 
 - `scope` is the key's scope: `drafts`, `build` or `full`.
 - `name` is what to send in a variant's `account`. `displayName` is how the app shows it.
-- `scheduleSettingsSaved: false` means posts for that workspace get no planned times yet.
+- `scheduleSettingsSaved: false` means the workspace has saved no schedule settings: its posting
+  times are the defaults and it has no week 1. A post sent with `plannedDate` still gets planned
+  times (from the default posting times); a post sent with `plannedWeek` and `plannedWeekday` gets
+  none until week 1 is saved.
 - It never contains tokens, webhook addresses, platform ids or anything about another organisation.
 
 ## 4. `POST /api/v1/import/media`
@@ -275,8 +278,16 @@ characters. A caption longer than its platform allows is **not refused**: the re
 warning, and the owner sees the same problem when approving. `account` is only needed when the brand
 has more than one account on the platform.
 
-Times: each variant's planned time is worked out by the app from the workspace's schedule settings
-and the post's week and weekday (or date). You do not send times.
+Times: each variant's planned time is worked out by the app from the workspace's posting times
+and the post's date, or its week and weekday. You do not send times.
+
+- A **date** needs no schedule settings: the posting times are the workspace's saved ones, or the
+  app's defaults when none are saved. This is the way to send a plan that already has real dates.
+- A **week and weekday** become a date only once the workspace has saved week 1 (and they follow
+  its break). Without week 1 the post is imported with no times, and `warnings` says so.
+- A day **in the past** is stored as sent, no time is worked out, and `warnings` says so ("The
+  planned day, Monday 6 January 2020, is in the past ..."). The owner chooses a time when
+  approving, as for any post without one.
 
 Images and formats:
 
@@ -499,6 +510,19 @@ When the content has changed, by the post's state:
 | approved, or scheduled without approval, and nothing has gone out                               | **`reopened_for_approval`**: the content is replaced, the post goes back to waiting for approval, the owner's approval is cleared and its schedule is removed. The response says so. |
 | any account published, publishing, deleted from its platform, or failed with an unknown outcome | **`409`**, with a plain reason. The post is not changed. Changes to a post that has gone out are made by hand in the app.                                                            |
 | in a different brand from the one you now send                                                  | **`409`**. Delete it first if the brand really changed.                                                                                                                              |
+
+#### Only the planned day is new
+
+A push that differs from the last one **only in its planned slot**, where the post had no day in
+the app (a week and weekday while the workspace has no week 1) or the same day (the date its week
+and weekday already fall on), gives the post its day and is not counted as new content: the answer
+is `updated` whatever the post's state, the message says `Planned for <day>. Nothing else changed,
+...`, the approval, the accounts and their times stay as they are, `lastImportedAt` does not move
+(so a rejected post is not flagged as having new content), and a post waiting for approval gets its
+times worked out. It is never refused for an account that has gone out. "Only the slot" means
+everything else is what was sent last time and the owner has not changed the slot in the app since.
+Moving a post to a different day is a change, as in the table above. This lets a sender switch from
+week and weekday to real dates without sending approved posts back to approval (decision 273).
 
 #### Accounts handled outside the app (`handledOutside`)
 

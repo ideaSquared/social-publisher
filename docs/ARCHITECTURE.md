@@ -1525,6 +1525,18 @@ and rules are in [IMPORT-API.md](IMPORT-API.md); this is how they are built.
   held for approval with its accounts as drafts, times as plans (`planned_at`, source `calculated`),
   nothing readable by the engine until the owner approves. The state rules are in
   [IMPORT-API.md](IMPORT-API.md#8-idempotency-and-state-rules).
+- **Planned dates without schedule settings.** A `plannedDate` needs no saved settings: its times
+  come from the workspace's posting times, saved or `DEFAULT_POSTING_TIMES` (`fillTimes` turns the
+  slot into a day with `plannedDayOf`, and only a week and weekday need week 1). So the sheet's
+  generator sends the date the sheet shows for each post, and a venture with no settings saved gets
+  planned times with nothing set up. The import warns only when a week and weekday cannot become a
+  date (no week 1), or when the day is in the past (the post keeps its day and gets no time; the
+  owner types one when approving, as for any post without a time). A push whose only difference is
+  the planned slot, where the post had no day in the app or the same day, gives the post its day
+  without counting as new content (`onlyTheDayIsNew` in `import/service.ts`, decision 273): it
+  answers `updated`, keeps the approval, the accounts and their times, does not move
+  `last_imported_at`, works out the times of a post waiting for approval, and is never refused for
+  a published account.
 - **Video.** `POST /import/media/video/*` stores a video (`import/video-routes.ts`); `PUT /posts/:key`
   takes `videoAssetId` and `coverMediaAssetId`, checks their kinds (an image field never takes a video),
   puts the video and its SHA-256 and the cover's in the content hash, and saves them as a video post

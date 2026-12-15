@@ -627,14 +627,14 @@ describe('creating a post', () => {
     expect(response.body.variants[0].plannedAt).toBe('2099-03-10T08:00:00.000Z');
   });
 
-  it('warns, without refusing, when a workspace has no schedule settings', async () => {
+  it('warns, without refusing, when a week and weekday cannot become a date (no week 1)', async () => {
     const response = await put(
       'ISQ-C06',
       body({ brand: 'Solo', variants: [{ platform: 'Instagram', caption: 'c' }] }),
     );
     expect(response.status).toBe(201);
     expect(response.body.warnings.join(' ')).toMatch(
-      /No schedule settings are saved for the Solo Workspace/,
+      /planned for Week 1 · Tue, but the Solo Workspace workspace has no week 1 saved.*Send plannedDate/,
     );
     expect(response.body.variants[0].plannedAt).toBeNull();
   });
@@ -1712,5 +1712,119 @@ describe('audit log', () => {
     expect(all).not.toContain('SENSITIVE-CAPTION-TEXT');
     expect(all).not.toContain(key);
     expect(all).not.toContain(key.slice(10));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+
+describe('planned dates without schedule settings (decision 273)', () => {
+  beforeAll(() => addAccount(ids.solo, brands.solo, 'linkedin', 'solo-co'));
+  const solo = (overrides: Body = {}): Body =>
+    body({
+      brand: 'Solo',
+      plannedWeek: 2,
+      plannedWeekday: 1,
+      variants: [{ platform: 'LinkedIn', caption: 'A Solo caption.' }],
+      ...overrides,
+    });
+  const onDate = (date: string, overrides: Body = {}): Body =>
+    solo({ plannedWeek: undefined, plannedWeekday: undefined, plannedDate: date, ...overrides });
+
+  it('gives a date a time from the default posting times, with no settings saved', async () => {
+    const response = await put('ISQ-PD1', onDate('2099-03-10'));
+    expect(response.status).toBe(201);
+    expect(response.body.variants[0].plannedAt).toMatch(/^2099-03-10T/);
+    expect(response.body.warnings.join(' ')).not.toMatch(/week 1|schedule settings/i);
+  });
+
+  it('keeps a date in the past, with no time and a warning', async () => {
+    const response = await put('ISQ-PD2', onDate('2020-01-06'));
+    expect(response.status).toBe(201);
+    expect(response.body.variants[0].plannedAt).toBeNull();
+    expect(response.body.warnings.join(' ')).toMatch(
+      /planned day, Monday 6 January 2020, is in the past/,
+    );
+    expect(await dbPost('ISQ-PD2')).toMatchObject({ plannedDate: '2020-01-06' });
+  });
+
+  it('fills in the day of a post that had none, and works out its times', async () => {
+    const first = await put('ISQ-PD3', solo());
+    expect(first.body.variants[0].plannedAt).toBeNull();
+    const dated = await put('ISQ-PD3', onDate('2099-03-16'));
+    expect(dated.body).toMatchObject({ outcome: 'updated', approvalState: 'awaiting_approval' });
+    expect(dated.body.message).toMatch(/Planned for Monday 16 March 2099\. Nothing else changed/);
+    expect(dated.body.variants[0].plannedAt).toMatch(/^2099-03-16T/);
+    expect(await dbPost('ISQ-PD3')).toMatchObject({
+      plannedWeek: null,
+      plannedWeekday: null,
+      plannedDate: '2099-03-16',
+    });
+    expect((await put('ISQ-PD3', onDate('2099-03-16'))).body.outcome).toBe('unchanged');
+  });
+
+  it('keeps an approved post approved, with its times, when only its missing day arrives', async () => {
+    const first = await put('ISQ-PD4', solo());
+    const postId = first.body.postId as string;
+    const [variant] = await dbVariants(postId);
+    const approved = await alice.post(`/api/v1/posts/${postId}/approve`, {
+      times: { [variant?.id ?? '']: '2099-03-17T09:30:00.000Z' },
+    });
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    const before = await dbPost('ISQ-PD4');
+
+    const dated = await put('ISQ-PD4', onDate('2099-03-17'));
+    expect(dated.body).toMatchObject({ outcome: 'updated', approvalState: 'approved' });
+    expect(dated.body.message).toMatch(/still approved and keeps its times/);
+    const after = await dbPost('ISQ-PD4');
+    expect(after).toMatchObject({ approvalState: 'approved', plannedDate: '2099-03-17' });
+    expect(after?.lastImportedAt?.getTime()).toBe(before?.lastImportedAt?.getTime());
+    const variants = await dbVariants(postId);
+    expect(variants.map((v) => [v.status, v.scheduledAt?.toISOString()])).toEqual([
+      ['scheduled', '2099-03-17T09:30:00.000Z'],
+    ]);
+
+    // Moving it to another day is a change, as before.
+    const moved = await put('ISQ-PD4', onDate('2099-03-18'));
+    expect(moved.body).toMatchObject({
+      outcome: 'reopened_for_approval',
+      approvalState: 'awaiting_approval',
+    });
+  });
+
+  it('does not refuse a published post when only its missing day arrives', async () => {
+    const first = await put('ISQ-PD5', solo());
+    await setVariantStatus(first.body.postId as string, 'published', {
+      publishedAt: new Date('2099-03-02T10:00:00Z'),
+    });
+    const dated = await put('ISQ-PD5', onDate('2099-03-02'));
+    expect(dated.status).toBe(200);
+    expect(dated.body.outcome).toBe('updated');
+    expect((await dbVariants(first.body.postId as string))[0]?.status).toBe('published');
+  });
+
+  it('treats the same day written as a date as no change of content, where week 1 is saved', async () => {
+    // Example Studio's week 1 starts Monday 5 Jan 2099, so week 7 Tuesday is 17 Feb 2099.
+    const created = await put('ISQ-PD6', body({}, 7, 2));
+    expect((await alice.post(`/api/v1/posts/${created.body.postId}/approve`, {})).status).toBe(200);
+    const same = await put(
+      'ISQ-PD6',
+      body({ plannedWeek: undefined, plannedWeekday: undefined, plannedDate: '2099-02-17' }),
+    );
+    expect(same.body).toMatchObject({ outcome: 'updated', approvalState: 'approved' });
+    const other = await put(
+      'ISQ-PD6',
+      body({ plannedWeek: undefined, plannedWeekday: undefined, plannedDate: '2099-02-18' }),
+    );
+    expect(other.body.outcome).toBe('reopened_for_approval');
+  });
+
+  it('still treats a day plus other new content as a change', async () => {
+    const first = await put('ISQ-PD7', solo());
+    const [variant] = await dbVariants(first.body.postId as string);
+    await alice.post(`/api/v1/posts/${first.body.postId}/approve`, {
+      times: { [variant?.id ?? '']: '2099-03-19T09:30:00.000Z' },
+    });
+    const changed = await put('ISQ-PD7', onDate('2099-03-19', { title: 'A new title' }));
+    expect(changed.body.outcome).toBe('reopened_for_approval');
   });
 });

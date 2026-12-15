@@ -40,6 +40,10 @@
     // not here: it is the Worker secret META_APP_SECRET. See docs/setup/meta-app.md.
     "META_APP_ID": "1178866044543681",
     "META_CONFIG_ID": "2003164810643876",
+    // Public client key of the TikTok app. This is the SANDBOX key: replace it with the production
+    // key when TikTok approves the app. Nothing reads it yet. The client secret is not here: it
+    // will be the Worker secret TIKTOK_CLIENT_SECRET. See docs/setup/tiktok-app.md.
+    "TIKTOK_CLIENT_KEY": "sbawn6fudl2hklwso6",
   },
 
   "observability": { "enabled": true },

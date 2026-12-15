@@ -14,6 +14,7 @@ import type {
   AccountTestDto,
   AccountTestStepDto,
   AccountTestStepStatus,
+  Platform,
   StartAccountTestsResponse,
 } from '@sp/contracts';
 import {
@@ -35,7 +36,11 @@ export function pollDelay(polls: number): number {
 /** An account the app can test: it posts there, it is connected, and the person manages it. */
 export function isTestable(account: AccountListItemDto, canManage: boolean): boolean {
   return (
-    canManage && account.publishMode === 'automatic' && account.connectionStatus === 'connected'
+    canManage &&
+    account.publishMode === 'automatic' &&
+    account.connectionStatus === 'connected' &&
+    // TikTok has no test: it needs a video and TikTok cannot delete a post.
+    account.platform !== 'tiktok'
   );
 }
 
@@ -43,7 +48,9 @@ export function isTestable(account: AccountListItemDto, canManage: boolean): boo
 export function lastTestedText(account: {
   readonly publishMode: 'automatic' | 'manual';
   readonly lastTest: AccountLastTestDto | null;
+  readonly platform?: Platform;
 }): string {
+  if (account.platform === 'tiktok') return 'The app does not run a test post on TikTok.';
   if (account.publishMode === 'manual') {
     return 'The app does not post here, so there is nothing to test.';
   }

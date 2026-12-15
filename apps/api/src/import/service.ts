@@ -4,6 +4,7 @@ import {
   PLATFORM_RULES,
   byHandFormatNotice,
   schedulingProblems,
+  TIKTOK_BY_HAND_MESSAGE,
   videoByHandNotice,
   formatAccountName,
   formatIsByHand,
@@ -388,6 +389,11 @@ export function importPost(
         }),
         ...(video !== null && !PLATFORM_RULES[match.platform].videoPublishing
           ? [videoByHandNotice(match.platform)]
+          : []),
+        ...(video !== null &&
+        match.platform === 'tiktok' &&
+        variantModeOf(account, format, media.length, null, true) === 'manual'
+          ? [TIKTOK_BY_HAND_MESSAGE]
           : []),
         ...(media.length >= CAROUSEL_MIN_IMAGES &&
         !PLATFORM_RULES[match.platform].multiImagePublishing

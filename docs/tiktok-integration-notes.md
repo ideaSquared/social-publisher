@@ -1,11 +1,13 @@
 # TikTok integration: notes for the engineer who builds it
 
-Status: **nothing is built for TikTok.** (The video storage this document calls (A) and the Meta reels (D) are
-built: see ARCHITECTURE "Video". A post can hold a video, and a TikTok account gets it to download on
-Ready to post.)
-There is no TikTok client, provider, schema or OAuth route. `PLATFORM_RULES.tiktok` is `publishMode: 'manual'`. The owner's steps are in
-[setup/tiktok-app.md](setup/tiktok-app.md). Do not start (B) or (C) until the owner has a TikTok
-developer app. Last checked 2026-12-15.
+Status: **(A), (B) and (C) are built for video** (the connection, per account; the Direct Post provider;
+the composer's TikTok section) and have been tried only against the stand-in TikTok. See ARCHITECTURE
+"TikTok", decisions 235 to 245 and [setup/tiktok-app.md](setup/tiktok-app.md), which supersede the
+plan below where they differ. Notably: the access token lasts 2 hours and the refresh token 180 days
+(the notes below say so too; the brief for the build said 24 hours and 365 days); the login is per
+account; videos are sent with `FILE_UPLOAD`; photos are not built; there is no per-account visibility
+default (the guidelines forbid a preselected value). The token, refresh and revoke addresses that were
+NOT CONFIRMED below are now confirmed (see the setup guide). Last checked 2026-12-15.
 
 Page names below are on `https://developers.tiktok.com/doc/` unless a full address is given. "NOT
 CONFIRMED" means the pages read did not say. "From memory" means not confirmed today.

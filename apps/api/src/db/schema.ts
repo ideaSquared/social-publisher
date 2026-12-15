@@ -39,6 +39,8 @@ import type {
   DraftMessage,
   DraftSource,
   Platform,
+  TiktokCreatorFacts,
+  TiktokPostSettings,
   AccountTestStep,
   AccountTestStepStatus,
   PostingTimesByGroup,
@@ -353,6 +355,12 @@ export const socialAccounts = sqliteTable(
     /** The channel and server the webhook posts to. Not secret. Used to build message links. */
     discordChannelId: text('discord_channel_id'),
     discordGuildId: text('discord_guild_id'),
+    /**
+     * TikTok only: the `tiktok_connections` row holding this account's own TikTok login. Its
+     * presence is what "linked" means for a TikTok account. No foreign key, because the
+     * connection row points back at the account; both are written in one transaction.
+     */
+    tiktokConnectionId: text('tiktok_connection_id'),
     ...timestamps,
   },
   (table) => [
@@ -370,6 +378,64 @@ export const socialAccounts = sqliteTable(
     index('social_accounts_workspace_id_idx').on(table.workspaceId),
     index('social_accounts_brand_id_idx').on(table.brandId),
   ],
+);
+
+/**
+ * One TikTok account's own login. TikTok has no organisation-wide login: one login is one TikTok
+ * account, so a connection belongs to one `social_accounts` row. Tokens are encrypted (see
+ * tiktok/token-crypto.ts); the account's ID is bound to them. Disconnecting deletes the row.
+ */
+export const tiktokConnections = sqliteTable(
+  'tiktok_connections',
+  {
+    id: id(),
+    socialAccountId: text('social_account_id')
+      .notNull()
+      .references(() => socialAccounts.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    /** TikTok's ID for the person, unique to this app. One TikTok account is one social account. */
+    openId: text('open_id').notNull(),
+    /** The name shown on the TikTok profile, from the user info call. May be null. */
+    nickname: text('nickname'),
+    /** The @name without the @, from creator info. May be null. */
+    username: text('username'),
+    /** The scopes TikTok said the person granted, comma separated. */
+    scopes: text('scopes').notNull(),
+    accessTokenCiphertext: text('access_token_ciphertext').notNull(),
+    refreshTokenCiphertext: text('refresh_token_ciphertext').notNull(),
+    accessExpiresAt: time('access_expires_at').notNull(),
+    refreshExpiresAt: time('refresh_expires_at').notNull(),
+    /** `connected`, or `needs_attention` when TikTok refused the refresh. */
+    status: text('status', { enum: CONNECTION_STATUSES }).notNull().default('connected'),
+    /** Why the account needs to be connected again, in words. Null while connected. */
+    statusMessage: text('status_message'),
+    /** What creator info said last: privacy options, switches and the longest video. */
+    creatorFacts: text('creator_facts', { mode: 'json' }).$type<TiktokCreatorFacts>(),
+    creatorCheckedAt: time('creator_checked_at'),
+    ...timestamps,
+  },
+  (table) => [
+    unique('tiktok_connections_social_account_unique').on(table.socialAccountId),
+    unique('tiktok_connections_open_id_unique').on(table.openId),
+  ],
+);
+
+/** A pending TikTok login for one account. Only the hash of the state is stored. Single use, 10 minutes. */
+export const tiktokOauthStates = sqliteTable(
+  'tiktok_oauth_states',
+  {
+    /** SHA-256 of the state value sent to TikTok. */
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    socialAccountId: text('social_account_id')
+      .notNull()
+      .references(() => socialAccounts.id, { onDelete: 'cascade' }),
+    expiresAt: time('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('tiktok_oauth_states_expires_at_idx').on(table.expiresAt)],
 );
 
 export const mediaAssets = sqliteTable(
@@ -713,6 +779,11 @@ export const publicationVariants = sqliteTable(
     providerCheckpoint: text('provider_checkpoint', { mode: 'json' }).$type<
       Record<string, string>
     >(),
+    /**
+     * TikTok only: what the person chose for this post (who can view it, comments, duet, stitch,
+     * commercial content, consent). Null for every other platform.
+     */
+    tiktokSettings: text('tiktok_settings', { mode: 'json' }).$type<TiktokPostSettings>(),
     ...timestamps,
   },
   (table) => [
@@ -957,6 +1028,7 @@ export const campaignSuggestions = sqliteTable(
 );
 
 export type MetaConnection = typeof metaConnections.$inferSelect;
+export type TiktokConnection = typeof tiktokConnections.$inferSelect;
 export type MetaFacebookPage = typeof metaFacebookPages.$inferSelect;
 export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;

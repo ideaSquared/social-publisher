@@ -43,5 +43,6 @@ Nothing has been sent to Meta or Discord. Every point below is UNVERIFIED; the r
 - **A cancel for a reel being processed.** It cannot be cancelled, published again or edited (409)
   because the platform may publish it by itself. If a reel is stuck, it fails by itself within 30
   minutes.
-- **TikTok, YouTube, X and LinkedIn** are posted by hand. Their limits (apart from TikTok's 10 minutes)
-  are not checked: they were not researched. `docs/tiktok-integration-notes.md` has the TikTok plan.
+- **TikTok** is sent videos by the app once an account is connected (ARCHITECTURE, "TikTok"); it has not
+  been tried against the real TikTok. **YouTube, X and LinkedIn** are posted by hand. Their limits are not
+  checked: they were not researched.

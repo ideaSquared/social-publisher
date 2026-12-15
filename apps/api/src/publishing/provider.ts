@@ -1,4 +1,4 @@
-import type { ConnectionStatus, Platform } from '@sp/contracts';
+import type { ConnectionStatus, Platform, TiktokPostSettings } from '@sp/contracts';
 
 /** Small string facts an adapter records partway through an attempt, such as an upload ID. */
 export type Checkpoint = Readonly<Record<string, string>>;
@@ -60,6 +60,8 @@ export interface PublishRequest {
    * one.
    */
   readonly video: PublishVideo | null;
+  /** TikTok only: what the person chose for this post. Null for every other platform. */
+  readonly tiktok?: TiktokPostSettings | null | undefined;
   /** What an earlier, interrupted attempt recorded. Null on a first attempt. */
   readonly checkpoint: Checkpoint | null;
   /** Records progress durably before the next step, so an interruption can be checked later. */

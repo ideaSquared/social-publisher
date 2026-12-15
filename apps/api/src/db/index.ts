@@ -19,6 +19,7 @@ export type {
   ScheduleSettingsRow,
   PublicationVariant,
   SocialAccount,
+  TiktokConnection,
   User,
   Workspace,
 } from './schema.js';

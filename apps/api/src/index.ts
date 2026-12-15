@@ -21,6 +21,12 @@ import { advanceAccountTests, nextAccountTestWake } from './account-tests/servic
 import { createDiscordClient } from './discord/client.js';
 import { webhookSecret } from './discord/webhook-crypto.js';
 import { createDiscordProvider } from './publishing/discord-provider.js';
+import { createTiktokAccess } from './tiktok/access.js';
+import { createTiktokClient } from './tiktok/client.js';
+import { MOCK_TIKTOK_CLIENT_SECRET, configuredTiktok } from './tiktok/config.js';
+import { createMockTiktok } from './tiktok/mock-tiktok.js';
+import type { MockTiktok } from './tiktok/mock-tiktok.js';
+import { createTiktokProvider } from './publishing/tiktok-provider.js';
 import { createFacebookProvider } from './publishing/facebook-provider.js';
 import { createInstagramProvider } from './publishing/instagram-provider.js';
 import { createMockProvider } from './publishing/mock-provider.js';
@@ -58,6 +64,25 @@ export interface Env {
    * META_APP_SECRET is used. See docs/DECISIONS.md.
    */
   APP_ENCRYPTION_SECRET?: string;
+  /** Public. The TikTok app's client key (the sandbox key until TikTok approves the app). */
+  TIKTOK_CLIENT_KEY?: string;
+  /**
+   * Secret, optional. The TikTok app's client secret. Also the source of the key that encrypts
+   * stored TikTok tokens. Without it TikTok cannot be connected and stays posted by hand.
+   */
+  TIKTOK_CLIENT_SECRET?: string;
+  /**
+   * `FILE_UPLOAD` (the default: the app sends the video to TikTok in chunks) or `PULL_FROM_URL`
+   * (TikTok downloads it from /media, which needs the address verified in the TikTok developer
+   * portal first). See docs/setup/tiktok-app.md.
+   */
+  TIKTOK_UPLOAD_METHOD?: string;
+  /**
+   * Public, optional. The file name and content of the verification file TikTok asks for when a
+   * URL prefix is verified (only needed for `PULL_FROM_URL`). Served at `/<name>` as plain text.
+   */
+  TIKTOK_VERIFICATION_FILENAME?: string;
+  TIKTOK_VERIFICATION_CONTENT?: string;
 }
 
 /** The one Durable Object every request goes to. Its name never changes. */
@@ -79,6 +104,10 @@ export class AppObject extends DurableObject<Env> {
   metaFetch: FetchLike = (input, init) => fetch(input, init);
   /** What calls Discord. Public so tests can put a fake Discord in its place. */
   discordFetch: FetchLike = (input, init) => fetch(input, init);
+  /** What calls TikTok. Public so tests can put a fake TikTok in its place. */
+  tiktokFetch: FetchLike = (input, init) => fetch(input, init);
+  /** The stand-in TikTok, when MOCK_PUBLISHING is on. Public so tests can inspect it. */
+  readonly mockTiktok: MockTiktok | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -96,8 +125,38 @@ export class AppObject extends DurableObject<Env> {
     });
     const storage = createR2Storage(env.MEDIA);
     const videoStorage = createR2VideoStorage(env.MEDIA);
+    const mocking = env.MOCK_PUBLISHING === 'true';
+    if (mocking) {
+      this.mockTiktok = createMockTiktok();
+      const mock = this.mockTiktok;
+      this.tiktokFetch = (input, init) => mock.fetch(input, init);
+    }
+    const tiktokConfig = {
+      clientKey: env.TIKTOK_CLIENT_KEY ?? (mocking ? 'mock-client-key' : undefined),
+      clientSecret: env.TIKTOK_CLIENT_SECRET ?? (mocking ? MOCK_TIKTOK_CLIENT_SECRET : undefined),
+    };
+    const tiktokClient = createTiktokClient({
+      fetch: (input, init) => this.tiktokFetch(input, init),
+    });
+    const tiktokAccess = createTiktokAccess({
+      db: this.db,
+      client: tiktokClient,
+      tiktok: () => configuredTiktok(tiktokConfig),
+      logger,
+    });
     const providers = new Map<Platform, SocialProvider>();
-    if (env.MOCK_PUBLISHING === 'true') {
+    providers.set(
+      'tiktok',
+      createTiktokProvider({
+        db: this.db,
+        client: tiktokClient,
+        access: tiktokAccess,
+        logger,
+        videoStorage,
+        ...(env.TIKTOK_UPLOAD_METHOD === 'PULL_FROM_URL' ? { uploadMethod: 'PULL_FROM_URL' } : {}),
+      }),
+    );
+    if (mocking) {
       this.mockProvider = createMockProvider('instagram');
       providers.set('instagram', this.mockProvider);
       providers.set('facebook', this.mockProvider);
@@ -147,6 +206,8 @@ export class AppObject extends DurableObject<Env> {
         const removed = await cleanUpMedia(this.db, storage);
         if (removed.abandoned + removed.published > 0)
           logger.info('Removed old images', { ...removed });
+        const refreshed = await tiktokAccess.refreshDue();
+        if (refreshed > 0) logger.info('Refreshed TikTok logins', { refreshed });
         const videos = await cleanUpVideoUploads({ db: this.db, storage: videoStorage });
         if (videos.aborted + videos.forgotten > 0)
           logger.info('Cleaned up video uploads', { ...videos });
@@ -182,6 +243,7 @@ export class AppObject extends DurableObject<Env> {
         graph,
       },
       discord: { client: discord, secret: encryptionSecret },
+      tiktok: { config: tiktokConfig, client: tiktokClient, access: tiktokAccess, mock: mocking },
       storage,
       videoStorage,
       providers,
@@ -203,6 +265,19 @@ export class AppObject extends DurableObject<Env> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
+    // The file TikTok asks to be served when a URL prefix is verified. Only when both are set.
+    const verificationName = env.TIKTOK_VERIFICATION_FILENAME;
+    if (
+      verificationName !== undefined &&
+      verificationName !== '' &&
+      env.TIKTOK_VERIFICATION_CONTENT !== undefined &&
+      /^[A-Za-z0-9._-]{1,100}$/.test(verificationName) &&
+      pathname === `/${verificationName}`
+    ) {
+      return new Response(env.TIKTOK_VERIFICATION_CONTENT, {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+      });
+    }
     if (pathname.startsWith('/api/')) {
       return env.APP.getByName(APP_OBJECT_NAME).fetch(request);
     }

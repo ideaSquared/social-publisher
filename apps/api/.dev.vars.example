@@ -13,3 +13,8 @@ MOCK_PUBLISHING=true
 # key that encrypts stored tokens, so changing it means connecting every account again.
 # META_APP_ID and META_CONFIG_ID are in wrangler.jsonc. Leave this unset when using the stand-in.
 META_APP_SECRET=replace-with-the-meta-app-secret
+
+# The TikTok app's client secret, from the TikTok developer portal (App details). Needed to connect a
+# TikTok account. It also derives the key that encrypts stored TikTok tokens. TIKTOK_CLIENT_KEY is in
+# wrangler.jsonc. With MOCK_PUBLISHING=true a stand-in TikTok is used and this is not needed.
+# TIKTOK_CLIENT_SECRET=replace-with-the-tiktok-client-secret

@@ -1027,6 +1027,40 @@ Facebook adapter finds the login the same way: see "The Facebook adapter".
 configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready` reports
 `meta.configured`, a boolean only. It does not affect the readiness status. The System page shows it.
 
+## TikTok
+
+TikTok is connected **per account**, not per organisation (TikTok has no organisation-wide login), and
+the app posts **videos** to a connected account with the Content Posting API's Direct Post. Every
+other TikTok post, and every post to a TikTok account that is not connected, is by hand. Code is in
+`apps/api/src/tiktok` and `apps/api/src/publishing/tiktok-provider.ts`. The owner's steps are in
+[setup/tiktok-app.md](setup/tiktok-app.md); decisions 235 to 245 give the reasons and the sources.
+
+- **Mode.** `PLATFORM_RULES.tiktok` is `either`, `linkVia: 'tiktok_login'`, `videoPublishing` and
+  `videoOnly`. An account is linked when `social_accounts.tiktok_connection_id` is set (`isLinked`, and
+  `accountIsAutomatic` and `variantIsAutomatic` in SQL, which also say a post with no stored video is by
+  hand on a video-only platform). Disconnecting deletes the connection and the account is by hand again.
+- **Tables.** `tiktok_connections` (one per account: `open_id` unique, encrypted access and refresh
+  tokens, both expiry times, scopes, status and message, the creator facts last read) and
+  `tiktok_oauth_states` (as `meta_oauth_states`). `publication_variants.tiktok_settings` holds what the
+  person chose for the post.
+- **Login.** `GET /api/v1/oauth/tiktok/start?accountId=` and `/callback` (outside the sign-in check,
+  Cloudflare Access bypasses `/api/v1/oauth/*`; both check the session). The callback exchanges the code,
+  reads user info and creator info (neither failing the login), stores the tokens encrypted
+  (`tiktok/token-crypto.ts`) and links the account. See decisions 236 and 237.
+- **Tokens.** `tiktok/access.ts` hands out a fresh access token, refreshing under five minutes before
+  expiry and once more on `access_token_invalid`, one refresh at a time per account. A refused refresh
+  marks the account `needs_attention` with a message; housekeeping keeps unused logins alive.
+- **Provider.** `createTiktokProvider`: creator info, init (checkpoint `initialising` first), upload address and
+  `publish_id` saved, chunks in order from R2, then `in_progress` while TikTok processes, then published.
+  Recovery and resumption ask the status and never send again. No `remove`, no `exists`. See decision 239.
+- **Settings.** The composer's TikTok section (`apps/web/src/composer/TiktokSection.tsx`) follows TikTok's
+  Direct Post guidelines; its settings are saved with the variant and required to schedule (decision 241).
+- **Routes.** `GET /api/v1/tiktok` (can TikTok be connected?), `GET /api/v1/accounts/:id/tiktok/creator-info`,
+  `DELETE /api/v1/accounts/:id/tiktok`.
+- **Tests.** "Test this account" is refused for TikTok with a reason; deleting a post is by hand.
+- **Mock.** With `MOCK_PUBLISHING` the real client and provider run against `tiktok/mock-tiktok.ts`
+  (decision 244).
+
 ## Images
 
 ### Several images: what each adapter sends
@@ -1445,7 +1479,7 @@ Two routes exist so a retired spreadsheet can be moved in. Both are `full`-only 
   database; the dated-status rule applies only when it has dates. An omitted field is left as it is:
   only the fields that were sent and differ are passed to `updateCampaign`, and if none differ the
   answer is `unchanged` and nothing is written.
-- **External posts.** Table `external_posts` (migration `0016_add_external_posts`): per organisation
+- **External posts.** Table `external_posts` (migration `0017_add_external_posts`): per organisation
   the key (unique ignoring case), the brand, `title`, `format`, `platforms` (JSON), `campaign_id`
   (nullable, `set null` on delete), `pillar`, `planned_date`, `note`. It has no variants and no
   `posts` row, and nothing that publishes, lists or counts posts reads it, so it is invisible to
@@ -1625,6 +1659,11 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `POST /api/v1/organisations/:id/instagram/refresh`                                                                                                  | Reads the accounts and Pages from Meta again.                                                                                                                  |
 | `DELETE /api/v1/organisations/:id/instagram/connection`                                                                                             | Deletes the stored login. Assignments are kept.                                                                                                                |
 | `PATCH /api/v1/accounts/:id`                                                                                                                        | Changes an account's profile address.                                                                                                                          |
+| `GET /api/v1/oauth/tiktok/start?accountId=`                                                                                                         | Starts one TikTok account's login. Redirects.                                                                                                                  |
+| `GET /api/v1/oauth/tiktok/callback`                                                                                                                 | Ends the TikTok login. Redirects.                                                                                                                              |
+| `GET /api/v1/tiktok`                                                                                                                                | Whether TikTok can be connected (the secret is set) and whether the stand-in is used.                                                                          |
+| `GET /api/v1/accounts/:id/tiktok/creator-info`                                                                                                      | What TikTok says about the account now: name, visibility options, switches, longest video.                                                                     |
+| `DELETE /api/v1/accounts/:id/tiktok`                                                                                                                | Revokes and forgets the login: the account is posted by hand again.                                                                                            |
 | `PUT /api/v1/accounts/:id/discord-webhook`                                                                                                          | Checks, encrypts and stores a Discord account's webhook. Managers only.                                                                                        |
 | `DELETE /api/v1/accounts/:id/discord-webhook`                                                                                                       | Removes it: the account is posted by hand again. Refused while posts wait.                                                                                     |
 | `GET /api/v1/workspaces/:id/campaigns`                                                                                                              | The workspace's campaigns with counts of posts.                                                                                                                |

@@ -5,7 +5,9 @@ import {
   DEFAULT_TEST_CAPTION,
   INSTAGRAM_DELETE_PERMISSION_MESSAGE,
   MEDIA_MIME_TYPE,
+  NO_API_REMOVAL_PLATFORMS,
   PLATFORM_RULES,
+  TIKTOK_NO_TEST_MESSAGE,
   formatAccountName,
 } from '@sp/contracts';
 import type {
@@ -270,6 +272,8 @@ export function appDeletionOf(
   automatic: boolean,
 ): AppDeletion {
   if (!automatic) return 'by_hand';
+  // TikTok's API cannot delete a post, so a post made there is always deleted by hand.
+  if (NO_API_REMOVAL_PLATFORMS.includes(platform)) return 'by_hand';
   if (platform !== 'instagram') return 'app';
   if (instagramState === 'works') return 'app';
   if (instagramState === 'refused') return 'by_hand';
@@ -331,6 +335,11 @@ export function startAccountTests(
       refused.push({ accountId: account.id, message });
     };
     const automatic = publishModeOf(account) === 'automatic';
+    if (account.platform === 'tiktok') {
+      // A test needs an image post, which TikTok does not take, and TikTok cannot delete a post.
+      refuse(TIKTOK_NO_TEST_MESSAGE);
+      continue;
+    }
     if (!automatic) {
       refuse('The app does not post here, so there is nothing to test.');
       continue;

@@ -182,7 +182,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
           continue;
         }
       }
-      for (const message of variantProblems(row, row.variant, content, post.format)) {
+      for (const message of variantProblems(tx, row, row.variant, content, post.format)) {
         problems.push({ path, message });
       }
       chosen.push({ id: row.variant.id, at, moved, typed: typedTime !== undefined });

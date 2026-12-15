@@ -14,6 +14,7 @@ import { authRoutes } from './auth/routes.js';
 import type { Database } from './db/index.js';
 import { toErrorResponse } from './http/errors.js';
 import { configuredMeta } from './meta/config.js';
+import { configuredTiktok } from './tiktok/config.js';
 import type { MetaConfig } from './meta/config.js';
 import type { GraphClient } from './meta/graph.js';
 import { metaAccountRoutes } from './meta/meta-routes.js';
@@ -23,6 +24,11 @@ import { importVideoRoutes } from './import/video-routes.js';
 import { videoRoutes } from './media/video-routes.js';
 import type { VideoStorage } from './media/video-storage.js';
 import { metaOAuthRoutes } from './meta/oauth-routes.js';
+import type { TiktokAccess } from './tiktok/access.js';
+import type { TiktokClient } from './tiktok/client.js';
+import type { TiktokConfig } from './tiktok/config.js';
+import { tiktokOAuthRoutes } from './tiktok/oauth-routes.js';
+import { tiktokRoutes } from './tiktok/routes.js';
 import type { Logger } from './logger.js';
 import { setupRoutes } from './setup-routes.js';
 import { workspaceRoutes } from './workspaces/routes.js';
@@ -47,6 +53,13 @@ export interface AppDeps {
   readonly meta: { readonly config: MetaConfig; readonly graph: GraphClient };
   /** Discord's webhook client, and the secret that encrypts stored webhooks (undefined when unset). */
   readonly discord: { readonly client: DiscordClient; readonly secret: string | undefined };
+  /** TikTok's app settings, its client, the token keeper, and whether the stand-in TikTok is used. */
+  readonly tiktok: {
+    readonly config: TiktokConfig;
+    readonly client: TiktokClient;
+    readonly access: TiktokAccess;
+    readonly mock: boolean;
+  };
 }
 
 /** The whole API, mounted under /api/v1. */
@@ -75,6 +88,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         checks: { database: status(database), scheduler: status(scheduler) },
         // Only whether it is set. Not part of the status: the app works without it.
         meta: { configured: configuredMeta(deps.meta.config) !== undefined },
+        tiktok: { configured: configuredTiktok(deps.tiktok.config) !== undefined },
       },
       ok ? 200 : 503,
     );
@@ -119,6 +133,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     }),
   );
 
+  api.route(
+    '/',
+    tiktokOAuthRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      config: deps.tiktok.config,
+      client: deps.tiktok.client,
+      mock: deps.tiktok.mock,
+    }),
+  );
+
   // Everything mounted below this line requires a signed-in user.
   api.use(requireUser);
   api.route('/', workspaceRoutes(deps.db));
@@ -141,6 +166,18 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       logger: deps.logger,
       client: deps.discord.client,
       secret: deps.discord.secret,
+    }),
+  );
+
+  api.route(
+    '/',
+    tiktokRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      config: deps.tiktok.config,
+      client: deps.tiktok.client,
+      access: deps.tiktok.access,
+      mock: deps.tiktok.mock,
     }),
   );
 

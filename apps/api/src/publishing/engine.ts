@@ -216,6 +216,7 @@ function loadRequest(deps: EngineDeps, variant: PublicationVariant) {
     image: images[0] ?? null,
     images,
     video,
+    tiktok: variant.tiktokSettings ?? null,
     checkpoint: variant.providerCheckpoint,
   };
   return request;

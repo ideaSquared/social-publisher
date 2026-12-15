@@ -1,4 +1,5 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import {
   IMPORT_CONTEXT_RECENT_DAYS,
   addDays,
@@ -62,7 +63,7 @@ export function readImportContext(
     db
       .select()
       .from(scheduleSettings)
-      .where(inArray(scheduleSettings.workspaceId, workspaceIds))
+      .where(inList(scheduleSettings.workspaceId, workspaceIds))
       .all()
       .map((row) => [
         row.workspaceId,
@@ -72,17 +73,17 @@ export function readImportContext(
   const accounts = db
     .select()
     .from(socialAccounts)
-    .where(inArray(socialAccounts.brandId, brandIds))
+    .where(inList(socialAccounts.brandId, brandIds))
     .orderBy(socialAccounts.platform, socialAccounts.handle)
     .all();
   const campaignRows = db
     .select()
     .from(campaigns)
-    .where(inArray(campaigns.brandId, brandIds))
+    .where(inList(campaigns.brandId, brandIds))
     .orderBy(campaigns.name)
     .all();
   const campaignNames = new Map(campaignRows.map((campaign) => [campaign.id, campaign.name]));
-  const postRows = db.select().from(posts).where(inArray(posts.brandId, brandIds)).all();
+  const postRows = db.select().from(posts).where(inList(posts.brandId, brandIds)).all();
   const variantRows =
     postRows.length === 0
       ? []
@@ -94,7 +95,7 @@ export function readImportContext(
           .from(publicationVariants)
           .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
           .where(
-            inArray(
+            inList(
               publicationVariants.postId,
               postRows.map((post) => post.id),
             ),
@@ -103,7 +104,7 @@ export function readImportContext(
   const draftRows = db
     .select()
     .from(drafts)
-    .where(and(eq(drafts.organisationId, organisationId), inArray(drafts.brandId, brandIds)))
+    .where(and(eq(drafts.organisationId, organisationId), inList(drafts.brandId, brandIds)))
     .all();
 
   const externalRows = db
@@ -112,7 +113,7 @@ export function readImportContext(
     .where(
       and(
         eq(externalPosts.organisationId, organisationId),
-        inArray(externalPosts.brandId, brandIds),
+        inList(externalPosts.brandId, brandIds),
       ),
     )
     .all();
@@ -123,7 +124,7 @@ export function readImportContext(
     .where(
       and(
         eq(campaignSuggestions.organisationId, organisationId),
-        inArray(campaignSuggestions.state, ['suggested', 'dismissed']),
+        inList(campaignSuggestions.state, ['suggested', 'dismissed']),
       ),
     )
     .orderBy(campaignSuggestions.name)

@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import type { Database, MediaAsset, Transaction } from '../db/index.js';
 import { schema } from '../db/index.js';
 
@@ -22,7 +23,7 @@ export function loadPostMedia(db: Reader, postIds: readonly string[]): Map<strin
     .select({ postId: postMedia.postId, asset: mediaAssets })
     .from(postMedia)
     .innerJoin(mediaAssets, eq(mediaAssets.id, postMedia.mediaAssetId))
-    .where(and(inArray(postMedia.postId, [...postIds]), eq(postMedia.role, 'image')))
+    .where(and(inList(postMedia.postId, [...postIds]), eq(postMedia.role, 'image')))
     .orderBy(asc(postMedia.postId), asc(postMedia.position))
     .all();
   for (const row of rows) {
@@ -47,9 +48,7 @@ export function loadPostVideos(db: Reader, postIds: readonly string[]): Map<stri
     .select({ postId: postMedia.postId, role: postMedia.role, asset: mediaAssets })
     .from(postMedia)
     .innerJoin(mediaAssets, eq(mediaAssets.id, postMedia.mediaAssetId))
-    .where(
-      and(inArray(postMedia.postId, [...postIds]), inArray(postMedia.role, ['video', 'cover'])),
-    )
+    .where(and(inList(postMedia.postId, [...postIds]), inList(postMedia.role, ['video', 'cover'])))
     .all();
   const covers = new Map<string, MediaAsset>();
   for (const row of rows) if (row.role === 'cover') covers.set(row.postId, row.asset);
@@ -80,7 +79,7 @@ export function postVideoIds(
   const rows = db
     .select({ id: postMedia.mediaAssetId, role: postMedia.role })
     .from(postMedia)
-    .where(and(eq(postMedia.postId, postId), inArray(postMedia.role, ['video', 'cover'])))
+    .where(and(eq(postMedia.postId, postId), inList(postMedia.role, ['video', 'cover'])))
     .all();
   const video = rows.find((row) => row.role === 'video');
   if (video === undefined) return null;
@@ -128,7 +127,7 @@ export function findWorkspaceAssets(
   const rows = tx
     .select()
     .from(mediaAssets)
-    .where(and(inArray(mediaAssets.id, unique), eq(mediaAssets.workspaceId, workspaceId)))
+    .where(and(inList(mediaAssets.id, unique), eq(mediaAssets.workspaceId, workspaceId)))
     .all();
   return new Map(rows.map((asset) => [asset.id, asset]));
 }

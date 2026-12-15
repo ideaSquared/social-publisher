@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import {
   DATED_CAMPAIGN_STATUS_MESSAGE,
   MAX_CAMPAIGN_DAYS,
@@ -88,7 +89,7 @@ function toCampaignDtos(
     db
       .select({ id: workspaces.id, timezone: workspaces.timezone })
       .from(workspaces)
-      .where(inArray(workspaces.id, [...new Set(rows.map((row) => row.campaign.workspaceId))]))
+      .where(inList(workspaces.id, [...new Set(rows.map((row) => row.campaign.workspaceId))]))
       .all()
       .map((workspace) => [workspace.id, workspace.timezone]),
   );
@@ -96,7 +97,7 @@ function toCampaignDtos(
   const postRows = db
     .select({ id: posts.id, campaignId: posts.campaignId, approvalState: posts.approvalState })
     .from(posts)
-    .where(inArray(posts.campaignId, ids))
+    .where(inList(posts.campaignId, ids))
     .all();
   const variantRows =
     postRows.length === 0
@@ -105,7 +106,7 @@ function toCampaignDtos(
           .select({ postId: publicationVariants.postId, status: publicationVariants.status })
           .from(publicationVariants)
           .where(
-            inArray(
+            inList(
               publicationVariants.postId,
               postRows.map((post) => post.id),
             ),

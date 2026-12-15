@@ -1,4 +1,5 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import { Hono } from 'hono';
 import {
   approveManyRequestSchema,
@@ -96,7 +97,7 @@ export function summarisePublishing(
   const rows = db
     .select({ status: publicationVariants.status, count: sql<number>`count(*)` })
     .from(publicationVariants)
-    .where(inArray(publicationVariants.workspaceId, [...workspaceIds]))
+    .where(inList(publicationVariants.workspaceId, [...workspaceIds]))
     .groupBy(publicationVariants.status)
     .all();
   for (const row of rows) {
@@ -110,7 +111,7 @@ export function summarisePublishing(
       .from(posts)
       .where(
         and(
-          inArray(posts.workspaceId, [...workspaceIds]),
+          inList(posts.workspaceId, [...workspaceIds]),
           eq(posts.approvalState, 'awaiting_approval'),
         ),
       )

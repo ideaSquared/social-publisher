@@ -1,4 +1,5 @@
-import { and, eq, inArray, isNull, lt, notExists, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, notExists, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
@@ -86,7 +87,7 @@ export async function cleanUpMedia(
       .select({ assetId: mediaAssets.id, storageKey: mediaAssets.storageKey })
       .from(postMedia)
       .innerJoin(mediaAssets, eq(mediaAssets.id, postMedia.mediaAssetId))
-      .where(inArray(postMedia.postId, [...finishedIds]))
+      .where(inList(postMedia.postId, [...finishedIds]))
       .all();
     for (const row of used) finishedAssets.set(row.assetId, row.storageKey);
   }

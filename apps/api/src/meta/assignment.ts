@@ -1,4 +1,5 @@
-import { and, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
 import {
   PLATFORM_RULES,
   formatAccountName,
@@ -40,7 +41,7 @@ function variantCounts(db: Db, accountId: string): { active: number; all: number
     .where(
       and(
         eq(publicationVariants.socialAccountId, accountId),
-        inArray(publicationVariants.status, ACTIVE_VARIANT_STATUSES),
+        inList(publicationVariants.status, ACTIVE_VARIANT_STATUSES),
       ),
     )
     .get()?.value;

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { inList } from '../db/in-list.js';
+import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import {
   DRAFT_CREATE_LIMIT,
   DRAFT_CREATE_WINDOW_MS,
@@ -606,7 +607,7 @@ export function listDraftDtos(
   return draftRows(
     db,
     and(
-      inArray(drafts.workspaceId, [...manageable.keys()]),
+      inList(drafts.workspaceId, [...manageable.keys()]),
       filter.state === undefined ? undefined : eq(drafts.state, filter.state),
       filter.brandId === undefined ? undefined : eq(drafts.brandId, filter.brandId),
     ),

@@ -17,6 +17,7 @@ import {
   timesValuesOf,
 } from '../components/PostingTimesEditor.js';
 import type { TimesValues } from '../components/PostingTimesEditor.js';
+import { SettingsPlanPreview } from '../components/SettingsPlanPreview.js';
 import { useWorkspace } from '../components/WorkspaceLayout.js';
 import { formatDay } from '../format.js';
 import { useFormState } from '../forms.js';
@@ -234,6 +235,9 @@ function ScheduleForm({ initial }: { readonly initial: ScheduleSettingsDto }) {
           Save schedule settings
         </button>
       </form>
+
+      {/* Outside the form, so Enter in a time field of the preview does not save the settings. */}
+      {justSaved && <SettingsPlanPreview workspaceId={workspace.id} canManage />}
 
       <PlanDays timeZone={workspace.timezone} settings={parsed.success ? parsed.data : null} />
     </>

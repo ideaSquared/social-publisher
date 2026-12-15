@@ -1,5 +1,7 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
+  ApplyPlanRequest,
+  ApplyPlanResponse,
   ApprovalFilter,
   ApprovalListDto,
   ApproveManyRequest,
@@ -8,12 +10,16 @@ import type {
   ApprovePostResponse,
   CampaignDetailDto,
   CampaignDto,
+  CampaignPlanRequest,
   CreateCampaignRequest,
   CreateImportKeyRequest,
   CreatedImportKeyDto,
   ImportKeyDto,
   DeleteCampaignKeepPostsResponse,
   DeleteCampaignResponse,
+  PlanDto,
+  RecommendedTimesDto,
+  RecommendedTimesRequest,
   RejectPostRequest,
   ScheduleSettingsDto,
   ScheduleSettingsRequest,
@@ -52,6 +58,7 @@ import type {
   UpdateSocialAccountRequest,
   UpdateWorkspaceRequest,
   WorkspaceDto,
+  WorkspacePlanRequest,
 } from '@sp/contracts';
 
 const API_BASE = '/api/v1';
@@ -698,6 +705,51 @@ export async function reopenPost(postId: string): Promise<PostDto> {
 
 export async function approveMany(body: ApproveManyRequest): Promise<ApproveManyResponse> {
   return (await request('POST', '/approvals/approve-many', { body })) as ApproveManyResponse;
+}
+
+// ---------- Plans and recommended times ----------
+
+/** A preview of the times proposed for a campaign's posts. Nothing is saved. */
+export async function previewCampaignPlan(
+  campaignId: string,
+  body: CampaignPlanRequest,
+  signal?: AbortSignal,
+): Promise<PlanDto> {
+  return (await request('POST', `/campaigns/${id(campaignId)}/plan`, { body, signal })) as PlanDto;
+}
+
+/** A preview of the times proposed for every post in the workspace. Nothing is saved. */
+export async function previewWorkspacePlan(
+  workspaceId: string,
+  body: WorkspacePlanRequest,
+  signal?: AbortSignal,
+): Promise<PlanDto> {
+  return (await request('POST', `/workspaces/${id(workspaceId)}/plan`, {
+    body,
+    signal,
+  })) as PlanDto;
+}
+
+/** Applies the rows of a plan the owner accepted. Each row succeeds or is refused on its own. */
+export async function applyPlan(
+  workspaceId: string,
+  body: ApplyPlanRequest,
+): Promise<ApplyPlanResponse> {
+  return (await request('POST', `/workspaces/${id(workspaceId)}/plan/apply`, {
+    body,
+  })) as ApplyPlanResponse;
+}
+
+/** The recommended times for the accounts of a post, saved or not. */
+export async function getRecommendedTimes(
+  workspaceId: string,
+  body: RecommendedTimesRequest,
+  signal?: AbortSignal,
+): Promise<RecommendedTimesDto> {
+  return (await request('POST', `/workspaces/${id(workspaceId)}/recommended-times`, {
+    body,
+    signal,
+  })) as RecommendedTimesDto;
 }
 
 // ---------- Import keys ----------

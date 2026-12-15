@@ -597,7 +597,13 @@ export function recommendedTimes(
   if (request.plannedWeek != null && request.plannedDate === undefined) {
     slot = { ...slot, plannedDate: null };
   }
-  const plannedDate = plannedDayOf(slot, facts.calendar);
+  const plannedDay = plannedDayOf(slot, facts.calendar);
+  // A planned day outside the campaign's period is flagged by the page. The time offered for it is
+  // one inside the period, so the post is placed by the campaign's pacing as if it had no day.
+  const period = campaign === undefined ? null : periodOf(campaign);
+  const dayIsOutside =
+    plannedDay !== null && period !== null && outsidePeriodMessage(plannedDay, period) !== null;
+  const plannedDate = dayIsOutside ? null : plannedDay;
 
   const own: PlanPost = {
     post: saved ?? {
@@ -632,7 +638,9 @@ export function recommendedTimes(
   if (campaign === undefined) {
     group = { campaign: null, period: null, pacing: 'even', posts: [own] };
   } else {
-    const loaded = loadPlanPosts(facts, { campaignId: campaign.id }, false);
+    // The whole campaign is laid out again, including the times the app calculated earlier, so
+    // a post that already has its recommended time is told so and not given a different one.
+    const loaded = loadPlanPosts(facts, { campaignId: campaign.id }, true);
     const others = loaded.posts.filter((item) => item.post.id !== saved?.id);
     excluded = others.flatMap((item) => item.offered.map((variant) => variant.id));
     // An unsaved post goes last; a saved one takes its place by creation time.

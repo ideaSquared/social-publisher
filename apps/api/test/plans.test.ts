@@ -725,6 +725,77 @@ describe('recommended times for one post', () => {
     );
   });
 
+  it('tells a post that took its time from an accepted plan the same time again', async () => {
+    const campaign = await newCampaign(
+      alice,
+      ids.main,
+      ids.brand,
+      'Agrees with the plan',
+      '2099-06-08',
+      '2099-06-12',
+    );
+    const first = await makePost({ held: true, campaignId: campaign });
+    const second = await makePost({ held: true, campaignId: campaign });
+    const plan = await previewCampaign(alice, campaign);
+    // June is summer time in London: 08:00 there is 07:00 UTC.
+    expect(plan.rows.map((row) => row.proposedAt)).toEqual([
+      '2099-06-08T07:00:00.000Z',
+      '2099-06-12T07:00:00.000Z',
+    ]);
+    const applied = await alice.post(`/api/v1/workspaces/${ids.main}/plan/apply`, {
+      rows: plan.rows.map((row) => ({
+        variantId: row.variantId,
+        at: row.proposedAt,
+        edited: false,
+      })),
+    });
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    for (const [post, at] of [
+      [first, '2099-06-08T07:00:00.000Z'],
+      [second, '2099-06-12T07:00:00.000Z'],
+    ] as const) {
+      const answer = await alice.post(`/api/v1/workspaces/${ids.main}/recommended-times`, {
+        postId: post.id,
+        campaignId: campaign,
+        socialAccountIds: [accounts.linkedin],
+      });
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      expect(answer.body.accounts[0].slots[0].at).toBe(at);
+    }
+  });
+
+  it('offers a time inside the period for a post whose planned day is outside it', async () => {
+    const campaign = await newCampaign(
+      alice,
+      ids.main,
+      ids.brand,
+      'Day outside',
+      '2099-07-06',
+      '2099-07-10',
+    );
+    // Week 40 of a plan that starts on 5 January 2099 is in October, after the period.
+    const post = await makePost({
+      held: true,
+      campaignId: campaign,
+      extra: { plannedWeek: 40, plannedWeekday: 2 },
+    });
+    expect(post.plannedOn).toBe('2099-10-06');
+    // The planned day is kept: the stored time is on it.
+    expect(variantOf(post, accounts.linkedin).plannedAt).toBe('2099-10-06T07:00:00.000Z');
+    const answer = await alice.post(`/api/v1/workspaces/${ids.main}/recommended-times`, {
+      postId: post.id,
+      campaignId: campaign,
+      socialAccountIds: [accounts.linkedin],
+    });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(answer.body.period).toEqual({ startDate: '2099-07-06', endDate: '2099-07-10' });
+    expect(answer.body.accounts[0].slots[0].at).toBe('2099-07-06T07:00:00.000Z');
+    // Asking changed nothing.
+    expect(variantOf(await reload(post.id), accounts.linkedin).plannedAt).toBe(
+      '2099-10-06T07:00:00.000Z',
+    );
+  });
+
   it('works without a campaign, saying so when there is no planned day', async () => {
     const none = await alice.post(`/api/v1/workspaces/${ids.main}/recommended-times`, {
       campaignId: null,

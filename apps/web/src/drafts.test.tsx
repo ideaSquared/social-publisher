@@ -729,3 +729,129 @@ describe('the menu entry and the This week line', () => {
     expect(screen.queryByRole('region', { name: 'Drafts' })).not.toBeInTheDocument();
   });
 });
+
+describe('trend drafts', () => {
+  const trend = draftDto({
+    id: 't1',
+    key: 'WB-020',
+    title: 'Only staying for one drink',
+    format: 'video',
+    platform: 'instagram',
+    content: 'Hook: One drink.\nBeats:\n- The pub\nCaption: Only one.',
+    plannedWeek: null,
+    plannedWeekday: null,
+    kind: 'trend',
+    trendSound: 'https://www.tiktok.com/music/original-sound-123',
+    trendUseBy: '2027-01-31',
+  });
+
+  it('shows a Trend tag, the sound as a link and the use-by date', async () => {
+    mockApi({ ...session, ...ventures, ...lists([trend, queued]) });
+    renderApp();
+    const item = await card('Only staying for one drink');
+    expect(within(item).getByText('Trend')).toHaveClass('post-kind-tag');
+    expect(
+      within(item).getByRole('link', {
+        name: 'https://www.tiktok.com/music/original-sound-123',
+      }),
+    ).toHaveAttribute('href', 'https://www.tiktok.com/music/original-sound-123');
+    expect(within(item).getByText('Use by').nextElementSibling).toHaveTextContent(/2027/);
+    // A normal draft has none of it.
+    const other = await card('Queued one');
+    expect(within(other).queryByText('Trend')).not.toBeInTheDocument();
+    expect(within(other).queryByText('Sound to use')).not.toBeInTheDocument();
+  });
+
+  it('shows a sound that is only a name as text, and says the planned day is not used', async () => {
+    mockApi({
+      ...session,
+      ...ventures,
+      ...lists([
+        {
+          ...trend,
+          trendSound: 'Only one drink',
+          trendUseBy: null,
+          plannedWeek: 2,
+          plannedWeekday: 3,
+        },
+      ]),
+    });
+    renderApp();
+    const item = await card('Only staying for one drink');
+    expect(within(item).getByText('Only one drink')).toBeInTheDocument();
+    expect(within(item).queryByRole('link', { name: 'Only one drink' })).not.toBeInTheDocument();
+    expect(within(item).getByText('No date given')).toBeInTheDocument();
+    expect(within(item).getByText(/not used for a trend/)).toBeInTheDocument();
+  });
+
+  it('points a built trend to Trends', async () => {
+    mockApi({
+      ...session,
+      ...ventures,
+      ...lists([{ ...trend, state: 'built', postId: 'p7', postApprovalState: 'not_needed' }]),
+    });
+    renderApp();
+    const item = await card('Only staying for one drink');
+    expect(within(item).getByRole('link', { name: 'Trends' })).toHaveAttribute('href', '/trends');
+  });
+
+  it('makes a draft a trend in the edit form, with a sound and a date', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...ventures,
+      ...lists([queued]),
+      ...editRoutes,
+      'PATCH /drafts/q1': {
+        status: 200,
+        body: { outcome: 'updated', draft: { ...queued, kind: 'trend' }, warnings: [] },
+      },
+    });
+    renderApp();
+    const item = await card('Queued one');
+    await user.click(within(item).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('form', { name: 'Edit Queued one' });
+    expect(within(form).queryByLabelText('Sound to use (optional)')).not.toBeInTheDocument();
+    await user.click(within(form).getByRole('switch', { name: 'Trend' }));
+    await user.type(within(form).getByLabelText('Sound to use (optional)'), 'Only one drink');
+    await user.type(within(form).getByLabelText('Use by (optional)'), '2027-01-31');
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
+    const body = calls.find((call) => call.method === 'PATCH')?.body as Record<string, unknown>;
+    expect(body).toMatchObject({
+      kind: 'trend',
+      trendSound: 'Only one drink',
+      trendUseBy: '2027-01-31',
+    });
+  });
+
+  it('sends a normal draft as standard with no sound or date', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...ventures,
+      ...lists([trend]),
+      ...editRoutes,
+      'PATCH /drafts/t1': {
+        status: 200,
+        body: { outcome: 'updated', draft: { ...trend, kind: 'standard' }, warnings: [] },
+      },
+    });
+    renderApp();
+    const item = await card('Only staying for one drink');
+    await user.click(within(item).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('form', { name: 'Edit Only staying for one drink' });
+    expect(within(form).getByLabelText('Sound to use (optional)')).toHaveValue(
+      'https://www.tiktok.com/music/original-sound-123',
+    );
+    expect(within(form).getByLabelText('Use by (optional)')).toHaveValue('2027-01-31');
+    await user.click(within(form).getByRole('switch', { name: 'Trend' }));
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
+      kind: 'standard',
+      trendSound: null,
+      trendUseBy: null,
+    });
+  });
+});

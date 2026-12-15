@@ -318,3 +318,52 @@ describe('updateDraftRequestSchema', () => {
     expect(updateDraftRequestSchema.safeParse({ link: 'http://example.com' }).success).toBe(false);
   });
 });
+
+describe('trend drafts', () => {
+  const base = {
+    brand: 'Example Brand',
+    title: 'Only staying for one drink',
+    format: 'video',
+    platform: 'Instagram',
+    content: VIDEO,
+  };
+
+  it('takes kind, sound and use-by, with no planned day', () => {
+    const parsed = importDraftRequestSchema.parse({
+      ...base,
+      kind: 'trend',
+      trendSound: '  https://www.tiktok.com/music/original-sound-123 ',
+      trendUseBy: '2027-01-31',
+    });
+    expect(parsed).toMatchObject({
+      kind: 'trend',
+      trendSound: 'https://www.tiktok.com/music/original-sound-123',
+      trendUseBy: '2027-01-31',
+    });
+    expect(parsed.plannedDate).toBeUndefined();
+  });
+
+  it('leaves them out when they are not sent, and makes an empty sound none', () => {
+    const parsed = importDraftRequestSchema.parse(base);
+    expect(parsed.kind).toBeUndefined();
+    expect(parsed.trendSound).toBeUndefined();
+    expect(importDraftRequestSchema.parse({ ...base, trendSound: '' }).trendSound).toBeNull();
+  });
+
+  it('refuses what the import post fields refuse', () => {
+    for (const bad of [
+      { kind: 'viral' },
+      { trendUseBy: '2027-02-30' },
+      { trendUseBy: 'next week' },
+      { trendSound: 'x'.repeat(501) },
+    ]) {
+      expect(importDraftRequestSchema.safeParse({ ...base, ...bad }).success).toBe(false);
+    }
+  });
+
+  it('can be changed by the owner, one at a time', () => {
+    expect(updateDraftRequestSchema.parse({ kind: 'trend' })).toEqual({ kind: 'trend' });
+    expect(updateDraftRequestSchema.parse({ trendSound: null })).toEqual({ trendSound: null });
+    expect(updateDraftRequestSchema.safeParse({ trendUseBy: 'soon' }).success).toBe(false);
+  });
+});

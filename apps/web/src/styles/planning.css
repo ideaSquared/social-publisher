@@ -247,6 +247,12 @@
   justify-content: space-between;
 }
 
+/* A trend draft's tag sits beside the title; the state chip stays at the end. */
+.draft-head > .post-kind-tag {
+  margin-left: 0;
+  margin-right: auto;
+}
+
 .draft-head > h3 {
   margin: 0;
   font-size: var(--fs-body);

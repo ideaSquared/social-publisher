@@ -32,7 +32,7 @@ import { findOrCreateCampaign, matchVariants, resolveBrand } from './matching.js
 import type { VariantMatch } from './matching.js';
 import type { ImportPostRequest } from './schema.js';
 
-const { posts, publicationVariants, socialAccounts } = schema;
+const { drafts, posts, publicationVariants, socialAccounts } = schema;
 
 export type ImportOutcome = 'created' | 'updated' | 'unchanged' | 'reopened_for_approval';
 
@@ -94,6 +94,37 @@ export function findImportedPost(
       and(eq(posts.organisationId, organisationId), sql`lower(${posts.importRef}) = lower(${key})`),
     )
     .get();
+}
+
+/**
+ * The push as it is meant when it is the post built from a trend draft: a post's key is its
+ * draft's key, so a push for the key of a draft whose kind is `trend` is a trend. Only when the
+ * push leaves `kind` out (a builder from before trend drafts); the sound and the use-by date it
+ * leaves out come from the draft too. A push that sends `kind` is taken as it is, and a standard
+ * draft changes nothing, so the owner's own switch of a post to a trend is never undone here.
+ * A builder that sends the draft's fields itself gives the same request, and so the same hash.
+ */
+export function withDraftTrend(
+  db: Database,
+  organisationId: string,
+  key: string,
+  request: ImportPostRequest,
+): ImportPostRequest {
+  if (request.kind !== undefined) return request;
+  const draft = db
+    .select({ kind: drafts.kind, trendSound: drafts.trendSound, trendUseBy: drafts.trendUseBy })
+    .from(drafts)
+    .where(
+      and(eq(drafts.organisationId, organisationId), sql`lower(${drafts.key}) = lower(${key})`),
+    )
+    .get();
+  if (draft === undefined || draft.kind !== 'trend') return request;
+  return {
+    ...request,
+    kind: 'trend',
+    trendSound: request.trendSound === undefined ? draft.trendSound : request.trendSound,
+    trendUseBy: request.trendUseBy === undefined ? draft.trendUseBy : request.trendUseBy,
+  };
 }
 
 /** A variant in one of these states has reached, or may have reached, a platform. */
@@ -164,14 +195,17 @@ function onlyTheDayIsNew(
  * - any account published, publishing, uncertain or deleted from its platform: refused (409).
  * - made in the composer, with the same code: refused (409), and left alone.
  *
+ * A push for the key of a trend draft that leaves `kind` out is a trend (`withDraftTrend`).
+ *
  * Everything is one transaction, so a refusal part-way leaves nothing behind.
  */
 export function importPost(
   ctx: ImportContext,
   key: string,
-  request: ImportPostRequest,
+  pushed: ImportPostRequest,
 ): { readonly status: 200 | 201; readonly response: ImportPostResponse } {
   const { db, organisationId, now } = ctx;
+  const request = withDraftTrend(db, organisationId, key, pushed);
   const { brand, workspace } = resolveBrand(db, organisationId, request);
   const matches = matchVariants(db, brand, request.variants);
   const chosen = matches.filter((match) => match.account !== undefined);

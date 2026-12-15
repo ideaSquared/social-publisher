@@ -25,6 +25,7 @@ All paths are under `/api/v1/import`, and every request carries an import key, a
 9. [Limits](#9-limits)
 10. [An example in shell](#10-an-example-in-shell)
 11. [Suggesting a campaign](#11-suggesting-a-campaign)
+12. [Trend drafts](#12-trend-drafts)
 
 ## 1. Which key to use
 
@@ -90,7 +91,10 @@ What to read before writing a draft, so it fits what is already there. Every sco
           "platforms": ["instagram"],
           "plannedDate": "2027-03-04",
           "kind": "post",
-          "state": "awaiting_approval"
+          "state": "awaiting_approval",
+          "postKind": "standard",
+          "trendSound": null,
+          "trendUseBy": null
         }
       ],
       "codes": ["EX-001", "EX-012"]
@@ -114,6 +118,9 @@ What to read before writing a draft, so it fits what is already there. Every sco
   as taken, but it is not in the app's posts. It is recent when its `plannedDate` is in the window,
   or, with no date, when it was recorded in the last 28 days. `plannedDate` is null when the item has no plan, or when its plan is a week
   and weekday and the venture has no week 1 start.
+- In `recent`, `postKind` is `trend` for a trend post or a trend draft and `standard` otherwise
+  (always for an external post), with the trend's `trendSound` and `trendUseBy` (null when not
+  set). Read them so the same trend is not drafted twice.
 - `codes` is every post code, draft key and external post key already used for the brand, so you can choose the next
   number that is free.
 - `scheduleWeek1Start` is the Monday that week 1 starts on, or null when the owner has not set the
@@ -127,22 +134,25 @@ the post built from the draft. `Content-Type: application/json`, at most 256 KiB
 
 Unknown fields are refused. The body describes the whole draft: a field you leave out is empty.
 
-| Field                              | Rules                                                                                            |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `brand` or `brandId`               | One of them. The name is matched as in [IMPORT-API.md](IMPORT-API.md#9-matching-rules).          |
-| `title`                            | 1 to 120 characters. Never published.                                                            |
-| `format`                           | `text`, `card`, `carousel` or `video`.                                                           |
-| `platform`                         | The main platform, as the sheet writes it: `Instagram`, `X`, `LinkedIn`.                         |
-| `alsoPostTo`                       | Optional list of other platforms. The main platform is ignored if it is repeated here.           |
-| `campaign`                         | Optional. The name of a campaign that **already exists** for the brand. A draft never makes one. |
-| `pillar`                           | Optional, up to 100 characters.                                                                  |
-| `content`                          | 1 to 20,000 characters. See [the content script](#4-the-content-script).                         |
-| `checkNotes`                       | Optional, up to 5,000 characters: what the owner should check before approving.                  |
-| `link`                             | Optional `https` address, up to 500 characters.                                                  |
-| `plannedWeek` and `plannedWeekday` | Both, or neither. 1 to 7 for the weekday, 1 for Monday.                                          |
-| `plannedDate`                      | `YYYY-MM-DD`. Use this or a week and weekday, not both.                                          |
-| `music`                            | Optional, up to 200 characters.                                                                  |
-| `sources`                          | Optional, up to 30 of `{ "claim", "source" }`, each up to 500 characters.                        |
+| Field                              | Rules                                                                                             |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `brand` or `brandId`               | One of them. The name is matched as in [IMPORT-API.md](IMPORT-API.md#9-matching-rules).           |
+| `title`                            | 1 to 120 characters. Never published.                                                             |
+| `format`                           | `text`, `card`, `carousel` or `video`.                                                            |
+| `platform`                         | The main platform, as the sheet writes it: `Instagram`, `X`, `LinkedIn`.                          |
+| `alsoPostTo`                       | Optional list of other platforms. The main platform is ignored if it is repeated here.            |
+| `campaign`                         | Optional. The name of a campaign that **already exists** for the brand. A draft never makes one.  |
+| `pillar`                           | Optional, up to 100 characters.                                                                   |
+| `content`                          | 1 to 20,000 characters. See [the content script](#4-the-content-script).                          |
+| `checkNotes`                       | Optional, up to 5,000 characters: what the owner should check before approving.                   |
+| `link`                             | Optional `https` address, up to 500 characters.                                                   |
+| `plannedWeek` and `plannedWeekday` | Both, or neither. 1 to 7 for the weekday, 1 for Monday.                                           |
+| `plannedDate`                      | `YYYY-MM-DD`. Use this or a week and weekday, not both.                                           |
+| `music`                            | Optional, up to 200 characters.                                                                   |
+| `sources`                          | Optional, up to 30 of `{ "claim", "source" }`, each up to 500 characters.                         |
+| `kind`                             | Optional. `"trend"` or `"standard"` (left out: `standard`). See [trend drafts](#12-trend-drafts). |
+| `trendSound`                       | Optional. The sound or trend to use: a name or a link, up to 500 characters. `""` is none.        |
+| `trendUseBy`                       | Optional. `YYYY-MM-DD`: the last day the trend is worth posting.                                  |
 
 ```json
 {
@@ -183,6 +193,10 @@ The answer:
     draft was kept as it is."). A campaign without dates never gives this one;
   - the planned date has already passed ("The planned date 2027-01-05 has already passed. The draft
     was kept as it is."), judged by the date in the venture's time zone.
+
+  - a trend draft with a planned day ("A trend is posted by hand from Trends and is never
+    scheduled, so its planned day is kept but not used."). A trend never gets the two date
+    warnings above.
 
   A planned week and weekday count as a date only when the venture has a week 1 start. None of
   these refuses the draft.
@@ -249,7 +263,8 @@ sent with what was kept (`brand` and `campaign` are names), and then:
 
 plus every field above (`brand`, `brandId`, `title`, `format`, `platform`, `alsoPostTo`, `campaign`,
 `pillar`, `content`, `checkNotes`, `link`, `plannedWeek`, `plannedWeekday`, `plannedDate`, `music`,
-`sources`). `post` is null until a post has been built. `404` when no draft has that key.
+`sources`, `kind`, `trendSound`, `trendUseBy`). `kind` is always there (`standard` when it was left
+out); the other two are null when not set. `post` is null until a post has been built. `404` when no draft has that key.
 
 ## 6. States and what writing again does
 
@@ -316,13 +331,17 @@ here once and the app keeps only a hash of it. Two claims never get the same dra
       "campaign": "Spring launch",
       "content": "Slides:\n1. ...",
       "plannedWeek": 3,
-      "plannedWeekday": 2
+      "plannedWeekday": 2,
+      "kind": "standard",
+      "trendSound": null,
+      "trendUseBy": null
     }
   ]
 }
 ```
 
-The list has every field of `GET /drafts/:key`. If nothing can be claimed, `drafts` is empty.
+The list has every field of `GET /drafts/:key`, so the builder sees `kind`, `trendSound` and
+`trendUseBy` and can send them on the post ([section 12](#12-trend-drafts)). If nothing can be claimed, `drafts` is empty.
 
 ### `POST /drafts/:key/extend`
 
@@ -348,7 +367,8 @@ detail }` (rule up to 100 characters, detail up to 1,000). The owner sees them.
 - **`built`** needs the post to exist already: send it with `PUT /posts/:key` first. If no
   imported post has the draft's key, the answer is `422` and `post_missing`, and the claim stays
   valid, so the builder can send the post and try again. The post is linked to the draft, and the
-  draft becomes `built`. The post waits for the owner's approval as usual.
+  draft becomes `built`. The post waits for the owner's approval as usual, unless it is a trend
+  ([section 12](#12-trend-drafts)).
 - **`failed`** makes the draft `failed`, with the messages. Nothing is linked.
 - Answer: `{ "key", "state", "revision", "post": { "id", "approvalState" } | null }`.
 - **A claim that is no longer held** gets `409` and `stale_claim`, and nothing changes. A claim is
@@ -468,3 +488,48 @@ a waiting suggestion, and the outcomes above, are not creations.
 Returns the suggestion as stored, with `state` (`suggested`, `approved` or `dismissed`), the brand,
 the fields, `reason`, `sources`, and `campaign` (the name of the campaign it became, once approved).
 `404` if no suggestion has the key. Use it to see whether the owner has decided.
+
+## 12. Trend drafts
+
+A trend (a TikTok or Reels trend such as "I'm only staying for one drink") needs the platform's own
+trending sound, which only the TikTok or Instagram app can add. A draft with `"kind": "trend"`
+builds a post that goes straight to the **Trends** page: it is never approved, scheduled or
+published by the app. Someone downloads it there, adds the sound in the app and marks each account
+as posted. See [IMPORT-API.md](IMPORT-API.md#trends) for trend posts.
+
+```json
+{
+  "brand": "Wellyboot Games",
+  "title": "I'm only staying for one drink",
+  "format": "video",
+  "platform": "Instagram",
+  "alsoPostTo": ["TikTok"],
+  "pillar": "Stories",
+  "content": "Hook: I'm only staying for one drink.\nBeats:\n- The farmer at the gate\n- Cut to 2am in the barn\nCaption: Only one drink. #farmlife",
+  "kind": "trend",
+  "trendSound": "https://www.tiktok.com/music/original-sound-123",
+  "trendUseBy": "2027-01-31"
+}
+```
+
+- `kind`, `trendSound` and `trendUseBy` have the rules of the same fields on
+  `PUT /import/posts/:key`. Like every draft field, one that is left out is empty: no `kind` is a
+  standard draft.
+- A trend needs no planned day. One that is given is kept, with a warning that it is not used, and
+  the warnings about campaign dates and passed dates are not given.
+- They are part of the draft's content, so changing them is `updated` with a new revision. They
+  count only when set, so a draft written before trend drafts, and every standard draft, keeps its
+  revision when written again.
+- **The built post is a trend.** The builder should send `kind`, `trendSound` and `trendUseBy` from
+  the claimed draft on its `PUT /posts/:key`. If it leaves `kind` out (a builder from before trend
+  drafts), the app takes all three from the trend draft with the same key, so the post is a trend
+  either way, with the same fingerprint. A `kind` that the builder does send is taken as it is. A
+  standard draft never changes the kind of its post, so the owner's own switch of a post to a
+  trend is not undone by a rebuild.
+- `POST /drafts/:key/result` is unchanged. The post it links has `approvalState` `not_needed`.
+- A trend draft whose post was built, and that is then changed back to `standard`, rebuilds a post
+  that stays a trend (a push without `kind` keeps the post's kind). Switch the post in the app.
+- The generator renders a trend video with no music track unless the draft's `music` names one, so
+  the trending sound can be added in the app. `"music": "off"` says the same out loud.
+- The owner sees a "Trend" tag, the sound and the use-by date on the Drafts page, and can switch a
+  draft to a trend and back there (`PATCH /drafts/:id` takes the three fields).

@@ -414,7 +414,7 @@ describe('telling same-named accounts apart', () => {
     expect(caption).not.toHaveAccessibleDescription(/hashtags/);
   });
 
-  it('shows the platform on calendar entries and in the posts list', async () => {
+  it('names the platform in full on a calendar box', async () => {
     mockApi({
       ...routes,
       'GET /workspaces': { status: 200, body: { workspaces: [workspaceDto()] } },
@@ -434,8 +434,8 @@ describe('telling same-named accounts apart', () => {
     });
     renderApp('/calendar');
     const link = await screen.findByRole('link', { name: /Launch post/ });
-    expect(link).toHaveTextContent('Wellyboot Games (Discord)');
-    expect(link).not.toHaveTextContent('@Wellyboot');
+    expect(link).toHaveAccessibleName(/Discord/);
+    expect(link).toHaveAccessibleName(/Ready to post/);
   });
 
   it('shows the platform in the posts list', async () => {

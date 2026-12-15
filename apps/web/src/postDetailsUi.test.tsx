@@ -397,7 +397,7 @@ describe('the posts list', () => {
 });
 
 describe('the calendar', () => {
-  it('shows a post waiting for approval as a plan, with its campaign and code', async () => {
+  it('shows a post waiting for approval as a plan, not a schedule', async () => {
     mockApi({
       ...workspaceRoutes(),
       'GET /calendar': {
@@ -406,6 +406,7 @@ describe('the calendar', () => {
           entries: [
             calendarEntryDto({
               variantId: 'v1',
+              postId: 'p1',
               workspaceId: 'w1',
               status: 'draft',
               approvalState: 'awaiting_approval',
@@ -416,6 +417,7 @@ describe('the calendar', () => {
             }),
             calendarEntryDto({
               variantId: 'v2',
+              postId: 'p2',
               title: 'Scheduled post',
               at: '2026-12-14T11:00:00.000Z',
             }),
@@ -425,17 +427,11 @@ describe('the calendar', () => {
     });
     renderApp('/workspaces/w1/calendar?view=week&date=2026-12-14');
     const planned = await screen.findByRole('link', { name: /Planned post/ });
-    expect(planned).toHaveClass('entry-awaiting');
-    expect(planned).toHaveAttribute(
-      'title',
-      expect.stringContaining('Needs approval, Instagram @alpha_ig'),
-    );
+    expect(planned).toHaveClass('post-box-awaiting');
     expect(within(planned).getByText('Needs approval')).toBeInTheDocument();
-    expect(within(planned).getByText('Spring launch')).toBeInTheDocument();
-    expect(within(planned).getByText('ISQ-V00')).toBeInTheDocument();
-    expect(within(planned).getByText('Carousel')).toBeInTheDocument();
+    expect(within(planned).getByText('not scheduled yet')).toBeInTheDocument();
     const scheduled = screen.getByRole('link', { name: /Scheduled post/ });
-    expect(scheduled).not.toHaveClass('entry-awaiting');
+    expect(scheduled).not.toHaveClass('post-box-awaiting');
     expect(within(scheduled).getByText('Scheduled')).toBeInTheDocument();
   });
 });

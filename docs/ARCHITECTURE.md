@@ -1131,6 +1131,16 @@ Old addresses redirect with `replace` and keep the query string and hash: `/work
 | login (dark only): eyebrow signal-400 on --bg-raised  | 1.98  | 8.10  | 4.5     |
 | login (dark only): --fg-body on --bg-raised           | 14.33 | 10.75 | 4.5     |
 
+### Calendar and Posts list
+
+- `components/Calendar.tsx` groups each day's entries with `groupEntriesByPost` (`thisWeek.ts`) and
+  draws each row with `PostBox` (`components/PostBox.tsx`), which This week's status words share
+  through `RowStatus`. Venture stripe colours come from `ventureColour` and the `--venture-1..4` tokens.
+- Below 40rem (`useMediaQuery`) the calendar draws `Agenda`, a list of days, instead of the month
+  grid. The week view is always `Agenda`; its seven columns come from container queries.
+- `pages/PostsPage.tsx` loads posts by venture and "Show" filter only. Search (`q`), Platform,
+  Brand, Campaign and Approval are applied in the browser by `filterPosts` and kept in the address.
+
 ## Web app: composer, post page and Ready to post
 
 The composer and the post page are one route (`/posts/new` and `/posts/:postId`). Its logic is in

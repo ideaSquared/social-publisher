@@ -388,7 +388,8 @@ describe('changing a draft', () => {
       { alsoPostTo: ['X'] },
       { plannedWeekday: 4 },
       { sources: [{ claim: 'A', source: 'B' }] },
-      { brand: 'Beta Brand', platform: 'Instagram', format: 'card', content: CARD_CONTENT },
+      // A different brand is not a change: it is refused (import-draft-brand.test.ts).
+      { platform: 'Instagram', format: 'card', content: CARD_CONTENT },
     ];
     let revision = 1;
     for (const change of changes) {

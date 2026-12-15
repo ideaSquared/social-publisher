@@ -43,7 +43,9 @@ interface PostedItem {
 export function ReadyToPostPage() {
   const { venture } = useVenture();
   // Starts again from a clean list when the venture changes.
-  return <ReadyToPost key={venture?.id ?? ''} workspaceId={venture?.id} ventureName={venture?.name} />;
+  return (
+    <ReadyToPost key={venture?.id ?? ''} workspaceId={venture?.id} ventureName={venture?.name} />
+  );
 }
 
 function ReadyToPost({
@@ -109,8 +111,9 @@ function ReadyToPost({
       {state.status === 'ready' &&
         (state.data.items.length === 0 ? (
           <p className="empty">
-            Nothing is waiting to be posted{ventureName === undefined ? '' : ` in ${ventureName}`}. A post for an account that is posted by hand appears
-            here when its scheduled time arrives.
+            Nothing is waiting to be posted{ventureName === undefined ? '' : ` in ${ventureName}`}.
+            A post for an account that is posted by hand appears here when its scheduled time
+            arrives.
           </p>
         ) : (
           <ReadyList

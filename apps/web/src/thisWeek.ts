@@ -73,7 +73,8 @@ export function groupEntriesByPost(entries: readonly CalendarEntryDto[]): PostRo
     if (first === undefined) continue;
     const instants = [...new Set(sorted.map((entry) => entry.at))];
     const platforms: Platform[] = [];
-    for (const entry of sorted) if (!platforms.includes(entry.platform)) platforms.push(entry.platform);
+    for (const entry of sorted)
+      if (!platforms.includes(entry.platform)) platforms.push(entry.platform);
     rows.push({
       postId: first.postId,
       workspaceId: first.workspaceId,
@@ -108,7 +109,9 @@ const DAY_MS = 86_400_000;
 
 /** How many days `later` is after `earlier`. Both are YYYY-MM-DD. Negative when it is before. */
 export function daysBetween(earlier: string, later: string): number {
-  return Math.round((Date.parse(`${later}T00:00:00Z`) - Date.parse(`${earlier}T00:00:00Z`)) / DAY_MS);
+  return Math.round(
+    (Date.parse(`${later}T00:00:00Z`) - Date.parse(`${earlier}T00:00:00Z`)) / DAY_MS,
+  );
 }
 
 /** "1 day" or "5 days". */

@@ -913,6 +913,119 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
 
   After that the post has no image in the app. The platform keeps its own copy.
 
+## Web app: navigation and layout
+
+The web app is React with react-router. Everything below is in `apps/web/src`.
+
+**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the eight sections are a sidebar. Below that they are a bottom tab bar (This week, Calendar, Posts, Ready to post, More); "More" opens a sheet with all eight sections and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
+
+**Routes.** All inside the shell, after sign-in.
+
+| Address                                                                  | Page                                                                                                            |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `/`                                                                      | This week                                                                                                       |
+| `/calendar`                                                              | Calendar of all ventures, or of the chosen venture with a brand filter                                          |
+| `/posts`, `?filter=`                                                     | Posts list (`GET /posts`)                                                                                       |
+| `/posts/new`, `/posts/:postId`                                           | Composer. The venture is the chosen one, the only one, one picked first, or the post's own                      |
+| `/needs-approval`, `/ready-to-post`                                      | As before, filtered by the chosen venture                                                                       |
+| `/campaigns`, `/campaigns/:campaignId`                                   | Campaigns grouped by venture; one campaign                                                                      |
+| `/accounts`, `?status=needs_attention`                                   | All accounts (`GET /accounts`)                                                                                  |
+| `/accounts/meta`, `/accounts/add`                                        | Instagram and Facebook connection; add accounts from a list                                                     |
+| `/ventures`, `/ventures/:workspaceId`, `/ventures/:workspaceId/schedule` | Ventures; one venture's settings, brands and accounts (an account has the id `account-<id>`); schedule settings |
+| `/system`                                                                | System status                                                                                                   |
+
+Old addresses redirect with `replace` and keep the query string and hash: `/workspaces` to `/ventures`; `/workspaces/:id` to `/ventures/:id`; `/workspaces/:id/calendar|posts|posts/new|campaigns` to `/calendar|/posts|/posts/new|/campaigns` with `?venture=:id`; `/workspaces/:id/posts/:postId` to `/posts/:postId`; `/workspaces/:id/campaigns/:campaignId` to `/campaigns/:campaignId`; `/workspaces/:id/schedule` to `/ventures/:id/schedule`; `/meta-accounts` and `/instagram-accounts` to `/accounts/meta` (the `meta` result parameter survives); `/add-accounts` to `/accounts/add`.
+
+**Venture filter.** `VentureProvider` (`venture.tsx`) reads `listWorkspaces` once and exposes `useVenture()`. The choice is in `sessionStorage` (`sp-venture`). `?venture=<id>` or `?venture=all` wins and is then removed with `replace`; an unknown id means "All ventures". Pages render only once the list is read, so they never ask for the wrong venture first. A filtered page says "Showing <venture> only." with a "Show all ventures" button. Pages that need one venture's data (`useWorkspace()`) get it from `WorkspaceProvider`, resolved from the address, the post or the campaign.
+
+**Attention.** `AttentionProvider` (`attention.tsx`) reads `GET /attention?workspaceId=` after the ventures are known, every 60 seconds, when the venture changes and on `refresh()`. A failed read keeps the last answer. It feeds the counts in the navigation and the "Needs you" list on This week.
+
+**Search.** `components/SearchDialog.tsx` is a native `<dialog>` with a combobox and a listbox in groups Pages, Posts, Campaigns and Accounts. Pages are matched in the browser. The rest come from `GET /search?q=` after 2 characters and 200ms, aborting the earlier request. It is never narrowed by the venture switcher.
+
+**Themes and fonts.** `styles/tokens.css` holds the ideaSquared Design System tokens as `light-dark()` pairs; `color-scheme: light dark` follows the device and `data-theme="light|dark"` on `<html>` overrides it. `public/theme.js`, loaded in `<head>` without `defer`, applies the stored choice before the first paint, so the Content Security Policy needs no inline script. Fraunces, Inter Tight and JetBrains Mono are bundled from `src/assets/fonts` and served from the app's own origin (`font-src 'self'`).
+
+**Contrast.** Measured with the WCAG relative-luminance formula from the token values, both themes. Text needs 4.5:1; control borders, focus rings and markers need 3:1. No Design System value needed changing; the primary button's hover keeps navy text on signal-600 instead of the Design System's white.
+
+| Pair                                                  | Light | Dark  | Minimum |
+| ----------------------------------------------------- | ----- | ----- | ------- |
+| body text --fg-body on --bg                           | 13.26 | 11.96 | 4.5     |
+| body text --fg-body on --bg-raised                    | 14.33 | 10.75 | 4.5     |
+| headings --fg on --bg                                 | 17.19 | 16.54 | 4.5     |
+| --fg on --bg-raised                                   | 18.59 | 14.87 | 4.5     |
+| --fg on --bg-sunken                                   | 15.75 | 17.47 | 4.5     |
+| --fg-muted on --bg                                    | 6.67  | 6.86  | 4.5     |
+| --fg-muted on --bg-raised                             | 7.21  | 6.17  | 4.5     |
+| --fg-muted on --bg-sunken                             | 6.11  | 7.25  | 4.5     |
+| --fg-subtle on --bg                                   | 4.99  | 5.06  | 4.5     |
+| --fg-subtle on --bg-raised                            | 5.40  | 4.55  | 4.5     |
+| --fg-subtle on --bg-sunken                            | 4.57  | 5.35  | 4.5     |
+| --fg-body on --bg-sunken                              | 12.14 | 12.64 | 4.5     |
+| link --link on --bg                                   | 16.54 | 16.54 | 4.5     |
+| link --link on --bg-raised                            | 17.88 | 14.87 | 4.5     |
+| link hover --link-hover on --bg                       | 4.97  | 9.01  | 4.5     |
+| link hover on --bg-raised                             | 5.37  | 8.10  | 4.5     |
+| --danger (error text) on --bg                         | 4.95  | 5.08  | 4.5     |
+| --danger on --danger-bg (banner)                      | 4.56  | 4.56  | 4.5     |
+| --danger on --bg-raised                               | 5.35  | 4.56  | 4.5     |
+| --fg on --danger-bg (confirm box)                     | 15.85 | 14.87 | 4.5     |
+| primary: --accent-fg on --accent (rest)               | 7.23  | 7.23  | 4.5     |
+| primary hover: --accent-fg on signal-600              | 5.02  | 5.02  | 4.5     |
+| secondary: --btn-secondary-fg on bg (rest)            | 17.88 | 17.19 | 4.5     |
+| secondary hover                                       | 16.08 | 15.75 | 4.5     |
+| danger filled: --danger-solid-fg on --danger          | 5.35  | 5.08  | 4.5     |
+| ghost: --fg on --bg-raised (hover)                    | 18.59 | 14.87 | 4.5     |
+| ghost text --fg on --bg                               | 17.19 | 16.54 | 4.5     |
+| danger ghost: --danger on --bg                        | 4.95  | 5.08  | 4.5     |
+| danger ghost hover: --danger on --danger-bg           | 4.56  | 4.56  | 4.5     |
+| count badge: --accent-fg on --accent                  | 7.23  | 7.23  | 4.5     |
+| nav active: --fg on --nav-active over --bg            | 14.62 | 12.57 | 4.5     |
+| nav hover: --fg on --nav-hover over --bg              | 15.55 | 14.21 | 4.5     |
+| nav active over --bg-raised (sheet)                   | 15.78 | 11.05 | 4.5     |
+| checked option: --fg on --nav-active over --bg-raised | 15.78 | 11.05 | 4.5     |
+| kbd hint --fg-muted on --bg-raised                    | 7.21  | 6.17  | 4.5     |
+| today mark: --fg on --accent-soft                     | 17.08 | 7.04  | 4.5     |
+| status draft: fg on its bg                            | 6.11  | 7.25  | 4.5     |
+| status scheduled: fg on its bg                        | 4.71  | 4.57  | 4.5     |
+| status ready: fg on its bg                            | 4.92  | 5.97  | 4.5     |
+| status published: fg on its bg                        | 4.78  | 5.35  | 4.5     |
+| status failed: fg on its bg                           | 4.56  | 4.56  | 4.5     |
+| status publishing: fg on its bg                       | 4.92  | 5.97  | 4.5     |
+| status approval: fg on its bg                         | 4.92  | 5.97  | 4.5     |
+| status cancelled                                      | 6.11  | 7.25  | 4.5     |
+| status deleted                                        | 6.11  | 7.25  | 4.5     |
+| chip border draft: fg on --bg                         | 6.67  | 6.86  | 3       |
+| chip border draft: fg on --bg-raised                  | 7.21  | 6.17  | 3       |
+| chip border scheduled: fg on --bg                     | 4.96  | 5.08  | 3       |
+| chip border scheduled: fg on --bg-raised              | 5.37  | 4.57  | 3       |
+| chip border ready: fg on --bg                         | 4.95  | 7.23  | 3       |
+| chip border ready: fg on --bg-raised                  | 5.35  | 6.50  | 3       |
+| chip border published: fg on --bg                     | 4.97  | 5.95  | 3       |
+| chip border published: fg on --bg-raised              | 5.37  | 5.35  | 3       |
+| chip border failed: fg on --bg                        | 4.95  | 5.08  | 3       |
+| chip border failed: fg on --bg-raised                 | 5.35  | 4.56  | 3       |
+| calendar entry text --fg on scheduled bg              | 16.31 | 14.87 | 4.5     |
+| calendar entry text --fg on ready bg                  | 17.08 | 13.64 | 4.5     |
+| calendar entry text --fg on failed bg                 | 15.85 | 14.87 | 4.5     |
+| calendar entry text --fg on published bg              | 16.55 | 14.87 | 4.5     |
+| calendar entry text --fg on draft bg                  | 15.75 | 17.47 | 4.5     |
+| calendar entry --fg-muted on scheduled bg             | 6.33  | 6.17  | 4.5     |
+| calendar entry --fg-muted on ready bg                 | 6.63  | 5.66  | 4.5     |
+| calendar entry --fg-muted on failed bg                | 6.15  | 6.17  | 4.5     |
+| calendar entry --fg-muted on published bg             | 6.42  | 6.17  | 4.5     |
+| calendar entry --fg-muted on draft bg                 | 6.11  | 7.25  | 4.5     |
+| platform chip --fg-body on --bg-sunken                | 12.14 | 12.64 | 4.5     |
+| focus ring on --bg                                    | 3.34  | 7.23  | 3       |
+| focus ring on --bg-raised                             | 3.61  | 6.50  | 3       |
+| focus ring on --bg-sunken                             | 3.06  | 7.64  | 3       |
+| control border --line-strong on --bg                  | 3.37  | 3.39  | 3       |
+| control border on --bg-raised                         | 3.64  | 3.05  | 3       |
+| control border on --bg-sunken                         | 3.08  | 3.58  | 3       |
+| today/selected outline --accent-line on --bg-raised   | 3.56  | 6.50  | 3       |
+| --accent-line on --bg                                 | 3.29  | 7.23  | 3       |
+| danger border --danger on --bg-raised                 | 5.35  | 4.56  | 3       |
+| login (dark only): eyebrow signal-400 on --bg-raised  | 1.98  | 8.10  | 4.5     |
+| login (dark only): --fg-body on --bg-raised           | 14.33 | 10.75 | 4.5     |
+
 ## API
 
 Every error has the shape `{ "error": { "code", "message", "fields"? } }`.

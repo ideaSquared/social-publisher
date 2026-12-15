@@ -31,7 +31,10 @@ export function App() {
         <Route element={<RequireSession />}>
           {/* Old addresses. They keep the query string and the hash. */}
           <Route path="workspaces" element={<RedirectTo to="/ventures" />} />
-          <Route path="workspaces/:workspaceId" element={<RedirectWithParams to="/ventures/:workspaceId" />} />
+          <Route
+            path="workspaces/:workspaceId"
+            element={<RedirectWithParams to="/ventures/:workspaceId" />}
+          />
           <Route
             path="workspaces/:workspaceId/calendar"
             element={<RedirectWithParams to="/calendar" asVenture />}

@@ -67,7 +67,12 @@ export function resultsFromApi(data: SearchResultsDto): SearchResult[] {
     ...data.posts.map((post) => ({
       key: `post:${post.postId}`,
       group: 'Posts' as const,
-      label: post.title !== '' ? post.title : post.captionPreview !== '' ? post.captionPreview : 'Untitled post',
+      label:
+        post.title !== ''
+          ? post.title
+          : post.captionPreview !== ''
+            ? post.captionPreview
+            : 'Untitled post',
       detail: [
         post.workspaceName,
         post.brandName,

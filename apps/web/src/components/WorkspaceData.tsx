@@ -109,9 +109,7 @@ function WorkspaceFrame({
   }
 
   const context: WorkspaceContext = { ...state.data, update };
-  return (
-    <WorkspaceDataContext.Provider value={context}>{children}</WorkspaceDataContext.Provider>
-  );
+  return <WorkspaceDataContext.Provider value={context}>{children}</WorkspaceDataContext.Provider>;
 }
 
 /**

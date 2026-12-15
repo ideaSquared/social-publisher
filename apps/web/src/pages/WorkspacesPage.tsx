@@ -110,12 +110,7 @@ export function WorkspacesPage() {
           <Link to="/accounts/add">Add accounts from a list</Link>
         </p>
       )}
-      {manageable.length > 0 && (
-        <NewWorkspace
-          organisations={manageable}
-          onCreated={refresh}
-        />
-      )}
+      {manageable.length > 0 && <NewWorkspace organisations={manageable} onCreated={refresh} />}
     </>
   );
 }

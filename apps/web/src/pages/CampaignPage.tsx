@@ -80,10 +80,7 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
   }
   return (
     <WorkspaceProvider workspaceId={state.data.workspaceId} heading="Campaign">
-      <CampaignBody
-        campaign={state.data}
-        onChanged={() => setVersion((current) => current + 1)}
-      />
+      <CampaignBody campaign={state.data} onChanged={() => setVersion((current) => current + 1)} />
     </WorkspaceProvider>
   );
 }
@@ -105,7 +102,8 @@ function CampaignBody({
       </p>
       <h1>{campaign.name}</h1>
       <p className="meta">
-        Venture: {workspace.name} · Brand: {campaign.brandName} · {CAMPAIGN_STATUS_LABELS[campaign.status]}
+        Venture: {workspace.name} · Brand: {campaign.brandName} ·{' '}
+        {CAMPAIGN_STATUS_LABELS[campaign.status]}
         {campaign.stage !== null && <> · {CAMPAIGN_STAGE_LABELS[campaign.stage]}</>}
         {campaign.type !== '' && <> · {campaign.type}</>}
       </p>
@@ -152,11 +150,7 @@ function CampaignBody({
       )}
 
       {workspace.canManage && (
-        <DeleteCampaign
-          campaign={campaign}
-          listPath={base}
-          onChanged={onChanged}
-        />
+        <DeleteCampaign campaign={campaign} listPath={base} onChanged={onChanged} />
       )}
     </>
   );

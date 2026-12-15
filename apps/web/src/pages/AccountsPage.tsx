@@ -141,21 +141,17 @@ function AccountRow({ account }: { readonly account: AccountListItemDto }) {
   const href = `/ventures/${encodeURIComponent(account.workspaceId)}#account-${encodeURIComponent(account.id)}`;
   return (
     <tr>
-      <th scope="row">
-        {account.workspaceName}
-      </th>
+      <th scope="row">{account.workspaceName}</th>
       <td>{account.brandName}</td>
       <td>{PLATFORM_RULES[account.platform].label}</td>
       <td>{name}</td>
-      <td>
-        {account.publishMode === 'automatic' ? 'The app posts' : 'You post by hand'}
-      </td>
+      <td>{account.publishMode === 'automatic' ? 'The app posts' : 'You post by hand'}</td>
       <td>
         <ConnectionChip status={account.connectionStatus} />
       </td>
       <td>
-        <Link to={href}>
-          Manage<span className="visually-hidden"> {PLATFORM_RULES[account.platform].label} {name}</span>
+        <Link to={href} aria-label={`Manage ${PLATFORM_RULES[account.platform].label} ${name}`}>
+          Manage
         </Link>
       </td>
     </tr>

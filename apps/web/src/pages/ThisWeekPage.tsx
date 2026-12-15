@@ -19,19 +19,9 @@ import { useAttention } from '../attention.js';
 import { ApprovalChip } from '../components/ApprovalChip.js';
 import { StatusChip } from '../components/StatusChip.js';
 import { VentureNote } from '../components/VentureNote.js';
-import {
-  UNTITLED_POST,
-  formatDateRange,
-  formatDayShort,
-  formatShortDate,
-} from '../format.js';
+import { UNTITLED_POST, formatDateRange, formatDayShort, formatShortDate } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
-import {
-  countDays,
-  daysBetween,
-  groupEntriesByPost,
-  groupRowsByDay,
-} from '../thisWeek.js';
+import { countDays, daysBetween, groupEntriesByPost, groupRowsByDay } from '../thisWeek.js';
 import type { PostRow } from '../thisWeek.js';
 import { useVenture } from '../venture.js';
 
@@ -173,7 +163,12 @@ function NeedsList({
       <NeedsRow
         key="failed"
         tone="danger"
-        marker={<span className="status-chip status-failed"><span className="status-dot" aria-hidden="true" />Failed</span>}
+        marker={
+          <span className="status-chip status-failed">
+            <span className="status-dot" aria-hidden="true" />
+            Failed
+          </span>
+        }
         count={counts.failed}
         label={plural(counts.failed, 'failed post', 'failed posts')}
         linkLabel="Show failed posts"
@@ -201,7 +196,12 @@ function NeedsList({
       <NeedsRow
         key="unknown"
         tone="warning"
-        marker={<span className="status-chip status-publishing"><span className="status-dot" aria-hidden="true" />Unknown result</span>}
+        marker={
+          <span className="status-chip status-publishing">
+            <span className="status-dot" aria-hidden="true" />
+            Unknown result
+          </span>
+        }
         count={counts.unknownResult}
         label={plural(
           counts.unknownResult,
@@ -223,7 +223,12 @@ function NeedsList({
       <NeedsRow
         key="reconnect"
         tone="warning"
-        marker={<span className="status-chip status-publishing"><span className="status-dot" aria-hidden="true" />Reconnect</span>}
+        marker={
+          <span className="status-chip status-publishing">
+            <span className="status-dot" aria-hidden="true" />
+            Reconnect
+          </span>
+        }
         count={counts.accountsNeedingReconnection}
         label={plural(
           counts.accountsNeedingReconnection,
@@ -375,7 +380,9 @@ function GoingOut({
   return (
     <section aria-labelledby="going-out-heading">
       <h2 id="going-out-heading">
-        {isCurrentWeek ? 'Going out this week' : `Going out in the week of ${formatDayShort(first)}`}
+        {isCurrentWeek
+          ? 'Going out this week'
+          : `Going out in the week of ${formatDayShort(first)}`}
       </h2>
       {state.status === 'loading' && <p role="status">Loading this week&apos;s posts.</p>}
       {state.status === 'error' && <ErrorLine message={state.error.message} />}
@@ -420,7 +427,12 @@ function Days({
             ) : (
               <ul className="week-list">
                 {dayRows.map((row) => (
-                  <PostRowItem key={row.postId} row={row} timeZone={timeZone} showVenture={showVenture} />
+                  <PostRowItem
+                    key={row.postId}
+                    row={row}
+                    timeZone={timeZone}
+                    showVenture={showVenture}
+                  />
                 ))}
               </ul>
             )}

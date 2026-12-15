@@ -301,3 +301,9 @@
   font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
+
+/* One line per cell: the table scrolls inside its own region instead of wrapping tall. */
+.accounts-table th,
+.accounts-table td {
+  white-space: nowrap;
+}

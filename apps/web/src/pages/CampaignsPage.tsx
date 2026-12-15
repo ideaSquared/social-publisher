@@ -90,7 +90,8 @@ function CampaignLists({
       </p>
     );
   }
-  if (ventures.length === 0) return <p className="empty">You do not have access to any ventures yet.</p>;
+  if (ventures.length === 0)
+    return <p className="empty">You do not have access to any ventures yet.</p>;
   return (
     <>
       {state.data.map(({ venture, campaigns }) => (
@@ -139,8 +140,7 @@ function NewCampaign({
   const manageable = ventures.filter((item) => item.canManage);
   const only = manageable.length === 1 ? manageable[0] : undefined;
   const [pickedId, setPickedId] = useState('');
-  const target =
-    chosen ?? only ?? manageable.find((item) => item.id === pickedId);
+  const target = chosen ?? only ?? manageable.find((item) => item.id === pickedId);
   if (chosen !== undefined && !chosen.canManage) return null;
   if (manageable.length === 0) return null;
 
@@ -187,7 +187,8 @@ function NewCampaignForm({
   if (state.data.length === 0) {
     return (
       <p>
-        Add a brand on the <Link to={`/ventures/${encodeURIComponent(venture.id)}`}>page of {venture.name}</Link>{' '}
+        Add a brand on the{' '}
+        <Link to={`/ventures/${encodeURIComponent(venture.id)}`}>page of {venture.name}</Link>{' '}
         before making a campaign.
       </p>
     );

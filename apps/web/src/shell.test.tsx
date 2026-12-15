@@ -50,9 +50,7 @@ describe('the shell on a wide screen', () => {
       'aria-current',
       'page',
     );
-    expect(within(nav).getByRole('link', { name: 'Calendar' })).not.toHaveAttribute(
-      'aria-current',
-    );
+    expect(within(nav).getByRole('link', { name: 'Calendar' })).not.toHaveAttribute('aria-current');
     expect(within(nav).getByRole('link', { name: 'This week' })).not.toHaveAttribute(
       'aria-current',
     );
@@ -78,7 +76,9 @@ describe('the shell on a wide screen', () => {
     });
     renderApp('/posts');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(await within(nav).findByRole('link', { name: 'Ready to post 8 waiting' })).toBeInTheDocument();
+    expect(
+      await within(nav).findByRole('link', { name: 'Ready to post 8 waiting' }),
+    ).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Needs approval 2 waiting' })).toBeInTheDocument();
     expect(
       within(nav).getByRole('link', { name: 'Accounts 1 need reconnection' }),
@@ -138,11 +138,11 @@ describe('the user menu', () => {
     expect(button).toHaveAttribute('aria-controls');
     expect(screen.getByText('Signed in as Sam Example')).toBeInTheDocument();
     const theme = screen.getByRole('group', { name: 'Theme' });
-    expect(within(theme).getAllByRole('radio').map((radio) => radio.parentElement?.textContent)).toEqual([
-      'Use device setting',
-      'Light',
-      'Dark',
-    ]);
+    expect(
+      within(theme)
+        .getAllByRole('radio')
+        .map((radio) => radio.parentElement?.textContent),
+    ).toEqual(['Use device setting', 'Light', 'Dark']);
     expect(within(theme).getByRole('radio', { name: 'Use device setting' })).toBeChecked();
     expect(screen.getByRole('link', { name: 'System' })).toHaveAttribute('href', '/system');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
@@ -191,7 +191,9 @@ describe('the user menu', () => {
     renderApp('/posts');
     await user.click(await screen.findByRole('button', { name: 'Sam Example' }));
     await user.click(screen.getByRole('link', { name: 'System' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'System status' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'System status' }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -200,7 +202,11 @@ describe('the shell on a narrow screen', () => {
     setViewportWidth(390);
     mockApi({
       ...quietRoutes(),
-      'GET /attention': attentionReply({ readyToPost: 8, awaitingApproval: 2, accountsNeedingReconnection: 1 }),
+      'GET /attention': attentionReply({
+        readyToPost: 8,
+        awaitingApproval: 2,
+        accountsNeedingReconnection: 1,
+      }),
     });
     renderApp(path);
     await screen.findByRole('heading', { level: 1, name: 'Posts' });
@@ -214,18 +220,25 @@ describe('the shell on a narrow screen', () => {
     const items = within(nav).getAllByRole('listitem');
     expect(items).toHaveLength(5);
     expect(within(nav).getByRole('link', { name: 'This week' })).toHaveAttribute('href', '/');
-    expect(within(nav).getByRole('link', { name: 'Calendar' })).toHaveAttribute('href', '/calendar');
-    expect(within(nav).getByRole('link', { name: 'Posts' })).toHaveAttribute('aria-current', 'page');
-    expect(await within(nav).findByRole('link', { name: 'Ready to post 8 waiting' })).toHaveAttribute(
+    expect(within(nav).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
       'href',
-      '/ready-to-post',
+      '/calendar',
     );
+    expect(within(nav).getByRole('link', { name: 'Posts' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(
+      await within(nav).findByRole('link', { name: 'Ready to post 8 waiting' }),
+    ).toHaveAttribute('href', '/ready-to-post');
     expect(within(nav).getByRole('button', { name: /^More/ })).toBeInTheDocument();
   });
 
   it('shows a count on More when Needs approval or Accounts need attention', async () => {
     await renderNarrow();
-    expect(await screen.findByRole('button', { name: 'More 3 need attention' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'More 3 need attention' }),
+    ).toBeInTheDocument();
   });
 
   it('opens a sheet with every section and System, and closes on Escape', async () => {
@@ -237,10 +250,15 @@ describe('the shell on a narrow screen', () => {
     const labels = within(sheet)
       .getAllByRole('link')
       .map((link) => link.textContent);
-    expect(labels.slice(0, 8)).toEqual(SECTIONS.map(([label]) => label).map((label) => expect.stringContaining(label)));
+    expect(labels.slice(0, 8)).toEqual(
+      SECTIONS.map(([label]) => label).map((label) => expect.stringContaining(label)),
+    );
     expect(within(sheet).getByRole('link', { name: 'System' })).toHaveAttribute('href', '/system');
     for (const [label, to] of SECTIONS) {
-      expect(within(sheet).getByRole('link', { name: new RegExp(`^${label}`) })).toHaveAttribute('href', to);
+      expect(within(sheet).getByRole('link', { name: new RegExp(`^${label}`) })).toHaveAttribute(
+        'href',
+        to,
+      );
     }
     // A browser moves focus into a modal dialog; the test environment does not.
     within(sheet).getByRole('button', { name: 'Close' }).focus();
@@ -253,7 +271,11 @@ describe('the shell on a narrow screen', () => {
     const user = userEvent.setup();
     await renderNarrow();
     await user.click(await screen.findByRole('button', { name: /^More/ }));
-    await user.click(within(screen.getByRole('dialog', { name: 'All sections' })).getByRole('link', { name: 'Ventures' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'All sections' })).getByRole('link', {
+        name: 'Ventures',
+      }),
+    );
     expect(currentAddress()).toBe('/ventures');
   });
 

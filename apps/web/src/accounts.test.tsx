@@ -46,10 +46,18 @@ describe('the Accounts page', () => {
     mockApi(routes());
     renderApp('/accounts');
     expect(await screen.findByRole('heading', { level: 1, name: 'Accounts' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Connect Instagram and Facebook' })).toHaveAttribute('href', '/accounts/meta');
-    expect(screen.getByRole('link', { name: 'Add accounts from a list' })).toHaveAttribute('href', '/accounts/add');
+    expect(screen.getByRole('link', { name: 'Connect Instagram and Facebook' })).toHaveAttribute(
+      'href',
+      '/accounts/meta',
+    );
+    expect(screen.getByRole('link', { name: 'Add accounts from a list' })).toHaveAttribute(
+      'href',
+      '/accounts/add',
+    );
     expect(
-      screen.getByText("Single accounts, profile addresses and Discord webhooks are managed on each venture's page for now."),
+      screen.getByText(
+        "Single accounts, profile addresses and Discord webhooks are managed on each venture's page for now.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -60,7 +68,9 @@ describe('the Accounts page', () => {
     });
     renderApp('/accounts');
     await screen.findByRole('table');
-    expect(screen.queryByRole('link', { name: 'Connect Instagram and Facebook' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Connect Instagram and Facebook' }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add accounts from a list' })).toBeInTheDocument();
   });
 
@@ -68,33 +78,37 @@ describe('the Accounts page', () => {
     mockApi(routes());
     renderApp('/accounts');
     const table = await screen.findByRole('table');
-    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Venture',
-      'Brand',
-      'Platform',
-      'Account',
-      'How it posts',
-      'Status',
-      'Manage',
-    ]);
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent),
+    ).toEqual(['Venture', 'Brand', 'Platform', 'Account', 'How it posts', 'Status', 'Manage']);
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(3);
-    expect(within(rows[0] as HTMLElement).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+    expect(
+      within(rows[0] as HTMLElement)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual([
       'Founder notes',
       'Instagram',
       '@ideasquared',
       'The app posts',
       'Connected',
-      'Manage Instagram @ideasquared',
+      'Manage',
     ]);
     expect(rows[0]).toHaveTextContent('ideaSquared');
-    expect(within(rows[1] as HTMLElement).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+    expect(
+      within(rows[1] as HTMLElement)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual([
       'AdoptDontShop',
       'LinkedIn',
-      'Adopt Dont Shop',
+      '@Adopt Dont Shop',
       'You post by hand',
       'Not connected',
-      'Manage LinkedIn Adopt Dont Shop',
+      'Manage',
     ]);
     expect(rows[2]).toHaveTextContent('Reconnection needed');
   });
@@ -132,10 +146,11 @@ describe('the Accounts page', () => {
     mockApi(routes());
     renderApp('/accounts');
     await screen.findByRole('table');
-    expect(within(screen.getByLabelText('Show')).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'All accounts',
-      'Reconnection needed',
-    ]);
+    expect(
+      within(screen.getByLabelText('Show'))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['All accounts', 'Reconnection needed']);
     await user.selectOptions(screen.getByLabelText('Show'), 'needs_attention');
     expect(currentAddress()).toBe('/accounts?status=needs_attention');
     expect(within(screen.getByRole('table')).getAllByRole('row').slice(1)).toHaveLength(1);
@@ -148,7 +163,9 @@ describe('the Accounts page', () => {
     const user = userEvent.setup();
     mockApi(routes([accounts[0] as (typeof accounts)[number]]));
     renderApp(`/accounts?status=needs_attention&venture=${ISQ}`);
-    expect(await screen.findByText('No accounts need reconnection in ideaSquared.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('No accounts need reconnection in ideaSquared.'),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Show all accounts' }));
     expect(await screen.findByRole('table')).toBeInTheDocument();
   });
@@ -157,9 +174,9 @@ describe('the Accounts page', () => {
     const { calls } = mockApi(routes());
     renderApp(`/accounts?venture=${ADS}`);
     await screen.findByRole('table');
-    expect(calls.filter((call) => call.path.startsWith('/accounts')).map((call) => call.path)).toEqual([
-      `/accounts?workspaceId=${ADS}`,
-    ]);
+    expect(
+      calls.filter((call) => call.path.startsWith('/accounts')).map((call) => call.path),
+    ).toEqual([`/accounts?workspaceId=${ADS}`]);
   });
 
   it('says when there are no accounts', async () => {

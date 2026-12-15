@@ -69,7 +69,9 @@ describe('the search button', () => {
     const user = userEvent.setup();
     mockApi(routes);
     renderApp('/posts');
-    const button = await screen.findByRole('button', { name: /Search posts, campaigns, accounts and pages/ });
+    const button = await screen.findByRole('button', {
+      name: /Search posts, campaigns, accounts and pages/,
+    });
     expect(button).toHaveTextContent('Ctrl K');
     expect(button).toHaveAttribute('aria-haspopup', 'dialog');
     await user.click(button);
@@ -81,13 +83,23 @@ describe('the search button', () => {
     mockApi(routes);
     renderApp('/posts');
     await screen.findByRole('heading', { level: 1, name: 'Posts' });
-    const ctrl = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true, bubbles: true });
+    const ctrl = new KeyboardEvent('keydown', {
+      key: 'k',
+      ctrlKey: true,
+      cancelable: true,
+      bubbles: true,
+    });
     document.dispatchEvent(ctrl);
     expect(ctrl.defaultPrevented).toBe(true);
     expect(await screen.findByRole('dialog', { name: 'Search' })).toBeInTheDocument();
     fireEvent.keyDown(await searchBox(), { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Search' })).not.toBeInTheDocument();
-    const meta = new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true, bubbles: true });
+    const meta = new KeyboardEvent('keydown', {
+      key: 'k',
+      metaKey: true,
+      cancelable: true,
+      bubbles: true,
+    });
     document.dispatchEvent(meta);
     expect(meta.defaultPrevented).toBe(true);
     expect(await screen.findByRole('dialog', { name: 'Search' })).toBeInTheDocument();
@@ -112,10 +124,16 @@ describe('searching', () => {
     renderApp('/posts');
     const box = await openSearch(user);
     const status = screen.getByRole('status', { name: '' });
-    expect(status).toHaveTextContent('Type at least 2 characters to search posts, campaigns and accounts.');
+    expect(status).toHaveTextContent(
+      'Type at least 2 characters to search posts, campaigns and accounts.',
+    );
     // With no text every page is listed.
     const pages = within(screen.getByRole('group', { name: 'Pages' })).getAllByRole('option');
-    expect(pages.map((option) => within(option).getByText(/./, { selector: '.search-option-label' }).textContent)).toEqual([
+    expect(
+      pages.map(
+        (option) => within(option).getByText(/./, { selector: '.search-option-label' }).textContent,
+      ),
+    ).toEqual([
       'This week',
       'Calendar',
       'Posts',
@@ -150,12 +168,12 @@ describe('searching', () => {
     expect(posts).toHaveLength(1);
     expect(posts[0]).toHaveTextContent('Studio notes');
     expect(posts[0]).toHaveTextContent('ideaSquared · ideaSquared · ISQ-01 · Instagram, X');
-    expect(within(screen.getByRole('group', { name: 'Campaigns' })).getByRole('option')).toHaveTextContent(
-      'Studio series',
-    );
-    expect(within(screen.getByRole('group', { name: 'Campaigns' })).getByRole('option')).toHaveTextContent(
-      'AdoptDontShop',
-    );
+    expect(
+      within(screen.getByRole('group', { name: 'Campaigns' })).getByRole('option'),
+    ).toHaveTextContent('Studio series');
+    expect(
+      within(screen.getByRole('group', { name: 'Campaigns' })).getByRole('option'),
+    ).toHaveTextContent('AdoptDontShop');
     const accounts = within(screen.getByRole('group', { name: 'Accounts' })).getByRole('option');
     expect(accounts).toHaveTextContent('X @studio_hq');
     expect(screen.getByRole('status')).toHaveTextContent('3 results.');
@@ -175,13 +193,18 @@ describe('searching', () => {
     const signals: AbortSignal[] = [];
     const { fetchMock } = mockApi({
       ...routes,
-      'GET /search': () => new Promise((resolve) => setTimeout(() => resolve({ status: 200, body: searchResultsDto() }), 150)),
+      'GET /search': () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ status: 200, body: searchResultsDto() }), 150),
+        ),
     });
     renderApp('/posts');
     const box = await openSearch(user);
     await user.type(box, 'ab');
     await waitFor(() =>
-      expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/search'))).toBe(true),
+      expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/search'))).toBe(
+        true,
+      ),
     );
     for (const call of fetchMock.mock.calls) {
       const init = call[1] as RequestInit | undefined;
@@ -189,9 +212,16 @@ describe('searching', () => {
     }
     await user.type(box, 'c');
     await waitFor(() => expect(signals[0]?.aborted).toBe(true));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('No results for "abc".'));
-    const searches = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/v1/search'));
-    expect(searches.map(([url]) => String(url))).toEqual(['/api/v1/search?q=ab', '/api/v1/search?q=abc']);
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('No results for "abc".'),
+    );
+    const searches = fetchMock.mock.calls.filter(([url]) =>
+      String(url).startsWith('/api/v1/search'),
+    );
+    expect(searches.map(([url]) => String(url))).toEqual([
+      '/api/v1/search?q=ab',
+      '/api/v1/search?q=abc',
+    ]);
   });
 
   it('says when nothing matches', async () => {
@@ -200,17 +230,26 @@ describe('searching', () => {
     renderApp('/posts');
     const box = await openSearch(user);
     await user.type(box, 'zzz');
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('No results for "zzz".'));
-    expect(within(screen.getByRole('dialog', { name: 'Search' })).queryByRole('option')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('No results for "zzz".'),
+    );
+    expect(
+      within(screen.getByRole('dialog', { name: 'Search' })).queryByRole('option'),
+    ).not.toBeInTheDocument();
   });
 
   it('says what the API said when the search fails', async () => {
     const user = userEvent.setup();
-    mockApi({ ...routes, 'GET /search': errorReply(500, 'internal_error', 'Search is not available.') });
+    mockApi({
+      ...routes,
+      'GET /search': errorReply(500, 'internal_error', 'Search is not available.'),
+    });
     renderApp('/posts');
     const box = await openSearch(user);
     await user.type(box, 'zzz');
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Error: Search is not available.'));
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Error: Search is not available.'),
+    );
   });
 
   it('matches pages in the browser, including ventures by name, without asking the API', async () => {
@@ -221,7 +260,13 @@ describe('searching', () => {
     await user.type(box, 'c');
     const labels = () =>
       dialogOptions().map((option) => option.querySelector('.search-option-label')?.textContent);
-    expect(labels()).toEqual(['Calendar', 'Campaigns', 'Accounts', 'Add accounts from a list', 'Instagram and Facebook connection']);
+    expect(labels()).toEqual([
+      'Calendar',
+      'Campaigns',
+      'Accounts',
+      'Add accounts from a list',
+      'Instagram and Facebook connection',
+    ]);
     await user.clear(box);
     await user.type(box, 'adopt');
     expect(labels()).toEqual(['AdoptDontShop']);
@@ -272,13 +317,21 @@ describe('choosing a result', () => {
     renderApp('/posts');
     let box = await openSearch(user);
     await user.type(box, 'stu');
-    await user.click(await within(await screen.findByRole('dialog', { name: 'Search' })).findByRole('option', { name: /Studio series/ }));
+    await user.click(
+      await within(await screen.findByRole('dialog', { name: 'Search' })).findByRole('option', {
+        name: /Studio series/,
+      }),
+    );
     expect(currentAddress()).toBe('/campaigns/c1');
 
     await user.keyboard('{Control>}k{/Control}');
     box = await searchBox();
     await user.type(box, 'stu');
-    await user.click(await within(await screen.findByRole('dialog', { name: 'Search' })).findByRole('option', { name: /X @studio_hq/ }));
+    await user.click(
+      await within(await screen.findByRole('dialog', { name: 'Search' })).findByRole('option', {
+        name: /X @studio_hq/,
+      }),
+    );
     expect(currentAddress()).toBe(`/ventures/${ISQ}#account-a1`);
 
     await user.keyboard('{Control>}k{/Control}');
@@ -299,7 +352,9 @@ describe('choosing a result', () => {
     mockApi(routes);
     renderApp('/posts');
     await openSearch(user);
-    await user.click(within(screen.getByRole('dialog', { name: 'Search' })).getByRole('button', { name: 'Close' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Search' })).getByRole('button', { name: 'Close' }),
+    );
     expect(screen.queryByRole('dialog', { name: 'Search' })).not.toBeInTheDocument();
   });
 });
@@ -314,7 +369,9 @@ describe('the helpers', () => {
   it('turns an answer into options in the order posts, campaigns, accounts', () => {
     const results = resultsFromApi(
       searchResultsDto({
-        campaigns: [{ campaignId: 'c', workspaceId: 'w', workspaceName: 'W', brandName: 'B', name: 'N' }],
+        campaigns: [
+          { campaignId: 'c', workspaceId: 'w', workspaceName: 'W', brandName: 'B', name: 'N' },
+        ],
         posts: [
           {
             postId: 'p',

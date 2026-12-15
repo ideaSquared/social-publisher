@@ -58,7 +58,8 @@ function MetaAccounts({ organisationId }: { readonly organisationId: string }) {
   const { state, update } = useResource(
     useCallback((signal: AbortSignal) => getMetaOverview(organisationId, signal), [organisationId]),
   );
-  if (state.status === 'loading') return <p role="status">Loading the Instagram and Facebook connection.</p>;
+  if (state.status === 'loading')
+    return <p role="status">Loading the Instagram and Facebook connection.</p>;
   if (state.status === 'error') return <ErrorLine>{state.error.message}</ErrorLine>;
   const overview = state.data;
   const replace = (next: MetaOverviewDto) => update(() => next);

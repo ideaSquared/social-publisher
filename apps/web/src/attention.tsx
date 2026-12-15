@@ -44,7 +44,10 @@ export function AttentionProvider({ children }: { readonly children: ReactNode }
   // Which venture is chosen is not known until the list of ventures has been read.
   const ready = status !== 'loading';
   const [answer, setAnswer] = useState<Answer | undefined>(undefined);
-  const [failure, setFailure] = useState<{ readonly ventureId: string; readonly error: ApiError }>();
+  const [failure, setFailure] = useState<{
+    readonly ventureId: string;
+    readonly error: ApiError;
+  }>();
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
 

@@ -100,7 +100,8 @@ export function VentureProvider({ children }: { readonly children: ReactNode }) 
 
   // The address wins over the stored choice, from the first render after the list is read, so
   // no page asks for the wrong venture's data first.
-  const wantedId = settled && param !== null ? (param === ALL_VENTURES_PARAM ? '' : param) : storedId;
+  const wantedId =
+    settled && param !== null ? (param === ALL_VENTURES_PARAM ? '' : param) : storedId;
   const venture = ventures.find((candidate) => candidate.id === wantedId);
   const effectiveId = venture?.id ?? '';
 

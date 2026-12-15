@@ -146,8 +146,7 @@
 
   /* Type. */
   --font-display: 'Fraunces', 'Times New Roman', Georgia, serif;
-  --font-sans:
-    'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --fs-caption: 0.75rem;
   --fs-small: 0.875rem;

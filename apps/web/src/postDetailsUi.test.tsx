@@ -371,7 +371,9 @@ describe('the posts list', () => {
     mockApi(routes);
     renderApp('/posts');
     expect(await screen.findByText('Code: ISQ-V00 · Format: Carousel')).toBeInTheDocument();
-    expect(screen.getByText('Venture: Main workspace · Brand: Alpha · Campaign: Spring launch')).toBeInTheDocument();
+    expect(
+      screen.getByText('Venture: Main workspace · Brand: Alpha · Campaign: Spring launch'),
+    ).toBeInTheDocument();
     expect(screen.getAllByText('Needs approval').length).toBeGreaterThan(0);
     expect(
       screen.getByText('@alpha_ig (Instagram), Draft, planned 6 Jan 2099, 09:00 (Europe/London)'),

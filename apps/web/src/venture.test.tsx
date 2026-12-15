@@ -29,11 +29,11 @@ describe('the venture switcher', () => {
     await screen.findByRole('option', { name: 'AdoptDontShop' });
     const select = screen.getByLabelText('Venture');
     expect(select).toHaveValue('');
-    expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'All ventures',
-      'ideaSquared',
-      'AdoptDontShop',
-    ]);
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['All ventures', 'ideaSquared', 'AdoptDontShop']);
   });
 
   it('filters the counts in the navigation and the page at once', async () => {
@@ -44,9 +44,13 @@ describe('the venture switcher', () => {
         attentionReply({ readyToPost: call.path.includes(`workspaceId=${ISQ}`) ? 1 : 7 }),
     });
     renderApp('/posts');
-    expect(await screen.findByRole('link', { name: 'Ready to post 7 waiting' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('link', { name: 'Ready to post 7 waiting' }),
+    ).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Venture'), ISQ);
-    expect(await screen.findByRole('link', { name: 'Ready to post 1 waiting' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('link', { name: 'Ready to post 1 waiting' }),
+    ).toBeInTheDocument();
     await waitFor(() => expect(requests(calls, '/posts')).toContain(`/posts?workspaceId=${ISQ}`));
     expect(requests(calls, '/attention')).toContain(`/attention?workspaceId=${ISQ}`);
     // Back to every venture: no workspaceId again.
@@ -74,10 +78,27 @@ describe('the venture switcher', () => {
       ...TWO_VENTURES,
       'GET /ready-to-post': (call) => {
         const items = call.path.includes(ISQ)
-          ? [readyItemDto({ variantId: 'v1', workspaceId: ISQ, workspaceName: 'ideaSquared', title: 'Only mine' })]
+          ? [
+              readyItemDto({
+                variantId: 'v1',
+                workspaceId: ISQ,
+                workspaceName: 'ideaSquared',
+                title: 'Only mine',
+              }),
+            ]
           : [
-              readyItemDto({ variantId: 'v1', workspaceId: ISQ, workspaceName: 'ideaSquared', title: 'Only mine' }),
-              readyItemDto({ variantId: 'v2', workspaceId: ADS, workspaceName: 'AdoptDontShop', title: 'Theirs' }),
+              readyItemDto({
+                variantId: 'v1',
+                workspaceId: ISQ,
+                workspaceName: 'ideaSquared',
+                title: 'Only mine',
+              }),
+              readyItemDto({
+                variantId: 'v2',
+                workspaceId: ADS,
+                workspaceName: 'AdoptDontShop',
+                title: 'Theirs',
+              }),
             ];
         return { status: 200, body: { items, count: items.length } };
       },
@@ -125,7 +146,9 @@ describe('the venture switcher', () => {
     expect(await screen.findByRole('article', { name: 'Theirs' })).toBeInTheDocument();
     expect(screen.getByRole('article', { name: 'Mine' })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Venture'), ISQ);
-    await waitFor(() => expect(screen.queryByRole('article', { name: 'Theirs' })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole('article', { name: 'Theirs' })).not.toBeInTheDocument(),
+    );
     expect(screen.getByRole('article', { name: 'Mine' })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Venture'), '');
     await screen.findByRole('article', { name: 'Theirs' });
@@ -147,7 +170,16 @@ describe('the venture switcher', () => {
       ...listRoutes,
       'GET /posts': {
         status: 200,
-        body: { posts: [postListItemDto({ id: 'p1', title: 'Hello', workspaceId: ADS, workspaceName: 'AdoptDontShop' })] },
+        body: {
+          posts: [
+            postListItemDto({
+              id: 'p1',
+              title: 'Hello',
+              workspaceId: ADS,
+              workspaceName: 'AdoptDontShop',
+            }),
+          ],
+        },
       },
     });
     renderApp(`/posts?venture=${ADS}`);

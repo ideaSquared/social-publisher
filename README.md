@@ -11,7 +11,7 @@ when they are due.
 
 Posts for X, Facebook, LinkedIn, TikTok, YouTube and Discord accounts are planned and scheduled in the
 same composer and calendar, but are not sent by the app unless the account is linked: a Facebook Page
-assigned on the Meta accounts page, or a Discord account with a webhook (see
+assigned on the Instagram and Facebook connection page, or a Discord account with a webhook (see
 [Discord webhook](docs/setup/discord-webhook.md)) is published automatically. For every other
 account, when a post is due it shows under "Ready to post".
 You post it on that platform yourself, then mark it as posted in the app. Each account can have a
@@ -40,7 +40,7 @@ can be deleted with its posts (the name must be typed) or without them. See "Cam
 details and formats", "Schedule settings" and "Approval" in [Architecture](docs/ARCHITECTURE.md).
 
 Many accounts can be added at once from rows copied out of a spreadsheet, on the "Add accounts from a
-list" page (linked from Workspaces and from each workspace). The list is checked first and nothing is
+list" page (linked from Accounts and from each venture). The list is checked first and nothing is
 created until you confirm. See "Adding accounts from a list" in [Architecture](docs/ARCHITECTURE.md).
 
 Instagram is connected once for the whole organisation through Meta's Unified login. An owner or

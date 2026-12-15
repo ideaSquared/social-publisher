@@ -13,9 +13,18 @@ const routes = {
   ...TWO_VENTURES,
   'GET /calendar': { status: 200, body: { entries: [] } },
   'GET /posts': { status: 200, body: { posts: [] } },
-  'GET /campaigns/c1': { status: 200, body: { campaign: campaignDetailDto({ id: 'c1', workspaceId: ISQ }) } },
-  [`GET /workspaces/${ISQ}`]: { status: 200, body: { workspace: workspaceDto({ id: ISQ, name: 'ideaSquared' }) } },
-  [`GET /workspaces/${ISQ}/brands`]: { status: 200, body: { brands: [brandDto({ workspaceId: ISQ })] } },
+  'GET /campaigns/c1': {
+    status: 200,
+    body: { campaign: campaignDetailDto({ id: 'c1', workspaceId: ISQ }) },
+  },
+  [`GET /workspaces/${ISQ}`]: {
+    status: 200,
+    body: { workspace: workspaceDto({ id: ISQ, name: 'ideaSquared' }) },
+  },
+  [`GET /workspaces/${ISQ}/brands`]: {
+    status: 200,
+    body: { brands: [brandDto({ workspaceId: ISQ })] },
+  },
   [`GET /workspaces/${ISQ}/accounts`]: { status: 200, body: { accounts: [] } },
   [`GET /workspaces/${ISQ}/campaigns`]: { status: 200, body: { campaigns: [] } },
   [`GET /workspaces/${ISQ}/schedule-settings`]: { status: 404, body: {} },
@@ -40,7 +49,9 @@ describe('old addresses', () => {
 
   it('/workspaces/:id goes to /ventures/:id', async () => {
     await lands(`/workspaces/${ISQ}`, `/ventures/${ISQ}`);
-    expect(await screen.findByRole('heading', { level: 1, name: 'ideaSquared' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'ideaSquared' }),
+    ).toBeInTheDocument();
   });
 
   it('/workspaces/:id/calendar goes to the calendar of that venture', async () => {
@@ -99,7 +110,9 @@ describe('old addresses', () => {
     mockApi(routes);
     renderApp('/add-accounts?x=1#h');
     await waitFor(() => expect(currentAddress()).toBe('/accounts/add?x=1#h'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Add accounts from a list' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Add accounts from a list' }),
+    ).toBeInTheDocument();
   });
 
   it('keeps other query parameters and the hash on a redirect with a venture', async () => {
@@ -108,7 +121,10 @@ describe('old addresses', () => {
 
   it('sends a signed-out visitor to the login page first and on to the old address afterwards', async () => {
     mockApi({
-      'GET /auth/session': { status: 401, body: { error: { code: 'unauthenticated', message: 'Sign in.' } } },
+      'GET /auth/session': {
+        status: 401,
+        body: { error: { code: 'unauthenticated', message: 'Sign in.' } },
+      },
     });
     renderApp('/workspaces');
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();

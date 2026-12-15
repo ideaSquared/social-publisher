@@ -72,7 +72,10 @@ describe('what needs attention', () => {
 
   it('reads again every 60 seconds', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const { calls } = mockApi({ ...ventures, 'GET /attention': attentionReply({ readyToPost: 1 }) });
+    const { calls } = mockApi({
+      ...ventures,
+      'GET /attention': attentionReply({ readyToPost: 1 }),
+    });
     renderProbe();
     await waitFor(() => expect(screen.getByTestId('ready')).toHaveTextContent('1'));
     const before = calls.filter((call) => call.path === '/attention').length;
@@ -88,7 +91,8 @@ describe('what needs attention', () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
       ...ventures,
-      'GET /attention': (call) => attentionReply({ readyToPost: call.path.includes('workspaceId=w1') ? 2 : 9 }),
+      'GET /attention': (call) =>
+        attentionReply({ readyToPost: call.path.includes('workspaceId=w1') ? 2 : 9 }),
     });
     renderProbe();
     await waitFor(() => expect(screen.getByTestId('ready')).toHaveTextContent('9'));

@@ -40,12 +40,17 @@ describe('the Posts page', () => {
       'GET /posts': { status: 200, body: { posts: [failedPost, otherPost] } },
     });
     renderApp('/posts');
-    expect(await screen.findByRole('link', { name: 'Biscuit' })).toHaveAttribute('href', '/posts/p2');
+    expect(await screen.findByRole('link', { name: 'Biscuit' })).toHaveAttribute(
+      'href',
+      '/posts/p2',
+    );
     expect(screen.getByRole('link', { name: 'Sunday sale' })).toHaveAttribute('href', '/posts/p1');
     expect(screen.getByText('Venture: ideaSquared · Brand: ideaSquared')).toBeInTheDocument();
     expect(screen.getByText('Venture: AdoptDontShop · Brand: AdoptDontShop')).toBeInTheDocument();
     // 14:30 UTC in July is 10:30 in New York.
-    expect(screen.getByText('@alpha_ig (Instagram), Scheduled, 1 Jul 2027, 10:30 (America/New_York)')).toBeInTheDocument();
+    expect(
+      screen.getByText('@alpha_ig (Instagram), Scheduled, 1 Jul 2027, 10:30 (America/New_York)'),
+    ).toBeInTheDocument();
     expect(postRequests(calls)).toEqual(['/posts']);
   });
 
@@ -53,7 +58,11 @@ describe('the Posts page', () => {
     mockApi({ ...TWO_VENTURES, 'GET /posts': { status: 200, body: { posts: [] } } });
     renderApp('/posts');
     const select = await screen.findByLabelText('Show');
-    expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
       'All posts',
       'Failed',
       'Unknown result',
@@ -93,7 +102,10 @@ describe('the Posts page', () => {
   });
 
   it('ignores a filter it does not know', async () => {
-    const { calls } = mockApi({ ...TWO_VENTURES, 'GET /posts': { status: 200, body: { posts: [] } } });
+    const { calls } = mockApi({
+      ...TWO_VENTURES,
+      'GET /posts': { status: 200, body: { posts: [] } },
+    });
     renderApp('/posts?filter=nonsense');
     await screen.findByText('There are no posts yet.');
     expect(screen.getByLabelText('Show')).toHaveValue('');
@@ -129,7 +141,9 @@ describe('the Posts page', () => {
   it('words each filter’s empty state in plain words', async () => {
     mockApi({ ...TWO_VENTURES, 'GET /posts': { status: 200, body: { posts: [] } } });
     renderApp('/posts?filter=unknown_result');
-    expect(await screen.findByText('No posts with an unknown result in any venture.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('No posts with an unknown result in any venture.'),
+    ).toBeInTheDocument();
   });
 
   it('says when a venture has no posts at all', async () => {
@@ -163,7 +177,10 @@ describe('the Posts page', () => {
   it('shows an error without hiding the filter', async () => {
     mockApi({
       ...TWO_VENTURES,
-      'GET /posts': { status: 500, body: { error: { code: 'internal_error', message: 'Posts are not available.' } } },
+      'GET /posts': {
+        status: 500,
+        body: { error: { code: 'internal_error', message: 'Posts are not available.' } },
+      },
     });
     renderApp('/posts');
     expect(await screen.findByText('Posts are not available.')).toBeInTheDocument();

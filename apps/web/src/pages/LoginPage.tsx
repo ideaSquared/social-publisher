@@ -56,27 +56,27 @@ export function LoginPage() {
         <p className="login-product">Social Publisher</p>
         <h1>Sign in</h1>
         <form noValidate onSubmit={handleSubmit} ref={formRef}>
-        <FormError errors={form.errors} />
-        <TextField
-          label="Email address"
-          type="email"
-          autoComplete="username"
-          value={email}
-          onChange={setEmail}
-          error={form.errors['email']}
-        />
-        <TextField
-          label="Password"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={setPassword}
-          error={form.errors['password']}
-        />
-        <button type="submit" className="primary" disabled={form.pending}>
-          Sign in
-        </button>
-      </form>
+          <FormError errors={form.errors} />
+          <TextField
+            label="Email address"
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={setEmail}
+            error={form.errors['email']}
+          />
+          <TextField
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={setPassword}
+            error={form.errors['password']}
+          />
+          <button type="submit" className="primary" disabled={form.pending}>
+            Sign in
+          </button>
+        </form>
       </div>
     </main>
   );

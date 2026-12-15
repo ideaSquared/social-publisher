@@ -58,6 +58,7 @@ export function formatDayShort(date: string): string {
 export function formatDateRange(first: string, last: string): string {
   const firstYear = first.slice(0, 4);
   const lastYear = last.slice(0, 4);
-  if (firstYear === lastYear) return `${formatDayShort(first)} to ${formatDayShort(last)} ${lastYear}`;
+  if (firstYear === lastYear)
+    return `${formatDayShort(first)} to ${formatDayShort(last)} ${lastYear}`;
   return `${formatDayShort(first)} ${firstYear} to ${formatDayShort(last)} ${lastYear}`;
 }

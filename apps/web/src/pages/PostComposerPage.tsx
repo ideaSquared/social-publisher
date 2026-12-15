@@ -347,7 +347,9 @@ function ExistingPost({ postId }: { readonly postId: string }) {
   const { state } = useResource(
     useCallback((signal: AbortSignal) => getPost(postId, signal), [postId]),
   );
-  useDocumentTitle(state.status === 'error' && state.error.code === 'not_found' ? 'Post not found' : 'Edit post');
+  useDocumentTitle(
+    state.status === 'error' && state.error.code === 'not_found' ? 'Post not found' : 'Edit post',
+  );
 
   if (state.status === 'loading') {
     return (

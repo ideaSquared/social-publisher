@@ -60,10 +60,14 @@ describe('the page', () => {
     mockApi(routes);
     renderApp('/');
     expect(await screen.findByRole('heading', { level: 1, name: 'This week' })).toBeInTheDocument();
-    expect(screen.getByText('Mon 14 Dec to Sun 20 Dec 2026. Times are in Europe/London.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Mon 14 Dec to Sun 20 Dec 2026. Times are in Europe/London.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'This week' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { level: 2, name: 'Needs you' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Going out this week' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Going out this week' }),
+    ).toBeInTheDocument();
   });
 
   it('asks the calendar for exactly the seven days', async () => {
@@ -97,16 +101,46 @@ describe('Needs you', () => {
       'GET /attention': {
         status: 200,
         body: attentionDto({
-          counts: { failed: 5, unknownResult: 2, accountsNeedingReconnection: 2, readyToPost: 8, awaitingApproval: 3 },
+          counts: {
+            failed: 5,
+            unknownResult: 2,
+            accountsNeedingReconnection: 2,
+            readyToPost: 8,
+            awaitingApproval: 3,
+          },
           failed: [
             failedItem({ variantId: 'v1', title: 'Studio notes' }),
-            failedItem({ variantId: 'v2', title: '', captionPreview: 'Caption start', platform: 'instagram', handle: 'ads', workspaceName: 'AdoptDontShop', failureReason: null }),
+            failedItem({
+              variantId: 'v2',
+              title: '',
+              captionPreview: 'Caption start',
+              platform: 'instagram',
+              handle: 'ads',
+              workspaceName: 'AdoptDontShop',
+              failureReason: null,
+            }),
             failedItem({ variantId: 'v3', title: 'Third' }),
             failedItem({ variantId: 'v4', title: 'Fourth' }),
           ],
           accountsNeedingReconnection: [
-            { accountId: 'a1', workspaceId: ISQ, workspaceName: 'ideaSquared', brandName: 'ideaSquared', platform: 'instagram', handle: 'creatrgrid', connectionStatus: 'needs_attention' },
-            { accountId: 'a2', workspaceId: ADS, workspaceName: 'AdoptDontShop', brandName: 'ads', platform: 'facebook', handle: 'Adopt Dont Shop', connectionStatus: 'needs_attention' },
+            {
+              accountId: 'a1',
+              workspaceId: ISQ,
+              workspaceName: 'ideaSquared',
+              brandName: 'ideaSquared',
+              platform: 'instagram',
+              handle: 'creatrgrid',
+              connectionStatus: 'needs_attention',
+            },
+            {
+              accountId: 'a2',
+              workspaceId: ADS,
+              workspaceName: 'AdoptDontShop',
+              brandName: 'ads',
+              platform: 'facebook',
+              handle: 'Adopt Dont Shop',
+              connectionStatus: 'needs_attention',
+            },
           ],
           oldestReadyToPostAt: '2026-12-09T09:00:00.000Z',
         }),
@@ -124,22 +158,33 @@ describe('Needs you', () => {
       '3 need approval',
     ]);
     // Failed: the first three are named, with the reason, then how many more.
-    expect(within(section).getByRole('link', { name: 'Studio notes' })).toHaveAttribute('href', '/posts/p1');
-    expect(within(section).getAllByText(/on X @ideasquaredhq \(ideaSquared\)\. X refused the post\./)).toHaveLength(2);
+    expect(within(section).getByRole('link', { name: 'Studio notes' })).toHaveAttribute(
+      'href',
+      '/posts/p1',
+    );
+    expect(
+      within(section).getAllByText(/on X @ideasquaredhq \(ideaSquared\)\. X refused the post\./),
+    ).toHaveLength(2);
     expect(within(section).getByText(/Caption start/)).toBeInTheDocument();
     expect(within(section).getByText(/No reason was given\./)).toBeInTheDocument();
     expect(within(section).queryByRole('link', { name: 'Fourth' })).not.toBeInTheDocument();
     expect(within(section).getByText('2 more are in the list.')).toBeInTheDocument();
     // Unknown result.
     expect(
-      within(section).getByText('The platform did not say whether these went out. Check each account before trying again.'),
+      within(section).getByText(
+        'The platform did not say whether these went out. Check each account before trying again.',
+      ),
     ).toBeInTheDocument();
     // Reconnection names the accounts.
     expect(
-      within(section).getByText('Instagram @creatrgrid (ideaSquared), Facebook Adopt Dont Shop (AdoptDontShop).'),
+      within(section).getByText(
+        'Instagram @creatrgrid (ideaSquared), Facebook Adopt Dont Shop (AdoptDontShop).',
+      ),
     ).toBeInTheDocument();
     // Ready to post: the oldest date and how overdue it is.
-    expect(within(section).getByText('Oldest was due 9 Dec 2026 (5 days overdue).')).toBeInTheDocument();
+    expect(
+      within(section).getByText('Oldest was due 9 Dec 2026 (5 days overdue).'),
+    ).toBeInTheDocument();
     // One link each.
     const links = within(section)
       .getAllByRole('link')
@@ -160,10 +205,24 @@ describe('Needs you', () => {
       'GET /attention': {
         status: 200,
         body: attentionDto({
-          counts: { failed: 1, unknownResult: 1, accountsNeedingReconnection: 1, readyToPost: 1, awaitingApproval: 1 },
+          counts: {
+            failed: 1,
+            unknownResult: 1,
+            accountsNeedingReconnection: 1,
+            readyToPost: 1,
+            awaitingApproval: 1,
+          },
           failed: [failedItem()],
           accountsNeedingReconnection: [
-            { accountId: 'a1', workspaceId: ISQ, workspaceName: 'ideaSquared', brandName: 'b', platform: 'instagram', handle: 'x', connectionStatus: 'needs_attention' },
+            {
+              accountId: 'a1',
+              workspaceId: ISQ,
+              workspaceName: 'ideaSquared',
+              brandName: 'b',
+              platform: 'instagram',
+              handle: 'x',
+              connectionStatus: 'needs_attention',
+            },
           ],
           oldestReadyToPostAt: '2026-12-13T09:00:00.000Z',
         }),
@@ -176,8 +235,12 @@ describe('Needs you', () => {
     expect(within(section).getByText(title('1 account needs reconnection'))).toBeInTheDocument();
     expect(within(section).getByText(title('1 ready to post'))).toBeInTheDocument();
     expect(within(section).getByText(title('1 needs approval'))).toBeInTheDocument();
-    expect(within(section).getByText('Oldest was due 13 Dec 2026 (1 day overdue).')).toBeInTheDocument();
-    expect(within(section).getByText('This post is held until someone approves it.')).toBeInTheDocument();
+    expect(
+      within(section).getByText('Oldest was due 13 Dec 2026 (1 day overdue).'),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByText('This post is held until someone approves it.'),
+    ).toBeInTheDocument();
   });
 
   it('does not say overdue for something due today, and hides rows whose count is 0', async () => {
@@ -186,7 +249,13 @@ describe('Needs you', () => {
       'GET /attention': {
         status: 200,
         body: attentionDto({
-          counts: { failed: 0, unknownResult: 0, accountsNeedingReconnection: 0, readyToPost: 2, awaitingApproval: 0 },
+          counts: {
+            failed: 0,
+            unknownResult: 0,
+            accountsNeedingReconnection: 0,
+            readyToPost: 2,
+            awaitingApproval: 0,
+          },
           oldestReadyToPostAt: '2026-12-14T08:00:00.000Z',
         }),
       },
@@ -206,7 +275,13 @@ describe('Needs you', () => {
       'GET /attention': {
         status: 200,
         body: attentionDto({
-          counts: { failed: 1, unknownResult: 1, accountsNeedingReconnection: 1, readyToPost: 1, awaitingApproval: 1 },
+          counts: {
+            failed: 1,
+            unknownResult: 1,
+            accountsNeedingReconnection: 1,
+            readyToPost: 1,
+            awaitingApproval: 1,
+          },
           failed: [failedItem()],
         }),
       },
@@ -240,7 +315,11 @@ describe('Needs you', () => {
       'GET /attention': errorReply(500, 'internal_error', 'Attention is not available.'),
       'GET /calendar': {
         status: 200,
-        body: { entries: [calendarEntryDto({ postId: 'p1', title: 'Still here', at: '2026-12-15T09:00:00.000Z' })] },
+        body: {
+          entries: [
+            calendarEntryDto({ postId: 'p1', title: 'Still here', at: '2026-12-15T09:00:00.000Z' }),
+          ],
+        },
       },
     });
     renderApp('/');
@@ -255,13 +334,25 @@ describe('Going out this week', () => {
       ...routes,
       'GET /calendar': {
         status: 200,
-        body: { entries: [calendarEntryDto({ postId: 'p1', title: 'Wednesday post', at: '2026-12-16T09:30:00.000Z' })] },
+        body: {
+          entries: [
+            calendarEntryDto({
+              postId: 'p1',
+              title: 'Wednesday post',
+              at: '2026-12-16T09:30:00.000Z',
+            }),
+          ],
+        },
       },
     });
     renderApp('/');
     const section = await screen.findByRole('region', { name: 'Going out this week' });
     await within(section).findByRole('link', { name: 'Wednesday post' });
-    expect(within(section).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
+    expect(
+      within(section)
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual([
       'Today, Mon 14 Dec',
       'Tue 15 Dec',
       'Wed 16 Dec',
@@ -278,17 +369,64 @@ describe('Going out this week', () => {
 
   it('shows one row per post with its time, title link, venture, platforms and one status', async () => {
     const entries = [
-      calendarEntryDto({ variantId: 'v1', postId: 'p1', workspaceId: ISQ, workspaceName: 'ideaSquared', title: 'Studio notes', platform: 'instagram', status: 'scheduled', at: '2026-12-16T09:00:00.000Z' }),
-      calendarEntryDto({ variantId: 'v2', postId: 'p1', workspaceId: ISQ, workspaceName: 'ideaSquared', title: 'Studio notes', platform: 'linkedin', status: 'scheduled', at: '2026-12-16T09:00:00.000Z' }),
-      calendarEntryDto({ variantId: 'v3', postId: 'p1', workspaceId: ISQ, workspaceName: 'ideaSquared', title: 'Studio notes', platform: 'x', status: 'failed', at: '2026-12-16T10:30:00.000Z' }),
-      calendarEntryDto({ variantId: 'v4', postId: 'p1', workspaceId: ISQ, workspaceName: 'ideaSquared', title: 'Studio notes', platform: 'facebook', status: 'scheduled', at: '2026-12-16T09:00:00.000Z' }),
-      calendarEntryDto({ variantId: 'v5', postId: 'p2', workspaceId: ADS, workspaceName: 'AdoptDontShop', title: 'Rescue', platform: 'instagram', status: 'scheduled', at: '2026-12-15T10:00:00.000Z' }),
+      calendarEntryDto({
+        variantId: 'v1',
+        postId: 'p1',
+        workspaceId: ISQ,
+        workspaceName: 'ideaSquared',
+        title: 'Studio notes',
+        platform: 'instagram',
+        status: 'scheduled',
+        at: '2026-12-16T09:00:00.000Z',
+      }),
+      calendarEntryDto({
+        variantId: 'v2',
+        postId: 'p1',
+        workspaceId: ISQ,
+        workspaceName: 'ideaSquared',
+        title: 'Studio notes',
+        platform: 'linkedin',
+        status: 'scheduled',
+        at: '2026-12-16T09:00:00.000Z',
+      }),
+      calendarEntryDto({
+        variantId: 'v3',
+        postId: 'p1',
+        workspaceId: ISQ,
+        workspaceName: 'ideaSquared',
+        title: 'Studio notes',
+        platform: 'x',
+        status: 'failed',
+        at: '2026-12-16T10:30:00.000Z',
+      }),
+      calendarEntryDto({
+        variantId: 'v4',
+        postId: 'p1',
+        workspaceId: ISQ,
+        workspaceName: 'ideaSquared',
+        title: 'Studio notes',
+        platform: 'facebook',
+        status: 'scheduled',
+        at: '2026-12-16T09:00:00.000Z',
+      }),
+      calendarEntryDto({
+        variantId: 'v5',
+        postId: 'p2',
+        workspaceId: ADS,
+        workspaceName: 'AdoptDontShop',
+        title: 'Rescue',
+        platform: 'instagram',
+        status: 'scheduled',
+        at: '2026-12-15T10:00:00.000Z',
+      }),
     ];
     mockApi({ ...routes, 'GET /calendar': { status: 200, body: { entries } } });
     renderApp('/');
     const section = await screen.findByRole('region', { name: 'Going out this week' });
     await within(section).findByRole('link', { name: 'Studio notes' });
-    const rows = within(section).getAllByRole('listitem').filter((item) => item.classList.contains('week-row'));
+    const rows = within(section)
+      .getAllByRole('listitem')
+      .filter((item) => item.classList.contains('week-row'));
     expect(rows).toHaveLength(2);
     const studio = rows.find((row) => within(row).queryByRole('link', { name: 'Studio notes' }));
     expect(studio).toBeDefined();
@@ -317,8 +455,20 @@ describe('Going out this week', () => {
         status: 200,
         body: {
           entries: [
-            calendarEntryDto({ variantId: 'v1', postId: 'p1', platform: 'instagram', status: 'scheduled', at: '2026-12-16T09:00:00.000Z' }),
-            calendarEntryDto({ variantId: 'v2', postId: 'p1', platform: 'x', status: 'scheduled', at: '2026-12-16T09:00:00.000Z' }),
+            calendarEntryDto({
+              variantId: 'v1',
+              postId: 'p1',
+              platform: 'instagram',
+              status: 'scheduled',
+              at: '2026-12-16T09:00:00.000Z',
+            }),
+            calendarEntryDto({
+              variantId: 'v2',
+              postId: 'p1',
+              platform: 'x',
+              status: 'scheduled',
+              at: '2026-12-16T09:00:00.000Z',
+            }),
           ],
         },
       },
@@ -337,13 +487,21 @@ describe('Going out this week', () => {
         status: 200,
         body: {
           entries: [
-            calendarEntryDto({ postId: 'p1', title: 'Held post', status: 'draft', approvalState: 'awaiting_approval', at: '2026-12-17T08:00:00.000Z' }),
+            calendarEntryDto({
+              postId: 'p1',
+              title: 'Held post',
+              status: 'draft',
+              approvalState: 'awaiting_approval',
+              at: '2026-12-17T08:00:00.000Z',
+            }),
           ],
         },
       },
     });
     renderApp('/');
-    const row = (await screen.findByRole('link', { name: 'Held post' })).closest('li') as HTMLElement;
+    const row = (await screen.findByRole('link', { name: 'Held post' })).closest(
+      'li',
+    ) as HTMLElement;
     expect(row).toHaveTextContent('Needs approval, not scheduled yet');
   });
 
@@ -354,13 +512,21 @@ describe('Going out this week', () => {
         status: 200,
         body: {
           entries: [
-            calendarEntryDto({ postId: 'p1', workspaceId: ADS, workspaceName: 'AdoptDontShop', title: 'Evening', at: '2026-12-16T02:30:00.000Z' }),
+            calendarEntryDto({
+              postId: 'p1',
+              workspaceId: ADS,
+              workspaceName: 'AdoptDontShop',
+              title: 'Evening',
+              at: '2026-12-16T02:30:00.000Z',
+            }),
           ],
         },
       },
     });
     renderApp(`/?venture=${ADS}`);
-    expect(await screen.findByText('Mon 14 Dec to Sun 20 Dec 2026. Times are in America/New_York.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Mon 14 Dec to Sun 20 Dec 2026. Times are in America/New_York.'),
+    ).toBeInTheDocument();
     const row = (await screen.findByRole('link', { name: 'Evening' })).closest('li') as HTMLElement;
     // 02:30 UTC is 21:30 on the 15th in New York.
     expect(row).toHaveTextContent('21:30');
@@ -389,10 +555,16 @@ describe('moving between weeks', () => {
     await screen.findByText('Mon 14 Dec to Sun 20 Dec 2026. Times are in Europe/London.');
     await user.click(screen.getByRole('button', { name: 'Next week' }));
     expect(currentAddress()).toBe('/?week=2026-12-21');
-    expect(await screen.findByText('Mon 21 Dec to Sun 27 Dec 2026. Times are in Europe/London.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Going out in the week of Mon 21 Dec' })).toBeInTheDocument();
+    expect(
+      await screen.findByText('Mon 21 Dec to Sun 27 Dec 2026. Times are in Europe/London.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Going out in the week of Mon 21 Dec' }),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/^Today,/)).not.toBeInTheDocument();
-    await waitFor(() => expect(calendarRequests(calls).at(-1)?.get('from')).toBe('2026-12-21T00:00:00.000Z'));
+    await waitFor(() =>
+      expect(calendarRequests(calls).at(-1)?.get('from')).toBe('2026-12-21T00:00:00.000Z'),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Previous week' }));
     await user.click(screen.getByRole('button', { name: 'Previous week' }));
@@ -401,19 +573,25 @@ describe('moving between weeks', () => {
 
     await user.click(screen.getByRole('button', { name: 'This week' }));
     expect(currentAddress()).toBe('/');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Going out this week' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Going out this week' }),
+    ).toBeInTheDocument();
   });
 
   it('opens the week in the address, whichever day of it is given', async () => {
     mockApi(routes);
     renderApp('/?week=2027-01-01');
-    expect(await screen.findByText('Mon 28 Dec 2026 to Sun 3 Jan 2027. Times are in Europe/London.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Mon 28 Dec 2026 to Sun 3 Jan 2027. Times are in Europe/London.'),
+    ).toBeInTheDocument();
   });
 
   it('ignores a week that is not a date', async () => {
     mockApi(routes);
     renderApp('/?week=soon');
-    expect(await screen.findByText('Mon 14 Dec to Sun 20 Dec 2026. Times are in Europe/London.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Mon 14 Dec to Sun 20 Dec 2026. Times are in Europe/London.'),
+    ).toBeInTheDocument();
   });
 
   it('leaves Needs you alone when the week changes', async () => {

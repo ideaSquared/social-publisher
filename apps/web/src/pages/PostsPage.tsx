@@ -85,7 +85,11 @@ export function PostsPage() {
       <div className="list-filters" role="group" aria-label="Filter posts">
         <div className="calendar-filter">
           <label htmlFor={showId}>Show</label>
-          <select id={showId} value={filter ?? ''} onChange={(event) => setFilter(event.target.value)}>
+          <select
+            id={showId}
+            value={filter ?? ''}
+            onChange={(event) => setFilter(event.target.value)}
+          >
             <option value="">All posts</option>
             {POST_LIST_FILTERS.map((value) => (
               <option key={value} value={value}>
@@ -171,7 +175,8 @@ function PostResults({
     }
   }
   const rawCampaign = searchParams.get('campaign') ?? '';
-  const campaignFilter = rawCampaign === NO_CAMPAIGN || campaigns.has(rawCampaign) ? rawCampaign : '';
+  const campaignFilter =
+    rawCampaign === NO_CAMPAIGN || campaigns.has(rawCampaign) ? rawCampaign : '';
   const rawApproval = searchParams.get('approval') ?? '';
   const approvalFilter = APPROVAL_STATES.find((value) => value === rawApproval) ?? '';
   const change = (name: string, value: string): void => {

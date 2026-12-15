@@ -20,9 +20,11 @@ describe('summariseStatuses', () => {
     const summary = summariseStatuses(['scheduled', 'failed', 'scheduled', 'scheduled']);
     expect(summary).toEqual({ status: 'failed', total: 4, matching: 1, mixed: true });
     expect(describeSummary(summary)).toBe('Failed, 1 of 4 accounts');
-    expect(describeSummary(summariseStatuses(['ready_to_post', 'ready_to_post', 'scheduled', 'published']))).toBe(
-      'Ready to post, 2 of 4 accounts',
-    );
+    expect(
+      describeSummary(
+        summariseStatuses(['ready_to_post', 'ready_to_post', 'scheduled', 'published']),
+      ),
+    ).toBe('Ready to post, 2 of 4 accounts');
   });
 
   it('orders urgency: failed, ready to post, publishing, scheduled, draft, published, cancelled, deleted', () => {
@@ -49,11 +51,48 @@ describe('summariseStatuses', () => {
 
 describe('groupEntriesByPost', () => {
   const entries = [
-    calendarEntryDto({ variantId: 'v1', postId: 'p1', platform: 'instagram', status: 'scheduled', at: '2026-12-16T09:00:00.000Z', title: 'One' }),
-    calendarEntryDto({ variantId: 'v2', postId: 'p1', platform: 'x', status: 'failed', at: '2026-12-16T09:30:00.000Z', title: 'One' }),
-    calendarEntryDto({ variantId: 'v3', postId: 'p1', platform: 'instagram', status: 'scheduled', at: '2026-12-16T09:00:00.000Z', title: 'One' }),
-    calendarEntryDto({ variantId: 'v4', postId: 'p2', platform: 'linkedin', status: 'scheduled', at: '2026-12-15T08:00:00.000Z', title: '', captionPreview: 'Caption start' }),
-    calendarEntryDto({ variantId: 'v5', postId: 'p3', status: 'draft', at: '2026-12-17T08:00:00.000Z', approvalState: 'awaiting_approval', title: '', captionPreview: '' }),
+    calendarEntryDto({
+      variantId: 'v1',
+      postId: 'p1',
+      platform: 'instagram',
+      status: 'scheduled',
+      at: '2026-12-16T09:00:00.000Z',
+      title: 'One',
+    }),
+    calendarEntryDto({
+      variantId: 'v2',
+      postId: 'p1',
+      platform: 'x',
+      status: 'failed',
+      at: '2026-12-16T09:30:00.000Z',
+      title: 'One',
+    }),
+    calendarEntryDto({
+      variantId: 'v3',
+      postId: 'p1',
+      platform: 'instagram',
+      status: 'scheduled',
+      at: '2026-12-16T09:00:00.000Z',
+      title: 'One',
+    }),
+    calendarEntryDto({
+      variantId: 'v4',
+      postId: 'p2',
+      platform: 'linkedin',
+      status: 'scheduled',
+      at: '2026-12-15T08:00:00.000Z',
+      title: '',
+      captionPreview: 'Caption start',
+    }),
+    calendarEntryDto({
+      variantId: 'v5',
+      postId: 'p3',
+      status: 'draft',
+      at: '2026-12-17T08:00:00.000Z',
+      approvalState: 'awaiting_approval',
+      title: '',
+      captionPreview: '',
+    }),
   ];
 
   it('makes one row per post, earliest first', () => {
@@ -69,7 +108,10 @@ describe('groupEntriesByPost', () => {
   });
 
   it('lists each platform once, in the order it first appears', () => {
-    expect(groupEntriesByPost(entries).find((item) => item.postId === 'p1')?.platforms).toEqual(['instagram', 'x']);
+    expect(groupEntriesByPost(entries).find((item) => item.postId === 'p1')?.platforms).toEqual([
+      'instagram',
+      'x',
+    ]);
   });
 
   it('builds one status summary from the accounts', () => {

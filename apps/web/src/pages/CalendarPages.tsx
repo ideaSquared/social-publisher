@@ -18,7 +18,11 @@ export function CalendarPage() {
     <>
       <h1>Calendar</h1>
       <VentureNote />
-      {venture === undefined ? <Calendar kind="organisation" /> : <VentureCalendar key={venture.id} />}
+      {venture === undefined ? (
+        <Calendar kind="organisation" />
+      ) : (
+        <VentureCalendar key={venture.id} />
+      )}
     </>
   );
 }

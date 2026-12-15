@@ -82,7 +82,7 @@ export function findImportedPost(
 }
 
 /** A variant in one of these states has reached, or may have reached, a platform. */
-function reachedPlatform(variant: PublicationVariant): string | null {
+export function reachedPlatform(variant: PublicationVariant): string | null {
   switch (variant.status) {
     case 'published':
       return 'has already been published';

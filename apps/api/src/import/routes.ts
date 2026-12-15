@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { MEDIA_MAX_BYTES, MEDIA_MIME_TYPE, PLATFORM_RULES, formatAccountName } from '@sp/contracts';
+import {
+  importDraftRequestSchema,
+  MEDIA_MAX_BYTES,
+  MEDIA_MIME_TYPE,
+  PLATFORM_RULES,
+  formatAccountName,
+} from '@sp/contracts';
 import type { AttemptLimiter } from '../auth/rate-limit.js';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
@@ -12,6 +18,7 @@ import { readFilename } from '../media/routes.js';
 import { looksLikePng, pngToJpeg, PngError } from '../media/png.js';
 import { readJpegSize } from '../media/jpeg.js';
 import type { MediaStorage } from '../media/storage.js';
+import { putDraftResponse, readImportDraft, saveDraft } from '../drafts/service.js';
 import { importAuth } from './auth.js';
 import type { ImportEnv } from './auth.js';
 import { mediaTypeOf, readJson, readLimited } from './body.js';
@@ -23,6 +30,7 @@ import {
   importPostRequestSchema,
   postKeySchema,
 } from './schema.js';
+import { readImportContext } from './context.js';
 import { deleteImportedPost, findImportedPost, importPost, readImportedPost } from './service.js';
 
 const { organisations, socialAccounts, mediaAssets, scheduleSettings } = schema;
@@ -317,6 +325,53 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
       () => 'deleted',
     );
     return c.json({ outcome: 'deleted', key, postId });
+  });
+
+  // ---------- context ----------
+
+  router.get('/context', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const context = await audited(
+      c,
+      'context',
+      null,
+      () => readImportContext(db, organisationId, new Date()),
+      () => 'ok',
+    );
+    return c.json(context);
+  });
+
+  // ---------- drafts ----------
+
+  router.put('/drafts/:key', async (c) => {
+    const { organisationId, id: keyId } = c.get('importKey');
+    const key = keyParam(c);
+    const body = parse(importDraftRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
+    const result = await audited(
+      c,
+      'put_draft',
+      key,
+      () => saveDraft(db, { organisationId, now: new Date() }, key, body, { kind: 'key', keyId }),
+      (done) => done.outcome,
+    );
+    return c.json(putDraftResponse(result, key), result.status);
+  });
+
+  router.get('/drafts/:key', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const key = keyParam(c);
+    const draft = await audited(
+      c,
+      'get_draft',
+      key,
+      () => {
+        const found = readImportDraft(db, organisationId, key);
+        if (found === undefined) throw notFound('No draft has that key.');
+        return found;
+      },
+      () => 'ok',
+    );
+    return c.json(draft);
   });
 
   // Nothing else is under /import. Answering here keeps an unknown path from reaching the

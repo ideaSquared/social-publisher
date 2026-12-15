@@ -33,6 +33,7 @@ export * from './overview.js';
 export * from './recommend.js';
 export * from './plans.js';
 export * from './imports.js';
+export * from './drafts.js';
 export * from './video.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
@@ -178,6 +179,10 @@ export const ERROR_CODES = [
   'too_many_attempts',
   'forbidden',
   'key_scope',
+  'unknown_campaign',
+  'invalid_content',
+  'post_locked',
+  'draft_limit',
   'not_found',
   'conflict',
   'bad_origin',

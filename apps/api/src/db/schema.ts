@@ -16,6 +16,8 @@ import {
   CAMPAIGN_STAGES,
   CAMPAIGN_STATUSES,
   CONNECTION_STATUSES,
+  DRAFT_FORMATS,
+  DRAFT_STATES,
   FACEBOOK_PAGES_STATES,
   FAILURE_KINDS,
   IMPORT_KEY_SCOPES,
@@ -27,7 +29,14 @@ import {
   WORKSPACE_ROLES,
   WORKSPACE_STATUSES,
 } from '@sp/contracts';
-import type { PostingTimesByGroup, SlotGroup, SlotRule } from '@sp/contracts';
+import type {
+  DraftMessage,
+  DraftSource,
+  Platform,
+  PostingTimesByGroup,
+  SlotGroup,
+  SlotRule,
+} from '@sp/contracts';
 
 /**
  * The database is SQLite inside a Durable Object.
@@ -697,6 +706,80 @@ export type Organisation = typeof organisations.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Workspace = typeof workspaces.$inferSelect;
 export type Brand = typeof brands.$inferSelect;
+/**
+ * What the generator has written for a post that is not built yet. The app builds a post from it
+ * (state `building`, then `built`), and the owner approves that post. Per organisation; the key
+ * is unique ignoring case. See docs/DRAFTS-API.md.
+ */
+export const drafts = sqliteTable(
+  'drafts',
+  {
+    id: id(),
+    organisationId: text('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    /** The generator's key: the post code the built post will have. */
+    key: text('key').notNull(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    brandId: text('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'restrict' }),
+    title: text('title').notNull(),
+    format: text('format', { enum: DRAFT_FORMATS }).notNull(),
+    /** The main platform. */
+    platform: text('platform').$type<Platform>().notNull(),
+    alsoPostTo: text('also_post_to', { mode: 'json' })
+      .$type<Platform[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    campaignId: text('campaign_id').references(() => campaigns.id, { onDelete: 'set null' }),
+    pillar: text('pillar').notNull().default(''),
+    /** The generator's content script, with its `Caption:` blocks. */
+    content: text('content').notNull(),
+    checkNotes: text('check_notes').notNull().default(''),
+    link: text('link'),
+    plannedWeek: integer('planned_week'),
+    plannedWeekday: integer('planned_weekday'),
+    plannedDate: text('planned_date'),
+    music: text('music').notNull().default(''),
+    sources: text('sources', { mode: 'json' })
+      .$type<DraftSource[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    state: text('state', { enum: DRAFT_STATES }).notNull().default('queued'),
+    /** Starts at 1 and goes up by one each time the content changes. */
+    revision: integer('revision').notNull().default(1),
+    /** SHA-256 (hex) of the content as last written, so writing it again is not a change. */
+    contentHash: text('content_hash').notNull(),
+    /** SHA-256 (hex) of the token the builder holds while it builds. The token is never stored. */
+    claimTokenHash: text('claim_token_hash'),
+    claimedAt: time('claimed_at'),
+    leaseExpiresAt: time('lease_expires_at'),
+    claimedBy: text('claimed_by'),
+    /** What the builder reported: errors and warnings. */
+    resultMessages: text('result_messages', { mode: 'json' })
+      .$type<DraftMessage[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    /** The post built from this draft. Null until one is. */
+    postId: text('post_id').references(() => posts.id, { onDelete: 'set null' }),
+    rejectedNote: text('rejected_note'),
+    /** The import key that made the draft. Also what the create limit counts. */
+    createdByKeyId: text('created_by_key_id').references(() => importKeys.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('drafts_org_key_nocase_unique').on(table.organisationId, sql`lower(${table.key})`),
+    index('drafts_org_state_idx').on(table.organisationId, table.state),
+    index('drafts_created_by_key_idx').on(table.createdByKeyId, table.createdAt),
+    index('drafts_workspace_id_idx').on(table.workspaceId),
+  ],
+);
+
 export type MetaConnection = typeof metaConnections.$inferSelect;
 export type MetaFacebookPage = typeof metaFacebookPages.$inferSelect;
 export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
@@ -707,5 +790,6 @@ export type Post = typeof posts.$inferSelect;
 export type PostMediaRow = typeof postMedia.$inferSelect;
 export type ImportKey = typeof importKeys.$inferSelect;
 export type Campaign = typeof campaigns.$inferSelect;
+export type Draft = typeof drafts.$inferSelect;
 export type ScheduleSettingsRow = typeof scheduleSettings.$inferSelect;
 export type PublicationVariant = typeof publicationVariants.$inferSelect;

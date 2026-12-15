@@ -1,0 +1,45 @@
+CREATE TABLE `drafts` (
+	`id` text PRIMARY KEY NOT NULL,
+	`organisation_id` text NOT NULL,
+	`key` text NOT NULL,
+	`workspace_id` text NOT NULL,
+	`brand_id` text NOT NULL,
+	`title` text NOT NULL,
+	`format` text NOT NULL,
+	`platform` text NOT NULL,
+	`also_post_to` text DEFAULT '[]' NOT NULL,
+	`campaign_id` text,
+	`pillar` text DEFAULT '' NOT NULL,
+	`content` text NOT NULL,
+	`check_notes` text DEFAULT '' NOT NULL,
+	`link` text,
+	`planned_week` integer,
+	`planned_weekday` integer,
+	`planned_date` text,
+	`music` text DEFAULT '' NOT NULL,
+	`sources` text DEFAULT '[]' NOT NULL,
+	`state` text DEFAULT 'queued' NOT NULL,
+	`revision` integer DEFAULT 1 NOT NULL,
+	`content_hash` text NOT NULL,
+	`claim_token_hash` text,
+	`claimed_at` integer,
+	`lease_expires_at` integer,
+	`claimed_by` text,
+	`result_messages` text DEFAULT '[]' NOT NULL,
+	`post_id` text,
+	`rejected_note` text,
+	`created_by_key_id` text,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	FOREIGN KEY (`organisation_id`) REFERENCES `organisations`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (`brand_id`) REFERENCES `brands`(`id`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`post_id`) REFERENCES `posts`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`created_by_key_id`) REFERENCES `import_keys`(`id`) ON UPDATE no action ON DELETE set null
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `drafts_org_key_nocase_unique` ON `drafts` (`organisation_id`,lower("key"));--> statement-breakpoint
+CREATE INDEX `drafts_org_state_idx` ON `drafts` (`organisation_id`,`state`);--> statement-breakpoint
+CREATE INDEX `drafts_created_by_key_idx` ON `drafts` (`created_by_key_id`,`created_at`);--> statement-breakpoint
+CREATE INDEX `drafts_workspace_id_idx` ON `drafts` (`workspace_id`);

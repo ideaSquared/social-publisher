@@ -118,9 +118,10 @@ describe('the Instagram accounts page', () => {
       'GET /accounts': { status: 200, body: { accounts: [] } },
     });
     const first = renderApp('/accounts');
-    expect(
-      await screen.findByRole('link', { name: 'Connect Instagram and Facebook' }),
-    ).toHaveAttribute('href', '/accounts/meta');
+    expect(await screen.findByRole('link', { name: 'Connect Meta' })).toHaveAttribute(
+      'href',
+      '/accounts/meta',
+    );
     first.unmount();
     mockApi({
       'GET /auth/session': { status: 200, body: sessionDto('member') },
@@ -129,9 +130,7 @@ describe('the Instagram accounts page', () => {
     });
     renderApp('/accounts');
     await screen.findByRole('heading', { name: 'Accounts' });
-    expect(
-      screen.queryByRole('link', { name: 'Connect Instagram and Facebook' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Connect Meta' })).not.toBeInTheDocument();
   });
 
   it('tells a member the page is not for them, without asking the API', async () => {

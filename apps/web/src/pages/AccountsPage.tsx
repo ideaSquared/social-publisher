@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { PLATFORM_RULES, formatAccountName, formatPlatformAccount } from '@sp/contracts';
 import type { AccountListItemDto, SocialAccountDto } from '@sp/contracts';
-import { listAllAccounts } from '../api/client.js';
+import { listAllAccounts, tiktokStartUrl } from '../api/client.js';
 import {
   AccountPanel,
   AddAccountForm,
@@ -67,6 +67,7 @@ function AccountsBody() {
     state.status === 'ready'
       ? state.data.filter((account) => isTestable(account, canManageWorkspace(account.workspaceId)))
       : [];
+  const [tiktokOpen, setTiktokOpen] = useState(false);
   const refreshAccounts = () => setReload((value) => value + 1);
   const closeRequest = () => setTestRequest(undefined);
   const [lookup, setLookup] = useState<
@@ -197,10 +198,30 @@ function AccountsBody() {
         )}
         {managesOrganisation && (
           <Link className="button" to="/accounts/meta">
-            Connect Instagram and Facebook
+            Connect Meta
           </Link>
         )}
+        <button type="button" aria-expanded={tiktokOpen} onClick={() => setTiktokOpen(!tiktokOpen)}>
+          Connect TikTok
+        </button>
       </div>
+      {tiktokOpen && (
+        <TiktokSetup
+          accounts={
+            state.status === 'ready'
+              ? state.data.filter((account) => account.platform === 'tiktok')
+              : []
+          }
+          loading={state.status !== 'ready'}
+          canManage={canManageWorkspace}
+          canAdd={managed.length > 0}
+          onAdd={() => {
+            setTiktokOpen(false);
+            setAdding(true);
+          }}
+          onClose={() => setTiktokOpen(false)}
+        />
+      )}
       {notice !== undefined && (
         <p role="status" tabIndex={-1} ref={noticeRef}>
           {notice}
@@ -441,5 +462,82 @@ function AccountRow({
         </tr>
       )}
     </>
+  );
+}
+
+/** Where TikTok is connected: every TikTok account in the list, with its state and its button. */
+function TiktokSetup({
+  accounts,
+  loading,
+  canManage,
+  canAdd,
+  onAdd,
+  onClose,
+}: {
+  readonly accounts: readonly AccountListItemDto[];
+  readonly loading: boolean;
+  readonly canManage: (workspaceId: string) => boolean;
+  readonly canAdd: boolean;
+  readonly onAdd: () => void;
+  readonly onClose: () => void;
+}) {
+  const headingId = useId();
+  return (
+    <section className="panel" aria-labelledby={headingId}>
+      <h2 id={headingId}>Connect TikTok</h2>
+      <p>
+        Each TikTok account is connected with its own TikTok login. Before you press Connect, log in
+        to TikTok in this browser as the account you are connecting.
+      </p>
+      {loading && <p role="status">Loading the accounts.</p>}
+      {!loading && accounts.length === 0 && (
+        <>
+          <p>
+            No TikTok account has been added to the app yet. Add the account first (platform:
+            TikTok), then come back here to connect it.
+          </p>
+          {canAdd && (
+            <div className="actions">
+              <button type="button" className="secondary" onClick={onAdd}>
+                Add an account
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {accounts.length > 0 && (
+        <ul>
+          {accounts.map((account) => {
+            const name = `${formatPlatformAccount(account.platform, account.handle)} (${account.workspaceName})`;
+            const connected = account.tiktok !== null && account.tiktok.state === 'connected';
+            return (
+              <li key={account.id}>
+                {name}:{' '}
+                {account.tiktok === null
+                  ? 'not connected.'
+                  : connected
+                    ? 'connected.'
+                    : 'has to be connected again.'}{' '}
+                {canManage(account.workspaceId) ? (
+                  <a
+                    href={tiktokStartUrl(account.id)}
+                    aria-label={`${account.tiktok === null ? 'Connect' : 'Reconnect'} TikTok for ${name}`}
+                  >
+                    {account.tiktok === null ? 'Connect TikTok' : 'Reconnect TikTok'}
+                  </a>
+                ) : (
+                  'You cannot manage this venture, so you cannot connect it.'
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="actions">
+        <button type="button" className="secondary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </section>
   );
 }

@@ -71,7 +71,8 @@ export function accountIsManual() {
 
 // ---------- Per variant: the account's mode, the post's format and its images together ----------
 //
-// A video, a carousel with fewer than two images, and a post with several images sent to a
+// A video format with no video stored, a stored video sent to a platform whose provider cannot
+// send one, a carousel with fewer than two images, and a post with several images sent to a
 // platform whose provider cannot send them, are posted by hand whatever the account's own mode.
 // These are the only functions that combine the account and the post. The engine's queries,
 // "Save and post now", the ready list and the post DTOs all go through them.
@@ -88,9 +89,10 @@ export function variantModeOf(
   format: PostFormat | null,
   imageCount: number,
   externalPostId: string | null = null,
+  hasVideo = false,
 ): AccountPublishMode {
   if (externalPostId !== null) return publishModeOf(account);
-  return variantPublishMode(publishModeOf(account), format, account.platform, imageCount);
+  return variantPublishMode(publishModeOf(account), format, account.platform, imageCount, hasVideo);
 }
 
 /**
@@ -100,7 +102,8 @@ export function variantModeOf(
  * on `publication_variants`, including an `update`.
  */
 function postIsByHandForVariant() {
-  const imageCount = sql`(select count(*) from ${postMedia} where ${postMedia.postId} = ${publicationVariants.postId})`;
+  const imageCount = sql`(select count(*) from ${postMedia} where ${postMedia.postId} = ${publicationVariants.postId} and ${postMedia.role} = 'image')`;
+  const hasVideo = sql`exists (select 1 from ${postMedia} where ${postMedia.postId} = ${publicationVariants.postId} and ${postMedia.role} = 'video')`;
   const format = sql`coalesce((select ${posts.format} from ${posts} where ${posts.id} = ${publicationVariants.postId}), '')`;
   const platform = sql`(select ${socialAccounts.platform} from ${socialAccounts} where ${socialAccounts.id} = ${publicationVariants.socialAccountId})`;
   const multiPlatforms = PLATFORMS.filter((name) => PLATFORM_RULES[name].multiImagePublishing);
@@ -108,9 +111,19 @@ function postIsByHandForVariant() {
     multiPlatforms.map((name) => sql`${name}`),
     sql`, `,
   );
-  return sql`(${format} = 'video'
-    or (${format} = 'carousel' and ${imageCount} < ${CAROUSEL_MIN_IMAGES})
-    or (${imageCount} >= ${CAROUSEL_MIN_IMAGES} and ${platform} not in (${multi})))`;
+  const videoPlatforms = PLATFORMS.filter((name) => PLATFORM_RULES[name].videoPublishing);
+  const videoOk = sql.join(
+    videoPlatforms.map((name) => sql`${name}`),
+    sql`, `,
+  );
+  // The same four rules as `variantPublishMode`, in the same order: a stored video is by hand
+  // unless the platform can send one, and only then do the format and image rules apply.
+  return sql`(case
+    when ${hasVideo} then ${platform} not in (${videoOk})
+    else (${format} = 'video'
+      or (${format} = 'carousel' and ${imageCount} < ${CAROUSEL_MIN_IMAGES})
+      or (${imageCount} >= ${CAROUSEL_MIN_IMAGES} and ${platform} not in (${multi})))
+    end)`;
 }
 
 /**

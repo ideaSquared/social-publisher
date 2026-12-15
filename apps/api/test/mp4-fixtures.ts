@@ -56,6 +56,10 @@ export interface Mp4Options {
   readonly height?: number;
   readonly rotation?: 0 | 90 | 180 | 270;
   readonly audio?: boolean;
+  /** The sample entry type of the sound track. Default `mp4a` (AAC). */
+  readonly audioCodec?: string;
+  /** Frames per second, written as a sample table. Left out, the file has no sample table. */
+  readonly fps?: number;
   /** The sample entry type of the video track. */
   readonly codec?: string;
   readonly moovAtEnd?: boolean;
@@ -77,6 +81,7 @@ function track(
   timescale: number,
   duration: number,
   version1: boolean,
+  sampleTable?: { readonly count: number; readonly delta: number },
 ): Uint8Array {
   const isVideo = handler === 'vide';
   const tkhd = version1
@@ -125,10 +130,14 @@ function track(
       )
     : box('mdhd', u32(0), u32(0), u32(0), u32(timescale), u32(duration), u16(0x55c4), u16(0));
   const hdlr = box('hdlr', u32(0), u32(0), encoder.encode(handler), zeros(12), zeros(1));
-  const entryType = isVideo ? options.codec : 'mp4a';
+  const entryType = options.codec;
   const entry = concat([u32(16), encoder.encode(entryType), zeros(6), u16(1)]);
   const stsd = box('stsd', u32(0), u32(1), entry);
-  const minf = box('minf', box('stbl', stsd));
+  const stts =
+    sampleTable === undefined
+      ? undefined
+      : box('stts', u32(0), u32(1), u32(sampleTable.count), u32(sampleTable.delta));
+  const minf = box('minf', box('stbl', ...(stts === undefined ? [stsd] : [stsd, stts])));
   return box('trak', tkhd, box('mdia', mdhd, hdlr, minf));
 }
 
@@ -176,12 +185,32 @@ export function buildMp4(options: Mp4Options = {}): Uint8Array {
   const tracks: Uint8Array[] = [];
   if (options.noVideoTrack !== true) {
     tracks.push(
-      track('vide', { width, height, rotation, codec }, 1, timescale, duration, version1),
+      track(
+        'vide',
+        { width, height, rotation, codec },
+        1,
+        timescale,
+        duration,
+        version1,
+        options.fps === undefined
+          ? undefined
+          : {
+              count: Math.round(durationSec * options.fps),
+              delta: Math.round(timescale / options.fps),
+            },
+      ),
     );
   }
   if (options.audio ?? true) {
     tracks.push(
-      track('soun', { width, height, rotation: 0, codec }, 2, 48000, duration * 48, version1),
+      track(
+        'soun',
+        { width, height, rotation: 0, codec: options.audioCodec ?? 'mp4a' },
+        2,
+        48000,
+        duration * 48,
+        version1,
+      ),
     );
   }
   const moovParts = [mvhd, ...tracks];

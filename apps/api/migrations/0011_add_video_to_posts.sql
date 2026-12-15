@@ -33,5 +33,9 @@ ALTER TABLE `media_assets` ADD `kind` text DEFAULT 'image' NOT NULL;--> statemen
 ALTER TABLE `media_assets` ADD `duration_ms` integer;--> statement-breakpoint
 ALTER TABLE `media_assets` ADD `video_codec` text;--> statement-breakpoint
 ALTER TABLE `media_assets` ADD `has_audio` integer;--> statement-breakpoint
+ALTER TABLE `media_assets` ADD `audio_codec` text;--> statement-breakpoint
+ALTER TABLE `media_assets` ADD `frame_rate` real;--> statement-breakpoint
 ALTER TABLE `media_assets` ADD `fast_start` integer;--> statement-breakpoint
-ALTER TABLE `media_assets` ADD `cover_media_asset_id` text REFERENCES media_assets(id) ON DELETE set null;
+ALTER TABLE `media_assets` ADD `cover_media_asset_id` text REFERENCES media_assets(id) ON DELETE set null;--> statement-breakpoint
+ALTER TABLE `post_media` ADD `role` text DEFAULT 'image' NOT NULL;--> statement-breakpoint
+ALTER TABLE `publication_variants` ADD `processing_started_at` integer;

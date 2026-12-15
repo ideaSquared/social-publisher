@@ -37,6 +37,10 @@ export interface MockProvider extends SocialProvider {
     readonly externalPostId: string;
     /** The addresses of the images sent, in order. One entry for each image of the post. */
     readonly imageUrls: readonly string[];
+    /** The address of the video sent, or null for a post with no video. */
+    readonly videoUrl: string | null;
+    /** The address of the video's cover image, or null. */
+    readonly coverUrl: string | null;
   }>;
   /** How many times publish was called for a variant. */
   callCount(variantId: string): number;
@@ -47,13 +51,17 @@ export interface MockProvider extends SocialProvider {
  * accounts. It keeps what it "published" in memory.
  *
  * Outside tests, a caption can steer it: a caption containing [reject], [retry] or
- * [uncertain] gets that outcome instead of being published.
+ * [uncertain] gets that outcome instead of being published. A video post whose caption contains
+ * [processing] is first reported as still being processed (the engine waits, then asks again),
+ * as a real reel is, and is published on the next call.
  */
 export function createMockProvider(platform: Platform = 'instagram'): MockProvider {
   const published: Array<{
     variantId: string;
     externalPostId: string;
     imageUrls: readonly string[];
+    videoUrl: string | null;
+    coverUrl: string | null;
   }> = [];
   const scripts = new Map<string, MockStep[]>();
   const calls = new Map<string, number>();
@@ -65,10 +73,16 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
   const gone = new Set<string>();
   let counter = 0;
 
-  const doPublish = (variantId: string, imageUrls: readonly string[]): string => {
+  const doPublish = (request: PublishRequest): string => {
     counter += 1;
-    const externalPostId = `mock_${counter}_${variantId.slice(0, 8)}`;
-    published.push({ variantId, externalPostId, imageUrls });
+    const externalPostId = `mock_${counter}_${request.variantId.slice(0, 8)}`;
+    published.push({
+      variantId: request.variantId,
+      externalPostId,
+      imageUrls: request.images.map((image) => image.url),
+      videoUrl: request.video?.url ?? null,
+      coverUrl: request.video?.cover?.url ?? null,
+    });
     return externalPostId;
   };
 
@@ -131,11 +145,22 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
       }
       if (step?.kind === 'crash_after_publishing') {
         await request.saveCheckpoint({ stage: 'sending' });
-        doPublish(
-          request.variantId,
-          request.images.map((image) => image.url),
-        );
+        doPublish(request);
         throw new Error('Mock crash after publishing');
+      }
+      if (
+        step === undefined &&
+        request.video !== null &&
+        request.caption.includes('[processing]') &&
+        request.checkpoint?.['stage'] !== 'processing'
+      ) {
+        await request.saveCheckpoint({ stage: 'processing', kind: 'mock' });
+        return {
+          kind: 'in_progress',
+          message: 'The mock platform is processing the video.',
+          retryAfterMs: 15_000,
+          mayPublish: false,
+        };
       }
       const outcome = step ?? fromCaption(request.caption);
       if (outcome !== undefined && outcome.kind !== 'published') return outcome;
@@ -144,10 +169,7 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
       if (outcome !== undefined) return outcome;
       return {
         kind: 'published',
-        externalPostId: doPublish(
-          request.variantId,
-          request.images.map((image) => image.url),
-        ),
+        externalPostId: doPublish(request),
       };
     },
 
@@ -156,6 +178,14 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
       if (found !== undefined) return { kind: 'published', externalPostId: found.externalPostId };
       // No checkpoint means the attempt never reached the point of sending.
       if (request.checkpoint === null) return { kind: 'not_published' };
+      if (request.checkpoint['stage'] === 'processing') {
+        return {
+          kind: 'in_progress',
+          message: 'The mock platform was processing the video.',
+          retryAfterMs: 15_000,
+          mayPublish: false,
+        };
+      }
       return { kind: 'uncertain', message: 'The mock platform cannot tell whether it arrived.' };
     },
   };

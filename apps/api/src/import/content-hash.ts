@@ -18,6 +18,11 @@ export interface HashedContent {
    * hashes as it always did (the single value), none as null.
    */
   readonly images: readonly string[];
+  /**
+   * The video's SHA-256 and its cover's (or null for no cover), for a post with a video. Then
+   * `images` is empty. Absent for a post with images or none, so none of those change.
+   */
+  readonly video?: { readonly sha256: string; readonly cover: string | null } | null;
   /** Every variant sent, skipped ones too: a skipped variant that finds its account later is a change. */
   readonly variants: ReadonlyArray<{
     readonly platform: string;
@@ -51,11 +56,13 @@ export function contentHashOf(content: HashedContent): string {
     content.plannedWeek,
     content.plannedWeekday,
     content.plannedDate,
-    content.images.length === 0
-      ? null
-      : content.images.length === 1
-        ? content.images[0]
-        : content.images,
+    content.video != null
+      ? { video: content.video.sha256, cover: content.video.cover }
+      : content.images.length === 0
+        ? null
+        : content.images.length === 1
+          ? content.images[0]
+          : content.images,
     variants,
   ]);
   return createHash('sha256').update(canonical).digest('hex');

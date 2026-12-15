@@ -11,6 +11,8 @@ import type { FetchLike } from '../meta/graph.js';
 
 const API_ORIGIN = 'https://discord.com/api';
 const DEFAULT_TIMEOUT_MS = 15_000;
+/** Sending up to 20 MiB takes longer than a short message. */
+const FILE_TIMEOUT_MS = 90_000;
 
 /**
  * What came back, or that nothing did. `unreachable` covers a network error and a timeout: the
@@ -31,8 +33,20 @@ export type DiscordReply =
 export interface ExecutePayload {
   readonly content?: string;
   readonly embeds?: ReadonlyArray<{ readonly image: { readonly url: string } }>;
+  /** Names the files sent with the message, by their position in the form (`files[n]`). */
+  readonly attachments?: ReadonlyArray<{ readonly id: number; readonly filename: string }>;
   /** Always `{ parse: [] }`, so a caption cannot mention anyone. */
   readonly allowed_mentions: { readonly parse: readonly never[] };
+}
+
+/** A file sent with a message. It is streamed: it is never held in memory whole. */
+export interface ExecuteFile {
+  readonly filename: string;
+  readonly contentType: string;
+  /** The exact length in bytes. The request needs it before the first byte is sent. */
+  readonly size: number;
+  /** Opens the file's bytes. Null when the file is gone. Called once. */
+  open(): Promise<ReadableStream<Uint8Array> | null>;
 }
 
 export interface DiscordClient {
@@ -40,6 +54,15 @@ export interface DiscordClient {
   getWebhook(address: DiscordWebhookAddress): Promise<DiscordReply>;
   /** `POST /webhooks/{id}/{token}?wait=true`: sends a message and returns it. */
   execute(address: DiscordWebhookAddress, payload: ExecutePayload): Promise<DiscordReply>;
+  /**
+   * `POST /webhooks/{id}/{token}?wait=true` as `multipart/form-data`: `payload_json` and one
+   * file, streamed. Answers `unreachable` when the file is missing, before anything is sent.
+   */
+  executeWithFile(
+    address: DiscordWebhookAddress,
+    payload: ExecutePayload,
+    file: ExecuteFile,
+  ): Promise<DiscordReply>;
   /** `DELETE /webhooks/{id}/{token}/messages/{message_id}`: answers 204 when it is deleted. */
   deleteMessage(address: DiscordWebhookAddress, messageId: string): Promise<DiscordReply>;
   /** `GET /webhooks/{id}/{token}/messages/{message_id}`: answers 200 with the message. */
@@ -69,10 +92,11 @@ export function createDiscordClient(options: DiscordClientOptions): DiscordClien
     address: DiscordWebhookAddress,
     query: string,
     payload?: ExecutePayload,
+    prepared?: { readonly init: RequestInit },
   ): Promise<DiscordReply> {
     const url = `${API_ORIGIN}/webhooks/${address.id}/${address.token}${query}`;
-    const init: RequestInit = { method, signal: AbortSignal.timeout(timeoutMs) };
-    if (payload !== undefined) {
+    const init: RequestInit = prepared?.init ?? { method, signal: AbortSignal.timeout(timeoutMs) };
+    if (payload !== undefined && prepared === undefined) {
       init.headers = { 'Content-Type': 'application/json' };
       init.body = JSON.stringify(payload);
     }
@@ -99,6 +123,55 @@ export function createDiscordClient(options: DiscordClientOptions): DiscordClien
   return {
     getWebhook: (address) => call('GET', address, ''),
     execute: (address, payload) => call('POST', address, '?wait=true', payload),
+    async executeWithFile(address, payload, file) {
+      const bytes = await file.open().catch(() => null);
+      if (bytes === null) return { kind: 'unreachable' };
+      // The body is the form written by hand around the file: the part before it, the file's own
+      // bytes, then the closing line. Its length is known, so the request can be sent as it is
+      // read, and the file is never in memory whole.
+      const boundary = `----sp${crypto.randomUUID().replaceAll('-', '')}`;
+      const encoder = new TextEncoder();
+      const head = encoder.encode(
+        `--${boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(payload)}\r\n--${boundary}\r\nContent-Disposition: form-data; name="files[0]"; filename="${file.filename}"\r\nContent-Type: ${file.contentType}\r\n\r\n`,
+      );
+      const tail = encoder.encode(`\r\n--${boundary}--\r\n`);
+      const total = head.length + file.size + tail.length;
+      const reader = bytes.getReader();
+      let stage: 'head' | 'file' | 'tail' | 'done' = 'head';
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (stage === 'head') {
+            controller.enqueue(head);
+            stage = 'file';
+          } else if (stage === 'file') {
+            const next = await reader.read();
+            if (next.done) stage = 'tail';
+            else controller.enqueue(next.value);
+          }
+          if (stage === 'tail') {
+            controller.enqueue(tail);
+            stage = 'done';
+          } else if (stage === 'done') {
+            controller.close();
+          }
+        },
+        cancel: () => reader.cancel(),
+      });
+      // A request body of known length: fixed, so the request is not sent chunked.
+      const fixed = new FixedLengthStream(total);
+      void body.pipeTo(fixed.writable).catch(() => undefined);
+      return call('POST', address, '?wait=true', undefined, {
+        init: {
+          method: 'POST',
+          signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
+          headers: {
+            'Content-Type': `multipart/form-data; boundary=${boundary}`,
+            'Content-Length': String(total),
+          },
+          body: fixed.readable,
+        },
+      });
+    },
     deleteMessage: (address, messageId) =>
       call('DELETE', address, `/messages/${encodeURIComponent(messageId)}`),
     getMessage: (address, messageId) =>

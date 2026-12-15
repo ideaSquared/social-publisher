@@ -5,12 +5,10 @@ import {
   PUBLISHABLE_NOW_STATUSES,
   canPostByHand,
   effectivePostFormat,
-  formatIsByHand,
   isHeldForApproval,
   platformUrlProblem,
   requestedMediaIds,
   postListFilterStatus,
-  schedulingProblems,
   variantRemoval,
 } from '@sp/contracts';
 import type {
@@ -32,11 +30,18 @@ import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, isUniqueViolation } from '../http/errors.js';
 import { toMediaDto } from '../media/routes.js';
 import {
+  assetProblem,
   findWorkspaceAssets,
+  loadPostContent,
   loadPostMedia,
+  loadPostVideos,
   postMediaIds,
+  postVideoIds,
   setPostMedia,
+  setPostVideo,
 } from '../media/post-media.js';
+import { toVideoDto } from '../media/video-uploads.js';
+import { variantProblems } from './problems.js';
 import type { MediaStorage } from '../media/storage.js';
 import type { WorkspaceScope } from '../overview/scope.js';
 import {
@@ -51,8 +56,13 @@ const { posts, publicationVariants, socialAccounts, brands, workspaces, campaign
 type Fields = NonNullable<ErrorBody['error']['fields']>;
 type FieldList = Array<Fields[number]>;
 
+/**
+ * A variant that is publishing or published is locked. So is one whose platform is still
+ * processing a video it was handed (`processingStartedAt`): changing or re-sending it could post
+ * the video twice.
+ */
 const isLocked = (variant: PublicationVariant): boolean =>
-  LOCKED_VARIANT_STATUSES.includes(variant.status);
+  LOCKED_VARIANT_STATUSES.includes(variant.status) || variant.processingStartedAt !== null;
 
 /** Values that forget everything about earlier publishing attempts. */
 export const FRESH_ATTEMPT = {
@@ -61,6 +71,7 @@ export const FRESH_ATTEMPT = {
   attemptCount: 0,
   nextAttemptAt: null,
   publishStartedAt: null,
+  processingStartedAt: null,
   providerCheckpoint: null,
 } as const;
 
@@ -90,6 +101,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
     .where(inArray(brands.id, brandIds))
     .all();
   const mediaByPost = loadPostMedia(db, postIds);
+  const videoByPost = loadPostVideos(db, postIds);
 
   const campaignIds = [
     ...new Set(rows.map((post) => post.campaignId).filter((id): id is string => id !== null)),
@@ -134,6 +146,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       formats.get(variant.postId) ?? null,
       mediaByPost.get(variant.postId)?.length ?? 0,
       variant.externalPostId,
+      videoByPost.has(variant.postId),
     );
     list.push({
       id: variant.id,
@@ -159,6 +172,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
 
   return rows.map((post) => {
     const assets = mediaByPost.get(post.id) ?? [];
+    const stored = videoByPost.get(post.id);
     const calendar = calendarByWorkspace.get(post.workspaceId) ?? null;
     return {
       id: post.id,
@@ -167,13 +181,14 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       brandName: brandNames.get(post.brandId) ?? '',
       title: post.title,
       media: assets.map((asset) => toMediaDto(asset, storage)),
+      video: stored === undefined ? null : toVideoDto(stored.video, stored.cover),
       variants: variants.get(post.id) ?? [],
       campaignId: post.campaignId,
       campaignName: post.campaignId === null ? null : (campaignNames.get(post.campaignId) ?? null),
       postCode: post.postCode,
       pillar: post.pillar,
       format: post.format,
-      effectiveFormat: effectivePostFormat(post.format, assets.length),
+      effectiveFormat: effectivePostFormat(post.format, assets.length, stored !== undefined),
       checkNotes: post.checkNotes,
       link: post.link,
       plannedWeek: post.plannedWeek,
@@ -421,22 +436,70 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
   const held = isHeldForApproval(approvalState);
   const decisionKept = approvalState === before && (before === 'approved' || before === 'rejected');
 
-  // --- The images, in order ---
+  // --- What the post holds: its images in order, or one video with a cover ---
   const mediaIds = requestedMediaIds(body);
-  const assets = findWorkspaceAssets(tx, workspaceId, mediaIds);
+  const videoId = body.videoAssetId ?? null;
+  if (videoId !== null && mediaIds.length > 0) {
+    throw invalid([
+      {
+        path: 'videoAssetId',
+        message: 'A post has images or a video, not both. Remove the images or the video.',
+      },
+    ]);
+  }
+  const storedVideo = existing === undefined ? null : postVideoIds(tx, existing.id);
+  const wantedCoverId = body.coverMediaAssetId === undefined ? null : body.coverMediaAssetId;
+  const assets = findWorkspaceAssets(tx, workspaceId, [
+    ...mediaIds,
+    ...(videoId === null ? [] : [videoId]),
+    ...(wantedCoverId === null ? [] : [wantedCoverId]),
+  ]);
   const media: MediaAsset[] = [];
   mediaIds.forEach((mediaId, index) => {
     const asset = assets.get(mediaId);
-    if (asset === undefined) {
+    // The image path never takes a video: both live in the same table.
+    const problem = assetProblem(asset, 'image');
+    if (asset === undefined || problem !== null) {
       throw invalid([
         {
           path: body.mediaAssetIds === undefined ? 'mediaAssetId' : `mediaAssetIds.${index}`,
-          message: 'That image is not in this workspace.',
+          message: problem ?? 'That image is not in this workspace.',
         },
       ]);
     }
     media.push(asset);
   });
+  let video: MediaAsset | null = null;
+  let cover: MediaAsset | null = null;
+  if (videoId !== null) {
+    video = assets.get(videoId) ?? null;
+    const videoProblem = assetProblem(video ?? undefined, 'video');
+    if (video === null || videoProblem !== null) {
+      throw invalid([
+        { path: 'videoAssetId', message: videoProblem ?? 'That video is not in this workspace.' },
+      ]);
+    }
+    // No cover in the request: the post keeps the cover it has for this video, else the video's own.
+    const coverId =
+      body.coverMediaAssetId !== undefined
+        ? body.coverMediaAssetId
+        : storedVideo !== null && storedVideo.videoId === videoId
+          ? storedVideo.coverId
+          : video.coverMediaAssetId;
+    if (coverId !== null) {
+      cover =
+        assets.get(coverId) ?? findWorkspaceAssets(tx, workspaceId, [coverId]).get(coverId) ?? null;
+      const coverProblem = assetProblem(cover ?? undefined, 'image');
+      if (cover === null || coverProblem !== null) {
+        throw invalid([
+          {
+            path: 'coverMediaAssetId',
+            message: coverProblem ?? 'That cover is not in this workspace.',
+          },
+        ]);
+      }
+    }
+  }
 
   // --- The accounts ---
   // A post with no variants is a valid draft, so there may be no accounts to look up.
@@ -484,7 +547,19 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
   const hasLocked = current.some(isLocked);
   if (hasLocked && existing !== undefined) {
     const stored = postMediaIds(tx, existing.id);
-    if (stored.length !== mediaIds.length || stored.some((id, index) => id !== mediaIds[index])) {
+    if (video !== null || storedVideo !== null) {
+      if (
+        video?.id !== storedVideo?.videoId ||
+        (cover?.id ?? null) !== (storedVideo?.coverId ?? null)
+      ) {
+        throw conflict(
+          'The video cannot be changed once the post has been published anywhere. That includes its cover, and replacing it with images.',
+        );
+      }
+    } else if (
+      stored.length !== mediaIds.length ||
+      stored.some((id, index) => id !== mediaIds[index])
+    ) {
       throw conflict(
         'The images cannot be changed once the post has been published anywhere. That includes adding, removing and reordering them.',
       );
@@ -589,7 +664,12 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
       if (!unchangedSchedule && scheduledAt.getTime() <= now.getTime()) {
         problems.push({ path: `variants.${index}`, message: 'The time is in the past.' });
       }
-      for (const message of schedulingProblems(account.platform, variant, media, details.format)) {
+      for (const message of variantProblems(
+        account,
+        variant,
+        { images: media, video: video === null ? null : { video, cover } },
+        details.format,
+      )) {
         problems.push({ path: `variants.${index}`, message });
       }
     }
@@ -655,7 +735,8 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
     throw error;
   }
   if (post === undefined) throw new Error('Post write returned no row');
-  setPostMedia(tx, post.id, mediaIds);
+  if (video === null) setPostMedia(tx, post.id, mediaIds);
+  else setPostVideo(tx, post.id, video.id, cover?.id ?? null);
 
   // Deleted variants are not locked, so leaving one out of the save removes it.
   const removed = current
@@ -755,6 +836,7 @@ export function publishNow(
       .select({
         variant: publicationVariants,
         platform: socialAccounts.platform,
+        ...linkSelection,
         format: posts.format,
         approvalState: posts.approvalState,
       })
@@ -765,6 +847,9 @@ export function publishNow(
       .get();
     if (row === undefined) throw new HttpError(404, 'not_found', 'Post not found.');
     const { variant } = row;
+    if (variant.processingStartedAt !== null) {
+      throw conflict('The platform is still processing this video. Wait for it to finish.');
+    }
     const heldReason = heldReasonOf(row.approvalState);
     if (heldReason !== null) throw conflict(heldReason);
 
@@ -786,8 +871,13 @@ export function publishNow(
         'The last attempt may have been published. Check the account first. If the post is not there, confirm that and try again.',
       );
     }
-    const media = loadPostMedia(tx, [variant.postId]).get(variant.postId) ?? [];
-    const problems = schedulingProblems(row.platform, variant, media, row.format);
+    const content = loadPostContent(tx, [variant.postId]).get(variant.postId);
+    const problems = variantProblems(
+      row,
+      variant,
+      content ?? { images: [], video: null },
+      row.format,
+    );
     if (problems.length > 0) {
       throw new HttpError(
         422,
@@ -837,7 +927,7 @@ export function publishPostNow(
       .where(eq(publicationVariants.postId, postId))
       .orderBy(socialAccounts.platform, socialAccounts.handle)
       .all();
-    const media = loadPostMedia(tx, [postId]).get(postId) ?? [];
+    const content = loadPostContent(tx, [postId]).get(postId) ?? { images: [], video: null };
 
     return rows.map(
       ({ variant, platform, handle, format, approvalState, ...link }): PublishPostNowAccountDto => {
@@ -867,6 +957,9 @@ export function publishPostNow(
           default:
             break;
         }
+        if (variant.processingStartedAt !== null) {
+          return skip('The platform is still processing this video. Wait for it to finish.');
+        }
         if (
           variant.failureKind === 'uncertain' ||
           uncertainBeforeSave.has(variant.socialAccountId)
@@ -882,10 +975,17 @@ export function publishPostNow(
         ) {
           return skip('This is already due and is being handled.');
         }
-        const problems = schedulingProblems(platform, variant, media, format);
+        const problems = variantProblems({ platform, ...link }, variant, content, format);
         if (problems.length > 0) return skip(...problems);
 
-        const manual = variantModeOf({ platform, ...link }, format, media.length) === 'manual';
+        const manual =
+          variantModeOf(
+            { platform, ...link },
+            format,
+            content.images.length,
+            null,
+            content.video !== null,
+          ) === 'manual';
         tx.update(publicationVariants)
           .set({
             status: manual ? 'ready_to_post' : 'scheduled',
@@ -913,11 +1013,28 @@ export function cancelVariant(db: Database, variantId: string, now = new Date())
       and(
         eq(publicationVariants.id, variantId),
         inArray(publicationVariants.status, ['scheduled', 'ready_to_post']),
+        // A video the platform is already processing may go public on its own.
+        isNull(publicationVariants.processingStartedAt),
       ),
     )
     .returning({ id: publicationVariants.id })
     .all();
   if (cancelled.length === 0) {
+    const processing = db
+      .select({ id: publicationVariants.id })
+      .from(publicationVariants)
+      .where(
+        and(
+          eq(publicationVariants.id, variantId),
+          sql`${publicationVariants.processingStartedAt} is not null`,
+        ),
+      )
+      .get();
+    if (processing !== undefined) {
+      throw conflict(
+        'The platform is already processing this video, so it cannot be cancelled. It will be published, or fail, within 30 minutes.',
+      );
+    }
     throw conflict('Only a scheduled post can be cancelled. This one is no longer scheduled.');
   }
 }
@@ -931,7 +1048,13 @@ export function cancelVariant(db: Database, variantId: string, now = new Date())
  */
 function platformPostedByHand(db: Database, variantId: string): Platform {
   const row = db
-    .select({ platform: socialAccounts.platform, format: posts.format, postId: posts.id })
+    .select({
+      platform: socialAccounts.platform,
+      ...linkSelection,
+      format: posts.format,
+      postId: posts.id,
+      externalPostId: publicationVariants.externalPostId,
+    })
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
     .innerJoin(posts, eq(posts.id, publicationVariants.postId))
@@ -939,10 +1062,13 @@ function platformPostedByHand(db: Database, variantId: string): Platform {
     .get();
   if (row === undefined) throw new HttpError(404, 'not_found', 'Post not found.');
   const imageCount = postMediaIds(db, row.postId).length;
-  // Instagram is never posted by hand, except for a video, a carousel with no images to send,
-  // or a post with several images (when the platform's provider cannot send those).
+  const hasVideo = postVideoIds(db, row.postId) !== null;
+  // Instagram is never posted by hand, except for a video format with no video stored, a
+  // carousel with no images to send, or a post the platform's provider cannot send.
   // A Facebook account can be, even if it has been linked to a Page since the post became ready.
-  if (!canPostByHand(row.platform) && !formatIsByHand(row.format, imageCount)) {
+  const byHand =
+    variantModeOf(row, row.format, imageCount, row.externalPostId, hasVideo) === 'manual';
+  if (!canPostByHand(row.platform) && !byHand) {
     throw conflict('This account is published to by the app, not by hand.');
   }
   return row.platform;
@@ -1049,8 +1175,32 @@ export function listReadyToPost(
     )
     .orderBy(asc(publicationVariants.scheduledAt), asc(publicationVariants.id))
     .all();
-  const mediaByPost = loadPostMedia(db, [...new Set(rows.map((row) => row.postId))]);
+  const postIds = [...new Set(rows.map((row) => row.postId))];
+  const mediaByPost = loadPostMedia(db, postIds);
+  const videoByPost = loadPostVideos(db, postIds);
   return rows.map((row) => {
+    const stored = videoByPost.get(row.postId);
+    const video =
+      stored === undefined
+        ? null
+        : {
+            url: storage.publicUrl(stored.video.storageKey),
+            filename: stored.video.filename,
+            mimeType: stored.video.mimeType,
+            fileSize: stored.video.fileSize,
+            width: stored.video.width,
+            height: stored.video.height,
+            durationMs: stored.video.durationMs ?? 0,
+            cover:
+              stored.cover === null
+                ? null
+                : {
+                    url: storage.publicUrl(stored.cover.storageKey),
+                    filename: stored.cover.filename,
+                    width: stored.cover.width,
+                    height: stored.cover.height,
+                  },
+          };
     const images = (mediaByPost.get(row.postId) ?? []).map((asset) => ({
       url: storage.publicUrl(asset.storageKey),
       filename: asset.filename,
@@ -1070,12 +1220,13 @@ export function listReadyToPost(
       profileUrl: row.profileUrl,
       title: row.title,
       postCode: row.postCode,
-      postFormat: effectivePostFormat(row.format, images.length),
+      postFormat: effectivePostFormat(row.format, images.length, video !== null),
       caption: row.caption,
       // A variant only becomes ready from a scheduled time, so this is always set.
       scheduledAt: (row.scheduledAt ?? new Date(0)).toISOString(),
       image: images[0] ?? null,
       images,
+      video,
     };
   });
 }

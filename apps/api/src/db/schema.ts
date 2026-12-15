@@ -3,6 +3,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   unique,
@@ -51,6 +52,10 @@ const timestamps = {
 };
 
 /** Top-level tenant. Slice 0 has exactly one: ideaSquared. */
+/** What a `post_media` row is. */
+export const POST_MEDIA_ROLES = ['image', 'video', 'cover'] as const;
+export type PostMediaRole = (typeof POST_MEDIA_ROLES)[number];
+
 export const organisations = sqliteTable('organisations', {
   id: id(),
   name: text('name').notNull(),
@@ -365,6 +370,10 @@ export const mediaAssets = sqliteTable(
     /** Video only: the sample entry type of the video track, such as `avc1`. */
     videoCodec: text('video_codec'),
     hasAudio: integer('has_audio', { mode: 'boolean' }),
+    /** Video only: the sample entry type of the first sound track, such as `mp4a`. Null for none or unknown. */
+    audioCodec: text('audio_codec'),
+    /** Video only: average frames per second, or null when it could not be read. */
+    frameRate: real('frame_rate'),
     /** Video only: the index (`moov`) is before the media data. */
     fastStart: integer('fast_start', { mode: 'boolean' }),
     /** Video only: an image in the same workspace shown as the video's cover. */
@@ -592,9 +601,12 @@ export const posts = sqliteTable(
 );
 
 /**
- * The images of a post, in order. Position 0 is the first image (the cover). A post with one
- * image has one row. The same asset may appear at two positions. Deleting the post removes its
- * rows; the images themselves are left to the clean-up in `media/cleanup.ts`.
+ * What a post holds, in order: either its images (`role = 'image'`, position 0 is the first
+ * image, the cover) or exactly one video (`role = 'video'`, position 0) with an optional cover
+ * image (`role = 'cover'`, position 1). A post has images or a video, never both. The same asset
+ * may appear at two image positions. Deleting the post removes its rows; the files themselves
+ * are left to the clean-up in `media/cleanup.ts`, which treats every row alike, so a video and
+ * its cover are kept for as long as a post uses them.
  */
 export const postMedia = sqliteTable(
   'post_media',
@@ -606,6 +618,8 @@ export const postMedia = sqliteTable(
       .notNull()
       .references(() => mediaAssets.id, { onDelete: 'restrict' }),
     position: integer('position').notNull(),
+    /** `image` for everything before video was attached to posts. */
+    role: text('role', { enum: POST_MEDIA_ROLES }).notNull().default('image'),
   },
   (table) => [
     primaryKey({ columns: [table.postId, table.position] }),
@@ -653,6 +667,12 @@ export const publicationVariants = sqliteTable(
     nextAttemptAt: time('next_attempt_at'),
     /** When the current attempt began. Only meaningful while the status is "publishing". */
     publishStartedAt: time('publish_started_at'),
+    /**
+     * Set while the platform is still processing a video the app has handed over (an
+     * `in_progress` outcome), and kept across the waits between checks. The engine gives up when
+     * this is too long ago. Null the rest of the time.
+     */
+    processingStartedAt: time('processing_started_at'),
     /**
      * What the platform adapter has done so far in the current attempt, such as the ID of
      * an upload it created. Lets an interrupted attempt be checked instead of repeated.

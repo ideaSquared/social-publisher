@@ -141,6 +141,7 @@ describe('publishInstagramReel', () => {
       kind: 'in_progress',
       message: 'Instagram is still processing the video.',
       retryAfterMs: 60_000,
+      mayPublish: false,
     });
     expect(first.saved.at(-1)?.checkpoint).toMatchObject({
       stage: 'container',
@@ -158,7 +159,7 @@ describe('publishInstagramReel', () => {
     expect(second.stages()).toEqual(['publishing']);
   });
 
-  it('gives up on processing after the allowed time, without publishing', async () => {
+  it('keeps asking, and never publishes, while the container is still processing (the engine bounds the wait)', async () => {
     igHappy(['IN_PROGRESS']);
     const started = String(NOW.getTime() - 31 * 60 * 1000);
     const outcome = await publishInstagramReel(
@@ -173,7 +174,7 @@ describe('publishInstagramReel', () => {
         },
       }).value,
     );
-    expect(outcome.kind).toBe('retry');
+    expect(outcome.kind).toBe('in_progress');
     expect(meta.callsTo('POST', igPublish)).toHaveLength(0);
   });
 
@@ -398,8 +399,12 @@ describe('Instagram reel recovery, existence and removal', () => {
   it('says nothing was published before the publish step', async () => {
     expect(await recover(null)).toEqual({ kind: 'not_published' });
     expect(await recover({ stage: 'creating', startedAt: '1' })).toEqual({ kind: 'not_published' });
-    expect(await recover({ stage: 'container', startedAt: '1', containerId: 'c' })).toEqual({
-      kind: 'not_published',
+  });
+
+  it('carries on checking a container that exists, instead of making another', async () => {
+    expect(await recover({ stage: 'container', startedAt: '1', containerId: 'c' })).toMatchObject({
+      kind: 'in_progress',
+      mayPublish: false,
     });
   });
 
@@ -624,7 +629,7 @@ describe('publishFacebookReel', () => {
     expect(rupload.calls).toHaveLength(1);
   });
 
-  it('is uncertain, not failed, when the reel is never confirmed after 30 minutes', async () => {
+  it('keeps waiting, flagged as possibly published, however long the reel has been processing', async () => {
     fbHappy();
     meta.on('GET', 'video-1', status({ processing: 'in_progress' }));
     const outcome = await publishFacebookReel(
@@ -639,7 +644,27 @@ describe('publishFacebookReel', () => {
         },
       }).value,
     );
-    expect(outcome.kind).toBe('uncertain');
+    expect(outcome).toMatchObject({ kind: 'in_progress', mayPublish: true });
+    expect(finishCalls()).toHaveLength(0);
+  });
+
+  it('never starts again when it cannot read the status after finishing, however it fails', async () => {
+    fbHappy();
+    meta.on('GET', 'video-1', { throws: 'network' });
+    const outcome = await publishFacebookReel(
+      deps(),
+      FB,
+      request({
+        checkpoint: {
+          stage: 'finishing',
+          kind: 'reel',
+          videoId: 'video-1',
+          startedAt: String(clock),
+        },
+      }).value,
+    );
+    expect(outcome).toMatchObject({ kind: 'in_progress', mayPublish: true });
+    expect(meta.callsTo('POST', 'page-1/video_reels')).toHaveLength(0);
   });
 
   it('rejects a video Meta could not process, with its reason', async () => {
@@ -848,12 +873,19 @@ describe('Facebook reel recovery, existence and removal', () => {
 
   it('says nothing was published up to the upload', async () => {
     expect(await recover(null)).toEqual({ kind: 'not_published' });
-    for (const stage of ['starting', 'started', 'uploaded']) {
+    for (const stage of ['starting', 'started']) {
       expect(await recover({ stage, videoId: 'video-1', startedAt: '1' })).toEqual({
         kind: 'not_published',
       });
     }
     expect(meta.calls).toHaveLength(0);
+  });
+
+  it('carries on after the upload instead of starting again', async () => {
+    expect(await recover({ stage: 'uploaded', videoId: 'video-1', startedAt: '1' })).toMatchObject({
+      kind: 'in_progress',
+      mayPublish: false,
+    });
   });
 
   it('reads the status after the finish step', async () => {
@@ -868,11 +900,12 @@ describe('Facebook reel recovery, existence and removal', () => {
       externalPostId: 'video-1',
     });
     meta.on('GET', 'video-1', status({ processing: 'in_progress' }));
-    expect((await recover(checkpoint)).kind).toBe('uncertain');
+    expect(await recover(checkpoint)).toMatchObject({ kind: 'in_progress', mayPublish: true });
     meta.on('GET', 'video-1', status({ upload: 'complete' }));
     expect(await recover({ ...checkpoint, stage: 'finishing' })).toEqual({ kind: 'not_published' });
+    // A question that cannot be answered after finishing is asked again, never given up on.
     meta.on('GET', 'video-1', { throws: 'network' });
-    expect((await recover(checkpoint)).kind).toBe('uncertain');
+    expect(await recover(checkpoint)).toMatchObject({ kind: 'in_progress', mayPublish: true });
   });
 
   it('is uncertain about a record it cannot read', async () => {

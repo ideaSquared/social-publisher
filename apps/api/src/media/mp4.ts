@@ -32,6 +32,13 @@ export interface Mp4Info {
   /** The sample entry type of the video track, for example `avc1`. */
   readonly videoCodec: string;
   readonly hasAudio: boolean;
+  /** The sample entry type of the first sound track, for example `mp4a` (AAC). Null with no sound. */
+  readonly audioCodec: string | null;
+  /**
+   * Average frames per second, from the sample table. Null when the table is missing or empty:
+   * nothing then relies on it.
+   */
+  readonly frameRate: number | null;
   /** True when `moov` comes before `mdat`. */
   readonly fastStart: boolean;
   /** The brand in `ftyp`, for example `isom`, `mp42` or `qt`. */
@@ -108,6 +115,8 @@ interface Track {
   readonly rotation: 0 | 90 | 180 | 270;
   readonly sampleEntry: string;
   readonly enabled: boolean;
+  /** Samples per second, from `stts`, or null. */
+  readonly sampleRate: number | null;
 }
 
 function rotationFromMatrix(view: DataView, matrixAt: number): 0 | 90 | 180 | 270 {
@@ -155,11 +164,26 @@ function readTrack(moov: Uint8Array, trak: Box): Track | undefined {
   const handler = fourcc(moov, hdlr.contentStart + 8);
 
   let sampleEntry = '';
+  let sampleRate: number | null = null;
   const minf = find(mdiaChildren, 'minf');
   if (minf !== undefined) {
     const stbl = find(childBoxes(moov, minf.contentStart, minf.end), 'stbl');
-    const stsd =
-      stbl === undefined ? undefined : find(childBoxes(moov, stbl.contentStart, stbl.end), 'stsd');
+    const stblChildren = stbl === undefined ? [] : childBoxes(moov, stbl.contentStart, stbl.end);
+    const stsd = find(stblChildren, 'stsd');
+    const stts = find(stblChildren, 'stts');
+    // stts: version/flags (4), entry count (4), then (sample count, sample duration) pairs.
+    if (stts !== undefined && stts.contentStart + 8 <= stts.end && timescale > 0) {
+      const entries = view.getUint32(stts.contentStart + 4);
+      let samples = 0;
+      let ticks = 0;
+      for (let index = 0; index < entries; index += 1) {
+        const at = stts.contentStart + 8 + index * 8;
+        if (at + 8 > stts.end) break;
+        samples += view.getUint32(at);
+        ticks += view.getUint32(at) * view.getUint32(at + 4);
+      }
+      if (samples > 0 && ticks > 0) sampleRate = (samples * timescale) / ticks;
+    }
     // stsd: version/flags (4), entry count (4), then the first entry: size (4) and its type.
     if (stsd !== undefined && stsd.contentStart + 16 <= stsd.end) {
       sampleEntry = fourcc(moov, stsd.contentStart + 12);
@@ -174,6 +198,7 @@ function readTrack(moov: Uint8Array, trak: Box): Track | undefined {
     rotation,
     sampleEntry,
     enabled: (flags & 1) !== 0,
+    sampleRate,
   };
 }
 
@@ -300,6 +325,11 @@ export async function readMp4(reader: RangeReader): Promise<Mp4Info> {
     rotation: video.rotation,
     videoCodec: video.sampleEntry,
     hasAudio: tracks.some((track) => track.handler === 'soun'),
+    audioCodec: tracks.find((track) => track.handler === 'soun')?.sampleEntry || null,
+    frameRate:
+      video.sampleRate === null || video.sampleRate < 1 || video.sampleRate > 1000
+        ? null
+        : Math.round(video.sampleRate * 100) / 100,
     fastStart: firstMdat === undefined || moovBox.start < firstMdat,
     brand,
   };

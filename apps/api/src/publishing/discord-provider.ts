@@ -1,17 +1,19 @@
 import { eq } from 'drizzle-orm';
-import { formatAccountName, parseDiscordWebhookUrl } from '@sp/contracts';
+import { discordSendsVideoAsLink, formatAccountName, parseDiscordWebhookUrl } from '@sp/contracts';
 import type { DiscordWebhookAddress } from '@sp/contracts';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { Logger } from '../logger.js';
 import { discordErrorCode, stringField } from '../discord/client.js';
 import type { DiscordClient, DiscordReply, ExecutePayload } from '../discord/client.js';
+import type { VideoStorage } from '../media/video-storage.js';
 import { decryptWebhook } from '../discord/webhook-crypto.js';
 import type {
   ExistsOutcome,
   PostReference,
   PublishOutcome,
   PublishRequest,
+  PublishVideo,
   RecoveryOutcome,
   RemoveOutcome,
   SocialProvider,
@@ -26,6 +28,8 @@ export interface DiscordProviderOptions {
   readonly client: DiscordClient;
   readonly logger: Logger;
   readonly now?: () => Date;
+  /** Where a video is read from to attach it to a message. Without it, a video goes as a link. */
+  readonly videoStorage?: Pick<VideoStorage, 'stream'>;
 }
 
 const CONTENT_MAX = 2000;
@@ -175,6 +179,86 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
     };
   }
 
+  /**
+   * A video is attached when it is under Discord's limit for one file (20 MiB, "the default limit
+   * for all users"), so it plays in the channel. A bigger one goes as its public address in the
+   * message, with the cover as the picture. Both are one message and one request, so the
+   * "uncertain" rules are the same as for an image. See docs/setup/discord-webhook.md.
+   */
+  async function sendVideo(
+    request: PublishRequest,
+    video: PublishVideo,
+    target: Target,
+  ): Promise<{ readonly reply: DiscordReply } | { readonly failure: Failure }> {
+    const attach = !discordSendsVideoAsLink(video.fileSize) && options.videoStorage !== undefined;
+    const caption = request.caption.trim();
+    if (attach) {
+      const storage = options.videoStorage;
+      const extension = video.mimeType === 'video/quicktime' ? 'mov' : 'mp4';
+      const base = video.filename.replace(/\.[A-Za-z0-9]{1,5}$/, '');
+      // The name goes into a form header: letters, digits and a few marks only.
+      const filename = `${base.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80) || 'video'}.${extension}`;
+      await request.saveCheckpoint({ stage: 'publishing', startedAt: String(now().getTime()) });
+      let missing = false;
+      const reply = await client.executeWithFile(
+        target.address,
+        {
+          ...(caption === '' ? {} : { content: request.caption }),
+          attachments: [{ id: 0, filename }],
+          allowed_mentions: { parse: [] },
+        },
+        {
+          filename,
+          contentType: video.mimeType,
+          size: video.fileSize,
+          open: async () => {
+            const stream = storage === undefined ? null : await storage.stream(video.storageKey);
+            missing = stream === null;
+            return stream;
+          },
+        },
+      );
+      // The file was not there, so nothing was sent.
+      if (missing) {
+        return {
+          failure: {
+            kind: 'rejected',
+            message: 'The video file is missing from storage, so it cannot be sent to Discord.',
+          },
+        };
+      }
+      return { reply };
+    }
+    if (!video.publiclyReachable) {
+      return {
+        failure: {
+          kind: 'rejected',
+          message:
+            'The site address (PUBLIC_ORIGIN) is not set to an https address, so the message cannot link to the video.',
+        },
+      };
+    }
+    const content = caption === '' ? video.url : `${request.caption}\n\n${video.url}`;
+    if (content.length > CONTENT_MAX) {
+      return {
+        failure: {
+          kind: 'rejected',
+          message: `The caption and the link to the video are longer than Discord's limit of ${CONTENT_MAX} characters. Shorten the caption.`,
+        },
+      };
+    }
+    await request.saveCheckpoint({ stage: 'publishing', startedAt: String(now().getTime()) });
+    return {
+      reply: await client.execute(target.address, {
+        content,
+        ...(video.cover !== null && video.cover.publiclyReachable
+          ? { embeds: [{ image: { url: video.cover.url } }] }
+          : {}),
+        allowed_mentions: { parse: [] },
+      }),
+    };
+  }
+
   function payloadFor(request: PublishRequest): ExecutePayload {
     const caption = request.caption.trim();
     return {
@@ -261,6 +345,21 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
     async publish(request: PublishRequest): Promise<PublishOutcome> {
       const target = await targetFor(request);
       if (isFailure(target)) return target;
+      if (request.video !== null) {
+        if (request.caption.length > CONTENT_MAX) {
+          return {
+            kind: 'rejected',
+            message: `The caption is longer than Discord's limit of ${CONTENT_MAX} characters.`,
+          };
+        }
+        const sent = await sendVideo(request, request.video, target);
+        if ('failure' in sent) return sent.failure;
+        const outcome = outcomeOf(sent.reply, request, target);
+        if (outcome.kind === 'uncertain') {
+          logger.warn('Discord publish result unclear', { variantId: request.variantId });
+        }
+        return outcome;
+      }
       if (request.images.length === 0 && request.caption.trim() === '') {
         return { kind: 'rejected', message: 'This post has no text and no image.' };
       }

@@ -10,7 +10,7 @@ import m0007 from './0007_add_campaigns_post_details_approval_schedule.sql';
 import m0008 from './0008_add_import_keys_and_imported_posts.sql';
 import m0009 from './0009_add_campaign_period_and_posting_times.sql';
 import m0010 from './0010_add_post_media.sql';
-import m0011 from './0011_add_video_assets.sql';
+import m0011 from './0011_add_video_to_posts.sql';
 
   export default {
     journal,

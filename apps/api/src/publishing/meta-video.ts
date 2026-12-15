@@ -31,18 +31,10 @@ export type ReelNotConnected = Extract<PublishOutcome, { kind: 'not_connected' }
   readonly reason: 'token' | 'permission';
 };
 
-/**
- * Still being processed by the platform. Nothing is public yet and the checkpoint is saved:
- * call again after `retryAfterMs` with the checkpoint, and do not count it as a failed attempt.
- */
-export interface ReelInProgress {
-  readonly kind: 'in_progress';
-  readonly message: string;
-  readonly retryAfterMs: number;
-}
-
 export type ReelPublishOutcome =
-  Exclude<PublishOutcome, { kind: 'not_connected' }> | ReelNotConnected | ReelInProgress;
+  Exclude<PublishOutcome, { kind: 'not_connected' }> | ReelNotConnected;
+
+type ReelInProgress = Extract<PublishOutcome, { kind: 'in_progress' }>;
 
 export type ReelRemoveOutcome =
   | Exclude<RemoveOutcome, { kind: 'not_connected' }>
@@ -62,8 +54,6 @@ export interface ReelDeps {
   readonly maxPolls?: number;
   /** Meta's advice is to check about once a minute. Default 60 seconds. */
   readonly retryAfterMs?: number;
-  /** How long after the start processing may take before giving up. Default 30 minutes. */
-  readonly maxProcessingMs?: number;
   /** The timeout of the upload request to rupload.facebook.com. Default 60 seconds. */
   readonly uploadTimeoutMs?: number;
   /**
@@ -113,7 +103,6 @@ function settings(deps: ReelDeps) {
     pollIntervalMs: deps.pollIntervalMs ?? 5000,
     maxPolls: deps.maxPolls ?? 5,
     retryAfterMs: deps.retryAfterMs ?? 60_000,
-    maxProcessingMs: deps.maxProcessingMs ?? 30 * 60 * 1000,
     uploadTimeoutMs: deps.uploadTimeoutMs ?? 60_000,
   };
 }
@@ -286,7 +275,7 @@ export async function publishInstagramReel(
   access: InstagramReelAccess,
   request: InstagramReelRequest,
 ): Promise<ReelPublishOutcome> {
-  const { now, sleep, pollIntervalMs, maxPolls, retryAfterMs, maxProcessingMs } = settings(deps);
+  const { now, sleep, pollIntervalMs, maxPolls, retryAfterMs } = settings(deps);
   const checkpoint = request.checkpoint;
   const stage = checkpoint?.['stage'];
   let startedAt = startedAtOf(checkpoint, now().getTime());
@@ -354,13 +343,8 @@ export async function publishInstagramReel(
     }
   }
 
-  // Processing. A video can take minutes, so only a few checks are made per call.
-  if (now().getTime() - startedAt > maxProcessingMs) {
-    return {
-      kind: 'retry',
-      message: 'Instagram was still processing the video after 30 minutes. It will be tried again.',
-    };
-  }
+  // Processing. A video can take minutes, so only a few checks are made per call. How long the
+  // whole wait may last is the engine's to decide (`MAX_PROCESSING_MS`).
   let ready = false;
   for (let attempt = 0; attempt < maxPolls && !ready; attempt += 1) {
     if (attempt > 0) await sleep(pollIntervalMs);
@@ -390,6 +374,8 @@ export async function publishInstagramReel(
       kind: 'in_progress',
       message: 'Instagram is still processing the video.',
       retryAfterMs,
+      // Nothing is public until `media_publish`, which has not been sent.
+      mayPublish: false,
     };
   }
 
@@ -456,7 +442,16 @@ export async function recoverInstagramReel(
   // Nothing was recorded, or nothing could have been public yet.
   if (checkpoint === null) return { kind: 'not_published' };
   const stage = checkpoint['stage'];
-  if (stage === 'creating' || stage === 'container') return { kind: 'not_published' };
+  if (stage === 'creating') return { kind: 'not_published' };
+  // The container exists and nothing is public: carry on checking it instead of making another.
+  if (stage === 'container') {
+    return {
+      kind: 'in_progress',
+      message: 'Instagram was processing the video when the attempt was interrupted.',
+      retryAfterMs: settings(deps).retryAfterMs,
+      mayPublish: false,
+    };
+  }
   const containerId = checkpoint['containerId'];
   const startedAt = Number(checkpoint['startedAt']);
   if (stage !== 'publishing' || containerId === undefined || !Number.isFinite(startedAt)) {
@@ -642,8 +637,7 @@ export async function publishFacebookReel(
   access: FacebookReelAccess,
   request: ReelRequest,
 ): Promise<ReelPublishOutcome> {
-  const { now, sleep, pollIntervalMs, maxPolls, retryAfterMs, maxProcessingMs, uploadTimeoutMs } =
-    settings(deps);
+  const { now, sleep, pollIntervalMs, maxPolls, retryAfterMs, uploadTimeoutMs } = settings(deps);
   const finishPhase = deps.facebookFinishPhase ?? 'finish';
   const checkpoint = request.checkpoint;
   const stage = checkpoint?.['stage'];
@@ -691,11 +685,12 @@ export async function publishFacebookReel(
   }
   const target = videoId;
 
-  const tooLong = (): boolean => now().getTime() - startedAt > maxProcessingMs;
-  const waiting = (message: string): ReelInProgress => ({
+  /** `mayPublish` is true once the request to publish may have been received. */
+  const waiting = (message: string, mayPublish: boolean): ReelInProgress => ({
     kind: 'in_progress',
     message,
     retryAfterMs,
+    mayPublish,
   });
 
   // Steps 2 and 3: the upload.
@@ -756,7 +751,7 @@ export async function publishFacebookReel(
       ) {
         break;
       }
-      if (attempt + 1 >= maxPolls) return waiting('Facebook is still fetching the video.');
+      if (attempt + 1 >= maxPolls) return waiting('Facebook is still fetching the video.', false);
     }
   }
 
@@ -765,7 +760,13 @@ export async function publishFacebookReel(
   let finishLanded = stage === 'processing';
   if (stage === 'finishing') {
     const status = await readVideoStatus();
-    if (isFailure(status)) return status;
+    // The request to publish may have landed. A failed question is never an answer: keep the
+    // checkpoint and ask again later, so the reel is not started a second time.
+    if (isFailure(status)) {
+      return status.kind === 'not_connected'
+        ? status
+        : waiting('Facebook could not be asked about the reel just now.', true);
+    }
     if (status.publishStatus === 'published') {
       return publishedReel(deps, access, target);
     }
@@ -828,7 +829,7 @@ export async function publishFacebookReel(
     if (isFailure(status)) {
       // The request was accepted, so a failed question is not a reason to say it failed.
       if (status.kind === 'not_connected') return status;
-      return waiting('Facebook could not be asked about the reel just now.');
+      return waiting('Facebook could not be asked about the reel just now.', true);
     }
     if (status.publishStatus === 'published') return publishedReel(deps, access, target);
     if (status.processing === 'error' || status.videoStatus === 'error') {
@@ -841,14 +842,7 @@ export async function publishFacebookReel(
       return { kind: 'rejected', message: 'Facebook discarded the video before it was published.' };
     }
   }
-  if (tooLong()) {
-    return {
-      kind: 'uncertain',
-      message:
-        'Facebook has not said that the reel is published, after more than 30 minutes. Check the Page before trying again.',
-    };
-  }
-  return waiting('Facebook is still processing the reel.');
+  return waiting('Facebook is still processing the reel.', true);
 }
 
 async function publishedReel(
@@ -885,30 +879,39 @@ export async function recoverFacebookReel(
   if (checkpoint === null) return { kind: 'not_published' };
   const stage = checkpoint['stage'];
   // Up to the upload, nothing was asked to be public.
-  if (stage === 'starting' || stage === 'started' || stage === 'uploaded') {
-    return { kind: 'not_published' };
+  if (stage === 'starting' || stage === 'started') return { kind: 'not_published' };
+  // Facebook has (or is fetching) the file, and has not been asked to publish it: carry on.
+  if (stage === 'uploaded') {
+    return {
+      kind: 'in_progress',
+      message: 'Facebook was fetching the video when the attempt was interrupted.',
+      retryAfterMs: settings(deps).retryAfterMs,
+      mayPublish: false,
+    };
   }
   const videoId = checkpoint['videoId'];
   if ((stage !== 'finishing' && stage !== 'processing') || videoId === undefined) {
     return { kind: 'uncertain', message: 'The record of what was sent to Facebook is unreadable.' };
   }
+  const stillWaiting: RecoveryOutcome = {
+    kind: 'in_progress',
+    message: 'Facebook has the video and was processing it when the attempt was interrupted.',
+    retryAfterMs: settings(deps).retryAfterMs,
+    mayPublish: true,
+  };
   let status: ReelStatus;
   try {
     status = readStatus(await deps.graph.get(videoId, { fields: 'status' }, access.token));
   } catch {
-    return { kind: 'uncertain', message: 'Facebook could not be asked what happened.' };
+    // The request to publish may have landed, so the reel is neither started again nor given up
+    // on: ask again later.
+    return stillWaiting;
   }
   if (status.publishStatus === 'published') {
     const done = await publishedReel(deps, access, videoId);
     if (done.kind === 'published') return done;
   }
-  if (wasFinishReceived(status)) {
-    return {
-      kind: 'uncertain',
-      message:
-        'Facebook has the video and is still processing it, so the reel may appear soon. Check the Page before trying again.',
-    };
-  }
+  if (wasFinishReceived(status) || stage === 'processing') return stillWaiting;
   return { kind: 'not_published' };
 }
 

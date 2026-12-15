@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "93696761-606c-4d1c-bcfb-b68e3fa455aa",
+  "id": "24412572-0332-480a-aca9-7ad4e7facdaa",
   "prevId": "7a88cda6-5632-46f5-9d40-568f1686cbb1",
   "tables": {
     "brands": {
@@ -472,6 +472,20 @@
         "has_audio": {
           "name": "has_audio",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "audio_codec": {
+          "name": "audio_codec",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "frame_rate": {
+          "name": "frame_rate",
+          "type": "real",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -1338,6 +1352,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'image'"
         }
       },
       "indexes": {
@@ -1816,6 +1838,13 @@
         },
         "publish_started_at": {
           "name": "publish_started_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "processing_started_at": {
+          "name": "processing_started_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

@@ -46,6 +46,8 @@ function assetBody(asset: MediaAsset, reused: boolean) {
     fileSize: asset.fileSize,
     videoCodec: dto.videoCodec,
     hasAudio: dto.hasAudio,
+    audioCodec: dto.audioCodec,
+    frameRate: dto.frameRate,
     fastStart: dto.fastStart,
     warnings: dto.warnings,
     coverMediaAssetId: asset.coverMediaAssetId,

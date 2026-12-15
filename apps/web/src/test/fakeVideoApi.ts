@@ -21,6 +21,8 @@ export function videoDto(extra: Partial<VideoAssetDto> = {}): VideoAssetDto {
     durationMs: 30_000,
     videoCodec: 'avc1',
     hasAudio: true,
+    audioCodec: 'mp4a',
+    frameRate: 30,
     fastStart: true,
     cover: null,
     warnings: [],

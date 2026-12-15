@@ -460,6 +460,7 @@ describe('recovering an interrupted carousel', () => {
         caption: CAPTION,
         image: null,
         images: [],
+        video: null,
         checkpoint,
       }),
     );

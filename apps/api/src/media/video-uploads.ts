@@ -113,6 +113,8 @@ export function toVideoDto(asset: MediaAsset, cover: MediaAsset | undefined | nu
     durationMs: info.durationMs,
     videoCodec: info.videoCodec,
     hasAudio: asset.hasAudio ?? false,
+    audioCodec: asset.audioCodec,
+    frameRate: asset.frameRate,
     fastStart: info.fastStart,
     cover:
       cover === undefined || cover === null
@@ -546,6 +548,8 @@ export async function completeVideoUpload(
           durationMs: info.durationMs,
           videoCodec: info.videoCodec,
           hasAudio: info.hasAudio,
+          audioCodec: info.audioCodec,
+          frameRate: info.frameRate,
           fastStart: info.fastStart,
           coverMediaAssetId: coverId,
         })

@@ -74,6 +74,16 @@ export const importPostRequestSchema = z
      * `MEDIA_MAX_PER_POST`. The first is the cover. The same ID may appear twice.
      */
     mediaAssetIds: z.array(z.uuid()).max(MEDIA_MAX_PER_POST).optional(),
+    /**
+     * From `POST /import/media/video/start` and `complete` (`mediaAssetId` in their answers): the
+     * post's video. A post has images or a video, so not together with the image fields.
+     */
+    videoAssetId: z.uuid().nullable().optional(),
+    /**
+     * An image from `POST /import/media`, used as the video's cover. Leave it out to use the
+     * cover the video was started with, if any; null means no cover. Only with `videoAssetId`.
+     */
+    coverMediaAssetId: z.uuid().nullable().optional(),
     variants: z.array(variantSchema).min(1).max(IMPORT_VARIANT_LIMIT),
   })
   .strict()
@@ -90,6 +100,23 @@ export const importPostRequestSchema = z
         code: 'custom',
         path: ['mediaAssetIds'],
         message: 'Send mediaAssetIds or mediaAssetId, not both.',
+      });
+    }
+    if (
+      value.videoAssetId != null &&
+      (value.mediaAssetId != null || (value.mediaAssetIds?.length ?? 0) > 0)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['videoAssetId'],
+        message: 'A post has images or a video, not both. Send videoAssetId or the image ids.',
+      });
+    }
+    if (value.coverMediaAssetId != null && value.videoAssetId == null) {
+      context.addIssue({
+        code: 'custom',
+        path: ['coverMediaAssetId'],
+        message: 'A cover goes with a video. Send videoAssetId as well.',
       });
     }
     const hasWeek = value.plannedWeek != null;

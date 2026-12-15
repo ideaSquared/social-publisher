@@ -56,6 +56,18 @@ describe('MP4 reader', () => {
     expect((await read(buildMp4({ audio: true }))).hasAudio).toBe(true);
   });
 
+  it('reports the sound format, and none when there is no sound', async () => {
+    expect((await read(buildMp4())).audioCodec).toBe('mp4a');
+    expect((await read(buildMp4({ audioCodec: 'ac-3' }))).audioCodec).toBe('ac-3');
+    expect((await read(buildMp4({ audio: false }))).audioCodec).toBeNull();
+  });
+
+  it('works out the frame rate from the sample table, and leaves it null without one', async () => {
+    expect((await read(buildMp4({ fps: 50, durationSec: 10 }))).frameRate).toBe(50);
+    expect((await read(buildMp4({ fps: 25, durationSec: 4 }))).frameRate).toBe(25);
+    expect((await read(buildMp4())).frameRate).toBeNull();
+  });
+
   it('reports the codec and reads 64-bit (version 1) headers', async () => {
     const info = await read(buildMp4({ codec: 'hvc1', version1: true, durationSec: 7 }));
     expect(info).toMatchObject({ videoCodec: 'hvc1', durationMs: 7000, width: 1080 });

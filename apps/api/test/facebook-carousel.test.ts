@@ -336,6 +336,7 @@ describe('interrupted while uploading, or publishing, a multi-photo post', () =>
           caption: CAPTION,
           image: null,
           images: [],
+          video: null,
           checkpoint: earlier({ stage }),
         }),
       );
@@ -371,6 +372,7 @@ describe('interrupted while uploading, or publishing, a multi-photo post', () =>
         caption: CAPTION,
         image: null,
         images: [],
+        video: null,
         checkpoint: earlier({ stage: 'publishing' }),
       }),
     );

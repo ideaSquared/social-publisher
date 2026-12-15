@@ -152,6 +152,7 @@ function recover(
       caption: CAPTION,
       image: null,
       images: [],
+      video: null,
       checkpoint,
     }),
   );

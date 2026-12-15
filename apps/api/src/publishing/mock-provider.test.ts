@@ -9,6 +9,7 @@ function request(overrides: Partial<PublishRequest> = {}): PublishRequest {
     caption: 'Hello',
     image: null,
     images: [],
+    video: null,
     checkpoint: null,
     saveCheckpoint: async () => undefined,
     ...overrides,
@@ -25,6 +26,8 @@ describe('the mock platform', () => {
         variantId: request().variantId,
         externalPostId: expect.stringMatching(/^mock_1_/),
         imageUrls: [],
+        videoUrl: null,
+        coverUrl: null,
       },
     ]);
     expect(mock.callCount(request().variantId)).toBe(1);

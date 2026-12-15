@@ -13,6 +13,26 @@ export interface PublishImage {
   readonly height: number;
 }
 
+/** A video a post holds, for a provider that sends one. */
+export interface PublishVideo {
+  /** The media asset's ID. */
+  readonly id: string;
+  /** The full public https address of the file, which supports byte ranges. */
+  readonly url: string;
+  /** False when the file is only on this server, where a platform cannot fetch it. */
+  readonly publiclyReachable: boolean;
+  /** Where the file is in storage, for a provider that streams it itself (Discord). */
+  readonly storageKey: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly fileSize: number;
+  readonly width: number;
+  readonly height: number;
+  readonly durationMs: number;
+  /** The cover image, or null when the video has none. */
+  readonly cover: PublishImage | null;
+}
+
 export interface PublishRequest {
   /**
    * Identifies this variant to the platform adapter. The same variant is never meant to be
@@ -34,6 +54,12 @@ export interface PublishRequest {
    * `multiImagePublishing` is ever asked to send one.
    */
   readonly images: readonly PublishImage[];
+  /**
+   * The post's video, or null. A post has images or a video: when this is set, `image` is null
+   * and `images` is empty. Only a provider whose platform has `videoPublishing` is asked to send
+   * one.
+   */
+  readonly video: PublishVideo | null;
   /** What an earlier, interrupted attempt recorded. Null on a first attempt. */
   readonly checkpoint: Checkpoint | null;
   /** Records progress durably before the next step, so an interruption can be checked later. */
@@ -64,6 +90,22 @@ export type PublishOutcome =
        */
       readonly keepCheckpoint?: Checkpoint | undefined;
     }
+  /**
+   * The platform has the video and is still processing it. Nothing has been sent again, and the
+   * checkpoint the adapter saved is kept: call `publish` again after `retryAfterMs` with it and
+   * the adapter carries on from where it stopped. It does not count as an attempt. The engine
+   * gives up after `MAX_PROCESSING_MS` in all.
+   */
+  | {
+      readonly kind: 'in_progress';
+      readonly message: string;
+      readonly retryAfterMs: number;
+      /**
+       * True when the platform may publish the post by itself from here (Facebook, after the
+       * request to publish), so giving up is `uncertain`, not "nothing was published".
+       */
+      readonly mayPublish: boolean;
+    }
   /** Definitely not published, and trying again unchanged would fail the same way. */
   | { readonly kind: 'rejected'; readonly message: string }
   /** Definitely not published: the account cannot be published to. */
@@ -79,6 +121,13 @@ export type RecoveryOutcome =
       readonly permalink?: string | undefined;
     }
   | { readonly kind: 'not_published' }
+  /** A video the platform is still processing: carry on checking, as for `in_progress`. */
+  | {
+      readonly kind: 'in_progress';
+      readonly message: string;
+      readonly retryAfterMs: number;
+      readonly mayPublish: boolean;
+    }
   | { readonly kind: 'uncertain'; readonly message: string };
 
 /** A published post, named so it can be looked up or deleted on the platform. */

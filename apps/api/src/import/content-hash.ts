@@ -1,0 +1,55 @@
+import { createHash } from 'node:crypto';
+import type { PostFormat } from '@sp/contracts';
+
+/** Everything an import says about a post, after names have been matched to records. */
+export interface HashedContent {
+  readonly brandId: string;
+  readonly campaign: string | null;
+  readonly title: string;
+  readonly format: PostFormat | null;
+  readonly pillar: string;
+  readonly checkNotes: string;
+  readonly link: string | null;
+  readonly plannedWeek: number | null;
+  readonly plannedWeekday: number | null;
+  readonly plannedDate: string | null;
+  /** The image's SHA-256, so sending the same picture again is not a change. */
+  readonly image: string | null;
+  /** Every variant sent, skipped ones too: a skipped variant that finds its account later is a change. */
+  readonly variants: ReadonlyArray<{
+    readonly platform: string;
+    readonly accountId: string | null;
+    readonly caption: string;
+  }>;
+}
+
+/** Bump when the shape above changes meaning, so old hashes never match by accident. */
+const VERSION = 'import-content-v1';
+
+/**
+ * A fingerprint of what the generator sent, kept on the post. Sending the same content again gives
+ * the same fingerprint, whatever order the variants arrive in, so repeating a push changes nothing.
+ * It is a fingerprint of what was sent, not of what the post holds now, so an edit the owner
+ * makes in the composer is not undone by pushing the same content again.
+ */
+export function contentHashOf(content: HashedContent): string {
+  const variants = [...content.variants]
+    .map((variant) => [variant.platform, variant.accountId, variant.caption] as const)
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  const canonical = JSON.stringify([
+    VERSION,
+    content.brandId,
+    content.campaign?.toLowerCase() ?? null,
+    content.title,
+    content.format,
+    content.pillar,
+    content.checkNotes,
+    content.link,
+    content.plannedWeek,
+    content.plannedWeekday,
+    content.plannedDate,
+    content.image,
+    variants,
+  ]);
+  return createHash('sha256').update(canonical).digest('hex');
+}

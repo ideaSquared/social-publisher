@@ -1,0 +1,327 @@
+import { createHash } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { Hono } from 'hono';
+import type { Context } from 'hono';
+import { MEDIA_MAX_BYTES, MEDIA_MIME_TYPE, PLATFORM_RULES, formatAccountName } from '@sp/contracts';
+import type { AttemptLimiter } from '../auth/rate-limit.js';
+import type { Database } from '../db/index.js';
+import { schema } from '../db/index.js';
+import { HttpError, notFound, parse } from '../http/errors.js';
+import type { Logger } from '../logger.js';
+import { readFilename } from '../media/routes.js';
+import { looksLikePng, pngToJpeg, PngError } from '../media/png.js';
+import { readJpegSize } from '../media/jpeg.js';
+import type { MediaStorage } from '../media/storage.js';
+import { importAuth } from './auth.js';
+import type { ImportEnv } from './auth.js';
+import { mediaTypeOf, readJson, readLimited } from './body.js';
+import { brandsOf, resolveBrand } from './matching.js';
+import {
+  IMPORT_JSON_MAX_BYTES,
+  importMediaQuerySchema,
+  importPostRequestSchema,
+  postKeySchema,
+} from './schema.js';
+import { deleteImportedPost, findImportedPost, importPost, readImportedPost } from './service.js';
+
+const { organisations, socialAccounts, mediaAssets, scheduleSettings } = schema;
+
+export interface ImportRouteDeps {
+  readonly db: Database;
+  readonly storage: MediaStorage;
+  readonly logger: Logger;
+  readonly limiter: AttemptLimiter;
+  /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
+  readonly onScheduleChanged: () => Promise<void>;
+}
+
+/**
+ * The import API, for the generator tool. Mounted at `/api/v1/import`, before the same-origin
+ * check and the session check, because it has its own: see `importAuth`.
+ *
+ * These paths are reachable without Cloudflare Access (see docs/DEPLOY.md), so they are built
+ * to be safe on the open internet: a key for everything, a size limit on every body, strict
+ * validation, no detail in errors, and no data returned beyond what the caller sent, ids and
+ * outcomes (and, in `whoami`, the names the caller needs to match its rows).
+ */
+export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
+  const { db, storage, logger, onScheduleChanged } = deps;
+  const router = new Hono<ImportEnv>();
+  router.use('*', importAuth({ db, logger, limiter: deps.limiter }));
+
+  /** Every call is logged with the key's id and the post's key, never with a caption or a key. */
+  const audit = (
+    c: Context<ImportEnv>,
+    action: string,
+    postKey: string | null,
+    outcome: string,
+  ): void => {
+    logger.info('Import API call', {
+      keyId: c.get('importKey').id,
+      action,
+      postKey,
+      outcome,
+    });
+  };
+
+  /** Runs a handler, logging how it ended. A refusal is logged with its status. */
+  const audited = async <T>(
+    c: Context<ImportEnv>,
+    action: string,
+    postKey: string | null,
+    run: () => T | Promise<T>,
+    outcomeOf: (result: T) => string,
+  ): Promise<T> => {
+    try {
+      const result = await run();
+      audit(c, action, postKey, outcomeOf(result));
+      return result;
+    } catch (error) {
+      audit(c, action, postKey, error instanceof HttpError ? `refused_${error.status}` : 'error');
+      throw error;
+    }
+  };
+
+  const keyParam = (c: Context<ImportEnv>): string =>
+    parse(postKeySchema, c.req.param('key') ?? '');
+
+  const scheduleChanged = async (): Promise<void> => {
+    try {
+      await onScheduleChanged();
+    } catch (error) {
+      logger.warn('Could not tell the scheduler about an import; it will re-plan on its own', {
+        error,
+      });
+    }
+  };
+
+  // ---------- who am I ----------
+
+  router.get('/whoami', (c) => {
+    const { organisationId } = c.get('importKey');
+    const organisation = db
+      .select({ name: organisations.name })
+      .from(organisations)
+      .where(eq(organisations.id, organisationId))
+      .get();
+    const entries = brandsOf(db, organisationId);
+    const accounts = db
+      .select({
+        brandId: socialAccounts.brandId,
+        platform: socialAccounts.platform,
+        handle: socialAccounts.handle,
+      })
+      .from(socialAccounts)
+      .innerJoin(schema.brands, eq(schema.brands.id, socialAccounts.brandId))
+      .innerJoin(schema.workspaces, eq(schema.workspaces.id, schema.brands.workspaceId))
+      .where(eq(schema.workspaces.organisationId, organisationId))
+      .orderBy(socialAccounts.platform, socialAccounts.handle)
+      .all();
+    const withSettings = new Set(
+      db
+        .select({ id: scheduleSettings.workspaceId })
+        .from(scheduleSettings)
+        .all()
+        .map((row) => row.id),
+    );
+    const workspaceList = [...new Map(entries.map((e) => [e.workspace.id, e.workspace])).values()];
+    audit(c, 'whoami', null, 'ok');
+    return c.json({
+      organisation: { name: organisation?.name ?? '' },
+      workspaces: workspaceList.map((workspace) => ({
+        id: workspace.id,
+        name: workspace.name,
+        timezone: workspace.timezone,
+        scheduleSettingsSaved: withSettings.has(workspace.id),
+        brands: entries
+          .filter((entry) => entry.workspace.id === workspace.id)
+          .map((entry) => ({
+            id: entry.brand.id,
+            name: entry.brand.name,
+            accounts: accounts
+              .filter((account) => account.brandId === entry.brand.id)
+              .map((account) => ({
+                platform: account.platform,
+                platformLabel: PLATFORM_RULES[account.platform].label,
+                // The name to send in a variant's `account`, and the way the app shows it.
+                name: account.handle,
+                displayName: formatAccountName(account.platform, account.handle),
+              })),
+          })),
+      })),
+    });
+  });
+
+  // ---------- images ----------
+
+  router.post('/media', async (c) => {
+    const { organisationId } = c.get('importKey');
+    return audited(
+      c,
+      'media',
+      null,
+      async () => {
+        const type = mediaTypeOf(c);
+        if (type !== 'image/jpeg' && type !== 'image/png') {
+          throw new HttpError(
+            415,
+            'unsupported_media',
+            'Send a JPEG or a PNG image, with its Content-Type.',
+          );
+        }
+        const query = parse(importMediaQuerySchema, {
+          ...(c.req.query('brand') === undefined ? {} : { brand: c.req.query('brand') }),
+          ...(c.req.query('brandId') === undefined ? {} : { brandId: c.req.query('brandId') }),
+        });
+        const { workspace } = resolveBrand(db, organisationId, query);
+
+        const bytes = await readLimited(c, MEDIA_MAX_BYTES);
+        if (bytes.length === 0) {
+          throw new HttpError(400, 'validation_failed', 'The upload was empty.');
+        }
+        // The file decides what it is, not the header.
+        let jpeg: Uint8Array;
+        let converted = false;
+        if (looksLikePng(bytes)) {
+          try {
+            jpeg = await pngToJpeg(bytes);
+          } catch (error) {
+            if (error instanceof PngError) {
+              throw new HttpError(415, 'unsupported_media', error.message);
+            }
+            throw error;
+          }
+          converted = true;
+          if (jpeg.length > MEDIA_MAX_BYTES) {
+            throw new HttpError(
+              413,
+              'payload_too_large',
+              'The converted image is larger than 8 MB. Send a smaller image.',
+            );
+          }
+        } else {
+          jpeg = bytes;
+        }
+        const size = readJpegSize(jpeg);
+        if (size === undefined) {
+          throw new HttpError(415, 'unsupported_media', 'That file is not a readable JPEG or PNG.');
+        }
+
+        const sha256 = createHash('sha256').update(jpeg).digest('hex');
+        const same = db
+          .select()
+          .from(mediaAssets)
+          .where(and(eq(mediaAssets.workspaceId, workspace.id), eq(mediaAssets.sha256, sha256)))
+          .get();
+        if (same !== undefined) {
+          return {
+            status: 200 as const,
+            body: {
+              mediaAssetId: same.id,
+              width: same.width,
+              height: same.height,
+              fileSize: same.fileSize,
+              converted,
+              reused: true,
+            },
+          };
+        }
+
+        const storageKey = `${workspace.id}/${crypto.randomUUID()}.jpg`;
+        await storage.put(storageKey, jpeg, MEDIA_MIME_TYPE);
+        try {
+          const asset = db
+            .insert(mediaAssets)
+            .values({
+              workspaceId: workspace.id,
+              uploadedBy: null,
+              filename: readFilename(c.req.header('x-filename')),
+              storageKey,
+              mimeType: MEDIA_MIME_TYPE,
+              fileSize: jpeg.length,
+              width: size.width,
+              height: size.height,
+              sha256,
+            })
+            .returning()
+            .get();
+          return {
+            status: 201 as const,
+            body: {
+              mediaAssetId: asset.id,
+              width: asset.width,
+              height: asset.height,
+              fileSize: asset.fileSize,
+              converted,
+              reused: false,
+            },
+          };
+        } catch (error) {
+          await storage.delete(storageKey).catch(() => undefined);
+          throw error;
+        }
+      },
+      (result) => (result.body.reused ? 'reused' : 'stored'),
+    ).then((result) => c.json(result.body, result.status));
+  });
+
+  // ---------- posts ----------
+
+  router.put('/posts/:key', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const key = keyParam(c);
+    const body = parse(importPostRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
+    const result = await audited(
+      c,
+      'put_post',
+      key,
+      () => importPost({ db, organisationId, now: new Date() }, key, body),
+      (done) => done.response.outcome,
+    );
+    if (result.response.outcome !== 'unchanged') await scheduleChanged();
+    return c.json(result.response, result.status);
+  });
+
+  router.get('/posts/:key', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const key = keyParam(c);
+    const state = await audited(
+      c,
+      'get_post',
+      key,
+      () => {
+        const post = findImportedPost(db, organisationId, key);
+        if (post === undefined) throw notFound('No imported post has that key.');
+        return readImportedPost(db, post, key);
+      },
+      () => 'ok',
+    );
+    return c.json(state);
+  });
+
+  router.delete('/posts/:key', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const key = keyParam(c);
+    const postId = await audited(
+      c,
+      'delete_post',
+      key,
+      () => {
+        const post = findImportedPost(db, organisationId, key);
+        if (post === undefined) throw notFound('No imported post has that key.');
+        deleteImportedPost(db, post, key);
+        return post.id;
+      },
+      () => 'deleted',
+    );
+    return c.json({ outcome: 'deleted', key, postId });
+  });
+
+  // Nothing else is under /import. Answering here keeps an unknown path from reaching the
+  // session-guarded routes behind this router.
+  router.all('*', (c) =>
+    c.json({ error: { code: 'not_found', message: 'No such API route.' } }, 404),
+  );
+
+  return router;
+}

@@ -11,6 +11,7 @@ import {
   ORGANISATION_ROLES,
   PLATFORMS,
   POST_FORMATS,
+  POST_SOURCES,
   VARIANT_STATUSES,
   WORKSPACE_ROLES,
   WORKSPACE_STATUSES,
@@ -341,9 +342,17 @@ export const mediaAssets = sqliteTable(
     fileSize: integer('file_size').notNull(),
     width: integer('width').notNull(),
     height: integer('height').notNull(),
+    /**
+     * SHA-256 (hex) of the stored file, set for images uploaded through the import API so the
+     * same image sent twice is stored once. Null for images uploaded in the composer.
+     */
+    sha256: text('sha256'),
     createdAt: createdAt(),
   },
-  (table) => [index('media_assets_workspace_id_idx').on(table.workspaceId)],
+  (table) => [
+    index('media_assets_workspace_id_idx').on(table.workspaceId),
+    index('media_assets_workspace_sha256_idx').on(table.workspaceId, table.sha256),
+  ],
 );
 
 /**
@@ -411,6 +420,31 @@ export const scheduleSettings = sqliteTable('schedule_settings', {
   ...timestamps,
 });
 
+/**
+ * A key the generator tool uses to call the import API. Only the SHA-256 of the key is stored,
+ * as for sessions, so reading the database does not yield a usable key. A revoked key is kept
+ * (with `revokedAt`) so the list still shows what existed.
+ */
+export const importKeys = sqliteTable(
+  'import_keys',
+  {
+    id: id(),
+    organisationId: text('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** The first characters of the key. Not secret: it only tells keys apart. */
+    keyPrefix: text('key_prefix').notNull(),
+    /** SHA-256 (hex) of the whole key. */
+    keyHash: text('key_hash').notNull().unique(),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    lastUsedAt: time('last_used_at'),
+    revokedAt: time('revoked_at'),
+  },
+  (table) => [index('import_keys_organisation_id_idx').on(table.organisationId)],
+);
+
 /** One piece of content for a brand. What is sent to each account is a publication variant. */
 export const posts = sqliteTable(
   'posts',
@@ -452,6 +486,18 @@ export const posts = sqliteTable(
     }),
     approvalDecidedAt: time('approval_decided_at'),
     approvalNote: text('approval_note'),
+    /** `composer` for a post made in the app, `import` for one pushed in by the generator. */
+    source: text('source', { enum: POST_SOURCES }).notNull().default('composer'),
+    /**
+     * The generator's own key for the post (the planning sheet's post code). Null for a post
+     * made in the composer, which the import API never matches or touches. Unique per
+     * organisation, ignoring case.
+     */
+    importRef: text('import_ref'),
+    /** SHA-256 (hex) of everything the generator last sent for the post. See import/content-hash.ts. */
+    contentHash: text('content_hash'),
+    /** When imported content last arrived: the post was created, or its content changed. */
+    lastImportedAt: time('last_imported_at'),
     ...timestamps,
   },
   (table) => [
@@ -460,6 +506,10 @@ export const posts = sqliteTable(
     uniqueIndex('posts_org_post_code_nocase_unique').on(
       table.organisationId,
       sql`lower(${table.postCode})`,
+    ),
+    uniqueIndex('posts_org_import_ref_nocase_unique').on(
+      table.organisationId,
+      sql`lower(${table.importRef})`,
     ),
   ],
 );
@@ -531,6 +581,7 @@ export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;
 export type MediaAsset = typeof mediaAssets.$inferSelect;
 export type Post = typeof posts.$inferSelect;
+export type ImportKey = typeof importKeys.$inferSelect;
 export type Campaign = typeof campaigns.$inferSelect;
 export type ScheduleSettingsRow = typeof scheduleSettings.$inferSelect;
 export type PublicationVariant = typeof publicationVariants.$inferSelect;

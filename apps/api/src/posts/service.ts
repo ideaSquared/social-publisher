@@ -462,6 +462,31 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
     if (taken !== undefined) {
       throw invalid([{ path: 'postCode', message: 'Another post already uses that code.' }]);
     }
+    // A code kept by a post that already has it is not checked again, only a new or changed one.
+    const changed =
+      existing === undefined ||
+      existing.postCode === null ||
+      existing.postCode.toLowerCase() !== details.postCode.toLowerCase();
+    const external = changed
+      ? tx
+          .select({ id: schema.externalPosts.id })
+          .from(schema.externalPosts)
+          .where(
+            and(
+              eq(schema.externalPosts.organisationId, workspaceRow.organisationId),
+              sql`lower(${schema.externalPosts.key}) = lower(${details.postCode})`,
+            ),
+          )
+          .get()
+      : undefined;
+    if (external !== undefined) {
+      throw invalid([
+        {
+          path: 'postCode',
+          message: 'An external post (one handled outside the app) already uses that code.',
+        },
+      ]);
+    }
   }
 
   // --- Approval ---

@@ -117,7 +117,7 @@ function setup(options: { refuseConfirm?: boolean } = {}) {
 
 function renderPage() {
   return render(
-    <MemoryRouter initialEntries={['/add-accounts']}>
+    <MemoryRouter initialEntries={['/accounts/add']}>
       <App />
     </MemoryRouter>,
   );
@@ -171,7 +171,7 @@ describe('Add accounts from a list', () => {
     expect(creates).toHaveLength(1);
     expect(creates[0]?.body).toMatchObject({ expectedIndexes: [0, 1] });
     const link = screen.getByRole('link', { name: 'Pet Apps' });
-    expect(link.getAttribute('href')).toBe('/workspaces/w2');
+    expect(link.getAttribute('href')).toBe('/ventures/w2');
   });
 
   it('shows the preview again with the reason when the server refuses', async () => {
@@ -200,14 +200,14 @@ describe('Add accounts from a list', () => {
 });
 
 describe('Links to the page', () => {
-  it('is linked from the Workspaces page', async () => {
+  it('is linked from the Ventures page', async () => {
     setup();
     render(
-      <MemoryRouter initialEntries={['/workspaces']}>
+      <MemoryRouter initialEntries={['/ventures']}>
         <App />
       </MemoryRouter>,
     );
     const link = await screen.findByRole('link', { name: 'Add accounts from a list' });
-    expect(link.getAttribute('href')).toBe('/add-accounts');
+    expect(link.getAttribute('href')).toBe('/accounts/add');
   });
 });

@@ -48,7 +48,7 @@ function routes(account: typeof without, canManage = true) {
 
 function renderApp() {
   return render(
-    <MemoryRouter initialEntries={['/workspaces/w1']}>
+    <MemoryRouter initialEntries={['/ventures/w1']}>
       <App />
     </MemoryRouter>,
   );
@@ -190,7 +190,7 @@ describe('the Discord webhook on an account', () => {
     mockApi(routes({ ...withWebhook, connectionStatus: 'needs_attention' }));
     renderApp();
     expect(await screen.findByText(/no longer accepts this account's webhook/)).toBeInTheDocument();
-    expect(screen.getByText('Reconnect needed')).toBeInTheDocument();
+    expect(screen.getByText('Reconnection needed')).toBeInTheDocument();
   });
 
   it('shows the state to someone who cannot manage, with no actions', async () => {

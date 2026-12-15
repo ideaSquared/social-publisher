@@ -118,7 +118,7 @@ export function DiscordWebhookControls({ account, name, canManage, onUpdated }: 
             error={form.errors['url']}
           />
           <div className="actions">
-            <button type="submit" className="primary" disabled={form.pending}>
+            <button type="submit" className="secondary" disabled={form.pending}>
               Save webhook
             </button>
             <button

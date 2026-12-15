@@ -18,7 +18,7 @@ import {
 } from '../components/PostingTimesEditor.js';
 import type { TimesValues } from '../components/PostingTimesEditor.js';
 import { SettingsPlanPreview } from '../components/SettingsPlanPreview.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { useWorkspace } from '../components/WorkspaceData.js';
 import { formatDay } from '../format.js';
 import { useFormState } from '../forms.js';
 import type { FieldErrors } from '../forms.js';
@@ -71,7 +71,7 @@ export function ScheduleSettingsPage() {
     return (
       <>
         <h2>Schedule</h2>
-        <p>You do not have permission to see or change this workspace&apos;s schedule.</p>
+        <p>You do not have permission to see or change this venture&apos;s schedule.</p>
       </>
     );
   }
@@ -164,7 +164,7 @@ function ScheduleForm({ initial }: { readonly initial: ScheduleSettingsDto }) {
             the same time on both.
           </li>
           <li>
-            Times are in this workspace&apos;s time zone, {workspace.timezone}, including when the
+            Times are in this venture&apos;s time zone, {workspace.timezone}, including when the
             clocks change. You can still change any post&apos;s time by hand.
           </li>
         </ul>
@@ -231,7 +231,7 @@ function ScheduleForm({ initial }: { readonly initial: ScheduleSettingsDto }) {
             hand, approved or scheduled stay as they are.
           </p>
         )}
-        <button type="submit" className="primary" disabled={form.pending}>
+        <button type="submit" className="secondary" disabled={form.pending}>
           Save schedule settings
         </button>
       </form>
@@ -283,33 +283,35 @@ function PlanDaysTable({
   };
   const days = Array.from({ length: PREVIEW_DAYS }, (_, index) => addDays(today, index));
   return (
-    <table className="slot-table">
-      <caption>
-        Which week and weekday of the plan the next {PREVIEW_DAYS} days are, in {timeZone} time
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Day</th>
-          <th scope="col">Plan</th>
-        </tr>
-      </thead>
-      <tbody>
-        {days.map((day) => {
-          const inPlan = dayInPlan(day, plan);
-          const label =
-            inPlan.kind === 'week'
-              ? `Week ${inPlan.week} · ${WEEKDAY_NAMES[inPlan.weekday - 1] ?? ''}`
-              : inPlan.kind === 'break'
-                ? 'Break'
-                : 'Before week 1';
-          return (
-            <tr key={day}>
-              <th scope="row">{formatDay(day)}</th>
-              <td>{label}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <div className="table-scroll" role="region" aria-label="Plan days table" tabIndex={0}>
+      <table className="slot-table">
+        <caption>
+          Which week and weekday of the plan the next {PREVIEW_DAYS} days are, in {timeZone} time
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            <th scope="col">Plan</th>
+          </tr>
+        </thead>
+        <tbody>
+          {days.map((day) => {
+            const inPlan = dayInPlan(day, plan);
+            const label =
+              inPlan.kind === 'week'
+                ? `Week ${inPlan.week} · ${WEEKDAY_NAMES[inPlan.weekday - 1] ?? ''}`
+                : inPlan.kind === 'break'
+                  ? 'Break'
+                  : 'Before week 1';
+            return (
+              <tr key={day}>
+                <th scope="row">{formatDay(day)}</th>
+                <td>{label}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

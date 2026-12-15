@@ -8,20 +8,13 @@ import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { notFound, parse } from '../http/errors.js';
 import type { MediaStorage } from '../media/storage.js';
+import { captionPreview } from '../text.js';
 import { listAccessibleWorkspaces } from '../workspaces/access.js';
 
 const { publicationVariants, posts, socialAccounts, brands, mediaAssets, campaigns } = schema;
 
-const CAPTION_PREVIEW_LENGTH = 140;
 /** Far above what one month of real use produces; a guard, not a page size. */
 const MAX_ENTRIES = 2000;
-
-function preview(caption: string): string {
-  const characters = [...caption.replace(/\s+/g, ' ').trim()];
-  return characters.length <= CAPTION_PREVIEW_LENGTH
-    ? characters.join('')
-    : `${characters.slice(0, CAPTION_PREVIEW_LENGTH - 1).join('')}…`;
-}
 
 /** Mounted behind `requireUser`. */
 export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv> {
@@ -106,7 +99,7 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
         platform: row.platform,
         handle: row.handle,
         title: row.title,
-        captionPreview: preview(row.caption),
+        captionPreview: captionPreview(row.caption),
         status: row.status,
         at: instant.toISOString(),
         imageUrl: row.storageKey === null ? null : storage.publicUrl(row.storageKey),

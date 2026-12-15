@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { ApiError } from './api/client.js';
 import { toApiError } from './api/client.js';
 
@@ -46,4 +46,25 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>): {
   }, []);
 
   return { state, update };
+}
+
+/**
+ * Whether a CSS media query matches now, and again when it changes. Where the browser cannot
+ * answer, `fallback` is used.
+ */
+export function useMediaQuery(query: string, fallback: boolean): boolean {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      if (typeof window.matchMedia !== 'function') return () => undefined;
+      const list = window.matchMedia(query);
+      list.addEventListener('change', onChange);
+      return () => list.removeEventListener('change', onChange);
+    },
+    [query],
+  );
+  const getSnapshot = useCallback(
+    () => (typeof window.matchMedia === 'function' ? window.matchMedia(query).matches : fallback),
+    [query, fallback],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => fallback);
 }

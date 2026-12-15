@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { App } from './App.js';
+import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/layout.css';
@@ -10,6 +11,7 @@ import './styles/components.css';
 import './styles/calendar.css';
 import './styles/composer.css';
 import './styles/planning.css';
+import './styles/pages.css';
 import './styles/recommended.css';
 
 const root = document.getElementById('root');

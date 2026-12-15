@@ -27,13 +27,12 @@ import { CampaignTimeline } from '../components/CampaignTimeline.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { StatusChip } from '../components/StatusChip.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { WorkspaceProvider, useWorkspace } from '../components/WorkspaceData.js';
 import { outsidePeriodNotice } from '../campaignPeriodNotice.js';
-import { formatInZone } from '../format.js';
+import { UNTITLED_POST, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { toApiError } from '../api/client.js';
 import { CampaignCounts } from './CampaignsPage.js';
-import { UNTITLED_POST } from './PostsPage.js';
 
 /** One campaign: what it is, the posts in it in the order they go out, and how to delete it. */
 export function CampaignPage() {
@@ -43,9 +42,7 @@ export function CampaignPage() {
 }
 
 function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
-  const { workspace, brands } = useWorkspace();
   const [version, setVersion] = useState(0);
-  const [datesNotice, setDatesNotice] = useState<string | undefined>(undefined);
   const { state } = useResource(
     useCallback(
       (signal: AbortSignal) => {
@@ -56,15 +53,21 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
       [campaignId, version],
     ),
   );
-  const base = `/workspaces/${encodeURIComponent(workspace.id)}/campaigns`;
-  const title = state.status === 'ready' ? state.data.name : 'Campaign';
-  useDocumentTitle(`${title} - ${workspace.name}`);
+  const base = '/campaigns';
+  useDocumentTitle(state.status === 'ready' ? state.data.name : 'Campaign');
 
-  if (state.status === 'loading') return <p role="status">Loading campaign.</p>;
+  if (state.status === 'loading') {
+    return (
+      <>
+        <h1>Campaign</h1>
+        <p role="status">Loading campaign.</p>
+      </>
+    );
+  }
   if (state.status === 'error') {
     return (
       <>
-        <h2>{state.error.code === 'not_found' ? 'Campaign not found' : 'Campaign'}</h2>
+        <h1>{state.error.code === 'not_found' ? 'Campaign not found' : 'Campaign'}</h1>
         {state.error.code === 'not_found' ? (
           <p>This campaign does not exist, it was deleted, or you do not have access to it.</p>
         ) : (
@@ -79,25 +82,33 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
       </>
     );
   }
-  const campaign = state.data;
+  return (
+    <WorkspaceProvider workspaceId={state.data.workspaceId} heading="Campaign">
+      <CampaignBody campaign={state.data} onChanged={() => setVersion((current) => current + 1)} />
+    </WorkspaceProvider>
+  );
+}
+
+function CampaignBody({
+  campaign,
+  onChanged,
+}: {
+  readonly campaign: CampaignDetailDto;
+  readonly onChanged: () => void;
+}) {
+  const { workspace, brands } = useWorkspace();
+  const [datesNotice, setDatesNotice] = useState<string | undefined>(undefined);
+  const base = '/campaigns';
+  useDocumentTitle(`${campaign.name} - ${workspace.name}`);
   return (
     <>
       <p className="back-link">
         <Link to={base}>Back to campaigns</Link>
       </p>
-      <div className="section-head">
-        <h2>{campaign.name}</h2>
-        {workspace.canManage && (
-          <Link
-            className="button primary"
-            to={`/workspaces/${encodeURIComponent(workspace.id)}/posts/new`}
-          >
-            New post
-          </Link>
-        )}
-      </div>
+      <h1>{campaign.name}</h1>
       <p className="meta">
-        Brand: {campaign.brandName} · {CAMPAIGN_STATUS_LABELS[campaign.status]}
+        Venture: {workspace.name} · Brand: {campaign.brandName} ·{' '}
+        {CAMPAIGN_STATUS_LABELS[campaign.status]}
         {campaign.stage !== null && <> · {CAMPAIGN_STAGE_LABELS[campaign.stage]}</>}
         {campaign.type !== '' && <> · {campaign.type}</>}
       </p>
@@ -117,13 +128,13 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
       />
 
       <section aria-labelledby="campaign-posts-heading">
-        <h3 id="campaign-posts-heading">Posts</h3>
+        <h2 id="campaign-posts-heading">Posts</h2>
         {campaign.posts.length === 0 ? (
           <p className="empty">This campaign has no posts. Choose it in a post's Details.</p>
         ) : (
           <ul className="post-list">
             {campaign.posts.map((post) => (
-              <CampaignPost key={post.id} post={post} workspaceId={workspace.id} />
+              <CampaignPost key={post.id} post={post} />
             ))}
           </ul>
         )}
@@ -133,12 +144,12 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
         campaign={campaign}
         workspaceId={workspace.id}
         canManage={workspace.canManage}
-        onChanged={() => setVersion((current) => current + 1)}
+        onChanged={onChanged}
       />
 
       {workspace.canManage && (
         <section className="panel" aria-labelledby="edit-campaign-heading">
-          <h3 id="edit-campaign-heading">Change campaign</h3>
+          <h2 id="edit-campaign-heading">Change campaign</h2>
           <CampaignForm
             campaign={campaign}
             brands={brands}
@@ -160,7 +171,7 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
                 callToAction: body.callToAction ?? '',
                 watchFor: body.watchFor ?? '',
               });
-              setVersion((current) => current + 1);
+              onChanged();
               if (body.startDate !== campaign.startDate || body.endDate !== campaign.endDate) {
                 setDatesNotice(await outsidePeriodNotice(campaign.id, workspace.timezone));
               }
@@ -171,11 +182,7 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
       )}
 
       {workspace.canManage && (
-        <DeleteCampaign
-          campaign={campaign}
-          listPath={base}
-          onChanged={() => setVersion((current) => current + 1)}
-        />
+        <DeleteCampaign campaign={campaign} listPath={base} onChanged={onChanged} />
       )}
     </>
   );
@@ -202,24 +209,14 @@ function CampaignSummary({ campaign }: { readonly campaign: CampaignDetailDto })
   );
 }
 
-function CampaignPost({
-  post,
-  workspaceId,
-}: {
-  readonly post: PostDto;
-  readonly workspaceId: string;
-}) {
+function CampaignPost({ post }: { readonly post: PostDto }) {
   const { workspace } = useWorkspace();
   const label = post.title === '' ? UNTITLED_POST : post.title;
   return (
     <li className="post-item">
       <div className="post-body">
         <p className="item-name">
-          <Link
-            to={`/workspaces/${encodeURIComponent(workspaceId)}/posts/${encodeURIComponent(post.id)}`}
-          >
-            {label}
-          </Link>
+          <Link to={`/posts/${encodeURIComponent(post.id)}`}>{label}</Link>
         </p>
         <p className="meta">
           {post.postCode !== null && <>Code: {post.postCode} · </>}
@@ -307,7 +304,7 @@ function DeleteCampaign({
   return (
     <section className="danger-zone" aria-labelledby="delete-campaign-heading">
       <p className="danger-zone-label">Danger area</p>
-      <h3 id="delete-campaign-heading">Delete campaign</h3>
+      <h2 id="delete-campaign-heading">Delete campaign</h2>
       <p>
         This campaign has {deletion.posts} {deletion.posts === 1 ? 'post' : 'posts'}.{' '}
         {deletion.publishedPosts === 0
@@ -321,7 +318,7 @@ function DeleteCampaign({
 
       {!gone && (
         <>
-          <h4>Delete campaign but keep its posts</h4>
+          <h3>Delete campaign but keep its posts</h3>
           <p>
             Removes the campaign only. Its posts stay, with their captions and schedules, and belong
             to no campaign.
@@ -350,7 +347,7 @@ function DeleteCampaign({
             </button>
           )}
 
-          <h4>Delete campaign and all its posts</h4>
+          <h3>Delete campaign and all its posts</h3>
           <p>
             Deletes every post in the campaign, from the platforms first where the app can, then
             from this app, and then the campaign. This cannot be undone. A post that cannot be
@@ -414,7 +411,7 @@ function DeleteResult({
   const kept = result.results.filter((item) => item.outcome === 'kept');
   return (
     <div role="status">
-      <h4>Result</h4>
+      <h3>Result</h3>
       {result.campaignDeleted ? (
         <p>
           The campaign and all {deleted.length} of its {deleted.length === 1 ? 'post' : 'posts'}{' '}

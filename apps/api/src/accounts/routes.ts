@@ -1,11 +1,17 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
   createSocialAccountRequestSchema,
   platformUrlProblem,
   updateSocialAccountRequestSchema,
+  workspaceScopeQuerySchema,
 } from '@sp/contracts';
-import type { CreateSocialAccountRequest, SocialAccountDto } from '@sp/contracts';
+import type {
+  AccountListDto,
+  AccountListItemDto,
+  CreateSocialAccountRequest,
+  SocialAccountDto,
+} from '@sp/contracts';
 import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
 import type { Database, SocialAccount } from '../db/index.js';
@@ -17,13 +23,15 @@ import {
   isForeignKeyViolation,
   isUniqueViolation,
   notFound,
+  parse,
   parseBody,
   uuidParam,
 } from '../http/errors.js';
+import { resolveScope } from '../overview/scope.js';
 import { getBrandAccess, getWorkspaceAccess } from '../workspaces/access.js';
 import { publishModeOf } from './publish-mode.js';
 
-const { socialAccounts, brands, metaConnections } = schema;
+const { socialAccounts, brands, metaConnections, workspaces } = schema;
 
 /**
  * A login that has passed its expiry no longer works, so the account shows as needing to be
@@ -99,6 +107,32 @@ export function listAccountDtos(db: Database, workspaceId: string): SocialAccoun
     .map((row) => toAccountDto(row.account, row.brandName, row.expiresAt));
 }
 
+/** Every account in the given workspaces, with the workspace name, in the order the contract says. */
+export function listAccountItems(
+  db: Database,
+  workspaceIds: readonly string[],
+): AccountListItemDto[] {
+  if (workspaceIds.length === 0) return [];
+  return db
+    .select({ ...accountSelection, workspaceName: workspaces.name })
+    .from(socialAccounts)
+    .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
+    .innerJoin(workspaces, eq(workspaces.id, socialAccounts.workspaceId))
+    .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
+    .where(inArray(socialAccounts.workspaceId, [...workspaceIds]))
+    .orderBy(
+      sql`${workspaces.name} collate nocase`,
+      sql`${brands.name} collate nocase`,
+      socialAccounts.platform,
+      socialAccounts.handle,
+    )
+    .all()
+    .map((row) => ({
+      ...toAccountDto(row.account, row.brandName, row.expiresAt),
+      workspaceName: row.workspaceName,
+    }));
+}
+
 /**
  * Adds one account to a brand. The workspace comes from the brand, never from the request.
  * Throws a unique violation when the platform and name are already taken, in any brand.
@@ -126,6 +160,15 @@ export function insertSocialAccount(
 /** Mounted behind `requireUser`. */
 export function accountRoutes(db: Database): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
+
+  /** Accounts in every workspace the user can see, or one. */
+  router.get('/accounts', (c) => {
+    const query = parse(workspaceScopeQuerySchema, c.req.query());
+    const scope = resolveScope(db, currentUser(c).id, query.workspaceId);
+    const body: AccountListDto = { accounts: listAccountItems(db, scope.ids) };
+    c.header('Cache-Control', 'no-store');
+    return c.json(body);
+  });
 
   router.get('/workspaces/:workspaceId/accounts', (c) => {
     const access = getWorkspaceAccess(db, currentUser(c).id, uuidParam(c, 'workspaceId'));

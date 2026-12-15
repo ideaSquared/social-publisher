@@ -62,10 +62,10 @@ describe('the campaigns list', () => {
         },
       },
     });
-    renderApp('/workspaces/w1/campaigns');
+    renderApp('/campaigns');
     expect(await screen.findByRole('link', { name: 'Spring launch' })).toHaveAttribute(
       'href',
-      '/workspaces/w1/campaigns/c1',
+      '/campaigns/c1',
     );
     expect(screen.getByText('Brand: Alpha · Active · Awareness · Always-on')).toBeInTheDocument();
     const counts = screen.getAllByRole('list', { name: 'Posts in this campaign' });
@@ -112,17 +112,22 @@ describe('the campaigns list', () => {
 
   it('adds a campaign', async () => {
     const user = userEvent.setup();
+    const created = campaignDto({ id: 'new', name: 'Autumn push' });
+    let exists = false;
     const { calls } = mockApi({
       ...workspaceRoutes(),
-      'GET /workspaces/w1/campaigns': { status: 200, body: { campaigns: [] } },
-      'POST /workspaces/w1/campaigns': {
-        status: 201,
-        body: { campaign: campaignDto({ id: 'new', name: 'Autumn push' }) },
+      'GET /workspaces/w1/campaigns': () => ({
+        status: 200,
+        body: { campaigns: exists ? [created] : [] },
+      }),
+      'POST /workspaces/w1/campaigns': () => {
+        exists = true;
+        return { status: 201, body: { campaign: created } };
       },
     });
-    renderApp('/workspaces/w1/campaigns');
-    expect(await screen.findByText('This workspace has no campaigns yet.')).toBeInTheDocument();
-    const form = screen.getByRole('form', { name: 'New campaign' });
+    renderApp('/campaigns');
+    expect(await screen.findByText('Main workspace has no campaigns yet.')).toBeInTheDocument();
+    const form = await screen.findByRole('form', { name: 'New campaign' });
     await user.type(within(form).getByLabelText('Name'), 'Autumn push');
     fireEvent.change(within(form).getByLabelText('Start date'), {
       target: { value: '2099-09-01' },
@@ -153,7 +158,7 @@ describe('the campaigns list', () => {
       'GET /workspaces/w1/campaigns': { status: 200, body: { campaigns: [] } },
       'POST /workspaces/w1/campaigns': errorReply(409, 'conflict', 'Taken.'),
     });
-    renderApp('/workspaces/w1/campaigns');
+    renderApp('/campaigns');
     const form = await screen.findByRole('form', { name: 'New campaign' });
     await user.click(within(form).getByRole('button', { name: 'Add campaign' }));
     expect(await within(form).findByText('Enter a name for the campaign.')).toBeInTheDocument();
@@ -179,7 +184,7 @@ describe('the campaigns list', () => {
         body: { campaigns: [campaignDto({ name: 'Read only' })] },
       },
     });
-    renderApp('/workspaces/w1/campaigns');
+    renderApp('/campaigns');
     expect(await screen.findByRole('link', { name: 'Read only' })).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'New campaign' })).not.toBeInTheDocument();
   });
@@ -211,7 +216,7 @@ describe('a campaign page', () => {
       ...workspaceRoutes(),
       'GET /campaigns/c1': { status: 200, body: { campaign: detail } },
     });
-    renderApp('/workspaces/w1/campaigns/c1');
+    renderApp('/campaigns/c1');
     expect(await screen.findByRole('heading', { name: 'Spring launch' })).toBeInTheDocument();
     expect(screen.getByText('Get sign-ups', { selector: 'dd' })).toBeInTheDocument();
     expect(screen.getByText('Join the list', { selector: 'dd' })).toBeInTheDocument();
@@ -228,7 +233,7 @@ describe('a campaign page', () => {
       ...workspaceRoutes(),
       'GET /campaigns/c1': errorReply(404, 'not_found', 'Campaign not found.'),
     });
-    renderApp('/workspaces/w1/campaigns/c1');
+    renderApp('/campaigns/c1');
     expect(await screen.findByText('Campaign not found')).toBeInTheDocument();
   });
 
@@ -239,7 +244,7 @@ describe('a campaign page', () => {
       'GET /campaigns/c1': { status: 200, body: { campaign: detail } },
       'PATCH /campaigns/c1': { status: 200, body: { campaign: campaignDto() } },
     });
-    renderApp('/workspaces/w1/campaigns/c1');
+    renderApp('/campaigns/c1');
     const form = await screen.findByRole('form', { name: 'Change campaign' });
     expect(within(form).getByLabelText('Start date')).toHaveValue('2099-03-01');
     expect(within(form).getByLabelText('End date')).toHaveValue('2099-03-21');
@@ -394,7 +399,7 @@ describe('deleting a campaign', () => {
       ...workspaceRoutes(),
       'GET /campaigns/c1': { status: 200, body: { campaign: published } },
     });
-    renderApp('/workspaces/w1/campaigns/c1');
+    renderApp('/campaigns/c1');
     const zone = await screen.findByRole('region', { name: 'Delete campaign' });
     expect(zone).toHaveTextContent(
       'This campaign has 3 posts. 2 have been published, on Facebook (2), LinkedIn (1).',
@@ -417,7 +422,7 @@ describe('deleting a campaign', () => {
         },
       },
     });
-    renderApp('/workspaces/w1/campaigns/c1');
+    renderApp('/campaigns/c1');
     await user.click(
       await screen.findByRole('button', { name: 'Delete campaign and all its posts…' }),
     );
@@ -468,7 +473,7 @@ describe('deleting a campaign', () => {
         },
       },
     });
-    renderApp('/workspaces/w1/campaigns/c1');
+    renderApp('/campaigns/c1');
     await user.click(
       await screen.findByRole('button', { name: 'Delete campaign and all its posts…' }),
     );
@@ -498,7 +503,7 @@ describe('deleting a campaign', () => {
       'POST /campaigns/c1/delete-keep-posts': { status: 200, body: { postsKept: 3 } },
       'GET /workspaces/w1/campaigns': { status: 200, body: { campaigns: [] } },
     });
-    renderApp('/workspaces/w1/campaigns/c1');
+    renderApp('/campaigns/c1');
     await user.click(
       await screen.findByRole('button', { name: 'Delete campaign but keep its posts' }),
     );
@@ -507,7 +512,7 @@ describe('deleting a campaign', () => {
     });
     expect(within(group).getByText(/keep its 3 posts/)).toBeInTheDocument();
     await user.click(within(group).getByRole('button', { name: 'Delete campaign, keep posts' }));
-    expect(await screen.findByText('This workspace has no campaigns yet.')).toBeInTheDocument();
+    expect(await screen.findByText('Main workspace has no campaigns yet.')).toBeInTheDocument();
     expect(calls.some((call) => call.path === '/campaigns/c1/delete-keep-posts')).toBe(true);
     expect(calls.some((call) => call.path === '/campaigns/c1/delete')).toBe(false);
   });
@@ -517,7 +522,7 @@ describe('deleting a campaign', () => {
       ...workspaceRoutes(false),
       'GET /campaigns/c1': { status: 200, body: { campaign: published } },
     });
-    renderApp('/workspaces/w1/campaigns/c1');
+    renderApp('/campaigns/c1');
     expect(await screen.findByRole('heading', { name: 'Spring launch' })).toBeInTheDocument();
     expect(screen.queryByText('Danger area')).not.toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Change campaign' })).not.toBeInTheDocument();

@@ -73,7 +73,7 @@ export function PublishingBlock({
 
   return (
     <div className="publishing" role="group" aria-labelledby={headingId}>
-      <h4 id={headingId}>Publishing</h4>
+      <h2 id={headingId}>Publishing</h2>
       <dl className="details">
         <dt>Status</dt>
         <dd>
@@ -143,7 +143,7 @@ export function PublishingBlock({
       )}
       {failed && (
         <div className="failure">
-          <h5>Publishing failed</h5>
+          <h3>Publishing failed</h3>
           {variant.failureReason !== null && <p>{variant.failureReason}</p>}
           {variant.failureKind !== null && (
             <FailureText summary={failureExplanation(variant.failureKind)} />

@@ -67,11 +67,12 @@ import { PostDetailsSection, DETAILS_ERROR_KEYS } from '../components/PostDetail
 import { PostPreview } from '../components/PostPreview.js';
 import { PublishingBlock } from '../components/PublishingBlock.js';
 import type { PublishOutcome } from '../components/PublishingBlock.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { WorkspaceProvider, useWorkspace } from '../components/WorkspaceData.js';
 import { VARIANT_STATUS_LABELS } from '../format.js';
 import { FORM_KEY, describeIssue, useFormState } from '../forms.js';
 import type { FieldErrors } from '../forms.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
+import { useVenture } from '../venture.js';
 import { ImageConversionError, toJpeg } from '../media/toJpeg.js';
 import { detailsFromPost, detailsKey, detailsToRequest } from '../postDetails.js';
 import type { PostDetailsState } from '../postDetails.js';
@@ -230,10 +231,10 @@ function describeMediaError(error: unknown): string {
       return 'The server does not accept this type of image. Choose a JPEG, PNG, WebP or GIF file.';
     }
     if (error.code === 'forbidden' || error.status === 403) {
-      return 'You do not have permission to upload images to this workspace.';
+      return 'You do not have permission to upload images to this venture.';
     }
     if (error.code === 'not_found' || error.status === 404) {
-      return 'The workspace was not found, so the image could not be uploaded. Reload the page and try again.';
+      return 'The venture was not found, so the image could not be uploaded. Reload the page and try again.';
     }
     if (error.code === 'unauthenticated' || error.status === 401) {
       return 'You are signed out, so the image could not be uploaded. Sign in and try again.';
@@ -243,44 +244,119 @@ function describeMediaError(error: unknown): string {
   return 'The image could not be added. Try again.';
 }
 
-/** The page for both /posts/new and /posts/:postId. */
-export function PostComposerPage() {
-  const { postId } = useParams();
-  // The key makes React start from a clean state when moving between posts, or from new to saved.
-  return <ComposerPage key={postId ?? 'new'} postId={postId} />;
-}
+/**
+ * /posts/new. The post belongs to a venture: the one chosen in the top bar, the only one the
+ * user can see, or one picked here first. Picking here does not change the top bar.
+ */
+export function NewPostRoute() {
+  const { status, venture, ventures } = useVenture();
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [changing, setChanging] = useState(false);
+  const manageable = ventures.filter((item) => item.canManage);
 
-function ComposerPage({ postId }: { readonly postId: string | undefined }) {
-  const { workspace } = useWorkspace();
-  const base = `/workspaces/${encodeURIComponent(workspace.id)}/posts`;
-  const existing = postId !== undefined;
-  useDocumentTitle(`${existing ? 'Edit post' : 'New post'} - ${workspace.name}`);
-
-  if (!workspace.canManage) {
+  if (status === 'ready' && ventures.length === 0) {
     return (
       <>
-        <h2>{existing ? 'Edit post' : 'New post'}</h2>
-        <p>You do not have permission to change posts in this workspace.</p>
+        <h1>New post</h1>
+        <p>You do not have access to any ventures yet.</p>
+      </>
+    );
+  }
+  const onlyId = ventures.length === 1 ? ventures[0]?.id : undefined;
+  const targetId = changing ? undefined : (picked ?? venture?.id ?? onlyId);
+  if (targetId === undefined) {
+    return (
+      <VentureStep
+        ventures={manageable}
+        onChoose={(id) => {
+          setPicked(id);
+          setChanging(false);
+        }}
+      />
+    );
+  }
+  return (
+    <WorkspaceProvider workspaceId={targetId} heading="New post">
+      <ComposerPage
+        post={undefined}
+        onChangeVenture={ventures.length > 1 ? () => setChanging(true) : undefined}
+      />
+    </WorkspaceProvider>
+  );
+}
+
+/** The step before the composer when it is not clear which venture the post is for. */
+function VentureStep({
+  ventures,
+  onChoose,
+}: {
+  readonly ventures: readonly WorkspaceDto[];
+  readonly onChoose: (id: string) => void;
+}) {
+  useDocumentTitle('New post');
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | undefined>(undefined);
+  if (ventures.length === 0) {
+    return (
+      <>
+        <h1>New post</h1>
+        <p>You do not have permission to change posts in any venture.</p>
         <p>
-          <Link to={base}>Back to posts</Link>
+          <Link to="/posts">Back to posts</Link>
         </p>
       </>
     );
   }
-  return postId === undefined ? <ComposerForm post={undefined} /> : <LoadPost postId={postId} />;
+  return (
+    <>
+      <h1>New post</h1>
+      <form
+        noValidate
+        aria-label="Choose a venture"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (value === '') setError('Choose a venture.');
+          else onChoose(value);
+        }}
+      >
+        <SelectField
+          label="Which venture is this post for?"
+          value={value}
+          onChange={(next) => {
+            setValue(next);
+            setError(undefined);
+          }}
+          placeholder="Choose a venture"
+          options={ventures.map((item) => ({ value: item.id, label: item.name }))}
+          error={error}
+        />
+        <button type="submit" className="secondary">
+          Continue
+        </button>
+      </form>
+    </>
+  );
 }
 
-function LoadPost({ postId }: { readonly postId: string }) {
-  const { workspace } = useWorkspace();
+/** /posts/:postId. The venture is the post's own, whatever the top bar shows. */
+export function PostRoute() {
+  const { postId } = useParams();
+  // The key makes React start from a clean state when moving between posts.
+  return <ExistingPost key={postId} postId={postId ?? ''} />;
+}
+
+function ExistingPost({ postId }: { readonly postId: string }) {
   const { state } = useResource(
     useCallback((signal: AbortSignal) => getPost(postId, signal), [postId]),
   );
-  const base = `/workspaces/${encodeURIComponent(workspace.id)}/posts`;
+  useDocumentTitle(
+    state.status === 'error' && state.error.code === 'not_found' ? 'Post not found' : 'Edit post',
+  );
 
   if (state.status === 'loading') {
     return (
       <>
-        <h2>Edit post</h2>
+        <h1>Edit post</h1>
         <p role="status">Loading post.</p>
       </>
     );
@@ -288,7 +364,7 @@ function LoadPost({ postId }: { readonly postId: string }) {
   if (state.status === 'error') {
     return (
       <>
-        <h2>{state.error.code === 'not_found' ? 'Post not found' : 'Edit post'}</h2>
+        <h1>{state.error.code === 'not_found' ? 'Post not found' : 'Edit post'}</h1>
         {state.error.code === 'not_found' ? (
           <p>This post does not exist, or you do not have access to it.</p>
         ) : (
@@ -298,12 +374,41 @@ function LoadPost({ postId }: { readonly postId: string }) {
           </p>
         )}
         <p>
-          <Link to={base}>Back to posts</Link>
+          <Link to="/posts">Back to posts</Link>
         </p>
       </>
     );
   }
-  return <ComposerForm post={state.data} />;
+  return (
+    <WorkspaceProvider workspaceId={state.data.workspaceId} heading="Edit post">
+      <ComposerPage post={state.data} onChangeVenture={undefined} />
+    </WorkspaceProvider>
+  );
+}
+
+function ComposerPage({
+  post,
+  onChangeVenture,
+}: {
+  readonly post: PostDto | undefined;
+  readonly onChangeVenture: (() => void) | undefined;
+}) {
+  const { workspace } = useWorkspace();
+  const existing = post !== undefined;
+  useDocumentTitle(`${existing ? 'Edit post' : 'New post'} - ${workspace.name}`);
+
+  if (!workspace.canManage) {
+    return (
+      <>
+        <h1>{existing ? 'Edit post' : 'New post'}</h1>
+        <p>You do not have permission to change posts in this venture.</p>
+        <p>
+          <Link to="/posts">Back to posts</Link>
+        </p>
+      </>
+    );
+  }
+  return <ComposerForm post={post} onChangeVenture={onChangeVenture} />;
 }
 
 function wasJustCreated(state: unknown): boolean {
@@ -324,12 +429,20 @@ function postNowFromState(state: unknown): {
   return { results, error };
 }
 
-function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
+function ComposerForm({
+  post,
+  onChangeVenture,
+}: {
+  readonly post: PostDto | undefined;
+  readonly onChangeVenture: (() => void) | undefined;
+}) {
   const { workspace, brands, accounts } = useWorkspace();
   const navigate = useNavigate();
   const location = useLocation();
   const timeZone = workspace.timezone;
-  const base = `/workspaces/${encodeURIComponent(workspace.id)}/posts`;
+  // A brand is chosen for the person only when the venture has exactly one. With several, none
+  // is chosen: the first by name is not a reason to post there.
+  const onlyBrandId = brands.length === 1 ? (brands[0]?.id ?? '') : '';
 
   /** A variant as the form holds it. The account's own mode is kept apart from the post's format. */
   const toVariantState = (variant: VariantDto, held: boolean): VariantState =>
@@ -341,7 +454,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
     );
   const postHeld = post !== undefined && isHeldForApproval(post.approvalState);
 
-  const [brandId, setBrandId] = useState(post?.brandId ?? brands[0]?.id ?? '');
+  const [brandId, setBrandId] = useState(post?.brandId ?? onlyBrandId);
   const [title, setTitle] = useState(post?.title ?? '');
   const [media, setMedia] = useState<MediaAssetDto | null>(post?.media ?? null);
   const [details, setDetails] = useState<PostDetailsState>(() => detailsFromPost(post));
@@ -355,7 +468,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   const [serverPost, setServerPost] = useState<PostDto | undefined>(post);
   const [baseline, setBaseline] = useState<FormSnapshot>(() =>
     snapshotOf(
-      post?.brandId ?? brands[0]?.id ?? '',
+      post?.brandId ?? onlyBrandId,
       post?.title ?? '',
       post?.media ?? null,
       post?.variants.map((variant) => toVariantState(variant, postHeld)) ?? [],
@@ -766,7 +879,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
       send: async (data) => {
         if (post === undefined) {
           const created = await createPost(workspace.id, data);
-          void navigate(`${base}/${encodeURIComponent(created.id)}`, { state: { saved: true } });
+          void navigate(`/posts/${encodeURIComponent(created.id)}`, { state: { saved: true } });
         } else {
           applySaved(await updatePost(post.id, data));
           setSaved(true);
@@ -835,7 +948,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
             problem = `The post was saved, but posting failed: ${toApiError(error).message} Nothing was posted.`;
           }
           if (post === undefined) {
-            void navigate(`${base}/${encodeURIComponent(savedPost.id)}`, {
+            void navigate(`/posts/${encodeURIComponent(savedPost.id)}`, {
               state: {
                 saved: true,
                 ...(posted === undefined ? {} : { postNow: posted.results }),
@@ -881,11 +994,11 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   if (post === undefined && brands.length === 0) {
     return (
       <>
-        <h2>New post</h2>
+        <h1>New post</h1>
         <p>
-          This workspace has no brands. Add a brand on the{' '}
-          <Link to={`/workspaces/${encodeURIComponent(workspace.id)}`}>Overview page</Link> before
-          writing a post.
+          {workspace.name} has no brands. Add a brand on the{' '}
+          <Link to={`/ventures/${encodeURIComponent(workspace.id)}`}>page of {workspace.name}</Link>{' '}
+          before writing a post.
         </p>
       </>
     );
@@ -894,7 +1007,21 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
   return (
     <div className="composer">
       <div className="composer-main">
-        <h2>{post === undefined ? 'New post' : 'Edit post'}</h2>
+        <p className="back-link">
+          <Link to="/posts">Back to posts</Link>
+        </p>
+        <h1>{post === undefined ? 'New post' : 'Edit post'}</h1>
+        <p className="composer-venture">
+          Venture: <strong>{workspace.name}</strong>
+          {post === undefined && onChangeVenture !== undefined && (
+            <>
+              {' '}
+              <button type="button" className="sm" onClick={onChangeVenture}>
+                Change venture
+              </button>
+            </>
+          )}
+        </p>
         {post !== undefined && (
           <p className="meta" aria-live="polite">
             {awaiting
@@ -920,6 +1047,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
                 setDetails((current) => ({ ...current, campaignId: '' }));
               }}
               options={brands.map((brand: BrandDto) => ({ value: brand.id, label: brand.name }))}
+              {...(brands.length > 1 ? { placeholder: 'Choose a brand' } : {})}
               error={form.errors['brandId']}
             />
           ) : (
@@ -999,10 +1127,15 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
 
           <fieldset className="accounts-picker">
             <legend>Accounts</legend>
-            {brandAccounts.length === 0 ? (
+            {brandId === '' ? (
+              <p>Choose a brand to see its accounts.</p>
+            ) : brandAccounts.length === 0 ? (
               <p>
                 This brand has no social accounts. Add one on the{' '}
-                <Link to={`/workspaces/${encodeURIComponent(workspace.id)}`}>Overview page</Link>.
+                <Link to={`/ventures/${encodeURIComponent(workspace.id)}`}>
+                  page of {workspace.name}
+                </Link>
+                .
               </p>
             ) : (
               brandAccounts.map((account) => {
@@ -1027,7 +1160,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
                 );
               })
             )}
-            {variants.length === 0 && (
+            {brandId !== '' && variants.length === 0 && (
               <p className="meta">
                 No accounts selected. This will be saved as a draft that is not going anywhere yet.
               </p>
@@ -1145,7 +1278,7 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
           <DeletePost
             postId={post.id}
             variants={serverPost?.variants ?? post.variants}
-            onDeleted={() => void navigate(base)}
+            onDeleted={() => void navigate('/posts')}
           />
         )}
       </div>
@@ -1184,7 +1317,7 @@ function PostNowResult({
       )}
       {results !== undefined && (
         <div role="status">
-          <h3>Posted now</h3>
+          <h2>Posted now</h2>
           {results.length === 0 && <p>This post has no accounts, so nothing was posted.</p>}
           {publishing.length > 0 && (
             <p>
@@ -1439,7 +1572,7 @@ function DeleteFromAccounts({
   if (!offered && results === undefined) return null;
   return (
     <section className="panel" aria-labelledby="delete-accounts-heading">
-      <h3 id="delete-accounts-heading">Delete from accounts</h3>
+      <h2 id="delete-accounts-heading">Delete from accounts</h2>
       <p className="hint">
         Deletes this post on the platforms of the accounts you choose. The post stays in this app
         and each of those accounts shows as Deleted.
@@ -1512,7 +1645,7 @@ function DeleteFromAccounts({
       )}
       {results !== undefined && (
         <div role="status">
-          <h4>Result</h4>
+          <h3>Result</h3>
           <ul>
             {results.map((result) => {
               const line = describeDeleteFromAccounts(
@@ -1567,7 +1700,7 @@ function DeletePost({
   return (
     <section className="danger-zone" aria-labelledby="delete-post-heading">
       <p className="danger-zone-label">Danger area</p>
-      <h3 id="delete-post-heading">Delete post</h3>
+      <h2 id="delete-post-heading">Delete post</h2>
       <p>
         Deletes the whole post: every account it was published to, where the app can, and then the
         post itself, with its captions and schedule, from this app. This cannot be undone.

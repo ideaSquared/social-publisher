@@ -149,7 +149,14 @@ export function AddAccountsFromListPage() {
             Profile URL and Account status are optional. A first row naming the columns is skipped.
             Tabs (copied from a spreadsheet) or commas can separate the columns.
           </p>
-          <pre className="example-line">{`${EXAMPLE}\n${EXAMPLE_ROW}`}</pre>
+          <pre
+            className="example-line"
+            role="region"
+            tabIndex={0}
+            aria-label="Example of the rows to paste"
+          >
+            {`${EXAMPLE}\n${EXAMPLE_ROW}`}
+          </pre>
           <TextAreaField
             label="Rows"
             value={text}
@@ -160,7 +167,7 @@ export function AddAccountsFromListPage() {
           <div className="actions">
             <button
               type="button"
-              className="primary"
+              className="secondary"
               disabled={pending || text.trim() === ''}
               onClick={() => void check()}
             >
@@ -192,7 +199,7 @@ export function AddAccountsFromListPage() {
           <ul className="item-list">
             {step.added.byWorkspace.map((workspace) => (
               <li key={workspace.workspaceId}>
-                <Link to={`/workspaces/${encodeURIComponent(workspace.workspaceId)}`}>
+                <Link to={`/ventures/${encodeURIComponent(workspace.workspaceId)}`}>
                   {workspace.workspaceName}
                 </Link>
                 <p>{workspace.count === 1 ? '1 account' : `${workspace.count} accounts`} added.</p>
@@ -342,12 +349,12 @@ function Preview({
           </table>
         </div>
         {preview.targets.length === 0 && (
-          <p>You cannot add accounts to any workspace that has a brand.</p>
+          <p>You cannot add accounts to any venture that has a brand.</p>
         )}
         <div className="actions">
           <button
             type="button"
-            className="primary"
+            className="secondary"
             disabled={pending || !canAdd}
             onClick={onConfirm}
           >

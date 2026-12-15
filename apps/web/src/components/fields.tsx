@@ -147,10 +147,20 @@ interface SelectFieldProps {
   readonly onChange: (value: string) => void;
   readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>;
   readonly error?: string | undefined;
+  /** When set, the first option is this disabled prompt, chosen while `value` is empty. */
+  readonly placeholder?: string;
   readonly hint?: string | undefined;
 }
 
-export function SelectField({ label, value, onChange, options, error, hint }: SelectFieldProps) {
+export function SelectField({
+  label,
+  value,
+  onChange,
+  options,
+  error,
+  placeholder,
+  hint,
+}: SelectFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -170,6 +180,11 @@ export function SelectField({ label, value, onChange, options, error, hint }: Se
         aria-describedby={describedBy(hint, hintId, error, errorId)}
         onChange={(event) => onChange(event.target.value)}
       >
+        {placeholder !== undefined && (
+          <option value="" disabled>
+            {placeholder}
+          </option>
+        )}
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}

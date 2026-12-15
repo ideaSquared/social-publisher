@@ -27,6 +27,7 @@ export * from './bulkAccounts.js';
 export * from './schedule.js';
 export * from './campaigns.js';
 export * from './approvals.js';
+export * from './overview.js';
 export * from './recommend.js';
 export * from './plans.js';
 export * from './imports.js';

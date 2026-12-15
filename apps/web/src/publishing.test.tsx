@@ -11,6 +11,7 @@ import {
   accountDto,
   brandDto,
   errorReply,
+  listItem,
   mockApi,
   postDto,
   sessionDto,
@@ -168,7 +169,7 @@ describe('publish now', () => {
         body: { post: post({ status: 'scheduled', scheduledAt: PAST_UTC }) },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Publish now' }));
 
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
@@ -193,7 +194,7 @@ describe('publish now', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': postReply({ status: 'draft' }),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Publish now' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(0);
@@ -213,7 +214,7 @@ describe('publish now', () => {
       }),
       'POST /variants/v1/publish-now': { status: 202, body: { post: post() } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     expect(await screen.findByRole('heading', { name: 'Publishing failed' })).toBeInTheDocument();
     expect(screen.getByText('Instagram refused the image.')).toBeInTheDocument();
     expect(screen.getByText(failureExplanation('rejected').summary)).toBeInTheDocument();
@@ -232,7 +233,7 @@ describe('publish now', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': postReply({ status: 'failed', failureReason: 'Old failure.' }),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     expect(await screen.findByText('Old failure.')).toBeInTheDocument();
     expect(screen.queryByText(/It was not published/)).not.toBeInTheDocument();
   });
@@ -248,7 +249,7 @@ describe('publish now', () => {
       }),
       'POST /variants/v1/publish-now': { status: 202, body: { post: post() } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     expect(await screen.findByText(/It may have been published/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
@@ -271,7 +272,7 @@ describe('publish now', () => {
   it('does not offer Publish now with unsaved changes', async () => {
     const user = userEvent.setup();
     mockApi({ ...workspaceRoutes(), 'GET /posts/p1': postReply(scheduledLater) });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     expect(await screen.findByRole('button', { name: 'Publish now' })).toBeInTheDocument();
     expect(screen.queryByText('Save your changes before publishing.')).not.toBeInTheDocument();
 
@@ -294,7 +295,7 @@ describe('publish now', () => {
         { path: 'variant', message: 'The caption is too long.' },
       ]),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Publish now' }));
     await user.click(screen.getByRole('button', { name: 'Confirm publish' }));
 
@@ -321,7 +322,7 @@ describe('publish now', () => {
         'This post is publishing right now.',
       ),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Publish now' }));
     await user.click(screen.getByRole('button', { name: 'Confirm publish' }));
     const alert = await screen.findByRole('alert');
@@ -339,7 +340,7 @@ describe('publish now', () => {
         'Check the account first.',
       ),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Publish now' }));
     await user.click(screen.getByRole('button', { name: 'Confirm publish' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Check the account first.');
@@ -357,7 +358,7 @@ describe('cancel scheduled post', () => {
         body: { post: post({ status: 'cancelled' }) },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await statusIs('Scheduled');
     await user.click(screen.getByRole('button', { name: 'Cancel scheduled post' }));
 
@@ -375,7 +376,7 @@ describe('cancel scheduled post', () => {
       'GET /posts/p1': postReply(scheduledLater),
       'POST /variants/v1/cancel': errorReply(409, 'conflict', 'It is no longer scheduled.'),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Cancel scheduled post' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('It is no longer scheduled.');
   });
@@ -383,8 +384,11 @@ describe('cancel scheduled post', () => {
 
 describe('without permission', () => {
   it('shows no publishing controls because the whole composer is replaced', async () => {
-    mockApi(workspaceRoutes(false));
-    renderApp('/workspaces/w1/posts/p1');
+    mockApi({
+      ...workspaceRoutes(false),
+      'GET /posts/p1': { status: 200, body: { post: postDto({ id: 'p1', brandId: ALPHA }) } },
+    });
+    renderApp('/posts/p1');
     expect(await screen.findByText(/do not have permission to change posts/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Publish now' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel scheduled post' })).not.toBeInTheDocument();
@@ -402,7 +406,7 @@ describe('published and waiting states', () => {
         externalPostId: 'ig-123',
       }),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await statusIs('Published');
     expect(screen.getByText('Platform post ID: ig-123')).toBeInTheDocument();
     expect(screen.getByText('Published at').nextElementSibling).toHaveTextContent(
@@ -417,7 +421,7 @@ describe('published and waiting states', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': postReply({ ...scheduledLater, failureReason: 'Rate limited.' }),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     expect(
       await screen.findByText('Waiting to try again. Last error: Rate limited.'),
     ).toBeInTheDocument();
@@ -425,7 +429,7 @@ describe('published and waiting states', () => {
 
   it('shows no publishing block for a new post', async () => {
     mockApi(workspaceRoutes());
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await screen.findByRole('form', { name: 'New post' });
     expect(screen.queryByRole('group', { name: 'Publishing' })).not.toBeInTheDocument();
   });
@@ -458,7 +462,7 @@ describe('checking for the result', () => {
         body: { post: post({ status: 'scheduled', scheduledAt: PAST_UTC }) },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Publish now' }));
     await user.click(screen.getByRole('button', { name: 'Confirm publish' }));
     expect(await screen.findByText('Checking for the result')).toBeInTheDocument();
@@ -495,7 +499,7 @@ describe('checking for the result', () => {
         });
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     const caption = await screen.findByLabelText('Caption');
     expect(screen.getByText('Checking for the result')).toBeInTheDocument();
     await user.type(caption, 'Typing now');
@@ -514,7 +518,7 @@ describe('checking for the result', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': postReply({ status: 'scheduled', scheduledAt: PAST_UTC }),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     expect(await screen.findByText('Checking for the result')).toBeInTheDocument();
 
     await act(() => vi.advanceTimersByTimeAsync(61_000));
@@ -535,7 +539,7 @@ describe('checking for the result', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': postReply({ status: 'scheduled', scheduledAt: PAST_UTC }),
     });
-    const view = renderApp('/workspaces/w1/posts/p1');
+    const view = renderApp('/posts/p1');
     expect(await screen.findByText('Checking for the result')).toBeInTheDocument();
     view.unmount();
     await act(() => vi.advanceTimersByTimeAsync(30_000));
@@ -548,7 +552,7 @@ describe('checking for the result', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': postReply(scheduledLater),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await statusIs('Scheduled');
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(countPolls(calls)).toBe(0);
@@ -603,9 +607,10 @@ describe('system page publishing summary', () => {
       }),
     );
     renderApp('/system');
-    expect(
-      await screen.findByText("Open a workspace's Posts page to see what failed and why."),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Show failed posts' })).toHaveAttribute(
+      'href',
+      '/posts?filter=failed',
+    );
   });
 
   it('shows an error when the summary cannot be loaded', async () => {
@@ -619,7 +624,7 @@ describe('posts list', () => {
   it('shows why a variant failed and that a scheduled one is waiting to retry', async () => {
     mockApi({
       ...workspaceRoutes(),
-      'GET /workspaces/w1/posts': {
+      'GET /posts': {
         status: 200,
         body: {
           posts: [
@@ -649,11 +654,11 @@ describe('posts list', () => {
               title: 'Fine post',
               variants: [variant({ id: 'v3', ...scheduledLater })],
             }),
-          ],
+          ].map(listItem),
         },
       },
     });
-    renderApp('/workspaces/w1/posts');
+    renderApp('/posts');
     expect(await screen.findByText('Instagram refused the image.')).toBeInTheDocument();
     expect(screen.getAllByText('Waiting to try again')).toHaveLength(1);
     expect(screen.queryByText('Rate limited.')).not.toBeInTheDocument();

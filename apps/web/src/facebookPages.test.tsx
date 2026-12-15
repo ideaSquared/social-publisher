@@ -89,24 +89,24 @@ const assignedPage = facebookPage({
   },
 });
 
-describe('the Meta accounts page', () => {
-  it('is called Meta accounts, in the menu and as a heading, with both sections', async () => {
+describe('the Instagram and Facebook connection page', () => {
+  it('is called Instagram and Facebook connection, as a heading, with both sections', async () => {
     mockApi({ ...session, [PAGE]: { status: 200, body: { overview: overview() } } });
-    renderApp('/meta-accounts');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Meta accounts' })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Meta accounts' })).toHaveAttribute(
-      'href',
-      '/meta-accounts',
-    );
+    renderApp('/accounts/meta');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Instagram and Facebook connection' }),
+    ).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Instagram accounts' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Facebook Pages' })).toBeInTheDocument();
-    expect(document.title).toContain('Meta accounts');
+    expect(document.title).toContain('Instagram and Facebook connection');
   });
 
   it('sends the old address on to the new one and keeps the login result', async () => {
     mockApi({ ...session, [PAGE]: { status: 200, body: { overview: overview() } } });
     renderApp('/instagram-accounts?meta=connected');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Meta accounts' })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Instagram and Facebook connection' }),
+    ).toBeVisible();
     expect(screen.getByText(/The Meta login is complete/)).toBeInTheDocument();
   });
 
@@ -120,7 +120,7 @@ describe('the Meta accounts page', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     expect(await screen.findByText(/No Pages yet. Connect Meta/)).toBeInTheDocument();
   });
 });
@@ -149,7 +149,7 @@ describe('the Facebook Pages section', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     const heading = await screen.findByRole('heading', { name: 'Facebook Pages' });
     const section = heading.closest('section') as HTMLElement;
     const rows = within(section).getAllByRole('row').slice(1);
@@ -186,11 +186,11 @@ describe('the Facebook Pages section', () => {
         body: { page: assignedPage },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     const save = await screen.findByRole('button', { name: 'Save assignment for Adopt Dont Shop' });
     expect(save).toBeDisabled();
     await user.selectOptions(
-      screen.getByLabelText('Workspace for Adopt Dont Shop'),
+      screen.getByLabelText('Venture for Adopt Dont Shop'),
       'Main workspace',
     );
     await user.selectOptions(screen.getByLabelText('Brand for Adopt Dont Shop'), 'Alpha');
@@ -217,9 +217,9 @@ describe('the Facebook Pages section', () => {
         body: { page: { ...assignedPage, assignment: null } },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.click(await screen.findByRole('button', { name: 'Do not use Adopt Dont Shop' }));
-    expect(await screen.findByText('Adopt Dont Shop is not used by any workspace.')).toBeVisible();
+    expect(await screen.findByText('Adopt Dont Shop is not used by any venture.')).toBeVisible();
     expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
     expect(screen.getByText('Not used')).toBeInTheDocument();
   });
@@ -243,7 +243,7 @@ describe('the Facebook Pages section', () => {
         'Adopt Dont Shop has 2 posts scheduled or publishing. Cancel them or wait until they have been published before you stop using this account.',
       ),
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.selectOptions(await screen.findByLabelText('Brand for Adopt Dont Shop'), 'Beta');
     await user.click(screen.getByRole('button', { name: 'Save assignment for Adopt Dont Shop' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -276,7 +276,7 @@ describe('the Facebook Pages section', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(
       'Facebook Pages are not available: the Meta login does not include the Page permissions.',
@@ -306,7 +306,7 @@ describe('the Facebook Pages section', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Facebook Pages could not be read from Meta.');
     expect(alert).toHaveTextContent('Meta said: Meta did not answer in time.');
@@ -323,7 +323,7 @@ describe('the Facebook Pages section', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     expect(await screen.findByText(/Facebook Pages have not been read yet/)).toBeInTheDocument();
   });
 
@@ -340,7 +340,7 @@ describe('the Facebook Pages section', () => {
         body: { overview: overview({ facebook: facebook({ pages: [facebookPage()] }) }) },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.click(await screen.findByRole('button', { name: 'Refresh accounts' }));
     expect(await screen.findByText('Adopt Dont Shop')).toBeInTheDocument();
     expect(screen.queryByText(/have not been read yet/)).not.toBeInTheDocument();
@@ -355,7 +355,7 @@ describe('the Facebook Pages section', () => {
         body: { overview: overview({ facebook: facebook({ pages: [assignedPage] }) }) },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.click(await screen.findByRole('button', { name: 'Disconnect' }));
     expect(screen.getByRole('group', { name: 'Confirm disconnecting Meta' })).toHaveTextContent(
       'stops publishing for all 1 assigned account',
@@ -404,14 +404,14 @@ describe('Facebook accounts follow their own publish mode', () => {
 
   it('shows a linked Page with its connection and an unlinked account as posted by hand', async () => {
     mockApi(routes([linked, reconnect, unlinked]));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     expect(await screen.findByText('Facebook Linked Page')).toBeInTheDocument();
     expect(screen.getAllByText('Posted by hand')).toHaveLength(1);
     expect(screen.getByText('Connected')).toBeInTheDocument();
     expect(screen.getByText('Connection expires on 12 Feb 2027.')).toBeInTheDocument();
-    expect(screen.getByText('Reconnect needed')).toBeInTheDocument();
+    expect(screen.getByText('Reconnection needed')).toBeInTheDocument();
     expect(screen.getByText(/Facebook no longer accepts this connection/)).toHaveTextContent(
-      'Reconnect Meta on the Meta accounts page',
+      'Reconnect Meta on the Instagram and Facebook connection page',
     );
     expect(screen.getByText(/Posts for this account are not sent by the app/)).toBeInTheDocument();
     expect(screen.getAllByText(/Posts for this account are not sent by the app/)).toHaveLength(1);
@@ -420,12 +420,12 @@ describe('Facebook accounts follow their own publish mode', () => {
   it('says in the add form that Facebook is by hand until it is linked', async () => {
     const user = userEvent.setup();
     mockApi(routes([]));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
     await user.selectOptions(within(form).getByLabelText('Platform'), 'facebook');
     expect(
       within(form).getByText(
-        /posted to by hand until you link it to a Page on the Meta accounts page/,
+        /posted to by hand until you link it to a Page on the Instagram and Facebook connection page/,
       ),
     ).toBeInTheDocument();
   });
@@ -433,7 +433,7 @@ describe('Facebook accounts follow their own publish mode', () => {
   it('words the schedule hint for each account in the composer', async () => {
     const user = userEvent.setup();
     mockApi(routes([linked, unlinked]));
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await user.click(await screen.findByLabelText('Linked Page (Facebook)'));
     await user.click(screen.getByLabelText('Hand Page (Facebook)'));
     const linkedGroup = screen.getByRole('group', { name: 'Facebook Linked Page' });
@@ -479,7 +479,7 @@ describe('Facebook accounts follow their own publish mode', () => {
         },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     const linkedGroup = await screen.findByRole('group', { name: 'Facebook Linked Page' });
     const handGroup = screen.getByRole('group', { name: 'Facebook Hand Page' });
     expect(within(linkedGroup).getByRole('button', { name: 'Publish now' })).toBeInTheDocument();

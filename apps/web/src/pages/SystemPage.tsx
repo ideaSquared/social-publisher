@@ -101,7 +101,9 @@ function PublishingSummary() {
             ))}
           </dl>
           {state.data.failed > 0 && (
-            <p>Open a workspace&apos;s Posts page to see what failed and why.</p>
+            <p>
+              <Link to="/posts?filter=failed">Show failed posts</Link> to see what failed and why.
+            </p>
           )}
         </>
       )}

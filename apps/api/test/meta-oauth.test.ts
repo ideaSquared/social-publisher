@@ -169,7 +169,7 @@ const client = (userId: string | null = ownerId) => new MetaTestClient(meta, use
 
 const START = '/api/v1/oauth/meta/start';
 const CALLBACK = '/api/v1/oauth/meta/callback';
-const RESULT = '/meta-accounts?meta=';
+const RESULT = '/accounts/meta?meta=';
 const base = (): string => `/api/v1/organisations/${orgId}/instagram`;
 
 /** Starts a login and returns the state Meta would send back. */

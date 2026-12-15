@@ -8,6 +8,7 @@ import {
   brandDto,
   calendarEntryDto,
   errorReply,
+  listItem,
   mockApi,
   postDto,
   readyItemDto,
@@ -80,7 +81,7 @@ function workspaceRoutes(accounts: readonly ReturnType<typeof accountDto>[]) {
 describe('adding accounts on platforms posted by hand', () => {
   it('lists every platform, marking those posted by hand', async () => {
     mockApi(workspaceRoutes([]));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
     const options = within(form)
       .getAllByRole('option')
@@ -102,7 +103,7 @@ describe('adding accounts on platforms posted by hand', () => {
       ...workspaceRoutes([]),
       [`POST /brands/${ALPHA}/accounts`]: { status: 201, body: { account: facebook } },
     });
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
     await user.selectOptions(within(form).getByLabelText('Platform'), 'facebook');
     expect(within(form).getByLabelText('Page name')).toBeInTheDocument();
@@ -126,7 +127,7 @@ describe('adding accounts on platforms posted by hand', () => {
   it('refuses a profile address on another site before sending', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi(workspaceRoutes([]));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
     await user.selectOptions(within(form).getByLabelText('Platform'), 'youtube');
     await user.type(within(form).getByLabelText('Handle'), '@WellybootGames');
@@ -146,7 +147,7 @@ describe('adding accounts on platforms posted by hand', () => {
   it('tells a TikTok handle from a Facebook name when the name is not valid', async () => {
     const user = userEvent.setup();
     mockApi(workspaceRoutes([]));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
     await user.selectOptions(within(form).getByLabelText('Platform'), 'tiktok');
     await user.type(within(form).getByLabelText('Handle'), 'has space');
@@ -156,7 +157,7 @@ describe('adding accounts on platforms posted by hand', () => {
 
   it('shows names without an @ for Facebook and Discord, and with one for handles', async () => {
     mockApi(workspaceRoutes([facebook, discord, tiktok]));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     expect(await screen.findByText('Facebook Adopt Dont Shop')).toBeInTheDocument();
     expect(screen.getByText('Discord Wellyboot Games')).toBeInTheDocument();
     expect(screen.getByText('TikTok @wellybootgames')).toBeInTheDocument();
@@ -182,7 +183,7 @@ describe('adding accounts on platforms posted by hand', () => {
         },
       }),
     });
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     const field = await screen.findByRole('textbox', {
       name: 'Profile address for TikTok @wellybootgames',
     });
@@ -375,7 +376,7 @@ describe('telling same-named accounts apart', () => {
   it('shows the platform for each account in the composer, and counts against its limit', async () => {
     const user = userEvent.setup();
     mockApi(routes);
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     expect(await screen.findByLabelText('@wellybootgames (TikTok)')).toBeInTheDocument();
     expect(screen.getByLabelText('@wellybootgames (LinkedIn)')).toBeInTheDocument();
     expect(screen.getByLabelText('Adopt Dont Shop (Facebook)')).toBeInTheDocument();
@@ -417,7 +418,7 @@ describe('telling same-named accounts apart', () => {
   it('shows the platform in the posts list', async () => {
     mockApi({
       ...routes,
-      'GET /workspaces/w1/posts': {
+      'GET /posts': {
         status: 200,
         body: {
           posts: [
@@ -438,11 +439,11 @@ describe('telling same-named accounts apart', () => {
                 }),
               ],
             }),
-          ],
+          ].map(listItem),
         },
       },
     });
-    renderApp('/workspaces/w1/posts');
+    renderApp('/posts');
     expect(await screen.findByText('@wellybootgames (TikTok)')).toBeInTheDocument();
     expect(screen.getByText('Adopt Dont Shop (Facebook)')).toBeInTheDocument();
   });

@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { loginRequestSchema } from '@sp/contracts';
 import { FormError, TextField, useFocusFirstError } from '../components/fields.js';
+import { Logo } from '../components/Logo.js';
 import { useFormState, validateWith } from '../forms.js';
 import { useDocumentTitle } from '../hooks.js';
 import { useSession } from '../session.js';
@@ -49,31 +50,34 @@ export function LoginPage() {
   }
 
   return (
-    <main className="narrow">
-      <p className="app-title">Social Publisher</p>
-      <h1>Sign in</h1>
-      <form noValidate onSubmit={handleSubmit} ref={formRef}>
-        <FormError errors={form.errors} />
-        <TextField
-          label="Email address"
-          type="email"
-          autoComplete="username"
-          value={email}
-          onChange={setEmail}
-          error={form.errors['email']}
-        />
-        <TextField
-          label="Password"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={setPassword}
-          error={form.errors['password']}
-        />
-        <button type="submit" className="primary" disabled={form.pending}>
-          Sign in
-        </button>
-      </form>
+    <main className="login-page">
+      <div className="login-card">
+        <Logo />
+        <p className="login-product">Social Publisher</p>
+        <h1>Sign in</h1>
+        <form noValidate onSubmit={handleSubmit} ref={formRef}>
+          <FormError errors={form.errors} />
+          <TextField
+            label="Email address"
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={setEmail}
+            error={form.errors['email']}
+          />
+          <TextField
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={setPassword}
+            error={form.errors['password']}
+          />
+          <button type="submit" className="primary" disabled={form.pending}>
+            Sign in
+          </button>
+        </form>
+      </div>
     </main>
   );
 }

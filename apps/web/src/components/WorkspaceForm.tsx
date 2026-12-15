@@ -77,7 +77,7 @@ export function WorkspaceForm<T>({
       conflict: {
         field: 'name',
         message:
-          'A workspace with this name, or one that gives the same web address, already exists. Choose a different name.',
+          'A venture with this name, or one that gives the same web address, already exists. Choose a different name.',
       },
     });
     if (saved && resetOnSuccess) {
@@ -132,7 +132,7 @@ export function WorkspaceForm<T>({
         }))}
         error={form.errors['status']}
       />
-      <button type="submit" className="primary" disabled={form.pending}>
+      <button type="submit" className="secondary" disabled={form.pending}>
         {submitLabel}
       </button>
     </form>

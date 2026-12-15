@@ -10,8 +10,7 @@ import {
 } from '@sp/contracts';
 import type { CampaignDetailDto, PostDto, VariantDto } from '@sp/contracts';
 import { countPostsOutsidePeriod } from '../campaignPeriodNotice.js';
-import { formatInZone } from '../format.js';
-import { UNTITLED_POST } from '../pages/PostsPage.js';
+import { UNTITLED_POST, formatInZone } from '../format.js';
 
 const MONTHS = [
   'January',
@@ -78,13 +77,12 @@ interface Props {
 }
 
 /** The posts of a campaign across its period, one row for each Monday-to-Sunday week. */
-export function CampaignTimeline({ campaign, workspaceId, timeZone, today }: Props) {
+export function CampaignTimeline({ campaign, timeZone, today }: Props) {
   const { startDate, endDate } = campaign;
   if (startDate === null || endDate === null) return null;
   const todayDate = today ?? utcToZonedDate(new Date(), timeZone);
   const { timed, untimed } = timedPosts(campaign.posts);
-  const postPath = (post: PostDto) =>
-    `/workspaces/${encodeURIComponent(workspaceId)}/posts/${encodeURIComponent(post.id)}`;
+  const postPath = (post: PostDto) => `/posts/${encodeURIComponent(post.id)}`;
   const titleOf = (post: PostDto) => (post.title === '' ? UNTITLED_POST : post.title);
 
   const outside: OutsideTime[] = [];
@@ -113,7 +111,7 @@ export function CampaignTimeline({ campaign, workspaceId, timeZone, today }: Pro
 
   return (
     <section className="campaign-timeline" aria-labelledby="campaign-timeline-heading">
-      <h3 id="campaign-timeline-heading">Timeline</h3>
+      <h2 id="campaign-timeline-heading">Timeline</h2>
       {outside.length > 0 && (
         <div className="plan-warning" role="note" aria-label="Times outside the campaign period">
           <p>

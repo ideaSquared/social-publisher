@@ -34,19 +34,26 @@ function workspaceRoutes(canManage = true) {
 const PAST_MONDAY = '2020-01-06';
 
 describe('the schedule tab', () => {
-  it('is only a tab for people who manage the workspace', async () => {
+  it('is linked from the venture page only for people who manage the venture', async () => {
     mockApi({ ...workspaceRoutes(false) });
-    renderApp('/workspaces/w1');
-    const tabs = await screen.findByRole('navigation', { name: 'Workspace' });
-    expect(within(tabs).queryByRole('link', { name: 'Schedule' })).not.toBeInTheDocument();
-    expect(within(tabs).getByRole('link', { name: 'Campaigns' })).toBeInTheDocument();
+    const first = renderApp('/ventures/w1');
+    await screen.findByRole('heading', { level: 1, name: 'Main workspace' });
+    expect(screen.queryByRole('link', { name: 'Schedule settings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument();
+    first.unmount();
+    mockApi({ ...workspaceRoutes(true) });
+    renderApp('/ventures/w1');
+    expect(await screen.findByRole('link', { name: 'Schedule settings' })).toHaveAttribute(
+      'href',
+      '/ventures/w1/schedule',
+    );
   });
 
   it('says so, without asking for the settings, when the user cannot manage', async () => {
     const { calls } = mockApi({ ...workspaceRoutes(false) });
-    renderApp('/workspaces/w1/schedule');
+    renderApp('/ventures/w1/schedule');
     expect(
-      await screen.findByText(/You do not have permission to see or change this workspace/),
+      await screen.findByText(/You do not have permission to see or change this venture/),
     ).toBeInTheDocument();
     expect(calls.some((call) => call.path.includes('schedule-settings'))).toBe(false);
   });
@@ -59,7 +66,7 @@ describe('the schedule tab', () => {
         body: { settings: scheduleSettingsDto({ week1Start: PAST_MONDAY }) },
       },
     });
-    renderApp('/workspaces/w1/schedule');
+    renderApp('/ventures/w1/schedule');
     expect(await screen.findByText('How times are worked out')).toBeInTheDocument();
     expect(screen.getByText(/Facebook and Instagram share one set of windows/)).toBeInTheDocument();
     expect(screen.getByText(/A fixed date is never moved/)).toBeInTheDocument();
@@ -76,7 +83,7 @@ describe('the schedule tab', () => {
         body: { settings: scheduleSettingsDto({ week1Start: PAST_MONDAY }) },
       },
     });
-    renderApp('/workspaces/w1/schedule');
+    renderApp('/ventures/w1/schedule');
     const form = await screen.findByRole('form', { name: 'Schedule settings' });
     expect(within(form).getByLabelText('Week 1 starts on')).toHaveValue(PAST_MONDAY);
     const linkedin = within(form).getByRole('group', { name: 'LinkedIn' });
@@ -115,7 +122,7 @@ describe('the schedule tab', () => {
           },
         },
       });
-      const view = renderApp('/workspaces/w1/schedule');
+      const view = renderApp('/ventures/w1/schedule');
       expect(await screen.findByText(text)).toBeInTheDocument();
       view.unmount();
     }
@@ -129,7 +136,7 @@ describe('the schedule tab', () => {
         body: { settings: scheduleSettingsDto({ week1Start: PAST_MONDAY }) },
       },
     });
-    renderApp('/workspaces/w1/schedule');
+    renderApp('/ventures/w1/schedule');
     const table = await screen.findByRole('table', { name: /Which week and weekday of the plan/ });
     expect(within(table).getAllByRole('row')).toHaveLength(4);
     expect(within(table).getAllByText(/^Week \d+ · /)).toHaveLength(3);
@@ -148,7 +155,7 @@ describe('the schedule tab', () => {
         body: { settings: { ...(call.body as object), workspaceId: 'w1', saved: true } },
       }),
     });
-    renderApp('/workspaces/w1/schedule');
+    renderApp('/ventures/w1/schedule');
     const form = await screen.findByRole('form', { name: 'Schedule settings' });
     fireEvent.change(within(form).getByLabelText('Break starts on (optional)'), {
       target: { value: '2020-02-03' },
@@ -184,7 +191,7 @@ describe('the schedule tab', () => {
         body: { settings: scheduleSettingsDto({ week1Start: PAST_MONDAY }) },
       },
     });
-    renderApp('/workspaces/w1/schedule');
+    renderApp('/ventures/w1/schedule');
     const form = await screen.findByRole('form', { name: 'Schedule settings' });
     fireEvent.change(within(form).getByLabelText('Week 1 starts on'), {
       target: { value: '2020-01-07' },
@@ -206,7 +213,7 @@ describe('the schedule tab', () => {
       },
       'PUT /workspaces/w1/schedule-settings': errorReply(500, 'internal_error', 'Not now.'),
     });
-    renderApp('/workspaces/w1/schedule');
+    renderApp('/ventures/w1/schedule');
     const form = await screen.findByRole('form', { name: 'Schedule settings' });
     expect(within(form).getByLabelText('Week 1 starts on')).toHaveValue('');
     await user.click(within(form).getByRole('button', { name: 'Save schedule settings' }));
@@ -227,7 +234,7 @@ describe('the schedule tab', () => {
         body: { settings: scheduleSettingsDto({ week1Start: PAST_MONDAY }) },
       },
     });
-    renderApp('/workspaces/w1/schedule');
+    renderApp('/ventures/w1/schedule');
     const form = await screen.findByRole('form', { name: 'Schedule settings' });
     const window1 = within(form).getByRole('group', { name: 'LinkedIn, window 1' });
     fireEvent.change(within(window1).getByLabelText('To'), { target: { value: '13:00' } });

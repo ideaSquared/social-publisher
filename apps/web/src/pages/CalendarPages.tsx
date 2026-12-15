@@ -1,33 +1,47 @@
-import { listWorkspaces } from '../api/client.js';
+import { useCallback } from 'react';
+import { listBrands } from '../api/client.js';
 import { Calendar } from '../components/Calendar.js';
-import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { VentureNote } from '../components/VentureNote.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
+import { useVenture } from '../venture.js';
 
-/** The organisation calendar: every workspace the user can see. */
+/**
+ * The calendar of every venture, or of the chosen venture in its own time zone with a filter
+ * for its brands. The venture is chosen in the top bar.
+ */
 export function CalendarPage() {
-  const { state } = useResource(listWorkspaces);
+  const { venture } = useVenture();
   useDocumentTitle('Calendar');
-
   // The heading is drawn once, outside the loading, error and loaded states, so it is the
   // same element throughout.
   return (
     <>
       <h1>Calendar</h1>
-      {state.status === 'loading' && <p role="status">Loading calendar.</p>}
-      {state.status === 'error' && (
-        <p className="form-error" role="alert">
-          <span className="error-prefix">Error: </span>
-          {state.error.message}
-        </p>
+      <VentureNote />
+      {venture === undefined ? (
+        <Calendar kind="organisation" />
+      ) : (
+        <VentureCalendar key={venture.id} />
       )}
-      {state.status === 'ready' && <Calendar kind="organisation" workspaces={state.data} />}
     </>
   );
 }
 
-/** The Calendar tab of a workspace, shown in the workspace's own time zone. */
-export function WorkspaceCalendarPage() {
-  const { workspace, brands } = useWorkspace();
-  useDocumentTitle(`Calendar - ${workspace.name}`);
-  return <Calendar kind="workspace" workspace={workspace} brands={brands} />;
+function VentureCalendar() {
+  const { venture } = useVenture();
+  const workspaceId = venture?.id ?? '';
+  const { state } = useResource(
+    useCallback((signal: AbortSignal) => listBrands(workspaceId, signal), [workspaceId]),
+  );
+  if (venture === undefined) return null;
+  if (state.status === 'loading') return <p role="status">Loading calendar.</p>;
+  if (state.status === 'error') {
+    return (
+      <p className="form-error" role="alert">
+        <span className="error-prefix">Error: </span>
+        {state.error.message}
+      </p>
+    );
+  }
+  return <Calendar kind="workspace" workspace={venture} brands={state.data} />;
 }

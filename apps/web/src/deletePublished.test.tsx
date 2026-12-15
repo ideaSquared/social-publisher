@@ -9,6 +9,7 @@ import {
   accountDto,
   brandDto,
   errorReply,
+  listItem,
   mockApi,
   postDto,
   sessionDto,
@@ -94,7 +95,7 @@ describe('a published post on an account the app can delete from', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(variant) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     const block = await screen.findByRole('group', { name: 'Publishing' });
     expect(within(block).getByRole('button', { name: 'Check if still on Facebook' })).toBeVisible();
     expect(within(block).getByRole('button', { name: 'Delete from Facebook' })).toBeVisible();
@@ -116,7 +117,7 @@ describe('a published post on an account the app can delete from', () => {
         body: { post: postOf(done), outcome: 'removed' },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete from Facebook' }));
     expect(
       screen.getByText('Delete this post from Adopt Dont Shop on Facebook? This cannot be undone.'),
@@ -137,7 +138,7 @@ describe('a published post on an account the app can delete from', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(variant) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete from Facebook' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Delete from Facebook' })).toBeVisible();
@@ -155,7 +156,7 @@ describe('a published post on an account the app can delete from', () => {
         body: { post: postOf(done), outcome: 'already_gone' },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete from Facebook' }));
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
     expect(
@@ -174,7 +175,7 @@ describe('a published post on an account the app can delete from', () => {
         'Facebook is limiting requests from this app. Try again later.',
       ),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete from Facebook' }));
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -206,7 +207,7 @@ describe('checking whether a post is still there', () => {
         body: { post: postOf(variant), presence, message },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Check if still on Instagram' }));
     expect(await screen.findByText(expected)).toBeVisible();
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
@@ -221,7 +222,7 @@ describe('checking whether a post is still there', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(published('x')) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await screen.findByRole('button', { name: 'Mark as deleted' });
     expect(screen.queryByRole('button', { name: /Check if still on/ })).toBeNull();
   });
@@ -240,7 +241,7 @@ describe('a published post the app cannot delete', () => {
         body: { post: postOf(done), checked: 'gone' },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     expect(screen.queryByRole('button', { name: 'Delete from Instagram' })).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Mark as deleted' }));
     expect(
@@ -272,7 +273,7 @@ describe('a published post the app cannot delete', () => {
         'This post is still on Instagram. Delete it there first.',
       ),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Mark as deleted' }));
     expect(screen.queryByRole('link', { name: /Open the post/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Confirm mark as deleted' }));
@@ -296,7 +297,7 @@ describe('a published post the app cannot delete', () => {
         body: { post: postOf(done), checked: 'unknown' },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Mark as deleted' }));
     await user.click(screen.getByRole('button', { name: 'Confirm mark as deleted' }));
     expect(
@@ -318,7 +319,7 @@ describe('a published post the app cannot delete', () => {
         body: { post: postOf(done), checked: 'not_checked' },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Mark as deleted' }));
     expect(
       screen.getByText(
@@ -339,7 +340,7 @@ describe('a published post the app cannot delete', () => {
       ...workspaceRoutes(false),
       'GET /posts/p1': { status: 200, body: { post: postOf(published('facebook')) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     expect(await screen.findByText(/do not have permission/)).toBeVisible();
     expect(screen.queryByRole('button', { name: /Delete|deleted|Check/ })).toBeNull();
   });
@@ -356,9 +357,9 @@ describe('deleting the whole post', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(facebook, instagram, x) } },
       'DELETE /posts/p1': { status: 204 },
-      'GET /workspaces/w1/posts': { status: 200, body: { posts: [] } },
+      'GET /posts': { status: 200, body: { posts: [] } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete post' }));
     const confirm = screen.getByRole('group', { name: 'Confirm deleting this post' });
     expect(
@@ -385,7 +386,7 @@ describe('deleting the whole post', () => {
     expect(within(confirm).getByRole('button', { name: DELETE_ALL })).toBeDisabled();
     await typeDelete(user);
     await user.click(within(confirm).getByRole('button', { name: DELETE_ALL }));
-    expect(await screen.findByText('This workspace has no posts yet.')).toBeVisible();
+    expect(await screen.findByText('There are no posts yet.')).toBeVisible();
     expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
   });
 
@@ -400,7 +401,7 @@ describe('deleting the whole post', () => {
         'This post is still on @alpha_ig on Instagram. Delete it there first.',
       ),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete post' }));
     await typeDelete(user);
     await user.click(screen.getByRole('button', { name: DELETE_ALL }));
@@ -423,7 +424,7 @@ describe('deleting the whole post', () => {
         'This post is being published now. Wait for that to finish, then delete the post.',
       ),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete post' }));
     expect(
       screen.getByText(
@@ -441,7 +442,7 @@ describe('deleting the whole post', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(variantDto({ status: 'draft' })) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete post' }));
     const confirm = screen.getByRole('group', { name: 'Confirm deleting this post' });
     expect(within(confirm).getByText('Delete this post? This cannot be undone.')).toBeVisible();
@@ -456,9 +457,9 @@ describe('deleting the whole post', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(facebook) } },
       'DELETE /posts/p1': { status: 204 },
-      'GET /workspaces/w1/posts': { status: 200, body: { posts: [] } },
+      'GET /posts': { status: 200, body: { posts: [] } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete post' }));
     const confirm = screen.getByRole('group', { name: 'Confirm deleting this post' });
     // Cancel has focus, as in the other confirmations.
@@ -476,7 +477,7 @@ describe('deleting the whole post', () => {
     expect(button).toBeEnabled();
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
     await user.click(button);
-    expect(await screen.findByText('This workspace has no posts yet.')).toBeVisible();
+    expect(await screen.findByText('There are no posts yet.')).toBeVisible();
     expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
   });
 
@@ -491,7 +492,7 @@ describe('deleting the whole post', () => {
         },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete post' }));
     const confirm = screen.getByRole('group', { name: 'Confirm deleting this post' });
     expect(within(confirm).getByLabelText('Type DELETE to confirm')).toBeVisible();
@@ -503,7 +504,7 @@ describe('deleting the whole post', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(facebook, instagram) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     const heading = await screen.findByRole('heading', { name: 'Delete post' });
     const zone = heading.closest('section') as HTMLElement;
     expect(zone).toHaveClass('danger-zone');
@@ -526,7 +527,7 @@ describe('a deleted variant', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(deleted) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     const block = await screen.findByRole('group', { name: 'Publishing' });
     expect(within(block).getByText('Deleted')).toBeVisible();
     expect(within(block).getByText('Deleted at')).toBeVisible();
@@ -545,7 +546,7 @@ describe('a deleted variant', () => {
       'GET /posts/p1': { status: 200, body: { post: postOf(deleted) } },
       'PUT /posts/p1': { status: 200, body: { post: postOf(deleted) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Save' }));
     await screen.findByText('Post saved.');
     expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
@@ -563,9 +564,9 @@ describe('a deleted variant', () => {
   it('appears with the Deleted chip in the list of posts', async () => {
     mockApi({
       ...workspaceRoutes(),
-      'GET /workspaces/w1/posts': { status: 200, body: { posts: [postOf(deleted)] } },
+      'GET /posts': { status: 200, body: { posts: [postOf(deleted)].map(listItem) } },
     });
-    renderApp('/workspaces/w1/posts');
+    renderApp('/posts');
     expect(await screen.findByText('Deleted')).toBeVisible();
   });
 });
@@ -647,7 +648,7 @@ describe('delete from accounts', () => {
         },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete from accounts…' }));
     const confirm = screen.getByRole('group', { name: 'Confirm deleting from accounts' });
     const boxes = within(confirm).getAllByRole('checkbox');
@@ -702,7 +703,7 @@ describe('delete from accounts', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(facebook, instagram) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete from accounts…' }));
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -726,18 +727,18 @@ describe('delete from accounts', () => {
         },
       },
     });
-    const first = renderApp('/workspaces/w1/posts/p1');
+    const first = renderApp('/posts/p1');
     expect(await screen.findByRole('button', { name: 'Delete from accounts…' })).toBeVisible();
     first.unmount();
     // One published account: the account's own button and Delete post cover it.
-    const second = renderApp('/workspaces/w1/posts/p2');
+    const second = renderApp('/posts/p2');
     await screen.findByRole('button', { name: 'Delete from Facebook' });
     expect(screen.queryByRole('button', { name: 'Delete from accounts…' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Delete from accounts' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Delete post' })).toBeVisible();
     second.unmount();
     // Deleted and cancelled accounts do not count.
-    renderApp('/workspaces/w1/posts/p3');
+    renderApp('/posts/p3');
     await screen.findByRole('button', { name: 'Delete post' });
     expect(screen.queryByRole('button', { name: 'Delete from accounts…' })).toBeNull();
   });
@@ -747,7 +748,7 @@ describe('delete from accounts', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(facebook, instagram) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await screen.findByRole('button', { name: 'Delete from accounts…' });
     expect(screen.getByRole('button', { name: 'Delete from Facebook' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Delete post' })).toBeVisible();
@@ -765,7 +766,7 @@ describe('delete from accounts', () => {
         'You cannot delete posts.',
       ),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete from accounts…' }));
     await user.click(screen.getByRole('button', { name: 'Delete from 2 accounts' }));
     expect(await screen.findByText('You cannot delete posts.')).toBeVisible();
@@ -776,7 +777,7 @@ describe('delete from accounts', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(variantDto({ status: 'draft' })) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await screen.findByRole('button', { name: 'Delete post' });
     expect(screen.queryByRole('button', { name: 'Delete from accounts…' })).toBeNull();
   });
@@ -810,7 +811,7 @@ describe('a published post on a Discord account', () => {
         body: { post: postOf(done), outcome: 'removed' },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     const block = await screen.findByRole('group', { name: 'Publishing' });
     expect(within(block).getByRole('button', { name: 'Check if still on Discord' })).toBeVisible();
     expect(within(block).queryByRole('button', { name: 'Mark as deleted' })).toBeNull();
@@ -827,7 +828,7 @@ describe('a published post on a Discord account', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: postOf(variant) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     const block = await screen.findByRole('group', { name: 'Publishing' });
     expect(within(block).queryByRole('button', { name: /Delete from Discord/ })).toBeNull();
     expect(within(block).queryByRole('button', { name: /Check if still on/ })).toBeNull();

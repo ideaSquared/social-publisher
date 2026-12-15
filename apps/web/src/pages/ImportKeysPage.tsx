@@ -10,17 +10,14 @@ import { formatUtcDate } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';
 
-/**
- * Import keys: what the post generator uses to send posts to this app. A plain page built from
- * existing parts; it is meant to be restyled with the rest of the app.
- */
+/** Import keys: what the post generator uses to send posts to this app. */
 export function ImportKeysPage() {
   useDocumentTitle('Import keys');
   const organisation = useManagedOrganisations()[0];
   return (
     <>
       <h1>Import keys</h1>
-      <p>
+      <p className="back-link">
         <Link to="/system">Back to System status</Link>
       </p>
       <p>
@@ -70,7 +67,7 @@ function ImportKeys({ organisationId }: { readonly organisationId: string }) {
             <code aria-label="The new import key">{created.secret}</code>
           </p>
           <div className="actions">
-            <button type="button" className="primary" onClick={() => setCreated(undefined)}>
+            <button type="button" className="secondary" onClick={() => setCreated(undefined)}>
               I have copied it
             </button>
           </div>
@@ -89,33 +86,35 @@ function ImportKeys({ organisationId }: { readonly organisationId: string }) {
         {keys.length === 0 ? (
           <p>There are no import keys yet.</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Starts with</th>
-                <th scope="col">Created</th>
-                <th scope="col">Last used</th>
-                <th scope="col">Status</th>
-                <th scope="col">
-                  <span className="visually-hidden">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {keys.map((key) => (
-                <KeyRow
-                  key={key.id}
-                  item={key}
-                  onRevoked={(revoked) =>
-                    update((current) =>
-                      current.map((item) => (item.id === revoked.id ? revoked : item)),
-                    )
-                  }
-                />
-              ))}
-            </tbody>
-          </table>
+          <div className="table-scroll" role="region" aria-label="Import keys table" tabIndex={0}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Starts with</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Last used</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">
+                    <span className="visually-hidden">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {keys.map((key) => (
+                  <KeyRow
+                    key={key.id}
+                    item={key}
+                    onRevoked={(revoked) =>
+                      update((current) =>
+                        current.map((item) => (item.id === revoked.id ? revoked : item)),
+                      )
+                    }
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </>
@@ -176,7 +175,7 @@ function CreateForm({
           </p>
         )}
         <div className="actions">
-          <button type="submit" className="primary" disabled={pending || full}>
+          <button type="submit" className="secondary" disabled={pending || full}>
             Make import key
           </button>
         </div>

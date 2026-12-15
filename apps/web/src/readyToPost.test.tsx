@@ -6,6 +6,7 @@ import { App } from './App.js';
 import { downloadName } from './pages/ReadyToPostPage.js';
 import {
   accountDto,
+  attentionReply,
   brandDto,
   calendarEntryDto,
   errorReply,
@@ -30,10 +31,7 @@ function renderApp(path: string) {
 
 const session = { 'GET /auth/session': { status: 200, body: sessionDto() } };
 const summary = (readyToPost: number) => ({
-  'GET /publishing/summary': {
-    status: 200,
-    body: { summary: { scheduled: 0, readyToPost, publishing: 0, published: 0, failed: 0 } },
-  },
+  'GET /attention': attentionReply({ readyToPost }),
 });
 const list = (items: readonly unknown[]) => ({
   'GET /ready-to-post': { status: 200, body: { items, count: items.length } },
@@ -108,14 +106,14 @@ describe('the Ready to post page', () => {
     expect(items).toHaveLength(2);
     const first = within(items[0] as HTMLElement);
     expect(first.getByText('X @alpha_x')).toBeInTheDocument();
-    expect(first.getByText(/Brand: Alpha\. Workspace: Main workspace\./)).toBeInTheDocument();
+    expect(first.getByText(/Brand: Alpha\. Venture: Main workspace\./)).toBeInTheDocument();
     expect(first.getByText('Due 13 Dec 2026, 08:00 (Europe/London).')).toBeInTheDocument();
     expect(first.getByText('Older caption & more')).toBeInTheDocument();
     expect(first.getByText('20 of 280 characters')).toBeInTheDocument();
     expect(first.getByAltText('Image for Launch post')).toHaveAttribute('src', '/media/photo.jpg');
     expect(first.getByRole('link', { name: 'Launch post' })).toHaveAttribute(
       'href',
-      '/workspaces/w1/posts/p-old',
+      '/posts/p-old',
     );
     const second = within(items[1] as HTMLElement);
     expect(second.getByText('X @beta_x')).toBeInTheDocument();
@@ -156,12 +154,7 @@ describe('the Ready to post page', () => {
     let ready = 2;
     const { calls } = mockApi({
       ...session,
-      'GET /publishing/summary': () => ({
-        status: 200,
-        body: {
-          summary: { scheduled: 0, readyToPost: ready, publishing: 0, published: 0, failed: 0 },
-        },
-      }),
+      'GET /attention': () => attentionReply({ readyToPost: ready }),
       ...list([older, newer]),
       'POST /variants/v-old/mark-posted': () => {
         ready = 1;
@@ -291,7 +284,7 @@ describe('X in the rest of the app', () => {
 
   it('shows an X account as posted by hand, never as not connected', async () => {
     mockApi(workspaceRoutes);
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     expect(await screen.findByText('X @alpha_x')).toBeInTheDocument();
     expect(screen.getByText('Posted by hand')).toBeInTheDocument();
     expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
@@ -300,7 +293,7 @@ describe('X in the rest of the app', () => {
 
   it('offers X when adding an account', async () => {
     mockApi(workspaceRoutes);
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
     expect(within(form).getByRole('option', { name: 'X (posted by hand)' })).toBeInTheDocument();
   });
@@ -308,7 +301,7 @@ describe('X in the rest of the app', () => {
   it('counts X captions against 280 characters with no hashtag limit', async () => {
     const user = userEvent.setup();
     mockApi(workspaceRoutes);
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_x/));
     const group = screen.getByRole('group', { name: 'X @alpha_x' });
     expect(within(group).getByText('0 of 280 characters')).toBeInTheDocument();
@@ -346,7 +339,7 @@ describe('X in the rest of the app', () => {
         },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     const status = await screen.findByText('Status');
     expect(status.nextElementSibling).toHaveTextContent('Ready to post');
     expect(screen.getByText(/Post it on X by hand/)).toBeInTheDocument();
@@ -392,7 +385,7 @@ describe('X in the rest of the app', () => {
       'GET /posts/p1': { status: 200, body: { post: published } },
       'POST /variants/v1/undo-posted': { status: 200, body: { post: back } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     expect(await screen.findByText('Posted by hand at')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View the post on X' })).toHaveAttribute(
       'href',

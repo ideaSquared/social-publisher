@@ -230,8 +230,7 @@ export function PlanReview({ plan, workspaceId, canManage, onApplied, onDiscard 
         </>
       ) : (
         <p>
-          These are the times the app proposes. Only people who manage this workspace can accept
-          them.
+          These are the times the app proposes. Only people who manage this venture can accept them.
         </p>
       )}
       {leftAlone}
@@ -283,7 +282,7 @@ export function PlanReview({ plan, workspaceId, canManage, onApplied, onDiscard 
         {canManage && plan.rows.length > 0 && (
           <button
             type="button"
-            className="primary"
+            className="secondary"
             disabled={pending || count === 0}
             aria-describedby={count === 0 ? reasonId : undefined}
             onClick={() => void accept()}

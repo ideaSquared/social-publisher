@@ -63,7 +63,15 @@ const workspaceList = {
 };
 
 function orgRoutes(entries: readonly unknown[] = []) {
-  return { ...session, ...workspaceList, 'GET /calendar': { status: 200, body: { entries } } };
+  return {
+    ...session,
+    ...workspaceList,
+    [`GET /workspaces/${W2}/brands`]: {
+      status: 200,
+      body: { brands: [brandDto({ id: BETA, workspaceId: W2, name: 'Beta', slug: 'beta' })] },
+    },
+    'GET /calendar': { status: 200, body: { entries } },
+  };
 }
 
 function workspaceRoutes(entries: readonly unknown[] = [], workspace = workspaceDto({ id: W1 })) {
@@ -139,28 +147,29 @@ describe('calendar requests', () => {
     expect(screen.getByRole('link', { name: 'Month' })).not.toHaveAttribute('aria-current');
   });
 
-  it('adds workspaceId when a workspace is chosen and keeps the other parameters', async () => {
+  it('adds workspaceId when a venture is chosen in the top bar and keeps the other parameters', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi(orgRoutes());
     renderApp('/calendar?view=week&date=2026-12-16');
     await screen.findByRole('option', { name: 'Second workspace' });
-    expect(screen.getByRole('option', { name: 'All workspaces' })).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Workspace'), W2);
+    expect(screen.getByRole('option', { name: 'All ventures' })).toBeInTheDocument();
+    // The calendar has no filter of its own for the venture: the top bar chooses it.
+    expect(screen.queryByLabelText('Workspace')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Venture'), W2);
     await waitFor(() => expect(lastRequest(calls).get('workspaceId')).toBe(W2));
-    expect(search().get('workspace')).toBe(W2);
     expect(search().get('view')).toBe('week');
     expect(search().get('date')).toBe('2026-12-16');
-    await user.selectOptions(screen.getByLabelText('Workspace'), '');
+    await user.selectOptions(screen.getByLabelText('Venture'), '');
     await waitFor(() => expect(lastRequest(calls).has('workspaceId')).toBe(false));
-    expect(search().has('workspace')).toBe(false);
   });
 
-  it('ignores a workspace parameter that is not one of the workspaces', async () => {
+  it('ignores a venture parameter that is not one of the ventures', async () => {
     const { calls } = mockApi(orgRoutes());
-    renderApp('/calendar?workspace=nope');
+    renderApp('/calendar?venture=nope');
     await waitFor(() => expect(calendarRequests(calls)).toHaveLength(1));
     expect(lastRequest(calls).has('workspaceId')).toBe(false);
-    expect(screen.getByLabelText('Workspace')).toHaveValue('');
+    expect(screen.getByLabelText('Venture')).toHaveValue('');
+    await waitFor(() => expect(search().has('venture')).toBe(false));
   });
 });
 
@@ -390,7 +399,7 @@ describe('month view', () => {
     );
     renderApp('/calendar?date=2026-12-14');
     const link = await screen.findByRole('link', { name: /Spring sale/ });
-    expect(link).toHaveAttribute('href', `/workspaces/${W2}/posts/p9`);
+    expect(link).toHaveAttribute('href', '/posts/p9');
     expect(link).toHaveAccessibleName(
       '09:30 Spring sale Failed, @alpha_ig (Instagram), Alpha, Second workspace',
     );
@@ -455,51 +464,35 @@ describe('week view', () => {
   });
 });
 
-describe('workspace calendar', () => {
-  it('has a Calendar tab after Overview, before Posts, Campaigns and Schedule', async () => {
+describe('calendar of one venture', () => {
+  it('has no venture tabs: the venture is chosen in the top bar', async () => {
     mockApi(workspaceRoutes());
-    renderApp(`/workspaces/${W1}`);
-    const tabs = await screen.findByRole('navigation', { name: 'Workspace' });
-    expect(
-      within(tabs)
-        .getAllByRole('link')
-        .map((link) => link.textContent),
-    ).toEqual(['Overview', 'Calendar', 'Posts', 'Campaigns', 'Schedule']);
-    expect(within(tabs).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
-      'href',
-      `/workspaces/${W1}/calendar`,
-    );
+    renderApp(`/calendar?venture=${W1}`);
+    await screen.findByRole('table');
+    expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Venture')).toHaveValue(W1);
+    expect(screen.getByText('Showing Main workspace only.')).toBeInTheDocument();
   });
 
-  it('filters by brand, and links to the composer when the user can manage the workspace', async () => {
+  it('filters by brand, and leaves New post to the top bar', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi(workspaceRoutes());
     renderApp(`/workspaces/${W1}/calendar?date=2026-12-14`);
-    expect(await screen.findByRole('link', { name: 'New post' })).toHaveAttribute(
-      'href',
-      `/workspaces/${W1}/posts/new`,
-    );
-    // The title is set in an effect, which can run just after the heading appears.
-    await waitFor(() =>
-      expect(document.title).toBe('Calendar - Main workspace - Social Publisher'),
-    );
+    // The old address goes to the venture's calendar.
+    await waitFor(() => expect(document.title).toBe('Calendar - Social Publisher'));
     await user.selectOptions(await screen.findByLabelText('Brand'), BETA);
     await waitFor(() => expect(lastRequest(calls).get('brandId')).toBe(BETA));
     expect(lastRequest(calls).get('workspaceId')).toBe(W1);
     expect(search().get('brand')).toBe(BETA);
     expect(screen.getByRole('option', { name: 'All brands' })).toBeInTheDocument();
-  });
-
-  it('hides New post from a user who cannot manage the workspace', async () => {
-    mockApi(workspaceRoutes([], workspaceDto({ id: W1, canManage: false })));
-    renderApp(`/workspaces/${W1}/calendar`);
-    await screen.findByRole('table');
-    expect(screen.queryByRole('link', { name: 'New post' })).not.toBeInTheDocument();
+    const main = screen.getByRole('main');
+    expect(within(main).queryByRole('link', { name: 'New post' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New post' })).toHaveAttribute('href', '/posts/new');
   });
 });
 
 describe('main navigation', () => {
-  it('has Calendar as the first item', async () => {
+  it('lists the eight sections, This week first, and marks the current one', async () => {
     mockApi(orgRoutes());
     renderApp('/calendar');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
@@ -508,12 +501,14 @@ describe('main navigation', () => {
         .getAllByRole('link')
         .map((link) => link.textContent),
     ).toEqual([
+      'This week',
       'Calendar',
+      'Posts',
       'Needs approval',
       'Ready to post',
-      'Workspaces',
-      'Meta accounts',
-      'System',
+      'Campaigns',
+      'Accounts',
+      'Ventures',
     ]);
     expect(within(nav).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
       'aria-current',

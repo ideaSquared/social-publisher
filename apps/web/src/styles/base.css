@@ -7,7 +7,7 @@
 :root {
   font-family: var(--font-sans);
   font-size: 100%;
-  line-height: var(--leading-base);
+  line-height: var(--lh-body);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -15,8 +15,9 @@
 body {
   margin: 0;
   background: var(--bg);
-  color: var(--fg);
-  font-size: var(--text-base);
+  color: var(--fg-body);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
 }
 
 img {
@@ -29,48 +30,72 @@ h3,
 h4,
 h5 {
   margin: 0;
-  line-height: var(--leading-tight);
-  font-weight: 650;
+  color: var(--fg);
+  line-height: var(--lh-tight);
   text-wrap: balance;
 }
 
+/* Page titles: Fraunces 500 at optical size 96. */
 h1 {
-  font-size: var(--text-2xl);
+  font-family: var(--font-display);
+  font-size: var(--fs-h1);
+  font-weight: 500;
+  font-variation-settings: 'opsz' 96;
+  letter-spacing: -0.02em;
 }
 
 h2 {
-  font-size: var(--text-xl);
+  font-size: var(--fs-h2);
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 h3 {
-  font-size: var(--text-lg);
+  font-size: var(--fs-h3);
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 h4,
 h5 {
-  font-size: var(--text-md);
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+h5 {
+  font-size: var(--fs-h5);
 }
 
 p {
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--sp-2);
 }
 
+/* Links: the link colour, underlined 1px, 3px below the text. */
 a {
-  color: var(--accent);
-  text-underline-offset: 0.15em;
+  color: var(--link);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
 a:hover {
-  color: var(--accent-hover);
+  color: var(--link-hover);
 }
 
 :focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 main:focus {
   outline: none;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--font-mono);
 }
 
 .visually-hidden {
@@ -87,32 +112,33 @@ main:focus {
 
 .skip-link {
   position: absolute;
-  z-index: 10;
-  left: var(--space-2);
+  z-index: 100;
+  left: var(--sp-2);
   top: -5rem;
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--bg-raised);
   color: var(--fg);
   border: 2px solid var(--fg);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
 }
 
 .skip-link:focus {
-  top: var(--space-2);
+  top: var(--sp-2);
 }
 
 .hint,
 .meta {
-  margin: 0 0 var(--space-1);
-  color: var(--muted);
-  font-size: var(--text-sm);
+  margin: 0 0 var(--sp-1);
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
 }
 
 .empty {
-  margin: var(--space-4) 0;
-  padding: var(--space-5) var(--space-4);
-  background: var(--surface);
-  border: 1px dashed var(--border-strong);
+  margin: var(--sp-4) 0;
+  padding: var(--sp-6) var(--sp-5);
+  background: var(--bg-raised);
+  border: 1px dashed var(--line-strong);
   border-radius: var(--radius-lg);
 }
 
@@ -120,10 +146,31 @@ main:focus {
   white-space: pre-wrap;
 }
 
-.media-address {
+.media-address,
+.mono {
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  font-size: var(--fs-small);
+}
+
+/* The eyebrow: a small label above a heading, with a hairline before it. */
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  color: var(--fg-muted);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.eyebrow::before {
+  content: '';
+  width: 18px;
+  height: 1px;
+  background: currentColor;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -134,8 +181,20 @@ main:focus {
   select,
   textarea {
     transition:
-      background-color 100ms,
-      border-color 100ms,
-      color 100ms;
+      background-color var(--dur-base) var(--ease-out),
+      border-color var(--dur-base) var(--ease-out),
+      color var(--dur-base) var(--ease-out),
+      transform var(--dur-base) var(--ease-out),
+      box-shadow var(--dur-base) var(--ease-out);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }

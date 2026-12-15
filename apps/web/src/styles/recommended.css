@@ -1,17 +1,17 @@
 /* Campaign periods and recommended posting times. Uses only the tokens in tokens.css. */
 
 .campaign-period {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-sm);
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-small);
 }
 
 /* The Paused box: the hint sits under the box, not between a label and a control. */
 .field > label.check + .hint {
-  margin: var(--space-1) 0 0;
+  margin: var(--sp-1) 0 0;
 }
 
 .posting-times-section {
-  margin: var(--space-5) 0 var(--space-4);
+  margin: var(--sp-6) 0 var(--sp-4);
 }
 
 .posting-times {
@@ -19,34 +19,34 @@
 }
 
 .posting-heading {
-  margin: var(--space-4) 0 var(--space-2);
-  font-size: var(--text-md);
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: var(--fs-body);
 }
 
 .window-list {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--sp-3);
   padding: 0;
   list-style: none;
 }
 
 .window-list > li {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--sp-3);
 }
 
 fieldset.posting-window {
   margin: 0;
-  background: var(--surface-2);
+  background: var(--bg-sunken);
 }
 
 fieldset.window-days {
-  margin: 0 0 var(--space-3);
-  background: var(--surface);
+  margin: 0 0 var(--sp-3);
+  background: var(--bg-raised);
 }
 
 .day-checks {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--sp-2);
 }
 
 .day-checks label.check {
@@ -56,8 +56,8 @@ fieldset.window-days {
 .window-times {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-4);
-  margin-bottom: var(--space-3);
+  gap: 0 var(--sp-4);
+  margin-bottom: var(--sp-3);
 }
 
 .window-times .field {
@@ -76,7 +76,7 @@ fieldset.window-days {
 
 .posting-group > button + .hint,
 .posting-group > .hint {
-  margin: var(--space-2) 0 0;
+  margin: var(--sp-2) 0 0;
 }
 
 @media (max-width: 30rem) {
@@ -85,16 +85,27 @@ fieldset.window-days {
   }
 }
 
+/* Long button labels wrap instead of pushing the page sideways. */
+.posting-times button,
+.plan-review button,
+.recommended-account button,
+.recommended-section button,
+.recommended-slots button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
 /* Each platform group of the posting times is a details element, closed until opened. */
 .posting-group-details {
-  margin: 0 0 var(--space-3);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  margin: 0 0 var(--sp-3);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
 }
 
 .posting-group-details > summary {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--sp-3) var(--sp-4);
   font-weight: 700;
   cursor: pointer;
 }
@@ -111,36 +122,36 @@ fieldset.window-days {
 .recommended-slots,
 .campaign-timeline,
 .settings-plan {
-  margin: var(--space-4) 0;
+  margin: var(--sp-4) 0;
 }
 
 .plan-review {
-  padding: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  padding: var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
 }
 
 .plan-review h3:focus {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 .plan-result:focus {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 /* A problem is written out and has a left bar, so it is not shown by colour alone. */
 .plan-problem {
-  margin: var(--space-1) 0;
-  padding-left: var(--space-2);
+  margin: var(--sp-1) 0;
+  padding-left: var(--sp-2);
   border-left: 4px solid var(--danger);
 }
 
 .plan-warning {
-  margin: 0 0 var(--space-4);
-  padding: var(--space-3) var(--space-4);
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
   background: var(--st-approval-bg);
   color: var(--st-approval-fg);
   border: 1px solid var(--st-approval-fg);
@@ -153,19 +164,19 @@ fieldset.window-days {
 }
 
 .plan-changed {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-sm);
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-small);
   font-weight: 700;
 }
 
 .plan-others {
-  margin: var(--space-2) 0 0;
+  margin: var(--sp-2) 0 0;
 }
 
 .plan-others ul {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--sp-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -178,22 +189,22 @@ fieldset.window-days {
 }
 
 .plan-row {
-  margin: 0 0 var(--space-3);
-  padding: var(--space-3);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
   overflow-wrap: anywhere;
 }
 
 .plan-row p {
-  margin: var(--space-1) 0;
+  margin: var(--sp-1) 0;
 }
 
 .plan-row-head {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--sp-2);
 }
 
 .plan-row-title {
@@ -203,15 +214,15 @@ fieldset.window-days {
 .plan-row-times {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--space-3);
-  margin: var(--space-2) 0;
+  gap: var(--sp-3);
+  margin: var(--sp-2) 0;
 }
 
 .plan-label {
   display: block;
-  font-size: var(--text-sm);
+  font-size: var(--fs-small);
   font-weight: 700;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 
 .plan-row input[type='datetime-local'] {
@@ -219,7 +230,7 @@ fieldset.window-days {
 }
 
 .plan-unchanged {
-  margin: var(--space-3) 0;
+  margin: var(--sp-3) 0;
 }
 
 .plan-unchanged > summary {
@@ -234,20 +245,20 @@ fieldset.window-days {
 }
 
 .recommended-account {
-  margin: 0 0 var(--space-3);
-  padding: var(--space-3);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
 }
 
 .recommended-account p {
-  margin: var(--space-1) 0;
+  margin: var(--sp-1) 0;
 }
 
 /* The timeline: a row for each week. It scrolls inside its own box on narrow screens. */
 .timeline-scroll:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -255,69 +266,69 @@ fieldset.window-days {
   width: 100%;
   min-width: 48rem;
   table-layout: fixed;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
   border-collapse: collapse;
 }
 
 .timeline-table caption {
-  padding: var(--space-2) 0;
+  padding: var(--sp-2) 0;
   text-align: left;
   font-weight: 700;
 }
 
 .timeline-table th,
 .timeline-table td {
-  padding: var(--space-2);
+  padding: var(--sp-2);
   vertical-align: top;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 
 .timeline-table thead th {
-  font-size: var(--text-sm);
-  color: var(--muted);
+  font-size: var(--fs-small);
+  color: var(--fg-muted);
 }
 
 .timeline-table tbody th {
   width: 7rem;
-  font-size: var(--text-sm);
+  font-size: var(--fs-small);
   font-weight: 700;
 }
 
 .timeline-day.timeline-outside {
-  background: var(--surface-2);
-  color: var(--muted);
+  background: var(--bg-sunken);
+  color: var(--fg-muted);
 }
 
 .timeline-day.timeline-today {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-line);
   outline-offset: -2px;
 }
 
 .timeline-date {
   display: block;
-  font-size: var(--text-xs);
-  color: var(--muted);
+  font-size: var(--fs-caption);
+  color: var(--fg-muted);
 }
 
 .timeline-flag {
   display: block;
-  font-size: var(--text-xs);
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 
 .timeline-posts {
-  margin: var(--space-1) 0 0;
+  margin: var(--sp-1) 0 0;
   padding: 0;
   list-style: none;
-  font-size: var(--text-sm);
+  font-size: var(--fs-small);
 }
 
 .timeline-posts li {
-  margin: 0 0 var(--space-1);
+  margin: 0 0 var(--sp-1);
 }
 
 .timeline-untimed {
-  margin: var(--space-3) 0 0;
+  margin: var(--sp-3) 0 0;
 }

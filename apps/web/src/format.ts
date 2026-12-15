@@ -12,6 +12,9 @@ export const VARIANT_STATUS_LABELS: Readonly<Record<VariantStatus, string>> = {
   deleted: 'Deleted',
 };
 
+/** What a post with no title is called. */
+export const UNTITLED_POST = 'Untitled post';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "15 Jan 2027, 09:30 (Europe/London)": a UTC instant as wall-clock time in the given zone. */
@@ -42,4 +45,20 @@ export function formatDay(date: string): string {
 export function formatShortDate(date: string): string {
   const [year = '', month = '', day = ''] = date.split('-');
   return `${Number(day)} ${MONTHS[Number(month) - 1] ?? month} ${year}`;
+}
+
+/** "Mon 14 Dec": a calendar date as weekday, day and month. */
+export function formatDayShort(date: string): string {
+  const [, month = '', day = ''] = date.split('-');
+  const weekday = WEEKDAY_SHORT[isoWeekday(date) - 1] ?? '';
+  return `${weekday} ${Number(day)} ${MONTHS[Number(month) - 1] ?? month}`;
+}
+
+/** "Mon 14 Dec to Sun 20 Dec 2026". The year is given once, or twice when the range spans two. */
+export function formatDateRange(first: string, last: string): string {
+  const firstYear = first.slice(0, 4);
+  const lastYear = last.slice(0, 4);
+  if (firstYear === lastYear)
+    return `${formatDayShort(first)} to ${formatDayShort(last)} ${lastYear}`;
+  return `${formatDayShort(first)} ${firstYear} to ${formatDayShort(last)} ${lastYear}`;
 }

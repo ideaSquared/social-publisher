@@ -1,81 +1,229 @@
 /*
- * Design tokens. Every colour is a light-dark() pair, so one set of names serves both themes.
- * Text pairs meet 4.5:1 and the borders of controls meet 3:1 against the surface they sit on.
+ * Design tokens: the ideaSquared Design System, with the app's own status and button tokens.
+ *
+ * Every colour that changes between the light and dark theme is one light-dark() pair, so one
+ * set of names serves both. `color-scheme: light dark` follows the device. The user menu can
+ * pin a theme with data-theme="light" or data-theme="dark" on <html>.
+ *
+ * Contrast is measured, not assumed: see the table in docs/ARCHITECTURE.md ("Web app").
+ * Text pairs meet 4.5:1. Control borders, focus rings and markers meet 3:1.
+ * Hex colours belong in this file only.
  */
 :root {
   color-scheme: light dark;
 
-  /* Type: the system font stack only. */
-  --font-sans:
-    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
-  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
-  --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
-  --text-base: 0.9375rem;
-  --text-md: 1rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.625rem;
-  --leading-tight: 1.25;
-  --leading-base: 1.5;
+  /* Brand ramps. Not theme dependent. */
+  --i2-navy-950: #04121f;
+  --i2-navy-900: #08182a;
+  --i2-navy-800: #0f2238;
+  --i2-navy-700: #1a324d;
+  --i2-navy-600: #284765;
+  --i2-ink-50: #f7f6f2;
+  --i2-ink-100: #efece4;
+  --i2-ink-200: #e2ddd1;
+  --i2-ink-300: #c8c1b0;
+  --i2-ink-400: #6f6a5c;
+  --i2-ink-500: #5b574c;
+  --i2-ink-700: #2c2a25;
+  --i2-ink-900: #14130f;
+  --i2-signal-50: #fef4e6;
+  --i2-signal-200: #fbd9a3;
+  --i2-signal-400: #f4a93b;
+  --i2-signal-500: #e8911a;
+  --i2-signal-600: #c4750c;
+  --i2-signal-800: #7a4805;
+  --i2-circuit-300: #7fd4c5;
+  --i2-circuit-500: #2fa692;
+  --i2-circuit-700: #146557;
 
-  /* Spacing scale. */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
-  --space-7: 3rem;
+  /* Semantic colours. They change with the theme. */
+  --i2-success: light-dark(#227769, #2fa692);
+  --i2-warning: light-dark(#975e0f, #e8911a);
+  --i2-danger: light-dark(#ba4238, #d06b62);
+  --i2-info: light-dark(#356f9d, #4c8ec3);
 
-  /* Radii. */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  /* Surfaces and text. */
+  --bg: light-dark(var(--i2-ink-50), var(--i2-navy-900));
+  --bg-raised: light-dark(#ffffff, var(--i2-navy-800));
+  --bg-sunken: light-dark(var(--i2-ink-100), var(--i2-navy-950));
+  --bg-inverse: light-dark(var(--i2-navy-900), var(--i2-ink-50));
+  --fg: light-dark(var(--i2-ink-900), var(--i2-ink-50));
+  --fg-body: light-dark(var(--i2-ink-700), #d8d3c5);
+  --fg-muted: light-dark(var(--i2-ink-500), #9aa1ab);
+  --fg-subtle: light-dark(var(--i2-ink-400), #818995);
+  --fg-inverse: light-dark(var(--i2-ink-50), var(--i2-ink-900));
+  --line: light-dark(var(--i2-ink-200), rgba(255, 255, 255, 0.08));
+  --line-strong: light-dark(#928566, #3f6f9e);
 
-  /* Neutrals. */
-  --bg: light-dark(#f4f5f8, #0f1117);
-  --surface: light-dark(#ffffff, #171a22);
-  --surface-2: light-dark(#eceef3, #1f232d);
-  --fg: light-dark(#171a23, #e8eaf0);
-  --muted: light-dark(#4d5364, #a7adbc);
-  --border: light-dark(#d3d7e0, #2c313d);
-  --border-strong: light-dark(#7a8193, #6f778a);
+  /* The accent. Used once per screen: see the "primary" button. */
+  --accent: var(--i2-signal-500);
+  --accent-fg: var(--i2-navy-900);
+  --accent-soft: light-dark(var(--i2-signal-50), var(--i2-signal-800));
+  /* A signal-coloured outline for "today" and "selected" markers. Never used for text. */
+  --accent-line: light-dark(var(--i2-signal-600), var(--i2-signal-500));
+  --link: light-dark(var(--i2-navy-900), var(--i2-ink-50));
+  --link-hover: light-dark(#9a5c09, var(--i2-signal-400));
+  --focus-ring: light-dark(#bf7613, var(--i2-signal-500));
 
-  /* The one accent colour. */
-  --accent: light-dark(#4338ca, #a5b4fc);
-  --accent-hover: light-dark(#3730a3, #c7d2fe);
-  --accent-fg: light-dark(#ffffff, #14152e);
-  --accent-soft: light-dark(#e9e8fb, #25274a);
-  --accent-soft-fg: light-dark(#312e81, #dfe3ff);
-  --focus: light-dark(#4338ca, #c7d2fe);
+  /* Buttons. Secondary is navy on paper and paper on navy. */
+  --btn-secondary-bg: light-dark(var(--i2-navy-900), var(--i2-ink-50));
+  --btn-secondary-bg-hover: light-dark(var(--i2-navy-800), var(--i2-ink-100));
+  --btn-secondary-fg: light-dark(#ffffff, var(--i2-ink-900));
+  --danger-solid-fg: light-dark(#ffffff, var(--i2-navy-900));
+
+  /* The mark: navy stem and signal-600 tile on light, white and signal-500 on dark. */
+  --logo-stem: light-dark(var(--i2-navy-900), #ffffff);
+  --logo-tile: light-dark(var(--i2-signal-600), var(--i2-signal-500));
+  --logo-numeral: var(--i2-navy-900);
+
+  /* Navigation states: a tint of the text colour. */
+  --nav-hover: light-dark(rgba(8, 24, 42, 0.05), rgba(255, 255, 255, 0.06));
+  --nav-active: light-dark(rgba(8, 24, 42, 0.08), rgba(255, 255, 255, 0.1));
+  --bar-bg: light-dark(rgba(247, 246, 242, 0.85), rgba(8, 24, 42, 0.85));
+  --scrim: rgba(4, 18, 31, 0.55);
+  /* The navy hero behind the login page. */
+  --hero-bg: radial-gradient(ellipse at 30% 25%, #14304d 0%, #08182a 60%, #04121f 100%);
+
+  /*
+   * Statuses. fg is the text, marker and border colour; bg is the chip fill.
+   * Scheduled is info, ready to post and publishing are warning, published is success,
+   * failed is danger, and draft, cancelled and deleted are muted. The word and the marker
+   * shape carry the meaning, so colour is never the only cue.
+   */
+  --st-draft-fg: light-dark(#5b574c, #9aa1ab);
+  --st-draft-bg: light-dark(#efece4, #04121f);
+  --st-cancelled-fg: var(--st-draft-fg);
+  --st-cancelled-bg: var(--st-draft-bg);
+  --st-deleted-fg: var(--st-draft-fg);
+  --st-deleted-bg: var(--st-draft-bg);
+  --st-scheduled-fg: light-dark(#356f9d, #4c8ec3);
+  --st-scheduled-bg: light-dark(#eaf1f7, #0f2238);
+  --st-ready-fg: light-dark(#975e0f, #e8911a);
+  --st-ready-bg: light-dark(#fef4e6, #33260d);
+  --st-publishing-fg: var(--st-ready-fg);
+  --st-publishing-bg: var(--st-ready-bg);
+  --st-published-fg: light-dark(#227769, #2fa692);
+  --st-published-bg: light-dark(#e6f5f1, #0f2238);
+  --st-failed-fg: light-dark(#ba4238, #d06b62);
+  --st-failed-bg: light-dark(#fbe9e7, #0f2238);
+  /* Approval: awaiting is warning, approved is success, rejected is danger. */
+  --st-approval-fg: var(--st-ready-fg);
+  --st-approval-bg: var(--st-ready-bg);
 
   /* Errors and destructive actions. */
-  --danger: light-dark(#b42318, #ff9b91);
-  --danger-soft: light-dark(#fdeceb, #3a1a18);
-  --danger-hover: light-dark(#fbd9d6, #4d2421);
+  --danger: var(--i2-danger);
+  --danger-bg: var(--st-failed-bg);
 
-  /* The six statuses. fg is the text, marker and border colour; bg is the chip fill. */
-  --st-draft-fg: light-dark(#4b5263, #b6bccb);
-  --st-draft-bg: light-dark(#e8eaf0, #272b36);
-  --st-scheduled-fg: light-dark(#075985, #7fc6f0);
-  --st-scheduled-bg: light-dark(#e0f0fa, #12293a);
-  --st-ready-fg: light-dark(#6b21a8, #d8b4fe);
-  --st-ready-bg: light-dark(#f3e8fd, #2b1a3d);
-  --st-publishing-fg: light-dark(#8a4b00, #f3b955);
-  --st-publishing-bg: light-dark(#fdf0d5, #33260d);
-  --st-published-fg: light-dark(#166534, #73d68f);
-  --st-published-bg: light-dark(#e1f5e7, #11301c);
-  --st-failed-fg: light-dark(#b42318, #ff9b91);
-  --st-failed-bg: light-dark(#fde8e6, #3d1a17);
-  --st-cancelled-fg: light-dark(#585e6f, #a3a9b9);
-  --st-cancelled-bg: light-dark(#e7e8ed, #23262f);
-  --st-deleted-fg: light-dark(#4f5566, #a3a9b9);
-  --st-deleted-bg: light-dark(#e1e3ea, #1d2028);
+  /* Shadows. None in the dark theme: see the rules below. */
+  --shadow-xs: 0 1px 2px rgba(8, 24, 42, 0.04);
+  --shadow-sm: 0 2px 6px rgba(8, 24, 42, 0.06), 0 1px 2px rgba(8, 24, 42, 0.04);
+  --shadow-md: 0 8px 24px rgba(8, 24, 42, 0.08), 0 2px 6px rgba(8, 24, 42, 0.04);
+  --shadow-lg: 0 20px 48px rgba(8, 24, 42, 0.12), 0 4px 12px rgba(8, 24, 42, 0.06);
+  --shadow-glow-signal: 0 0 0 6px rgba(232, 145, 26, 0.18);
 
-  /* The approval states. Approved reuses the published colours, rejected the failed ones. */
-  --st-approval-fg: light-dark(#7a3e00, #f0b45a);
-  --st-approval-bg: light-dark(#fff1d6, #38280c);
+  /* Spacing, 4px base. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  --sp-20: 80px;
+  --sp-24: 96px;
+  --sp-32: 128px;
 
+  /* Radii. */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* Type. */
+  --font-display: 'Fraunces', 'Times New Roman', Georgia, serif;
+  --font-sans: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --fs-caption: 0.75rem;
+  --fs-small: 0.875rem;
+  --fs-body: 1rem;
+  --fs-h5: 1rem;
+  --fs-h4: 1.125rem;
+  --fs-h3: 1.375rem;
+  --fs-h2: 1.75rem;
+  --fs-h1: 2rem;
+  --lh-tight: 1.2;
+  --lh-small: 1.5;
+  --lh-body: 1.6;
+
+  /* Motion. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 220ms;
+  --dur-slow: 380ms;
+
+  /* Layout. */
+  --bar-height: 56px;
   --sidebar-width: 15rem;
+  --tabbar-height: 3.75rem;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* Shadows are off on the dark theme, as on the ideaSquared site. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --shadow-xs: none;
+    --shadow-sm: none;
+    --shadow-md: none;
+    --shadow-lg: none;
+  }
+}
+
+:root[data-theme='dark'] {
+  --shadow-xs: none;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+}
+
+/*
+ * The login page is always navy. Some browsers resolve light-dark() where a token is declared
+ * (on :root), not where it is used, so color-scheme on the page alone is not enough there.
+ * These are the dark values of the tokens the page uses, set on the page itself.
+ */
+.login-page {
+  color-scheme: dark;
+  --bg: var(--i2-navy-900);
+  --bg-raised: var(--i2-navy-800);
+  --fg: var(--i2-ink-50);
+  --fg-body: #d8d3c5;
+  --fg-muted: #9aa1ab;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: #3f6f9e;
+  --link: var(--i2-ink-50);
+  --link-hover: var(--i2-signal-400);
+  --focus-ring: var(--i2-signal-500);
+  --danger: #d06b62;
+  --danger-bg: var(--i2-navy-800);
+  --i2-danger: #d06b62;
+  --logo-stem: #ffffff;
+  --logo-tile: var(--i2-signal-500);
+  --shadow-glow-signal: 0 0 0 6px rgba(232, 145, 26, 0.18);
+}
+
+@media (max-width: 40rem) {
+  :root {
+    --fs-h1: 1.625rem;
+  }
 }

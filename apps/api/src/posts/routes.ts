@@ -7,8 +7,10 @@ import {
   markPostedRequestSchema,
   publishNowRequestSchema,
   publishPostNowRequestSchema,
+  postListQuerySchema,
   rejectPostRequestSchema,
   savePostRequestSchema,
+  workspaceScopeQuerySchema,
 } from '@sp/contracts';
 import type {
   ApprovalFilter,
@@ -19,6 +21,7 @@ import type {
   DeleteFromAccountsResponse,
   DeleteFromPlatformResponse,
   MarkDeletedResponse,
+  PostListDto,
   PublishPostNowResponse,
   PublishingSummaryDto,
   ReadyToPostDto,
@@ -31,6 +34,7 @@ import { HttpError, forbidden, notFound, parse, parseBody, uuidParam } from '../
 import type { Logger } from '../logger.js';
 import type { MediaStorage } from '../media/storage.js';
 import type { ProviderRegistry } from '../publishing/provider.js';
+import { resolveScope } from '../overview/scope.js';
 import { getWorkspaceAccess, listAccessibleWorkspaces } from '../workspaces/access.js';
 import type { WorkspaceAccess } from '../workspaces/access.js';
 import {
@@ -46,6 +50,7 @@ import {
   findVariant,
   getPostDto,
   listPosts,
+  listPostsInScope,
   listReadyToPost,
   markPosted,
   publishNow,
@@ -390,28 +395,33 @@ export function postRoutes({
     return c.json(response);
   });
 
+  /**
+   * Posts in every workspace the user can see, or one, newest created first. A filter keeps
+   * the posts with at least one account that matches.
+   */
+  router.get('/posts', (c) => {
+    const query = parse(postListQuerySchema, c.req.query());
+    const scope = resolveScope(db, currentUser(c).id, query.workspaceId);
+    const body: PostListDto = { posts: listPostsInScope(db, storage, scope, query.filter) };
+    c.header('Cache-Control', 'no-store');
+    return c.json(body);
+  });
+
   /** Posts waiting to be made by hand, oldest first, in every workspace the user can see. */
   router.get('/ready-to-post', (c) => {
-    const accessible = listAccessibleWorkspaces(db, currentUser(c).id);
-    const items = listReadyToPost(
-      db,
-      storage,
-      accessible.map(({ workspace }) => workspace.id),
-    );
+    const query = parse(workspaceScopeQuerySchema, c.req.query());
+    const scope = resolveScope(db, currentUser(c).id, query.workspaceId);
+    const items = listReadyToPost(db, storage, scope.ids);
     const body: ReadyToPostDto = { items, count: items.length };
     c.header('Cache-Control', 'no-store');
     return c.json(body);
   });
 
   router.get('/publishing/summary', (c) => {
-    const accessible = listAccessibleWorkspaces(db, currentUser(c).id);
+    const query = parse(workspaceScopeQuerySchema, c.req.query());
+    const scope = resolveScope(db, currentUser(c).id, query.workspaceId);
     c.header('Cache-Control', 'no-store');
-    return c.json({
-      summary: summarisePublishing(
-        db,
-        accessible.map(({ workspace }) => workspace.id),
-      ),
-    });
+    return c.json({ summary: summarisePublishing(db, scope.ids) });
   });
 
   return router;

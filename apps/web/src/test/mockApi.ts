@@ -2,7 +2,9 @@ import { vi } from 'vitest';
 import { accountPublishMode, variantRemoval } from '@sp/contracts';
 import { DEFAULT_POSTING_TIMES } from '@sp/contracts';
 import type {
+  AccountListItemDto,
   ApprovalItemDto,
+  AttentionDto,
   BrandDto,
   CalendarEntryDto,
   CampaignDetailDto,
@@ -12,8 +14,10 @@ import type {
   PlanDto,
   PlanRowDto,
   PostDto,
+  PostListItemDto,
   ReadyToPostItemDto,
   RecommendedTimesDto,
+  SearchResultsDto,
   SessionDto,
   SocialAccountDto,
   VariantDto,
@@ -40,10 +44,31 @@ type Reply = {
 type Handler = (call: RecordedCall) => Reply | Promise<Reply>;
 
 /**
+ * What every signed-in page asks for in the background: the list of ventures and what needs
+ * attention. A test that does not give them gets the ventures it did describe one by one
+ * (`GET /workspaces/<id>`) and nothing needing attention.
+ */
+function defaultRoutes(given: Readonly<Record<string, Reply | Handler>>): Record<string, Reply> {
+  const ventures: unknown[] = [];
+  for (const [key, route] of Object.entries(given)) {
+    if (!/^GET \/workspaces\/[^/?]+$/.test(key) || typeof route === 'function') continue;
+    const body = route.body;
+    if (route.status === 200 && typeof body === 'object' && body !== null && 'workspace' in body) {
+      ventures.push(body.workspace);
+    }
+  }
+  return {
+    'GET /workspaces': { status: 200, body: { workspaces: ventures } },
+    'GET /attention': { status: 200, body: attentionDto() },
+  };
+}
+
+/**
  * Replaces `fetch` with a router keyed by "METHOD /path" (without the /api/v1 prefix).
  * Unmatched requests fail the test loudly.
  */
-export function mockApi(routes: Readonly<Record<string, Reply | Handler>>) {
+export function mockApi(given: Readonly<Record<string, Reply | Handler>>) {
+  const routes = { ...defaultRoutes(given), ...given };
   const calls: RecordedCall[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -320,6 +345,58 @@ export function approvalItemDto(
     canManage: true,
     ...rest,
   };
+}
+
+export function attentionDto(overrides: Partial<AttentionDto> = {}): AttentionDto {
+  return {
+    counts: {
+      failed: 0,
+      unknownResult: 0,
+      accountsNeedingReconnection: 0,
+      readyToPost: 0,
+      awaitingApproval: 0,
+    },
+    failed: [],
+    unknownResult: [],
+    accountsNeedingReconnection: [],
+    oldestReadyToPostAt: null,
+    ...overrides,
+  };
+}
+
+/** A reply for `GET /attention` with these counts and nothing listed. */
+export function attentionReply(counts: Partial<AttentionDto['counts']>) {
+  const base = attentionDto();
+  return {
+    status: 200,
+    body: attentionDto({ counts: { ...base.counts, ...counts } }),
+  };
+}
+
+export function searchResultsDto(overrides: Partial<SearchResultsDto> = {}): SearchResultsDto {
+  return { posts: [], campaigns: [], accounts: [], ...overrides };
+}
+
+/** A post as the all-ventures list gives it: the post with its venture's name and time zone. */
+export function postListItemDto(overrides: Partial<PostListItemDto> = {}): PostListItemDto {
+  return {
+    ...postDto(),
+    workspaceName: 'Main workspace',
+    workspaceTimezone: 'Europe/London',
+    ...overrides,
+  };
+}
+
+/** A post as the all-ventures list gives it, from a post the test already has. */
+export function listItem(post: PostDto): PostListItemDto {
+  return { ...post, workspaceName: 'Main workspace', workspaceTimezone: 'Europe/London' };
+}
+
+/** An account as the all-ventures list gives it. */
+export function accountListItemDto(
+  overrides: Partial<AccountListItemDto> = {},
+): AccountListItemDto {
+  return { ...accountDto(), workspaceName: 'Main workspace', ...overrides };
 }
 
 /** One row of a plan: a held post's LinkedIn account with a proposed time. */

@@ -7,7 +7,7 @@ export const META_RESULT_MESSAGES: Readonly<
 > = {
   connected: {
     tone: 'status',
-    text: 'The Meta login is complete. Assign each Instagram account and Facebook Page below to a workspace and brand.',
+    text: 'The Meta login is complete. Assign each Instagram account and Facebook Page below to a venture and brand.',
   },
   denied: {
     tone: 'alert',

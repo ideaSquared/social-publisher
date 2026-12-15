@@ -24,7 +24,7 @@ import { encryptToken } from './token-crypto.js';
 const { metaOauthStates, metaConnections } = schema;
 
 /** Where every login ends: the page that shows the result. */
-export const META_ACCOUNTS_PAGE_PATH = '/meta-accounts';
+export const META_ACCOUNTS_PAGE_PATH = '/accounts/meta';
 
 export const STATE_LIFETIME_MS = 10 * 60 * 1000;
 const LOGIN_DIALOG = 'https://www.facebook.com/dialog/oauth';

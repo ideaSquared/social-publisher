@@ -370,7 +370,7 @@ describe('the plan review', () => {
     renderReview(TWO_ROWS, { canManage: false });
     expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByText(/Only people who manage this workspace can accept them/)).toBeVisible();
+    expect(screen.getByText(/Only people who manage this venture can accept them/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
 

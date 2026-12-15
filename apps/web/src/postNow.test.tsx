@@ -91,7 +91,7 @@ describe('Save and post now', () => {
       'PUT /posts/p1': { status: 200, body: { post: saved } },
       'POST /posts/p1/publish-now': { status: 200, body: { post: after, results } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Save and post now' }));
 
     const group = screen.getByRole('group', { name: 'Confirm save and post now' });
@@ -126,7 +126,7 @@ describe('Save and post now', () => {
       ...routes(),
       'GET /posts/p1': { status: 200, body: { post: withMedia() } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Save and post now' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Save and post now' })).toHaveFocus();
@@ -142,7 +142,7 @@ describe('Save and post now', () => {
         { path: 'variants.0', message: 'The caption has 31 hashtags.' },
       ]),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Save and post now' }));
     await user.click(
       within(screen.getByRole('group', { name: 'Confirm save and post now' })).getByRole('button', {
@@ -168,7 +168,7 @@ describe('Save and post now', () => {
       ...routes(),
       'GET /posts/p1': { status: 200, body: { post: withMedia([scheduled, uncertain]) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Save and post now' }));
     const group = screen.getByRole('group', { name: 'Confirm save and post now' });
     expect(group).toHaveTextContent('Save this post, then post now to @alpha_ig?');
@@ -203,7 +203,7 @@ describe('Save and post now', () => {
         },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Save and post now' }));
     await user.click(
       within(screen.getByRole('group', { name: 'Confirm save and post now' })).getByRole('button', {
@@ -227,7 +227,7 @@ describe('Save and post now', () => {
         body: { post: postDto({ brandId: ALPHA, variants: [igDraft] }) },
       },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Save and post now' }));
     expect(await screen.findByText(/Nothing can be posted now/)).toBeInTheDocument();
     expect(screen.getAllByText(/Instagram posts need an image/).length).toBeGreaterThan(0);
@@ -242,7 +242,7 @@ describe('Save and post now', () => {
       'PUT /posts/p1': { status: 200, body: { post: withMedia() } },
       'POST /posts/p1/publish-now': errorReply(500, 'internal_error', 'Something went wrong.'),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Save and post now' }));
     await user.click(
       within(screen.getByRole('group', { name: 'Confirm save and post now' })).getByRole('button', {
@@ -263,7 +263,7 @@ describe('Save and post now', () => {
       'POST /posts/p1/publish-now': { status: 200, body: { post: created, results } },
     });
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_x/));
     await user.type(screen.getByLabelText('Caption'), 'Hello X');
     await user.click(screen.getByRole('button', { name: 'Save and post now' }));

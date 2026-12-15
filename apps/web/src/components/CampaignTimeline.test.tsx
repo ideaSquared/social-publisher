@@ -61,7 +61,7 @@ describe('the campaign timeline', () => {
     const cell = screen.getByRole('cell', { name: /^3 Mar/ });
     const links = within(cell).getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual(['09:00 Launch', '12:30 Teaser']);
-    expect(links[0]).toHaveAttribute('href', '/workspaces/w1/posts/p2');
+    expect(links[0]).toHaveAttribute('href', '/posts/p2');
   });
 
   it('uses the earliest of the published, scheduled or planned time of each post', () => {

@@ -57,8 +57,7 @@ export interface ImportContext {
   readonly now: Date;
 }
 
-export const webPathOf = (post: { workspaceId: string; id: string }): string =>
-  `/workspaces/${post.workspaceId}/posts/${post.id}`;
+export const webPathOf = (post: { id: string }): string => `/posts/${post.id}`;
 
 /** The imported post with this key in the organisation. Posts made in the composer have no key. */
 export function findImportedPost(

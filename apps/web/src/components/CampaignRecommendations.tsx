@@ -86,7 +86,7 @@ export function CampaignRecommendations({ campaign, workspaceId, canManage, onCh
 
   return (
     <section className="recommended-section" aria-labelledby={`${id}-heading`}>
-      <h3 id={`${id}-heading`}>Recommended times</h3>
+      <h2 id={`${id}-heading`}>Recommended times</h2>
       {!dated && (
         <p>
           This campaign has no dates. Add a start and end date under Change campaign. Until then

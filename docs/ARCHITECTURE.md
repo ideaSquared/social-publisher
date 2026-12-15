@@ -121,6 +121,43 @@ optionally Profile URL and Account status). The web app splits the text with `pa
 - The organisation calendar is shown in Europe/London. A workspace calendar is shown in that
   workspace's time zone. The browser's own time zone is never used. Weeks start on Monday.
 
+## Attention, search and lists across workspaces
+
+These routes only read. Each one covers the workspaces the user can see (see "Who can see what"), and
+an optional `workspaceId` narrows it to one. A workspace the user cannot see answers 404 "Workspace not
+found.", as the calendar does, so the filter can only narrow. A user outside a workspace gets none of
+its posts, accounts, campaigns or counts. Every answer is `Cache-Control: no-store`. The code is in
+`apps/api/src/overview`, and the types are in `packages/contracts/src/overview.ts`.
+
+- `GET /api/v1/attention` returns counts and, for three kinds, the newest items. The counts are exact.
+  Each list holds at most 20 items (`ATTENTION_LIST_LIMIT`).
+  - **Failed**: accounts of posts with the status `failed` and a failure kind that is not `uncertain`.
+    A failure with no kind counts as failed. Listed newest due time first.
+  - **Unknown result**: accounts with the status `failed` and the failure kind `uncertain`: the
+    platform did not say whether the post went out. Listed newest due time first.
+  - **Needs reconnection**: social accounts whose connection status is `needs_attention`. This is the
+    status the accounts list shows, so it includes a login that has passed its expiry
+    (`effectiveConnectionStatus`), not only the stored value. Listed by workspace name, platform and
+    handle.
+  - **Ready to post** and **awaiting approval** are the same numbers as `/publishing/summary` for the
+    same scope, because both come from `summarisePublishing`. `oldestReadyToPostAt` is the earliest
+    scheduled time of the accounts that are ready to post, or null when there are none.
+  - A post held for approval keeps its accounts as drafts, so it is never counted as failed.
+- `GET /api/v1/posts` returns every post in scope, newest created first, as the per-workspace list
+  builds them, with `workspaceName` and `workspaceTimezone`. Each workspace is capped at 200 posts, and
+  the whole answer at 500. `filter` keeps posts with at least one account that matches: `failed` (not
+  an unknown result), `unknown_result`, or any account status.
+- `GET /api/v1/accounts` returns every social account in scope, as the per-workspace list shows it,
+  with `workspaceName`. They are ordered by workspace name, brand name, platform and handle.
+- `GET /api/v1/search?q=` finds posts (title, post code, or any account's caption), campaigns (name) and
+  accounts (handle or display name). The text must be 2 to 100 characters after trimming, otherwise
+  the answer is 400. Matching looks for the text anywhere, ignores upper and lower case for ASCII
+  letters, and takes every character literally: `%` and `_` are not wildcards. One leading `@` is
+  ignored when matching handles. Each group holds at most 8 results (`SEARCH_GROUP_LIMIT`): posts
+  newest created first, campaigns by name, accounts by workspace name, platform and handle. A post
+  shows the start of the caption that matched (or of its first caption), at most 140 characters, and
+  the platforms of its accounts.
+
 ## Campaigns
 
 A **campaign** (`campaigns`) is a named group of posts for one brand in one workspace. The name is
@@ -846,7 +883,7 @@ is in `apps/api/src/meta`. The Page permissions (`pages_manage_posts`, `pages_re
    upgrades a short-lived token to a long-lived one, lists the Instagram accounts the login
    granted, then lists the Facebook Pages (see "Facebook Pages"), and stores the encrypted token,
    every account and every Page on the organisation's connection. It redirects to
-   `/meta-accounts?meta=<result>` (the old `/instagram-accounts` address redirects there in the web
+   `/accounts/meta?meta=<result>` (the old `/meta-accounts` and `/instagram-accounts` addresses redirect there in the web
    app). The result is one of a fixed list of words
    (`META_RESULTS` in `packages/contracts`); nothing from Meta is put in the address. A login that
    shares no Instagram accounts and no Pages stores nothing.
@@ -979,6 +1016,119 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
 
   After that the post has no image in the app. The platform keeps its own copy.
 
+## Web app: navigation and layout
+
+The web app is React with react-router. Everything below is in `apps/web/src`.
+
+**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the eight sections are a sidebar. Below that they are a bottom tab bar (This week, Calendar, Posts, Ready to post, More); "More" opens a sheet with all eight sections and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
+
+**Routes.** All inside the shell, after sign-in.
+
+| Address                                                                  | Page                                                                                                            |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `/`                                                                      | This week                                                                                                       |
+| `/calendar`                                                              | Calendar of all ventures, or of the chosen venture with a brand filter                                          |
+| `/posts`, `?filter=`                                                     | Posts list (`GET /posts`)                                                                                       |
+| `/posts/new`, `/posts/:postId`                                           | Composer. The venture is the chosen one, the only one, one picked first, or the post's own                      |
+| `/needs-approval`, `/ready-to-post`                                      | As before, filtered by the chosen venture                                                                       |
+| `/campaigns`, `/campaigns/:campaignId`                                   | Campaigns grouped by venture; one campaign                                                                      |
+| `/accounts`, `?status=needs_attention`                                   | All accounts (`GET /accounts`)                                                                                  |
+| `/accounts/meta`, `/accounts/add`                                        | Instagram and Facebook connection; add accounts from a list                                                     |
+| `/ventures`, `/ventures/:workspaceId`, `/ventures/:workspaceId/schedule` | Ventures; one venture's settings, brands and accounts (an account has the id `account-<id>`); schedule settings |
+| `/system`                                                                | System status                                                                                                   |
+
+Old addresses redirect with `replace` and keep the query string and hash: `/workspaces` to `/ventures`; `/workspaces/:id` to `/ventures/:id`; `/workspaces/:id/calendar|posts|posts/new|campaigns` to `/calendar|/posts|/posts/new|/campaigns` with `?venture=:id`; `/workspaces/:id/posts/:postId` to `/posts/:postId`; `/workspaces/:id/campaigns/:campaignId` to `/campaigns/:campaignId`; `/workspaces/:id/schedule` to `/ventures/:id/schedule`; `/meta-accounts` and `/instagram-accounts` to `/accounts/meta` (the `meta` result parameter survives); `/add-accounts` to `/accounts/add`.
+
+**Venture filter.** `VentureProvider` (`venture.tsx`) reads `listWorkspaces` once and exposes `useVenture()`. The choice is in `sessionStorage` (`sp-venture`). `?venture=<id>` or `?venture=all` wins and is then removed with `replace`; an unknown id means "All ventures". Pages render only once the list is read, so they never ask for the wrong venture first. A filtered page says "Showing <venture> only." with a "Show all ventures" button. Pages that need one venture's data (`useWorkspace()`) get it from `WorkspaceProvider`, resolved from the address, the post or the campaign.
+
+**Attention.** `AttentionProvider` (`attention.tsx`) reads `GET /attention?workspaceId=` after the ventures are known, every 60 seconds, when the venture changes and on `refresh()`. A failed read keeps the last answer. It feeds the counts in the navigation and the "Needs you" list on This week.
+
+**Search.** `components/SearchDialog.tsx` is a native `<dialog>` with a combobox and a listbox in groups Pages, Posts, Campaigns and Accounts. Pages are matched in the browser. The rest come from `GET /search?q=` after 2 characters and 200ms, aborting the earlier request. It is never narrowed by the venture switcher.
+
+**Themes and fonts.** `styles/tokens.css` holds the ideaSquared Design System tokens as `light-dark()` pairs; `color-scheme: light dark` follows the device and `data-theme="light|dark"` on `<html>` overrides it. `public/theme.js`, loaded in `<head>` without `defer`, applies the stored choice before the first paint, so the Content Security Policy needs no inline script. Fraunces, Inter Tight and JetBrains Mono are bundled from `src/assets/fonts` and served from the app's own origin (`font-src 'self'`).
+
+**Contrast.** Measured with the WCAG relative-luminance formula from the token values, both themes. Text needs 4.5:1; control borders, focus rings and markers need 3:1. No Design System value needed changing; the primary button's hover keeps navy text on signal-600 instead of the Design System's white.
+
+| Pair                                                  | Light | Dark  | Minimum |
+| ----------------------------------------------------- | ----- | ----- | ------- |
+| body text --fg-body on --bg                           | 13.26 | 11.96 | 4.5     |
+| body text --fg-body on --bg-raised                    | 14.33 | 10.75 | 4.5     |
+| headings --fg on --bg                                 | 17.19 | 16.54 | 4.5     |
+| --fg on --bg-raised                                   | 18.59 | 14.87 | 4.5     |
+| --fg on --bg-sunken                                   | 15.75 | 17.47 | 4.5     |
+| --fg-muted on --bg                                    | 6.67  | 6.86  | 4.5     |
+| --fg-muted on --bg-raised                             | 7.21  | 6.17  | 4.5     |
+| --fg-muted on --bg-sunken                             | 6.11  | 7.25  | 4.5     |
+| --fg-subtle on --bg                                   | 4.99  | 5.06  | 4.5     |
+| --fg-subtle on --bg-raised                            | 5.40  | 4.55  | 4.5     |
+| --fg-subtle on --bg-sunken                            | 4.57  | 5.35  | 4.5     |
+| --fg-body on --bg-sunken                              | 12.14 | 12.64 | 4.5     |
+| link --link on --bg                                   | 16.54 | 16.54 | 4.5     |
+| link --link on --bg-raised                            | 17.88 | 14.87 | 4.5     |
+| link hover --link-hover on --bg                       | 4.97  | 9.01  | 4.5     |
+| link hover on --bg-raised                             | 5.37  | 8.10  | 4.5     |
+| --danger (error text) on --bg                         | 4.95  | 5.08  | 4.5     |
+| --danger on --danger-bg (banner)                      | 4.56  | 4.56  | 4.5     |
+| --danger on --bg-raised                               | 5.35  | 4.56  | 4.5     |
+| --fg on --danger-bg (confirm box)                     | 15.85 | 14.87 | 4.5     |
+| primary: --accent-fg on --accent (rest)               | 7.23  | 7.23  | 4.5     |
+| primary hover: --accent-fg on signal-600              | 5.02  | 5.02  | 4.5     |
+| secondary: --btn-secondary-fg on bg (rest)            | 17.88 | 17.19 | 4.5     |
+| secondary hover                                       | 16.08 | 15.75 | 4.5     |
+| danger filled: --danger-solid-fg on --danger          | 5.35  | 5.08  | 4.5     |
+| ghost: --fg on --bg-raised (hover)                    | 18.59 | 14.87 | 4.5     |
+| ghost text --fg on --bg                               | 17.19 | 16.54 | 4.5     |
+| danger ghost: --danger on --bg                        | 4.95  | 5.08  | 4.5     |
+| danger ghost hover: --danger on --danger-bg           | 4.56  | 4.56  | 4.5     |
+| count badge: --accent-fg on --accent                  | 7.23  | 7.23  | 4.5     |
+| nav active: --fg on --nav-active over --bg            | 14.62 | 12.57 | 4.5     |
+| nav hover: --fg on --nav-hover over --bg              | 15.55 | 14.21 | 4.5     |
+| nav active over --bg-raised (sheet)                   | 15.78 | 11.05 | 4.5     |
+| checked option: --fg on --nav-active over --bg-raised | 15.78 | 11.05 | 4.5     |
+| kbd hint --fg-muted on --bg-raised                    | 7.21  | 6.17  | 4.5     |
+| today mark: --fg on --accent-soft                     | 17.08 | 7.04  | 4.5     |
+| status draft: fg on its bg                            | 6.11  | 7.25  | 4.5     |
+| status scheduled: fg on its bg                        | 4.71  | 4.57  | 4.5     |
+| status ready: fg on its bg                            | 4.92  | 5.97  | 4.5     |
+| status published: fg on its bg                        | 4.78  | 5.35  | 4.5     |
+| status failed: fg on its bg                           | 4.56  | 4.56  | 4.5     |
+| status publishing: fg on its bg                       | 4.92  | 5.97  | 4.5     |
+| status approval: fg on its bg                         | 4.92  | 5.97  | 4.5     |
+| status cancelled                                      | 6.11  | 7.25  | 4.5     |
+| status deleted                                        | 6.11  | 7.25  | 4.5     |
+| chip border draft: fg on --bg                         | 6.67  | 6.86  | 3       |
+| chip border draft: fg on --bg-raised                  | 7.21  | 6.17  | 3       |
+| chip border scheduled: fg on --bg                     | 4.96  | 5.08  | 3       |
+| chip border scheduled: fg on --bg-raised              | 5.37  | 4.57  | 3       |
+| chip border ready: fg on --bg                         | 4.95  | 7.23  | 3       |
+| chip border ready: fg on --bg-raised                  | 5.35  | 6.50  | 3       |
+| chip border published: fg on --bg                     | 4.97  | 5.95  | 3       |
+| chip border published: fg on --bg-raised              | 5.37  | 5.35  | 3       |
+| chip border failed: fg on --bg                        | 4.95  | 5.08  | 3       |
+| chip border failed: fg on --bg-raised                 | 5.35  | 4.56  | 3       |
+| calendar entry text --fg on scheduled bg              | 16.31 | 14.87 | 4.5     |
+| calendar entry text --fg on ready bg                  | 17.08 | 13.64 | 4.5     |
+| calendar entry text --fg on failed bg                 | 15.85 | 14.87 | 4.5     |
+| calendar entry text --fg on published bg              | 16.55 | 14.87 | 4.5     |
+| calendar entry text --fg on draft bg                  | 15.75 | 17.47 | 4.5     |
+| calendar entry --fg-muted on scheduled bg             | 6.33  | 6.17  | 4.5     |
+| calendar entry --fg-muted on ready bg                 | 6.63  | 5.66  | 4.5     |
+| calendar entry --fg-muted on failed bg                | 6.15  | 6.17  | 4.5     |
+| calendar entry --fg-muted on published bg             | 6.42  | 6.17  | 4.5     |
+| calendar entry --fg-muted on draft bg                 | 6.11  | 7.25  | 4.5     |
+| platform chip --fg-body on --bg-sunken                | 12.14 | 12.64 | 4.5     |
+| focus ring on --bg                                    | 3.34  | 7.23  | 3       |
+| focus ring on --bg-raised                             | 3.61  | 6.50  | 3       |
+| focus ring on --bg-sunken                             | 3.06  | 7.64  | 3       |
+| control border --line-strong on --bg                  | 3.37  | 3.39  | 3       |
+| control border on --bg-raised                         | 3.64  | 3.05  | 3       |
+| control border on --bg-sunken                         | 3.08  | 3.58  | 3       |
+| today/selected outline --accent-line on --bg-raised   | 3.56  | 6.50  | 3       |
+| --accent-line on --bg                                 | 3.29  | 7.23  | 3       |
+| danger border --danger on --bg-raised                 | 5.35  | 4.56  | 3       |
+| login (dark only): eyebrow signal-400 on --bg-raised  | 1.98  | 8.10  | 4.5     |
+| login (dark only): --fg-body on --bg-raised           | 14.33 | 10.75 | 4.5     |
+
 ## Import API
 
 The post generator (a separate tool) sends posts to the app through `/api/v1/import/*`. The routes
@@ -1057,7 +1207,12 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `POST /api/v1/posts/:id/reject`                                      | Rejects a post that is waiting for approval.                                                     |
 | `POST /api/v1/posts/:id/reopen`                                      | Puts a rejected post back into approval.                                                         |
 | `POST /api/v1/approvals/approve-many`                                | Approves several posts, each on its own.                                                         |
-| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first.                                                  |
+| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first. `?workspaceId=` narrows it.                      |
+| `GET /api/v1/publishing/summary`                                     | Counts of accounts by status. `?workspaceId=` narrows it.                                        |
+| `GET /api/v1/attention`                                              | What needs the person: counts and newest items. `?workspaceId=` narrows it.                      |
+| `GET /api/v1/search`                                                 | Posts, campaigns and accounts containing `?q=`. `?workspaceId=` narrows it.                      |
+| `GET /api/v1/posts`                                                  | Posts in every workspace the user can see. `?workspaceId=`, `?filter=`.                          |
+| `GET /api/v1/accounts`                                               | Accounts in every workspace the user can see. `?workspaceId=` narrows it.                        |
 | `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                                                            |
 | `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                                             |
 | `POST /api/v1/variants/:id/check`                                    | Asks the platform whether a published post is still there. Changes nothing.                      |

@@ -1,56 +1,37 @@
 import { useEffect, useRef } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { ReadyCountProvider, useReadyCount } from '../readyCount.js';
-import { useManagedOrganisations, useSession } from '../session.js';
+import { Link, Outlet, useLocation } from 'react-router';
+import { AttentionProvider } from '../attention.js';
+import { useMediaQuery } from '../hooks.js';
+import { VentureProvider, useVenture } from '../venture.js';
+import { Icon } from './Icons.js';
+import { Logo } from './Logo.js';
+import { MainNav, TabBar } from './MainNav.js';
+import { SearchLauncher } from './SearchLauncher.js';
+import { UserMenu } from './UserMenu.js';
+import { VentureSwitcher } from './VentureSwitcher.js';
 
-/** The "Ready to post" link, with how many posts are waiting when there are any. */
-function ReadyToPostLink() {
-  const { count } = useReadyCount();
-  return (
-    <NavLink to="/ready-to-post">
-      Ready to post
-      {count > 0 && (
-        <>
-          {' '}
-          <span className="nav-count">
-            {count} <span className="visually-hidden">waiting</span>
-          </span>
-        </>
-      )}
-    </NavLink>
-  );
-}
+/** The width from which the sections are a sidebar. Below it they are a tab bar. */
+const WIDE_QUERY = '(min-width: 64rem)';
 
-/** The "Needs approval" link, with how many posts are waiting when there are any. */
-function NeedsApprovalLink() {
-  const { approvalCount } = useReadyCount();
-  return (
-    <NavLink to="/needs-approval">
-      Needs approval
-      {approvalCount > 0 && (
-        <>
-          {' '}
-          <span className="nav-count">
-            {approvalCount} <span className="visually-hidden">waiting</span>
-          </span>
-        </>
-      )}
-    </NavLink>
-  );
+/** The composer pages: /posts/new and /posts/<id>. They have their own main button. */
+function isComposerPath(pathname: string): boolean {
+  return /^\/posts\/[^/]+\/?$/.test(pathname);
 }
 
 export function Shell() {
   return (
-    <ReadyCountProvider>
-      <ShellLayout />
-    </ReadyCountProvider>
+    <VentureProvider>
+      <AttentionProvider>
+        <ShellLayout />
+      </AttentionProvider>
+    </VentureProvider>
   );
 }
 
 function ShellLayout() {
-  const { state, signOut } = useSession();
-  const navigate = useNavigate();
   const location = useLocation();
+  const venture = useVenture();
+  const wide = useMediaQuery(WIDE_QUERY, true);
   const mainRef = useRef<HTMLElement | null>(null);
   const firstRender = useRef(true);
 
@@ -60,11 +41,12 @@ function ShellLayout() {
       firstRender.current = false;
       return;
     }
+    // An address with a hash points at something on the page, which the page focuses itself.
+    if (location.hash !== '') return;
     mainRef.current?.focus();
-  }, [location.pathname]);
+  }, [location.pathname, location.hash]);
 
-  const managesOrganisation = useManagedOrganisations().length > 0;
-  const userName = state.status === 'signed-in' ? state.session.user.name : '';
+  const showNewPost = !isComposerPath(location.pathname);
 
   return (
     <>
@@ -72,33 +54,50 @@ function ShellLayout() {
         Skip to main content
       </a>
       <div className="app">
-        <header className="app-header">
-          <Link to="/workspaces" className="app-name">
-            Social Publisher
+        <header className="top-bar">
+          <Link to="/" className="brand-link" aria-label="Social Publisher, home">
+            <Logo />
+            <span className="brand-name" aria-hidden="true">
+              Social Publisher
+            </span>
           </Link>
-          <nav aria-label="Main">
-            <NavLink to="/calendar">Calendar</NavLink>
-            <NeedsApprovalLink />
-            <ReadyToPostLink />
-            <NavLink to="/workspaces">Workspaces</NavLink>
-            {managesOrganisation && <NavLink to="/meta-accounts">Meta accounts</NavLink>}
-            <NavLink to="/system">System</NavLink>
-          </nav>
-          <div className="account">
-            <span className="account-name">Signed in as {userName}</span>
-            <button
-              type="button"
-              onClick={() => {
-                void signOut().then(() => navigate('/login', { replace: true }));
-              }}
-            >
-              Sign out
-            </button>
+          <VentureSwitcher />
+          <div className="top-bar-search">
+            <SearchLauncher />
+          </div>
+          <div className="top-bar-actions">
+            {showNewPost && (
+              <Link className="button primary new-post-button" to="/posts/new">
+                <Icon name="plus" />
+                <span className="label">New post</span>
+              </Link>
+            )}
+            <UserMenu />
           </div>
         </header>
-        <main id="main" tabIndex={-1} ref={mainRef}>
-          <Outlet />
-        </main>
+        <div className={wide ? 'app-body with-sidebar' : 'app-body'}>
+          {wide && (
+            <div className="sidebar">
+              <MainNav />
+            </div>
+          )}
+          <main id="main" tabIndex={-1} ref={mainRef}>
+            {venture.status === 'loading' ? (
+              <p role="status">Loading.</p>
+            ) : (
+              <>
+                {venture.status === 'error' && (
+                  <p className="form-error" role="alert">
+                    <span className="error-prefix">Error: </span>
+                    {venture.errorMessage}
+                  </p>
+                )}
+                <Outlet />
+              </>
+            )}
+          </main>
+        </div>
+        {!wide && <TabBar />}
       </div>
     </>
   );

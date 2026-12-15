@@ -2,6 +2,10 @@ import { and, eq, sql } from 'drizzle-orm';
 import {
   CAROUSEL_MIN_IMAGES,
   PLATFORM_RULES,
+  describePlannedSlot,
+  formatDay,
+  plannedSlotOf,
+  utcToZonedDate,
   byHandFormatNotice,
   schedulingProblems,
   TIKTOK_BY_HAND_MESSAGE,
@@ -19,8 +23,9 @@ import { assetProblem, findWorkspaceAssets } from '../media/post-media.js';
 import { variantModeOf } from '../accounts/publish-mode.js';
 import { videoFactsOf } from '../posts/problems.js';
 import { FRESH_ATTEMPT, savePostIn } from '../posts/service.js';
-import { loadSlotSettings } from '../schedule/service.js';
+import { loadPlanCalendar, plannedDayOf, recalculatePostTimes } from '../schedule/service.js';
 import { contentHashOf } from './content-hash.js';
+import type { HashedContent } from './content-hash.js';
 import { resolveHandledOutside } from './handled.js';
 import { assertNotExternalKey } from './external-posts.js';
 import { findOrCreateCampaign, matchVariants, resolveBrand } from './matching.js';
@@ -115,6 +120,35 @@ function describeState(state: ApprovalState): string {
       : state === 'approved'
         ? 'approved'
         : 'not held for approval';
+}
+
+/**
+ * True when a push differs from the last one only in how its planned slot is written, and the
+ * post had no planned day in the app or the same day: a week and weekday the workspace could not
+ * turn into a date (no week 1 saved) that now arrives as a date, or the date the week and weekday
+ * already fell on. That gives the post its day; it is not new content, so an approved post stays
+ * approved, its times are kept, and a published one is not refused.
+ *
+ * "Only the slot" is checked by hashing the push with the slot the post holds now: it matches the
+ * fingerprint only when everything else is what was sent last time and the owner has not changed
+ * the slot in the app since. Moving the post to another day is a change, as before.
+ */
+function onlyTheDayIsNew(
+  existing: Post,
+  content: HashedContent,
+  calendar: ReturnType<typeof loadPlanCalendar>,
+  newDay: string | null,
+): boolean {
+  if (newDay === null || existing.contentHash === null) return false;
+  const withStoredSlot = contentHashOf({
+    ...content,
+    plannedWeek: existing.plannedWeek,
+    plannedWeekday: existing.plannedWeekday,
+    plannedDate: existing.plannedDate,
+  });
+  if (withStoredSlot !== existing.contentHash) return false;
+  const oldDay = plannedDayOf(existing, calendar);
+  return oldDay === null || oldDay === newDay;
 }
 
 /**
@@ -214,7 +248,12 @@ export function importPost(
   }
 
   const format = request.format ?? null;
-  const hash = contentHashOf({
+  const slot = {
+    plannedWeek: request.plannedWeek ?? null,
+    plannedWeekday: request.plannedWeekday ?? null,
+    plannedDate: request.plannedDate ?? null,
+  };
+  const hashed: HashedContent = {
     brandId: brand.id,
     campaign: request.campaign ?? null,
     title: request.title,
@@ -222,9 +261,7 @@ export function importPost(
     pillar: request.pillar ?? '',
     checkNotes: request.checkNotes ?? '',
     link: request.link ?? null,
-    plannedWeek: request.plannedWeek ?? null,
-    plannedWeekday: request.plannedWeekday ?? null,
-    plannedDate: request.plannedDate ?? null,
+    ...slot,
     images: media.map((asset) => asset.sha256 ?? `id:${asset.id}`),
     video:
       video === null
@@ -239,7 +276,10 @@ export function importPost(
       caption: match.caption,
     })),
     handledOutside: handled.hashEntries,
-  });
+  };
+  const hash = contentHashOf(hashed);
+  const calendar = loadPlanCalendar(db, workspace.id);
+  const newDay = plannedDayOf(slot, calendar);
 
   const existing = findImportedPost(db, organisationId, key);
   if (existing === undefined) {
@@ -262,6 +302,8 @@ export function importPost(
   }
 
   let outcome: ImportOutcome;
+  /** True when the push only gives the post its planned day (decision 273): nothing else changes. */
+  let dayOnly = false;
   let before: ApprovalState = 'awaiting_approval';
   let previousVariants: PublicationVariant[] = [];
   if (existing === undefined) {
@@ -280,6 +322,9 @@ export function importPost(
       .all();
     if (existing.contentHash === hash) {
       outcome = 'unchanged';
+    } else if (onlyTheDayIsNew(existing, hashed, calendar, newDay)) {
+      outcome = 'updated';
+      dayOnly = true;
     } else {
       // An account the sender wants recorded as handled outside the app may be moved there only
       // while the app has not published it, and has not been told it may have.
@@ -314,6 +359,19 @@ export function importPost(
   let post: Post;
   if (existing !== undefined && outcome === 'unchanged') {
     post = existing;
+  } else if (existing !== undefined && dayOnly) {
+    // Only the planned day is new: record it and the fingerprint. The approval, the accounts, their
+    // times and lastImportedAt stay as they are; a post waiting for approval gets its times now.
+    post = db.transaction((tx) => {
+      const saved = tx
+        .update(posts)
+        .set({ ...slot, contentHash: hash })
+        .where(eq(posts.id, existing.id))
+        .returning()
+        .get();
+      recalculatePostTimes(tx, saved.id, now);
+      return saved;
+    });
   } else {
     const keepTimes = outcome === 'updated';
     const manualTimes = new Map(
@@ -496,19 +554,23 @@ export function importPost(
   const warnings: string[] = [...handled.warnings];
   const handledCount = stored.filter((row) => row.variant.handledOutside).length;
   const everyAccountHandled = stored.length > 0 && handledCount === stored.length;
-  const settings = loadSlotSettings(db, workspace.id);
+  const plannedSlot = plannedSlotOf(post);
+  const plannedDay = plannedDayOf(post, calendar);
   if (everyAccountHandled) {
     // Nothing is planned for a post the app will not post, so no schedule advice applies.
-  } else if (settings === null) {
-    warnings.push(
-      `No schedule settings are saved for the ${workspace.name} workspace, so no times were worked out. Save the settings for that workspace in the app.`,
-    );
-  } else if (
-    (post.plannedWeek === null || post.plannedWeekday === null) &&
-    post.plannedDate === null
-  ) {
+  } else if (plannedSlot === null) {
     warnings.push(
       'No planned slot (week and weekday, or date) was sent, so no times were worked out.',
+    );
+  } else if (plannedDay === null) {
+    // A week and weekday have no date until week 1 is set. A date needs no settings: its times
+    // come from the workspace's posting times, saved or default.
+    warnings.push(
+      `The post is planned for ${describePlannedSlot(plannedSlot)}, but the ${workspace.name} workspace has no week 1 saved, so no times were worked out. Send plannedDate instead, or save week 1 in the workspace's schedule settings.`,
+    );
+  } else if (plannedDay < utcToZonedDate(now, workspace.timezone)) {
+    warnings.push(
+      `The planned day, ${formatDay(plannedDay, true)}, is in the past, so no times were worked out. The owner chooses a time when approving.`,
     );
   }
   if (video === null && !everyAccountHandled && formatIsByHand(format, media.length)) {
@@ -541,6 +603,9 @@ export function importPost(
       case 'unchanged':
         return everyAccountHandled ? 'Nothing changed.' : `Nothing changed. The post is ${state}.`;
       case 'updated':
+        if (dayOnly) {
+          return `Planned for ${formatDay(plannedDay ?? '', true)}. Nothing else changed, so the post is still ${describeState(post.approvalState)} and keeps its times.`;
+        }
         return post.approvalState === 'rejected'
           ? 'Updated with the new content. The post is still rejected: the owner has to reopen it for approval.'
           : post.approvalState === 'awaiting_approval'

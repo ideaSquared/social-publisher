@@ -81,10 +81,9 @@ describe('the YouTube connection on the Accounts page', () => {
   it('offers Connect YouTube for an account that is not connected, in the row and the panel', async () => {
     mockApi(accountRoutes(unlinked));
     renderApp(`/accounts?account=${YT}`);
-    expect(await screen.findByText(/YouTube: not connected\./)).toHaveTextContent(
-      'This YouTube account is not connected, so its posts are made by hand.',
-    );
-    const panel = screen.getByRole('region', { name: 'YouTube @wellybootgames' });
+    const panel = await screen.findByRole('dialog', { name: 'YouTube @wellybootgames' });
+    expect(within(panel).getByText('Not connected to YouTube.')).toBeInTheDocument();
+    expect(within(panel).getByText(/You post it yourself from/)).toBeInTheDocument();
     expect(
       within(panel).getByRole('link', { name: 'Connect YouTube for YouTube @wellybootgames' }),
     ).toHaveAttribute('href', `/api/v1/oauth/youtube/start?accountId=${YT}`);
@@ -151,11 +150,17 @@ describe('the YouTube connection on the Accounts page', () => {
       await screen.findByText(/The YouTube client ID or client secret is not set on the server/),
     ).toBeInTheDocument();
     expect(screen.getByText(/YouTube posts stay by hand/)).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('region', { name: 'YouTube @wellybootgames' })).queryByRole('link', {
-        name: /Connect YouTube/,
-      }),
-    ).not.toBeInTheDocument();
+    // Connect is not offered, not even as the panel's main action.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('dialog', { name: 'YouTube @wellybootgames' })).queryByRole(
+          'link',
+          {
+            name: /Connect YouTube/,
+          },
+        ),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it('asks before disconnecting, then forgets the login', async () => {
@@ -230,7 +235,7 @@ describe('the YouTube connection on the Accounts page', () => {
   it('shows nothing for a result word it does not know', async () => {
     mockApi(accountRoutes(unlinked));
     renderApp(`/accounts?account=${YT}&youtube=%3Cb%3Eoops`);
-    await screen.findByText(/YouTube: not connected\./);
+    await screen.findByText('Not connected to YouTube.');
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
   });
 });

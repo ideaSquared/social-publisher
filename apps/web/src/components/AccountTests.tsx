@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import {
   ACCOUNT_TEST_STEP_LABELS,
@@ -47,7 +48,10 @@ export function isTestable(account: AccountListItemDto, canManage: boolean): boo
   );
 }
 
-/** What an account's row says about its last test. */
+/**
+ * The last test in one line, for the account's panel. What is left to do about a test post is
+ * said under Status, so it is not repeated here.
+ */
 export function lastTestedText(account: {
   readonly publishMode: 'automatic' | 'manual';
   readonly lastTest: AccountLastTestDto | null;
@@ -62,14 +66,7 @@ export function lastTestedText(account: {
   if (test.status === 'running') return 'Being tested now.';
   const when = test.finishedAt === null ? '' : `, ${formatUtcDateTime(test.finishedAt)}`;
   const took = test.durationMs === null ? '' : ` (${formatDuration(test.durationMs)})`;
-  if (test.status === 'passed') {
-    return test.leftForYou
-      ? `Last tested: passed${when}${took}. The test video is still on TikTok as private. Delete it in TikTok, then say so here.`
-      : `Last tested: passed${when}${took}.`;
-  }
-  return `Last tested: failed${when}${took}.${
-    test.unresolved ? ' The test post may still be on the platform.' : ''
-  }`;
+  return `Last tested: ${test.status === 'passed' ? 'passed' : 'failed'}${when}${took}.`;
 }
 
 // ---------- The confirmation ----------
@@ -592,6 +589,7 @@ export function TestRun({
 export function AccountTests({
   workspaceId,
   request,
+  panel,
   canManageWorkspace,
   onCancelRequest,
   onStarted,
@@ -600,6 +598,11 @@ export function AccountTests({
   readonly workspaceId: string | undefined;
   /** The accounts the person asked to test, or undefined when they have not asked. */
   readonly request: readonly AccountListItemDto[] | undefined;
+  /**
+   * The open account panel. A request to test only that account is shown inside it, under
+   * "Test this account", rather than at the top of the page behind the panel.
+   */
+  readonly panel?: { readonly accountId: string; readonly slot: HTMLElement | null } | undefined;
   readonly canManageWorkspace: (workspaceId: string) => boolean;
   readonly onCancelRequest: () => void;
   /** Tests were started. The caller closes the confirmation. */
@@ -704,11 +707,20 @@ export function AccountTests({
       !test.leftForYou,
   );
 
+  const confirmation =
+    request !== undefined && request.length > 0 ? (
+      <TestConfirmation accounts={request} onStarted={started} onCancel={onCancelRequest} />
+    ) : null;
+  const inPanel =
+    confirmation !== null &&
+    panel !== undefined &&
+    panel.slot !== null &&
+    request?.length === 1 &&
+    request[0]?.id === panel.accountId;
+
   return (
     <>
-      {request !== undefined && request.length > 0 && (
-        <TestConfirmation accounts={request} onStarted={started} onCancel={onCancelRequest} />
-      )}
+      {inPanel && panel.slot !== null ? createPortal(confirmation, panel.slot) : confirmation}
       {refused.length > 0 && (
         <div className="notice" role="status">
           <p>Some accounts were not tested.</p>

@@ -1,5 +1,4 @@
 import { useId } from 'react';
-import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { PLATFORM_RULES, formatAccountName } from '@sp/contracts';
 import type { AccountListItemDto } from '@sp/contracts';
@@ -17,7 +16,7 @@ const TONE_CLASS: Readonly<Record<AccountView['tone'], string>> = {
 };
 
 /** The state as a chip. The word carries the meaning; the shape of the marker helps scanning. */
-function StatusChip({ view }: { readonly view: AccountView }) {
+export function StatusChip({ view }: { readonly view: AccountView }) {
   return (
     <span className={`status-chip ${TONE_CLASS[view.tone]}`}>
       <span className="status-dot" aria-hidden="true" />
@@ -26,61 +25,76 @@ function StatusChip({ view }: { readonly view: AccountView }) {
   );
 }
 
-function goToTestResults(): void {
+/** Moves to the connection test results at the top of the page. */
+export function goToTestResults(): void {
   const heading = document.getElementById(TEST_RESULTS_HEADING_ID);
   if (heading === null) return;
-  heading.scrollIntoView({ block: 'start' });
+  if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
   heading.focus();
 }
 
-function RowAction({
+/**
+ * The one next step of an account as a button or link. On a row it is small; in the account's
+ * panel it is the main action. `onPanel` and `onResults` say what the step does where it is shown.
+ */
+export function NextActionButton({
   action,
   account,
+  className = 'sm',
   onTest,
-  onOpen,
+  onPanel,
+  onResults = goToTestResults,
 }: {
   readonly action: NextAction;
   readonly account: AccountListItemDto;
+  readonly className?: string;
   readonly onTest: (account: AccountListItemDto) => void;
-  readonly onOpen: (id: string) => void;
+  readonly onPanel: (id: string) => void;
+  readonly onResults?: () => void;
 }) {
   const target = `${PLATFORM_RULES[account.platform].label} ${formatAccountName(account.platform, account.handle)}`;
   const name =
     action.kind === 'test' ? `${action.label} ${target}` : `${action.label} for ${target}`;
+  const linkClass = `button ${className}`;
   switch (action.kind) {
     case 'meta':
       return (
-        <Link className="button sm" to="/accounts/meta" aria-label={name}>
+        <Link className={linkClass} to="/accounts/meta" aria-label={name}>
           {action.label}
         </Link>
       );
     case 'linkedin':
       return (
-        <Link className="button sm" to="/accounts/linkedin" aria-label={name}>
+        <Link className={linkClass} to="/accounts/linkedin" aria-label={name}>
           {action.label}
         </Link>
       );
     case 'tiktok':
       return (
-        <a className="button sm" href={tiktokStartUrl(account.id)} aria-label={name}>
+        <a className={linkClass} href={tiktokStartUrl(account.id)} aria-label={name}>
           {action.label}
         </a>
       );
     case 'youtube':
       return (
-        <a className="button sm" href={youtubeStartUrl(account.id)} aria-label={name}>
+        <a className={linkClass} href={youtubeStartUrl(account.id)} aria-label={name}>
           {action.label}
         </a>
       );
     case 'panel':
       return (
-        <button type="button" className="sm" aria-label={name} onClick={() => onOpen(account.id)}>
+        <button
+          type="button"
+          className={className}
+          aria-label={name}
+          onClick={() => onPanel(account.id)}
+        >
           {action.label}
         </button>
       );
     case 'results':
       return (
-        <button type="button" className="sm" aria-label={name} onClick={goToTestResults}>
+        <button type="button" className={className} aria-label={name} onClick={onResults}>
           {action.label}
         </button>
       );
@@ -88,8 +102,7 @@ function RowAction({
       return (
         <button
           type="button"
-          className="sm"
-          id={`test-${account.id}`}
+          className={className}
           aria-label={name}
           onClick={() => onTest(account)}
         >
@@ -104,7 +117,6 @@ function AccountRow({
   view,
   showBrand,
   isOpen,
-  panel,
   onTest,
   onOpen,
   onToggle,
@@ -114,7 +126,6 @@ function AccountRow({
   readonly view: AccountView;
   readonly showBrand: boolean;
   readonly isOpen: boolean;
-  readonly panel: ReactNode;
   readonly onTest: (account: AccountListItemDto) => void;
   readonly onOpen: (id: string) => void;
   readonly onToggle: (id: string) => void;
@@ -123,56 +134,53 @@ function AccountRow({
   const platform = PLATFORM_RULES[account.platform].label;
   const name = formatAccountName(account.platform, account.handle);
   return (
-    <>
-      <tr role="row" className={view.needsYou ? 'account-row needs-you' : 'account-row'}>
-        <th scope="row" role="rowheader" className="account-cell">
-          <span className="account-platform">{platform}</span>
-          <span className="account-name">
-            {account.profileUrl === null ? (
-              name
-            ) : (
-              <a href={account.profileUrl} target="_blank" rel="noreferrer noopener">
-                {name}
-                <span className="visually-hidden"> (opens the profile in a new tab)</span>
-              </a>
-            )}
-          </span>
-          {showBrand && <span className="account-brand">Brand: {account.brandName}</span>}
-        </th>
-        <td role="cell" data-label="How it posts">
-          {account.publishMode === 'automatic' ? 'The app posts' : 'You post by hand'}
-        </td>
-        <td role="cell" className="status-cell">
-          <StatusChip view={view} />
-          {view.detail !== undefined && <span className="status-detail">{view.detail}</span>}
-        </td>
-        <td role="cell" data-label="Last tested">
-          {lastTestedShort(account, now)}
-        </td>
-        <td role="cell" className="row-actions">
-          {view.action !== undefined && (
-            <RowAction action={view.action} account={account} onTest={onTest} onOpen={onOpen} />
+    <tr role="row" className={view.needsYou ? 'account-row needs-you' : 'account-row'}>
+      <th scope="row" role="rowheader" className="account-cell">
+        <span className="account-platform">{platform}</span>
+        <span className="account-name">
+          {account.profileUrl === null ? (
+            name
+          ) : (
+            <a href={account.profileUrl} target="_blank" rel="noreferrer noopener">
+              {name}
+              <span className="visually-hidden"> (opens the profile in a new tab)</span>
+            </a>
           )}
-          <button
-            type="button"
-            className="sm"
-            id={`manage-${account.id}`}
-            aria-expanded={isOpen}
-            aria-label={`Manage ${platform} ${name}`}
-            onClick={() => onToggle(account.id)}
-          >
-            Manage
-          </button>
-        </td>
-      </tr>
-      {isOpen && panel !== null && (
-        <tr role="row" className="account-panel-row">
-          <td role="cell" colSpan={5}>
-            {panel}
-          </td>
-        </tr>
-      )}
-    </>
+        </span>
+        {showBrand && <span className="account-brand">Brand: {account.brandName}</span>}
+      </th>
+      <td role="cell" data-label="How it posts">
+        {account.publishMode === 'automatic' ? 'The app posts' : 'You post by hand'}
+      </td>
+      <td role="cell" className="status-cell">
+        <StatusChip view={view} />
+        {view.detail !== undefined && <span className="status-detail">{view.detail}</span>}
+      </td>
+      <td role="cell" data-label="Last tested">
+        {lastTestedShort(account, now)}
+      </td>
+      <td role="cell" className="row-actions">
+        {view.action !== undefined && (
+          <NextActionButton
+            action={view.action}
+            account={account}
+            onTest={onTest}
+            onPanel={onOpen}
+          />
+        )}
+        <button
+          type="button"
+          className="sm"
+          id={`manage-${account.id}`}
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          aria-label={`Manage ${platform} ${name}`}
+          onClick={() => onToggle(account.id)}
+        >
+          Manage
+        </button>
+      </td>
+    </tr>
   );
 }
 
@@ -180,7 +188,6 @@ function GroupTable({
   group,
   context,
   openId,
-  panel,
   filtered,
   onTest,
   onOpen,
@@ -189,7 +196,6 @@ function GroupTable({
   readonly group: VentureGroup;
   readonly context: (account: AccountListItemDto) => ViewContext;
   readonly openId: string | undefined;
-  readonly panel: ReactNode;
   readonly filtered: boolean;
   readonly onTest: (account: AccountListItemDto) => void;
   readonly onOpen: (id: string) => void;
@@ -238,7 +244,6 @@ function GroupTable({
               view={views.get(account.id) as AccountView}
               showBrand={group.showBrand}
               isOpen={account.id === openId}
-              panel={account.id === openId ? panel : null}
               onTest={onTest}
               onOpen={onOpen}
               onToggle={onToggle}
@@ -256,7 +261,6 @@ export function AccountsList({
   groups,
   context,
   openId,
-  panel,
   filtered,
   onTest,
   onOpen,
@@ -265,7 +269,6 @@ export function AccountsList({
   readonly groups: readonly VentureGroup[];
   readonly context: (account: AccountListItemDto) => ViewContext;
   readonly openId: string | undefined;
-  readonly panel: ReactNode;
   readonly filtered: boolean;
   readonly onTest: (account: AccountListItemDto) => void;
   readonly onOpen: (id: string) => void;
@@ -279,7 +282,6 @@ export function AccountsList({
           group={group}
           context={context}
           openId={openId}
-          panel={panel}
           filtered={filtered}
           onTest={onTest}
           onOpen={onOpen}

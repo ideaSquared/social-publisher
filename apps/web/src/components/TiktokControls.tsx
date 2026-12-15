@@ -1,7 +1,6 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
-  TIKTOK_BY_HAND_MESSAGE,
   TIKTOK_NOT_CONFIGURED_MESSAGE,
   TIKTOK_PRIVATE_NOTICE,
   isTiktokResult,
@@ -10,6 +9,7 @@ import type { SocialAccountDto, TiktokResult } from '@sp/contracts';
 import { disconnectTiktok, getTiktokStatus, tiktokStartUrl, toApiError } from '../api/client.js';
 import { useResource } from '../hooks.js';
 import { ConfirmAction } from './ConfirmAction.js';
+import { HowThisWorks } from './HowThisWorks.js';
 
 export const TIKTOK_RESULT_MESSAGES: Readonly<
   Record<TiktokResult, { readonly tone: 'status' | 'alert'; readonly text: string }>
@@ -67,7 +67,8 @@ export function TiktokResultNotice() {
 
 /**
  * The TikTok connection of one account: whether TikTok can be connected at all, who the account
- * is on TikTok, and for a manager Connect, Reconnect and Disconnect. Connecting leaves the app and
+ * is on TikTok, and for a manager Reconnect and Disconnect (Connect,
+ * and a needed Reconnect, are the panel's main action under Status). Connecting leaves the app and
  * comes back to the accounts page with the result in the address.
  */
 export function TiktokControls({
@@ -75,14 +76,21 @@ export function TiktokControls({
   name,
   canManage,
   onUpdated,
+  onConfigured,
 }: {
   readonly account: SocialAccountDto;
   readonly name: string;
   readonly canManage: boolean;
   readonly onUpdated: (account: SocialAccountDto) => void;
+  /** Told whether the server can connect this platform at all, once that is known. */
+  readonly onConfigured?: (configured: boolean) => void;
 }) {
   const { state } = useResource(useCallback((signal: AbortSignal) => getTiktokStatus(signal), []));
   const [removing, setRemoving] = useState(false);
+  const known = state.status === 'ready' ? state.data.configured : undefined;
+  useEffect(() => {
+    if (known !== undefined) onConfigured?.(known);
+  }, [known, onConfigured]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -117,37 +125,22 @@ export function TiktokControls({
 
   return (
     <div className="tiktok-connection">
-      {state.data.mock && (
-        <p className="meta">
-          This is a stand-in TikTok (MOCK_PUBLISHING is on). Nothing is sent to TikTok.
-        </p>
-      )}
       {!configured && (
         <p className="form-error" role="alert">
           <span className="error-prefix">Error: </span>
           {TIKTOK_NOT_CONFIGURED_MESSAGE}
         </p>
       )}
-      {tiktok === null && <p>TikTok: not connected. {TIKTOK_BY_HAND_MESSAGE}</p>}
-      {tiktok?.state === 'connected' && (
-        <>
-          <p>
-            TikTok: connected
-            {tiktok.username !== null ? ` as @${tiktok.username}` : ''}
-            {tiktok.nickname !== null ? ` (${tiktok.nickname})` : ''}. The app posts videos to this
-            account. Photo and text posts are posted by hand.
-          </p>
-          {tiktok.privateOnly === true && (
-            <p className="notice" role="note">
-              Sandbox: posts are private. {TIKTOK_PRIVATE_NOTICE}
-            </p>
-          )}
-        </>
+      {tiktok !== null && (
+        <p>
+          TikTok: {tiktok.state === 'connected' ? 'connected as' : 'account'}
+          {tiktok.username !== null ? ` @${tiktok.username}` : ' unnamed'}
+          {tiktok.nickname !== null ? ` (${tiktok.nickname})` : ''}.
+        </p>
       )}
-      {tiktok?.state === 'needs_attention' && (
-        <p className="form-error" role="alert">
-          <span className="error-prefix">Error: </span>
-          {tiktok.message ?? 'This account has to be connected to TikTok again.'}
+      {tiktok?.state === 'connected' && tiktok.privateOnly === true && (
+        <p className="notice" role="note">
+          Sandbox: posts are private. {TIKTOK_PRIVATE_NOTICE}
         </p>
       )}
       {notice !== undefined && <p role="status">{notice}</p>}
@@ -157,33 +150,35 @@ export function TiktokControls({
           {error}
         </p>
       )}
-      {canManage && configured && !removing && (
+      {canManage && configured && !removing && tiktok !== null && (
         <div className="actions">
-          <a
-            className="button"
-            href={tiktokStartUrl(account.id)}
-            aria-label={`${tiktok === null ? 'Connect' : 'Reconnect'} TikTok for ${name}`}
-          >
-            {tiktok === null ? 'Connect TikTok' : 'Reconnect TikTok'}
-          </a>
-          {tiktok !== null && (
-            <button
-              type="button"
-              aria-label={`Disconnect TikTok from ${name}`}
-              onClick={() => {
-                setNotice(undefined);
-                setRemoving(true);
-              }}
+          {/* Connect and a needed Reconnect are the main action under Status. */}
+          {tiktok.state === 'connected' && (
+            <a
+              className="button sm"
+              href={tiktokStartUrl(account.id)}
+              aria-label={`Reconnect TikTok for ${name}`}
             >
-              Disconnect TikTok
-            </button>
+              Reconnect TikTok
+            </a>
           )}
+          <button
+            type="button"
+            className="sm"
+            aria-label={`Disconnect TikTok from ${name}`}
+            onClick={() => {
+              setNotice(undefined);
+              setRemoving(true);
+            }}
+          >
+            Disconnect TikTok
+          </button>
         </div>
       )}
       {canManage && removing && (
         <ConfirmAction
           groupLabel={`Confirm disconnecting TikTok from ${name}`}
-          question={`Disconnect ${name} from TikTok? The app will stop posting to it and ask TikTok to forget the login. Its posts will be posted by hand. The account and its past posts are not deleted.`}
+          question={`Disconnect ${name} from TikTok? The app stops posting to it and asks TikTok to forget the login. Its posts will be posted by hand. The account and its past posts are not deleted.`}
           confirmLabel="Confirm disconnect"
           pending={pending}
           cancelRef={cancelRef}
@@ -196,6 +191,18 @@ export function TiktokControls({
           }}
         />
       )}
+      <HowThisWorks>
+        <p>
+          Each TikTok account has its own TikTok login. Before you connect, log in to TikTok in this
+          browser as this account. The app posts videos only. Photo and text posts are posted by
+          hand.
+        </p>
+        {state.data.mock && (
+          <p className="meta">
+            This is a stand-in TikTok (MOCK_PUBLISHING is on). Nothing is sent to TikTok.
+          </p>
+        )}
+      </HowThisWorks>
     </div>
   );
 }

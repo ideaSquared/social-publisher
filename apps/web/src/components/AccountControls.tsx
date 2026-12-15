@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { Link } from 'react-router';
 import {
   PLATFORMS,
   PLATFORM_RULES,
   allowedSitesText,
   createSocialAccountRequestSchema,
+  formatAccountName,
   formatPlatformAccount,
   platformUrlProblem,
 } from '@sp/contracts';
 import type {
+  AccountListItemDto,
   BrandDto,
   ConnectionStatus,
   Platform,
@@ -24,12 +26,15 @@ import {
   updateAccount,
 } from '../api/client.js';
 import { formatUtcDate } from '../format.js';
+import type { AccountView } from '../accountsView.js';
 import { lastTestedText } from './AccountTests.js';
+import { NextActionButton, StatusChip } from './AccountsList.js';
 import { DiscordWebhookControls } from './DiscordWebhookControls.js';
 import { TiktokControls } from './TiktokControls.js';
 import { YoutubeControls } from './YoutubeControls.js';
 import { LinkedinControls } from './LinkedinControls.js';
 import { ConfirmDelete } from './ConfirmDelete.js';
+import { HowThisWorks } from './HowThisWorks.js';
 import { FormError, SelectField, TextField, useFocusFirstError } from './fields.js';
 import { useFormState, validateWith } from '../forms.js';
 
@@ -306,45 +311,101 @@ export function AddAccountForm({
   );
 }
 
+/** One titled part of the account panel. */
+function PanelSection({
+  title,
+  className,
+  children,
+}: {
+  readonly title: string;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section
+      className={className === undefined ? 'drawer-section' : `drawer-section ${className}`}
+      aria-labelledby={id}
+    >
+      <h3 id={id}>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
 /**
- * Everything to know and do about one existing account: its details and status in words, what to
- * do when it needs reconnecting, the Discord webhook, the profile address and delete.
+ * One existing account, opened from its row's Manage button: a side panel on wide screens and a
+ * full-screen sheet on phones, so the table does not move. It is a modal dialog: focus goes to
+ * its title, stays inside it, and Close, Escape or a click outside closes it. The parts are
+ * always in the same order: Status, Connection, Test, Details, then Delete account.
  */
 export function AccountPanel({
   account,
+  view,
+  now,
   canManage,
   managesOrganisation,
   note,
+  testing,
+  testSlot,
+  openWebhookForm,
   onUpdated,
   onTest,
+  onResults,
   onDeleted,
   onClose,
 }: {
-  readonly account: SocialAccountDto;
+  readonly account: AccountListItemDto;
+  /** What the account's row says: the state, the reason and the one next step. */
+  readonly view: AccountView;
+  /** The time the page worked the view out at. */
+  readonly now: Date;
   readonly canManage: boolean;
   readonly managesOrganisation: boolean;
   /** Said under the heading, for example which venture the account is in. */
   readonly note?: string | undefined;
+  /** The test confirmation for this account is open. */
+  readonly testing?: boolean;
+  /** Where the test confirmation is shown, under "Test this account". */
+  readonly testSlot?: (element: HTMLDivElement | null) => void;
+  /** Opened from the row's "Add webhook" or "Replace webhook": the webhook form opens at once. */
+  readonly openWebhookForm?: boolean;
   readonly onUpdated: (account: SocialAccountDto) => void;
-  /** Opens the connection test for this account. Undefined when it cannot be tested now. */
+  /** Opens or closes the connection test for this account. Undefined when it cannot be tested now. */
   readonly onTest?: (() => void) | undefined;
+  /** Closes the panel and moves to the connection test results. */
+  readonly onResults: () => void;
   readonly onDeleted: () => void;
   readonly onClose: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const panel = useRef<HTMLElement | null>(null);
+  const [webhookForm, setWebhookForm] = useState(openWebhookForm === true ? 1 : 0);
+  // TikTok and YouTube cannot be connected when the server is not set up for them.
+  const [loginConfigured, setLoginConfigured] = useState(true);
+  const dialog = useRef<HTMLDialogElement | null>(null);
+  const title = useRef<HTMLHeadingElement | null>(null);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   const previous = useRef(false);
   const name = formatPlatformAccount(account.platform, account.handle);
+  const titleId = `account-panel-${account.id}`;
+  const rules = PLATFORM_RULES[account.platform];
+  const byHand = account.publishMode === 'manual';
+  const editable = canManage && !confirming;
 
-  // Opening the panel moves focus to it and brings it into view.
+  // Opening shows the dialog and puts focus on its title. The page does not scroll.
   useEffect(() => {
-    const element = panel.current;
+    const element = dialog.current;
     if (element === null) return;
-    if (typeof element.scrollIntoView === 'function') element.scrollIntoView({ block: 'nearest' });
-    element.focus();
-  }, [account.id]);
+    if (!element.open) element.showModal();
+    // A form that opened with the panel (the webhook form, from the row's "Add webhook") takes
+    // focus. Otherwise the title does.
+    const field = element.querySelector<HTMLElement>('.discord-webhook form input');
+    (field ?? title.current)?.focus({ preventScroll: true });
+    return () => {
+      if (element.open) element.close();
+    };
+  }, []);
 
   useEffect(() => {
     if (previous.current !== confirming) {
@@ -354,146 +415,297 @@ export function AccountPanel({
     }
   }, [confirming]);
 
-  // Escape closes the panel when focus is in it, or nowhere in particular (a button that
-  // disabled itself lets focus fall back to the page).
-  useEffect(() => {
-    function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      const active = document.activeElement;
-      if (active === document.body || (active !== null && panel.current?.contains(active))) {
-        onClose();
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  const byHand = account.publishMode === 'manual';
-  // TikTok, YouTube and LinkedIn accounts show their login with their own controls below.
-  const ownLogin =
-    account.platform === 'tiktok' ||
-    account.platform === 'youtube' ||
-    account.platform === 'linkedin';
-  const label = PLATFORM_RULES[account.platform].label;
+  const action = view.action;
+  // "Test" is the Test part's own button, so it is not repeated under Status.
+  const primary =
+    action !== undefined &&
+    action.kind !== 'test' &&
+    !((action.kind === 'tiktok' || action.kind === 'youtube') && !loginConfigured)
+      ? action
+      : undefined;
+  const testIsNext = action?.kind === 'test' && view.needsYou;
 
   return (
-    <section
-      ref={panel}
-      tabIndex={-1}
-      className="panel account-panel"
-      aria-labelledby={`account-panel-${account.id}`}
+    <dialog
+      ref={dialog}
+      className="account-drawer"
+      aria-labelledby={titleId}
+      aria-modal="true"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      onClick={(event) => {
+        // The dialog itself is only hit outside its content: on the backdrop.
+        if (event.target === dialog.current) onClose();
+      }}
     >
-      <h2 id={`account-panel-${account.id}`}>{name}</h2>
-      {note !== undefined && <p>{note}</p>}
-      {account.displayName !== '' && <p>{account.displayName}</p>}
-      {account.profileUrl !== null && (
-        <p>
-          Profile:{' '}
-          <a href={account.profileUrl} target="_blank" rel="noreferrer noopener">
-            {account.profileUrl}
-          </a>
-        </p>
-      )}
-      <p>
-        Status:{' '}
-        {byHand ? <PostedByHandChip /> : <ConnectionChip status={account.connectionStatus} />}
-      </p>
-      <p>{lastTestedText(account)}</p>
-      {byHand && !ownLogin && (
-        <p>
-          Posts for this account are not sent by the app. When one is due it appears under Ready to
-          post, and you post it on {PLATFORM_RULES[account.platform].label} yourself.
-        </p>
-      )}
-      {!byHand &&
-        !ownLogin &&
-        account.connectionStatus === 'connected' &&
-        account.connectionExpiresAt !== null && (
-          <p>Connection expires on {formatUtcDate(account.connectionExpiresAt)}.</p>
-        )}
-      {!byHand &&
-        account.connectionStatus === 'needs_attention' &&
-        account.platform === 'discord' && (
-          <p>
-            Discord no longer accepts this account's webhook. It may have been deleted. Replace it
-            to publish to this account.
+      <div className="account-drawer-body">
+        <div className="account-drawer-head">
+          <h2 id={titleId} ref={title} tabIndex={-1}>
+            {name}
+          </h2>
+          <button type="button" className="sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        {note !== undefined && <p className="meta">{note}</p>}
+
+        <PanelSection title="Status">
+          <p className="drawer-status">
+            <StatusChip view={view} />
+            {view.detail !== undefined && <span>{sentence(view.detail)}</span>}
           </p>
-        )}
-      {!byHand &&
-        account.connectionStatus === 'needs_attention' &&
-        account.platform !== 'discord' &&
-        !ownLogin && (
-          <p>
-            {label} no longer accepts this connection, or it has expired
-            {account.connectionExpiresAt !== null &&
-              ` (expiry date: ${formatUtcDate(account.connectionExpiresAt)})`}
-            .{' '}
-            {account.platform === 'instagram'
-              ? 'Connect Instagram again'
-              : 'Reconnect Meta on the Instagram and Facebook connection page'}{' '}
-            to publish to this account.{' '}
-            {managesOrganisation && (
-              <Link to="/accounts/meta">Open the Instagram and Facebook connection page</Link>
+          {byHand && (
+            <p>
+              You post it yourself from <Link to="/ready-to-post">Ready to post</Link>.
+            </p>
+          )}
+          {primary !== undefined && !confirming && (
+            <div className="actions">
+              <NextActionButton
+                action={primary}
+                account={account}
+                className="secondary"
+                onTest={() => onTest?.()}
+                onPanel={() => setWebhookForm((count) => count + 1)}
+                onResults={onResults}
+              />
+            </div>
+          )}
+        </PanelSection>
+
+        {rules.linkVia !== null && (
+          <PanelSection title="Connection">
+            {rules.linkVia === 'meta_login' && (
+              <MetaConnection
+                account={account}
+                managesOrganisation={managesOrganisation}
+                now={now}
+              />
             )}
-          </p>
+            {rules.linkVia === 'tiktok_login' && (
+              <TiktokControls
+                account={account}
+                name={name}
+                canManage={editable}
+                onUpdated={onUpdated}
+                onConfigured={setLoginConfigured}
+              />
+            )}
+            {rules.linkVia === 'youtube_login' && (
+              <YoutubeControls
+                account={account}
+                name={name}
+                canManage={editable}
+                onUpdated={onUpdated}
+                onConfigured={setLoginConfigured}
+              />
+            )}
+            {rules.linkVia === 'linkedin_login' && (
+              <LinkedinControls account={account} managesOrganisation={managesOrganisation} />
+            )}
+            {rules.linkVia === 'webhook' && (
+              <DiscordWebhookControls
+                account={account}
+                name={name}
+                canManage={editable}
+                formRequest={webhookForm}
+                onUpdated={onUpdated}
+              />
+            )}
+          </PanelSection>
         )}
-      {PLATFORM_RULES[account.platform].linkVia === 'tiktok_login' && (
-        <TiktokControls
-          account={account}
-          name={name}
-          canManage={canManage && !confirming}
-          onUpdated={onUpdated}
-        />
-      )}
-      {PLATFORM_RULES[account.platform].linkVia === 'youtube_login' && (
-        <YoutubeControls
-          account={account}
-          name={name}
-          canManage={canManage && !confirming}
-          onUpdated={onUpdated}
-        />
-      )}
-      {PLATFORM_RULES[account.platform].linkVia === 'linkedin_login' && (
-        <LinkedinControls account={account} managesOrganisation={managesOrganisation} />
-      )}
-      {PLATFORM_RULES[account.platform].linkVia === 'webhook' && (
-        <DiscordWebhookControls
-          account={account}
-          name={name}
-          canManage={canManage && !confirming}
-          onUpdated={onUpdated}
-        />
-      )}
-      {canManage && !confirming && (
-        <ProfileAddressForm account={account} name={name} onUpdated={onUpdated} />
-      )}
-      <div className="actions">
-        {onTest !== undefined && !confirming && (
-          <button type="button" onClick={onTest}>
-            Test this account
-          </button>
+
+        {!byHand && (
+          <PanelSection title="Test">
+            <p>{lastTestedText(account)}</p>
+            {onTest !== undefined && !confirming && (
+              <div className="actions">
+                <button
+                  type="button"
+                  className={testIsNext ? 'secondary' : 'sm'}
+                  aria-expanded={testing === true}
+                  onClick={onTest}
+                >
+                  Test this account
+                </button>
+              </div>
+            )}
+            <div ref={testSlot} className="drawer-test-slot" />
+          </PanelSection>
         )}
-        {canManage && !confirming && (
-          <button type="button" ref={deleteButton} onClick={() => setConfirming(true)}>
-            Delete account
-          </button>
+
+        <PanelSection title="Details">
+          <AccountDetails
+            account={account}
+            name={name}
+            canManage={editable}
+            onUpdated={onUpdated}
+          />
+        </PanelSection>
+
+        {canManage && (
+          <div className="drawer-delete">
+            {!confirming && (
+              <button
+                type="button"
+                ref={deleteButton}
+                className="text danger-text"
+                onClick={() => setConfirming(true)}
+              >
+                Delete account
+              </button>
+            )}
+            {confirming && (
+              <ConfirmDelete
+                groupLabel={`Confirm deleting ${name}`}
+                question={`Delete the account ${name}? This cannot be undone.`}
+                conflictMessage="Posts still use this account, so it cannot be deleted. Delete those posts or remove the account from them first."
+                cancelRef={cancelButton}
+                remove={() => deleteAccount(account.id)}
+                onCancel={() => setConfirming(false)}
+                onDeleted={onDeleted}
+              />
+            )}
+          </div>
         )}
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
       </div>
-      {canManage && confirming && (
-        <ConfirmDelete
-          groupLabel={`Confirm deleting ${name}`}
-          question={`Delete the account ${name}? This cannot be undone.`}
-          conflictMessage="Posts still use this account, so it cannot be deleted. Delete those posts or remove the account from them first."
-          cancelRef={cancelButton}
-          remove={() => deleteAccount(account.id)}
-          onCancel={() => setConfirming(false)}
-          onDeleted={onDeleted}
+    </dialog>
+  );
+}
+
+/** A reason as a sentence: with a full stop, once. */
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** An Instagram or Facebook account: it posts through the organisation's one Meta login. */
+function MetaConnection({
+  account,
+  managesOrganisation,
+  now,
+}: {
+  readonly account: AccountListItemDto;
+  readonly managesOrganisation: boolean;
+  readonly now: Date;
+}) {
+  const linked = account.publishMode === 'automatic';
+  const expires = account.connectionExpiresAt;
+  const expired = expires !== null && new Date(expires).getTime() <= now.getTime();
+  return (
+    <>
+      <p>{linked ? 'Through the Meta login.' : 'Not linked through the Meta login.'}</p>
+      {linked && expires !== null && account.connectionStatus === 'connected' && (
+        <p>Connection expires on {formatUtcDate(expires)}.</p>
+      )}
+      {linked && expires !== null && account.connectionStatus !== 'connected' && expired && (
+        <p>The login expired on {formatUtcDate(expires)}.</p>
+      )}
+      {managesOrganisation ? (
+        <p>
+          <Link to="/accounts/meta">Open the Instagram and Facebook connection page</Link>
+        </p>
+      ) : (
+        <p>An organisation owner or admin connects Meta.</p>
+      )}
+      <HowThisWorks>
+        <p>
+          One Meta login covers every Instagram and Facebook account. Accounts and Pages are linked
+          on the Instagram and Facebook connection page.
+        </p>
+      </HowThisWorks>
+    </>
+  );
+}
+
+/** Name, display name, brand, venture and profile address. The profile address is edited here. */
+function AccountDetails({
+  account,
+  name,
+  canManage,
+  onUpdated,
+}: {
+  readonly account: AccountListItemDto;
+  readonly name: string;
+  readonly canManage: boolean;
+  readonly onUpdated: (account: SocialAccountDto) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const editButton = useRef<HTMLButtonElement | null>(null);
+  const wasEditing = useRef(false);
+
+  // Leaving the form puts focus back on Edit.
+  useEffect(() => {
+    if (wasEditing.current && !editing) editButton.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+
+  return (
+    <>
+      <dl className="details drawer-details">
+        <dt>{PLATFORM_RULES[account.platform].nameLabel}</dt>
+        <dd>{formatAccountName(account.platform, account.handle)}</dd>
+        {account.displayName !== '' && (
+          <>
+            <dt>Display name</dt>
+            <dd>{account.displayName}</dd>
+          </>
+        )}
+        <dt>Brand</dt>
+        <dd>{account.brandName}</dd>
+        <dt>Venture</dt>
+        <dd>{account.workspaceName}</dd>
+        <dt>Profile address</dt>
+        <dd>
+          {account.profileUrl === null ? (
+            'None'
+          ) : (
+            <a href={account.profileUrl} target="_blank" rel="noreferrer noopener">
+              {account.profileUrl}
+              <span className="visually-hidden"> (opens in a new tab)</span>
+            </a>
+          )}
+          {canManage && !editing && (
+            <>
+              {' '}
+              <button
+                type="button"
+                ref={editButton}
+                className="text sm"
+                aria-label={`Edit profile address for ${name}`}
+                onClick={() => {
+                  setSaved(false);
+                  setEditing(true);
+                }}
+              >
+                Edit
+              </button>
+            </>
+          )}
+        </dd>
+      </dl>
+      {saved && <p role="status">Profile address saved.</p>}
+      {canManage && editing && (
+        <ProfileAddressForm
+          account={account}
+          name={name}
+          onUpdated={(updated) => {
+            onUpdated(updated);
+            setSaved(true);
+            setEditing(false);
+          }}
+          onCancel={() => setEditing(false)}
         />
       )}
-    </section>
+    </>
   );
 }
 
@@ -502,19 +714,24 @@ function ProfileAddressForm({
   account,
   name,
   onUpdated,
+  onCancel,
 }: {
   readonly account: SocialAccountDto;
   readonly name: string;
   readonly onUpdated: (account: SocialAccountDto) => void;
+  readonly onCancel: () => void;
 }) {
   const [value, setValue] = useState(account.profileUrl ?? '');
   const [error, setError] = useState<string | undefined>(undefined);
-  const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
+  const field = useRef<HTMLFormElement | null>(null);
+
+  useEffect(() => {
+    field.current?.querySelector('input')?.focus();
+  }, []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaved(false);
     const problem = platformUrlProblem(account.platform, value);
     if (problem !== null) {
       setError(problem);
@@ -523,16 +740,12 @@ function ProfileAddressForm({
     setError(undefined);
     setPending(true);
     try {
-      const updated = await updateAccount(account.id, { profileUrl: value.trim() });
-      setValue(updated.profileUrl ?? '');
-      setSaved(true);
-      onUpdated(updated);
+      onUpdated(await updateAccount(account.id, { profileUrl: value.trim() }));
     } catch (caught) {
       const failure = toApiError(caught);
       setError(
-        failure.fields.find((field) => field.path === 'profileUrl')?.message ?? failure.message,
+        failure.fields.find((item) => item.path === 'profileUrl')?.message ?? failure.message,
       );
-    } finally {
       setPending(false);
     }
   }
@@ -540,6 +753,7 @@ function ProfileAddressForm({
   return (
     <form
       noValidate
+      ref={field}
       aria-label={`Profile address for ${name}`}
       onSubmit={(event) => {
         void save(event);
@@ -549,18 +763,17 @@ function ProfileAddressForm({
         label={`Profile address for ${name}`}
         hint={`An https address on ${allowedSitesText(account.platform)}. Leave empty to remove it.`}
         value={value}
-        onChange={(next) => {
-          setValue(next);
-          setSaved(false);
-        }}
+        onChange={setValue}
         error={error}
       />
       <div className="actions">
         <button type="submit" disabled={pending || value.trim() === (account.profileUrl ?? '')}>
           Save profile address
         </button>
+        <button type="button" className="text" disabled={pending} onClick={onCancel}>
+          Cancel
+        </button>
       </div>
-      {saved && <p role="status">Profile address saved.</p>}
     </form>
   );
 }

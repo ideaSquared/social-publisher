@@ -626,22 +626,20 @@ describe('the workspace page', () => {
     expect(await screen.findByText('Connected')).toBeInTheDocument();
     expect(screen.getByText('Not connected')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Manage Instagram @alpha_ig' }));
-    expect(screen.getByText('Connection expires on 12 Feb 2027.')).toBeInTheDocument();
+    const first = screen.getByRole('dialog', { name: 'Instagram @alpha_ig' });
+    expect(within(first).getByText('Connection expires on 12 Feb 2027.')).toBeInTheDocument();
+    await user.click(within(first).getByRole('button', { name: 'Close' }));
     await user.click(screen.getByRole('button', { name: 'Manage Instagram @old_ig' }));
-    expect(
-      screen.getByText(/no longer accepts this connection.*expiry date: 1 Nov 2026/),
-    ).toBeInTheDocument();
+    const panel = screen.getByRole('dialog', { name: 'Instagram @old_ig' });
+    expect(within(panel).getByText('Meta login expired.')).toBeInTheDocument();
+    expect(within(panel).getByText('The login expired on 1 Nov 2026.')).toBeInTheDocument();
     // Connecting and disconnecting are done on the Instagram and Facebook page only.
     expect(screen.queryByRole('button', { name: /^Disconnect/ })).not.toBeInTheDocument();
-    // The panel does not reconnect. The row offers the one step, a link to that page.
-    expect(
-      within(screen.getByRole('region', { name: 'Instagram @old_ig' })).queryByRole('link', {
-        name: /^Reconnect Meta/,
-      }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: 'Reconnect Meta for Instagram @old_ig' }),
-    ).toHaveAttribute('href', '/accounts/meta');
+    // The one step, a link to that page, is the panel's main action, as on the row.
+    const reconnect = within(panel).getAllByRole('link', { name: /^Reconnect Meta/ });
+    expect(reconnect).toHaveLength(1);
+    expect(reconnect[0]).toHaveAttribute('href', '/accounts/meta');
+    expect(reconnect[0]).toHaveClass('secondary');
   });
 
   it('shows Instagram connection as configured on the system page, from a boolean only', async () => {

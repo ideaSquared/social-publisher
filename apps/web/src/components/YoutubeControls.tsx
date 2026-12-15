@@ -1,14 +1,11 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import {
-  YOUTUBE_BY_HAND_MESSAGE,
-  YOUTUBE_NOT_CONFIGURED_MESSAGE,
-  isYoutubeResult,
-} from '@sp/contracts';
+import { YOUTUBE_NOT_CONFIGURED_MESSAGE, isYoutubeResult } from '@sp/contracts';
 import type { SocialAccountDto, YoutubeResult } from '@sp/contracts';
 import { disconnectYoutube, getYoutubeStatus, toApiError, youtubeStartUrl } from '../api/client.js';
 import { useResource } from '../hooks.js';
 import { ConfirmAction } from './ConfirmAction.js';
+import { HowThisWorks } from './HowThisWorks.js';
 
 export const YOUTUBE_RESULT_MESSAGES: Readonly<
   Record<YoutubeResult, { readonly tone: 'status' | 'alert'; readonly text: string }>
@@ -78,7 +75,8 @@ export function YoutubeResultNotice() {
 
 /**
  * The YouTube connection of one account: whether YouTube can be connected at all, which channel
- * the account is, and for a manager Connect, Reconnect and Disconnect. Connecting leaves the app
+ * the account is, and for a manager Reconnect and Disconnect (Connect,
+ * and a needed Reconnect, are the panel's main action under Status). Connecting leaves the app
  * and comes back to the accounts page with the result in the address.
  */
 export function YoutubeControls({
@@ -86,14 +84,21 @@ export function YoutubeControls({
   name,
   canManage,
   onUpdated,
+  onConfigured,
 }: {
   readonly account: SocialAccountDto;
   readonly name: string;
   readonly canManage: boolean;
   readonly onUpdated: (account: SocialAccountDto) => void;
+  /** Told whether the server can connect this platform at all, once that is known. */
+  readonly onConfigured?: (configured: boolean) => void;
 }) {
   const { state } = useResource(useCallback((signal: AbortSignal) => getYoutubeStatus(signal), []));
   const [removing, setRemoving] = useState(false);
+  const known = state.status === 'ready' ? state.data.configured : undefined;
+  useEffect(() => {
+    if (known !== undefined) onConfigured?.(known);
+  }, [known, onConfigured]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -128,30 +133,17 @@ export function YoutubeControls({
 
   return (
     <div className="youtube-connection">
-      {state.data.mock && (
-        <p className="meta">
-          This is a stand-in YouTube (MOCK_PUBLISHING is on). Nothing is sent to Google.
-        </p>
-      )}
       {!configured && (
         <p className="form-error" role="alert">
           <span className="error-prefix">Error: </span>
           {YOUTUBE_NOT_CONFIGURED_MESSAGE}
         </p>
       )}
-      {youtube === null && <p>YouTube: not connected. {YOUTUBE_BY_HAND_MESSAGE}</p>}
-      {youtube?.state === 'connected' && (
+      {youtube !== null && (
         <p>
-          YouTube: connected
-          {youtube.channelTitle !== null ? ` to the channel ${youtube.channelTitle}` : ''}
-          {youtube.channelHandle !== null ? ` (@${youtube.channelHandle})` : ''}. The app uploads
-          videos to this channel. Photo and text posts are posted by hand.
-        </p>
-      )}
-      {youtube?.state === 'needs_attention' && (
-        <p className="form-error" role="alert">
-          <span className="error-prefix">Error: </span>
-          {youtube.message ?? 'This account has to be connected to YouTube again.'}
+          YouTube: {youtube.state === 'connected' ? 'connected to' : 'was connected to'}
+          {youtube.channelTitle !== null ? ` the channel ${youtube.channelTitle}` : ' a channel'}
+          {youtube.channelHandle !== null ? ` (@${youtube.channelHandle})` : ''}.
         </p>
       )}
       {notice !== undefined && <p role="status">{notice}</p>}
@@ -161,33 +153,35 @@ export function YoutubeControls({
           {error}
         </p>
       )}
-      {canManage && configured && !removing && (
+      {canManage && configured && !removing && youtube !== null && (
         <div className="actions">
-          <a
-            className="button"
-            href={youtubeStartUrl(account.id)}
-            aria-label={`${youtube === null ? 'Connect' : 'Reconnect'} YouTube for ${name}`}
-          >
-            {youtube === null ? 'Connect YouTube' : 'Reconnect YouTube'}
-          </a>
-          {youtube !== null && (
-            <button
-              type="button"
-              aria-label={`Disconnect YouTube from ${name}`}
-              onClick={() => {
-                setNotice(undefined);
-                setRemoving(true);
-              }}
+          {/* Connect and a needed Reconnect are the main action under Status. */}
+          {youtube.state === 'connected' && (
+            <a
+              className="button sm"
+              href={youtubeStartUrl(account.id)}
+              aria-label={`Reconnect YouTube for ${name}`}
             >
-              Disconnect YouTube
-            </button>
+              Reconnect YouTube
+            </a>
           )}
+          <button
+            type="button"
+            className="sm"
+            aria-label={`Disconnect YouTube from ${name}`}
+            onClick={() => {
+              setNotice(undefined);
+              setRemoving(true);
+            }}
+          >
+            Disconnect YouTube
+          </button>
         </div>
       )}
       {canManage && removing && (
         <ConfirmAction
           groupLabel={`Confirm disconnecting YouTube from ${name}`}
-          question={`Disconnect ${name} from YouTube? The app will stop uploading to it and ask Google to forget the login. Its posts will be posted by hand. The channel, its videos and the app's past posts are not deleted.`}
+          question={`Disconnect ${name} from YouTube? The app stops uploading to it and asks Google to forget the login. Its posts will be posted by hand. The channel, its videos and the app's past posts are not deleted.`}
           confirmLabel="Confirm disconnect"
           pending={pending}
           cancelRef={cancelRef}
@@ -200,6 +194,18 @@ export function YoutubeControls({
           }}
         />
       )}
+      <HowThisWorks>
+        <p>
+          Each YouTube channel has its own Google login. Sign in with the Google Workspace account
+          that owns the channel, then choose the channel&rsquo;s Brand Account. The app uploads
+          videos only. Photo and text posts are posted by hand.
+        </p>
+        {state.data.mock && (
+          <p className="meta">
+            This is a stand-in YouTube (MOCK_PUBLISHING is on). Nothing is sent to Google.
+          </p>
+        )}
+      </HowThisWorks>
     </div>
   );
 }

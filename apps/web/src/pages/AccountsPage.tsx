@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { PLATFORM_RULES, formatPlatformAccount, linkedinLoginState } from '@sp/contracts';
 import type { AccountListItemDto, Platform, SocialAccountDto } from '@sp/contracts';
 import { listAllAccounts, tiktokStartUrl, youtubeStartUrl } from '../api/client.js';
 import { AccountPanel, AddAccountForm, isPlatform } from '../components/AccountControls.js';
 import { AccountTests, isTestable } from '../components/AccountTests.js';
-import { AccountsList } from '../components/AccountsList.js';
+import { AccountsList, goToTestResults } from '../components/AccountsList.js';
 import { TiktokResultNotice } from '../components/TiktokControls.js';
 import { YoutubeResultNotice } from '../components/YoutubeControls.js';
 import { VentureNote } from '../components/VentureNote.js';
@@ -65,6 +65,11 @@ function AccountsBody() {
   const addButton = useRef<HTMLButtonElement | null>(null);
   const noticeRef = useRef<HTMLParagraphElement | null>(null);
   const previousOpen = useRef<string | undefined>(undefined);
+  // What to do instead of returning focus to Manage when the panel closes.
+  const afterClose = useRef<(() => void) | undefined>(undefined);
+  const [testSlot, setTestSlot] = useState<HTMLDivElement | null>(null);
+  // The panel was opened by a row's "Add webhook" or "Replace webhook".
+  const [openedForForm, setOpenedForForm] = useState(false);
   // Bumped when a connection test ends, so each row's "last tested" is read again.
   const [reload, setReload] = useState(0);
   const { state, update } = useResource(
@@ -129,7 +134,10 @@ function AccountsBody() {
     const was = previousOpen.current;
     previousOpen.current = openId;
     if (was !== undefined && openId === undefined) {
-      (document.getElementById(`manage-${was}`) ?? noticeRef.current)?.focus();
+      const next = afterClose.current;
+      afterClose.current = undefined;
+      if (next !== undefined) next();
+      else (document.getElementById(`manage-${was}`) ?? noticeRef.current)?.focus();
     }
   }, [openId]);
 
@@ -180,7 +188,6 @@ function AccountsBody() {
   const platformsPresent = PLATFORM_ORDER.filter((platform) =>
     everyAccount.some((account) => account.platform === platform),
   );
-  const openInRows = open !== undefined && groups.some((group) => group.shown.includes(open));
   const clearFilters = (): void => {
     const next = new URLSearchParams(searchParams);
     next.delete('state');
@@ -193,11 +200,26 @@ function AccountsBody() {
       ? `This account is in ${open.workspaceName}, not in ${venture.name}, the venture you chose.`
       : undefined;
 
+  const closePanel = (then?: () => void): void => {
+    afterClose.current = then;
+    setOpenedForForm(false);
+    // A test confirmation opened in the panel closes with it.
+    if (testRequest?.length === 1 && testRequest[0]?.id === openId) setTestRequest(undefined);
+    setParam('account', undefined);
+  };
+  const testingOpen =
+    open !== undefined && testRequest?.length === 1 && testRequest[0]?.id === open.id;
+
   const panel =
     open === undefined ? null : (
       <AccountPanel
         key={open.id}
         account={open}
+        view={viewOf(open)}
+        now={now}
+        testing={testingOpen}
+        testSlot={setTestSlot}
+        openWebhookForm={openedForForm}
         canManage={
           ventures.find((candidate) => candidate.id === open.workspaceId)?.canManage ?? false
         }
@@ -206,9 +228,10 @@ function AccountsBody() {
         onUpdated={replaceAccount}
         onTest={
           isTestable(open, canManageWorkspace(open.workspaceId))
-            ? () => setTestRequest([open])
+            ? () => setTestRequest(testingOpen ? undefined : [open])
             : undefined
         }
+        onResults={() => closePanel(goToTestResults)}
         onDeleted={() => {
           const name = formatPlatformAccount(open.platform, open.handle);
           update((list) => list.filter((account) => account.id !== open.id));
@@ -216,7 +239,7 @@ function AccountsBody() {
           setNotice(`Account ${name} deleted.`);
           setParam('account', undefined);
         }}
-        onClose={() => setParam('account', undefined)}
+        onClose={() => closePanel()}
       />
     );
 
@@ -343,9 +366,14 @@ function AccountsBody() {
       <AccountTests
         workspaceId={workspaceId}
         request={testRequest}
+        panel={open === undefined ? undefined : { accountId: open.id, slot: testSlot }}
         canManageWorkspace={canManageWorkspace}
         onCancelRequest={closeRequest}
-        onStarted={closeRequest}
+        onStarted={() => {
+          closeRequest();
+          // The open panel's "Last tested" line says the test is waiting or running.
+          if (open !== undefined) refreshAccounts();
+        }}
         onChanged={refreshAccounts}
       />
       {adding && (
@@ -434,7 +462,7 @@ function AccountsBody() {
       {openId !== undefined && open === undefined && lookup?.id === openId && (
         <p role="status">This account does not exist, or you do not have access to it.</p>
       )}
-      {!openInRows && panel}
+      {panel}
       <AccountResults
         state={state}
         groups={groups}
@@ -442,12 +470,17 @@ function AccountsBody() {
         reconnectionOnly={reconnectionOnly}
         ventureName={venture?.name}
         openId={openId}
-        panel={openInRows ? panel : null}
         context={contextOf}
         onTest={(account) => setTestRequest([account])}
-        onOpen={(id) => setParam('account', id)}
+        onOpen={(id) => {
+          setOpenedForForm(true);
+          setParam('account', id);
+        }}
         onClear={clearFilters}
-        onToggle={(id) => setParam('account', id === openId ? undefined : id)}
+        onToggle={(id) => {
+          setOpenedForForm(false);
+          setParam('account', id === openId ? undefined : id);
+        }}
       />
     </>
   );
@@ -460,7 +493,6 @@ function AccountResults({
   reconnectionOnly,
   ventureName,
   openId,
-  panel,
   context,
   onTest,
   onOpen,
@@ -473,7 +505,6 @@ function AccountResults({
   readonly reconnectionOnly: boolean;
   readonly ventureName: string | undefined;
   readonly openId: string | undefined;
-  readonly panel: ReactNode;
   readonly context: (account: AccountListItemDto) => ViewContext;
   readonly onTest: (account: AccountListItemDto) => void;
   readonly onOpen: (id: string) => void;
@@ -516,7 +547,6 @@ function AccountResults({
       groups={groups}
       context={context}
       openId={openId}
-      panel={panel}
       filtered={filtered}
       onTest={onTest}
       onOpen={onOpen}

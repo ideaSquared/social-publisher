@@ -235,7 +235,11 @@ describe('LinkedIn on the Accounts page', () => {
         name: 'Connect LinkedIn for LinkedIn @creatrgrid',
       }),
     ).toHaveAttribute('href', '/accounts/linkedin');
-    expect(screen.getByText(/LinkedIn: not linked to a page\./)).toBeVisible();
+    const panel = screen.getByRole('dialog', { name: 'LinkedIn @creatrgrid' });
+    expect(within(panel).getByText('Not linked to a LinkedIn page.')).toBeVisible();
+    expect(
+      within(panel).getByRole('link', { name: 'Connect LinkedIn for LinkedIn @creatrgrid' }),
+    ).toHaveClass('secondary');
   });
 
   it('warns on This week a week before the LinkedIn login ends', async () => {

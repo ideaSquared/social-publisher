@@ -56,20 +56,17 @@ function renderApp() {
 }
 
 describe('the Discord webhook on an account', () => {
-  it('says an account with no webhook is posted by hand and offers to set one', async () => {
+  it('says an account with no webhook is posted by hand and offers to add one', async () => {
     mockApi(routes(without));
     renderApp();
-    expect(await screen.findByText(/Discord webhook:/)).toHaveTextContent(
-      'none. Posts for this account are posted by hand.',
-    );
+    const panel = await screen.findByRole('dialog', { name: 'Discord Wellyboot Games' });
+    expect(within(panel).queryByText(/Discord webhook:/)).toBeNull();
+    expect(within(panel).getByText('Posted by hand')).toBeInTheDocument();
+    expect(within(panel).getByText('No Discord webhook.')).toBeInTheDocument();
+    // Adding the webhook is the panel's one main action.
     expect(
-      within(screen.getByRole('region', { name: 'Discord Wellyboot Games' })).getByText(
-        'Posted by hand',
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Set webhook for Discord Wellyboot Games' }),
-    ).toBeInTheDocument();
+      within(panel).getByRole('button', { name: 'Add webhook for Discord Wellyboot Games' }),
+    ).toHaveClass('secondary');
     expect(screen.queryByRole('button', { name: /Remove webhook/ })).not.toBeInTheDocument();
   });
 
@@ -84,10 +81,14 @@ describe('the Discord webhook on an account', () => {
     });
     renderApp();
     await user.click(
-      await screen.findByRole('button', { name: 'Set webhook for Discord Wellyboot Games' }),
+      within(await screen.findByRole('dialog', { name: 'Discord Wellyboot Games' })).getByRole(
+        'button',
+        { name: 'Add webhook for Discord Wellyboot Games' },
+      ),
     );
-    const form = screen.getByRole('form', { name: 'Set webhook for Discord Wellyboot Games' });
+    const form = screen.getByRole('form', { name: 'Add webhook for Discord Wellyboot Games' });
     const field = within(form).getByLabelText('Discord webhook address');
+    expect(field).toHaveFocus();
     expect(field).toHaveAttribute('type', 'password');
     expect(form).toHaveTextContent('This address is a secret');
     await user.type(field, URL);
@@ -101,7 +102,7 @@ describe('the Discord webhook on an account', () => {
     );
     expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ url: URL });
     expect(document.body.textContent).not.toContain(TOKEN);
-    expect(screen.queryByRole('form', { name: /Set webhook/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: /Add webhook/ })).not.toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Replace webhook for Discord Wellyboot Games' }),
     ).toBeInTheDocument();
@@ -112,7 +113,10 @@ describe('the Discord webhook on an account', () => {
     const { calls } = mockApi(routes(without));
     renderApp();
     await user.click(
-      await screen.findByRole('button', { name: 'Set webhook for Discord Wellyboot Games' }),
+      within(await screen.findByRole('dialog', { name: 'Discord Wellyboot Games' })).getByRole(
+        'button',
+        { name: 'Add webhook for Discord Wellyboot Games' },
+      ),
     );
     await user.type(screen.getByLabelText('Discord webhook address'), 'https://example.com/x');
     await user.click(screen.getByRole('button', { name: 'Save webhook' }));
@@ -142,7 +146,10 @@ describe('the Discord webhook on an account', () => {
     });
     renderApp();
     await user.click(
-      await screen.findByRole('button', { name: 'Set webhook for Discord Wellyboot Games' }),
+      within(await screen.findByRole('dialog', { name: 'Discord Wellyboot Games' })).getByRole(
+        'button',
+        { name: 'Add webhook for Discord Wellyboot Games' },
+      ),
     );
     await user.type(screen.getByLabelText('Discord webhook address'), URL);
     await user.click(screen.getByRole('button', { name: 'Save webhook' }));
@@ -169,7 +176,9 @@ describe('the Discord webhook on an account', () => {
     await user.click(within(group).getByRole('button', { name: 'Confirm remove webhook' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Posts for it are posted by hand.');
     expect(
-      screen.getByText(/none\. Posts for this account are posted by hand/),
+      within(screen.getByRole('dialog', { name: 'Discord Wellyboot Games' })).getByText(
+        'No Discord webhook.',
+      ),
     ).toBeInTheDocument();
   });
 
@@ -194,12 +203,38 @@ describe('the Discord webhook on an account', () => {
   it('says a webhook that Discord rejected needs replacing', async () => {
     mockApi(routes({ ...withWebhook, connectionStatus: 'needs_attention' }));
     renderApp();
-    expect(await screen.findByText(/no longer accepts this account's webhook/)).toBeInTheDocument();
+    const panel = await screen.findByRole('dialog', { name: 'Discord Wellyboot Games' });
+    expect(within(panel).getByText('Needs reconnection')).toBeInTheDocument();
+    expect(within(panel).getByText('Discord no longer accepts the webhook.')).toBeInTheDocument();
+    // Replace is the main action, once; Remove stays as a quiet action.
+    const replace = within(panel).getAllByRole('button', {
+      name: 'Replace webhook for Discord Wellyboot Games',
+    });
+    expect(replace).toHaveLength(1);
+    expect(replace[0]).toHaveClass('secondary');
     expect(
-      within(screen.getByRole('region', { name: 'Discord Wellyboot Games' })).getByText(
-        'Reconnection needed',
-      ),
-    ).toBeInTheDocument();
+      within(panel).getByRole('button', { name: 'Remove webhook for Discord Wellyboot Games' }),
+    ).not.toHaveClass('secondary');
+  });
+
+  it("opens the webhook form at once from the row's Add webhook", async () => {
+    const user = userEvent.setup();
+    mockApi(routes(without));
+    render(
+      <MemoryRouter initialEntries={['/accounts']}>
+        <App />
+      </MemoryRouter>,
+    );
+    const row = (
+      await screen.findByRole('button', { name: 'Manage Discord Wellyboot Games' })
+    ).closest('tr') as HTMLElement;
+    await user.click(
+      within(row).getByRole('button', { name: 'Add webhook for Discord Wellyboot Games' }),
+    );
+    const form = await screen.findByRole('form', {
+      name: 'Add webhook for Discord Wellyboot Games',
+    });
+    expect(within(form).getByLabelText('Discord webhook address')).toHaveFocus();
   });
 
   it('shows the state to someone who cannot manage, with no actions', async () => {

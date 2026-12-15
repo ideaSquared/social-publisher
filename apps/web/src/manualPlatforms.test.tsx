@@ -181,14 +181,15 @@ describe('adding accounts on platforms posted by hand', () => {
       screen.getByRole('heading', { level: 2, name: 'Facebook Adopt Dont Shop' }),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole('region', { name: 'Facebook Adopt Dont Shop' })).getByText(
+      within(screen.getByRole('dialog', { name: 'Facebook Adopt Dont Shop' })).getByText(
         'Posted by hand',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: facebook.profileUrl ?? '' })).toHaveAttribute(
-      'target',
-      '_blank',
-    );
+    expect(
+      screen.getByRole('link', {
+        name: (name) => name.startsWith(facebook.profileUrl ?? '-') && name.endsWith('new tab)'),
+      }),
+    ).toHaveAttribute('target', '_blank');
   });
 
   it('saves and clears a profile address on an existing account', async () => {
@@ -206,7 +207,12 @@ describe('adding accounts on platforms posted by hand', () => {
       }),
     });
     renderApp(`/accounts?account=${TIKTOK_ACCOUNT}`);
-    const field = await screen.findByRole('textbox', {
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Edit profile address for TikTok @wellybootgames',
+      }),
+    );
+    let field = await screen.findByRole('textbox', {
       name: 'Profile address for TikTok @wellybootgames',
     });
     await user.type(field, 'https://www.youtube.com/@a');
@@ -223,9 +229,27 @@ describe('adding accounts on platforms posted by hand', () => {
     });
     await waitFor(() =>
       expect(
-        screen.getByRole('link', { name: 'https://www.tiktok.com/@wellybootgames' }),
+        screen.getByRole('link', {
+          name: (name) => name.startsWith('https://www.tiktok.com/@wellybootgames'),
+        }),
       ).toBeVisible(),
     );
+    // The form closes and focus goes back to Edit.
+    const edit = screen.getByRole('button', {
+      name: 'Edit profile address for TikTok @wellybootgames',
+    });
+    expect(edit).toHaveFocus();
+
+    // Clearing the field removes the address.
+    await user.click(edit);
+    field = screen.getByRole('textbox', { name: 'Profile address for TikTok @wellybootgames' });
+    await user.clear(field);
+    await user.click(screen.getByRole('button', { name: 'Save profile address' }));
+    expect(
+      await within(screen.getByRole('dialog', { name: 'TikTok @wellybootgames' })).findByText(
+        'None',
+      ),
+    ).toBeInTheDocument();
   });
 });
 

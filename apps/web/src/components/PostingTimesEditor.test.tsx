@@ -152,4 +152,76 @@ describe('the posting times editor', () => {
       within(group).getByLabelText('Shortest gap between two posts on one account, in minutes'),
     ).toBeInvalid();
   });
+
+  it('puts each platform in a details element that is closed until it is opened', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness />);
+    const details = container.querySelectorAll('details.posting-group-details');
+    expect(details).toHaveLength(6);
+    for (const item of details) expect(item).not.toHaveAttribute('open');
+    const summary = within(details[0] as HTMLElement).getByText(/^LinkedIn: /);
+    await user.click(summary);
+    expect(details[0]).toHaveAttribute('open');
+    expect(details[1]).not.toHaveAttribute('open');
+  });
+
+  it('writes a literal summary of each platform in its summary line', () => {
+    const times = {
+      ...DEFAULT_POSTING_TIMES,
+      linkedin: {
+        ...DEFAULT_POSTING_TIMES.linkedin,
+        windows: DEFAULT_POSTING_TIMES.linkedin.windows.slice(0, 1),
+        maxPerDay: 1,
+        maxPerWeek: 6,
+        minGapMinutes: 240,
+      },
+      x: {
+        ...DEFAULT_POSTING_TIMES.x,
+        windows: [],
+        maxPerDay: 2,
+        maxPerWeek: 10,
+        minGapMinutes: 15,
+      },
+    };
+    render(<Harness initial={times} />);
+    expect(
+      screen.getByText(
+        'LinkedIn: 1 window; at most 1 post a day and 6 a week on one account; at least 240 minutes apart',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'X: 0 windows; at most 2 posts a day and 10 a week on one account; at least 15 minutes apart',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('updates the summary as the limits change', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const field = within(groupOf('LinkedIn')).getByLabelText(
+      'Shortest gap between two posts on one account, in minutes',
+    );
+    await user.clear(field);
+    await user.type(field, '90');
+    expect(screen.getByText(/^LinkedIn: .*; at least 90 minutes apart$/)).toBeInTheDocument();
+    await user.clear(field);
+    expect(screen.getByText(/^LinkedIn: .*; limits need checking$/)).toBeInTheDocument();
+  });
+
+  it('opens a platform that has a field with an error, and only that one', () => {
+    const { container } = render(
+      <Harness errors={{ 'times.x.minGapMinutes': 'At least 15 minutes.' }} />,
+    );
+    const open = [...container.querySelectorAll('details.posting-group-details')].filter((item) =>
+      item.hasAttribute('open'),
+    );
+    expect(open).toHaveLength(1);
+    expect(within(open[0] as HTMLElement).getByRole('group', { name: 'X' })).toBeInTheDocument();
+    expect(
+      within(open[0] as HTMLElement).getByLabelText(
+        'Shortest gap between two posts on one account, in minutes',
+      ),
+    ).toBeInvalid();
+  });
 });

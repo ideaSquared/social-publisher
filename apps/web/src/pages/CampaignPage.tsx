@@ -22,10 +22,13 @@ import {
 import { ApprovalChip } from '../components/ApprovalChip.js';
 import { CampaignForm } from '../components/CampaignForm.js';
 import { CampaignPeriod } from '../components/CampaignPeriod.js';
+import { CampaignRecommendations } from '../components/CampaignRecommendations.js';
+import { CampaignTimeline } from '../components/CampaignTimeline.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { StatusChip } from '../components/StatusChip.js';
 import { useWorkspace } from '../components/WorkspaceLayout.js';
+import { outsidePeriodNotice } from '../campaignPeriodNotice.js';
 import { formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { toApiError } from '../api/client.js';
@@ -42,6 +45,7 @@ export function CampaignPage() {
 function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
   const { workspace, brands } = useWorkspace();
   const [version, setVersion] = useState(0);
+  const [datesNotice, setDatesNotice] = useState<string | undefined>(undefined);
   const { state } = useResource(
     useCallback(
       (signal: AbortSignal) => {
@@ -106,6 +110,12 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
 
       <CampaignSummary campaign={campaign} />
 
+      <CampaignTimeline
+        campaign={campaign}
+        workspaceId={workspace.id}
+        timeZone={workspace.timezone}
+      />
+
       <section aria-labelledby="campaign-posts-heading">
         <h3 id="campaign-posts-heading">Posts</h3>
         {campaign.posts.length === 0 ? (
@@ -119,6 +129,13 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
         )}
       </section>
 
+      <CampaignRecommendations
+        campaign={campaign}
+        workspaceId={workspace.id}
+        canManage={workspace.canManage}
+        onChanged={() => setVersion((current) => current + 1)}
+      />
+
       {workspace.canManage && (
         <section className="panel" aria-labelledby="edit-campaign-heading">
           <h3 id="edit-campaign-heading">Change campaign</h3>
@@ -129,6 +146,7 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
             label="Change campaign"
             submitLabel="Save campaign"
             send={async (body) => {
+              setDatesNotice(undefined);
               await updateCampaign(campaign.id, {
                 name: body.name,
                 stage: body.stage ?? null,
@@ -143,8 +161,12 @@ function CampaignDetail({ campaignId }: { readonly campaignId: string }) {
                 watchFor: body.watchFor ?? '',
               });
               setVersion((current) => current + 1);
+              if (body.startDate !== campaign.startDate || body.endDate !== campaign.endDate) {
+                setDatesNotice(await outsidePeriodNotice(campaign.id, workspace.timezone));
+              }
             }}
           />
+          {datesNotice !== undefined && <p role="status">{datesNotice}</p>}
         </section>
       )}
 

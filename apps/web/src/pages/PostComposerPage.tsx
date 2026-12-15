@@ -75,6 +75,8 @@ import { useDocumentTitle, useResource } from '../hooks.js';
 import { ImageConversionError, toJpeg } from '../media/toJpeg.js';
 import { detailsFromPost, detailsKey, detailsToRequest } from '../postDetails.js';
 import type { PostDetailsState } from '../postDetails.js';
+import { planFieldsOf, slotAccountsOf } from '../recommendedSlotsInput.js';
+import { RecommendedSlots } from '../components/RecommendedSlots.js';
 import {
   isAwaitingResult,
   isDirty,
@@ -1031,6 +1033,28 @@ function ComposerForm({ post }: { readonly post: PostDto | undefined }) {
               </p>
             )}
           </fieldset>
+
+          <RecommendedSlots
+            workspaceId={workspace.id}
+            timeZone={timeZone}
+            postId={serverPost?.id}
+            {...planFieldsOf(details, initialDetails, serverPost?.plannedOn ?? null)}
+            accounts={slotAccountsOf(
+              variants.filter((variant) => fixedOf(variant) === undefined),
+              timeZone,
+            )}
+            canManage={workspace.canManage}
+            onUse={(accountId, at) => {
+              setSaved(false);
+              setVariants((current) =>
+                current.map((variant) =>
+                  variant.accountId === accountId && fixedOf(variant) === undefined
+                    ? { ...variant, schedule: utcToZonedInput(at, timeZone) }
+                    : variant,
+                ),
+              );
+            }}
+          />
 
           {variants.map((variant, index) => {
             const fixed = fixedOf(variant);

@@ -84,3 +84,250 @@ fieldset.window-days {
     flex: 1 1 100%;
   }
 }
+
+/* Each platform group of the posting times is a details element, closed until opened. */
+.posting-group-details {
+  margin: 0 0 var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.posting-group-details > summary {
+  padding: var(--space-3) var(--space-4);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.posting-group-details > fieldset.posting-group {
+  margin: 0;
+  border-width: 1px 0 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+/* Plans: proposed times to accept, adjust or discard. */
+.plan-review,
+.recommended-section,
+.recommended-slots,
+.campaign-timeline,
+.settings-plan {
+  margin: var(--space-4) 0;
+}
+
+.plan-review {
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.plan-review h3:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.plan-result:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A problem is written out and has a left bar, so it is not shown by colour alone. */
+.plan-problem {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-2);
+  border-left: 4px solid var(--danger);
+}
+
+.plan-warning {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--st-approval-bg);
+  color: var(--st-approval-fg);
+  border: 1px solid var(--st-approval-fg);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.plan-warning a {
+  color: inherit;
+}
+
+.plan-changed {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.plan-others {
+  margin: var(--space-2) 0 0;
+}
+
+.plan-others ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-table {
+  min-width: 56rem;
+}
+
+.plan-table input[type='datetime-local'] {
+  max-width: 100%;
+}
+
+.plan-unchanged {
+  margin: var(--space-3) 0;
+}
+
+.plan-unchanged > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.recommended-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recommended-account {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.recommended-account p {
+  margin: var(--space-1) 0;
+}
+
+/* The timeline: a row for each week. It scrolls inside its own box on narrow screens. */
+.timeline-scroll:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.timeline-table {
+  width: 100%;
+  min-width: 48rem;
+  table-layout: fixed;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-collapse: collapse;
+}
+
+.timeline-table caption {
+  padding: var(--space-2) 0;
+  text-align: left;
+  font-weight: 700;
+}
+
+.timeline-table th,
+.timeline-table td {
+  padding: var(--space-2);
+  vertical-align: top;
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.timeline-table thead th {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.timeline-table tbody th {
+  width: 7rem;
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.timeline-day.timeline-outside {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.timeline-day.timeline-today {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.timeline-date {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.timeline-flag {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.timeline-posts {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.timeline-posts li {
+  margin: 0 0 var(--space-1);
+}
+
+.timeline-untimed {
+  margin: var(--space-3) 0 0;
+}
+
+/* On narrow screens each row of a plan becomes a stacked block, so the page does not scroll sideways. */
+@media (max-width: 48rem) {
+  .plan-scroll {
+    overflow-x: visible;
+  }
+
+  .plan-table {
+    min-width: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .plan-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .plan-table tbody,
+  .plan-table tr,
+  .plan-table th,
+  .plan-table td {
+    display: block;
+    width: auto;
+  }
+
+  .plan-table tr {
+    margin: 0 0 var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .plan-table tbody th,
+  .plan-table td {
+    border-bottom: 0;
+  }
+
+  .plan-table td::before {
+    content: attr(data-label) ': ';
+    display: block;
+    font-size: var(--text-sm);
+    font-weight: 700;
+    color: var(--muted);
+  }
+}

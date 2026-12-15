@@ -22,9 +22,11 @@ import type { AccountChoice, WeekGroup } from '../approvals.js';
 import { ApprovalChip } from '../components/ApprovalChip.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { TextAreaField, TextField } from '../components/fields.js';
+import { RecommendedSlots } from '../components/RecommendedSlots.js';
 import { formatDay, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { joinNames } from '../publishing.js';
+import { slotAccountsOf } from '../recommendedSlotsInput.js';
 import { useReadyCount } from '../readyCount.js';
 import { UNTITLED_POST } from './PostsPage.js';
 
@@ -570,6 +572,41 @@ function PostCard({
             onChange={(patch) => change(variant.id, choiceOf(item, variant), patch)}
           />
         ))
+      )}
+
+      {filter === 'awaiting_approval' && (
+        <RecommendedSlots
+          workspaceId={post.workspaceId}
+          timeZone={item.workspaceTimezone}
+          postId={post.id}
+          campaignId={post.campaignId}
+          plannedWeek={post.plannedWeek}
+          plannedWeekday={post.plannedWeekday}
+          plannedDate={post.plannedDate}
+          plannedDay={post.plannedOn}
+          headingLevel={5}
+          accounts={slotAccountsOf(
+            post.variants
+              .filter((variant) => variant.status === 'draft')
+              .map((variant) => ({
+                accountId: variant.socialAccountId,
+                platform: variant.platform,
+                handle: variant.handle,
+                schedule: choiceOf(item, variant).time,
+              })),
+            item.workspaceTimezone,
+          )}
+          canManage={item.canManage}
+          onUse={(accountId, at) => {
+            const variant = post.variants.find(
+              (candidate) => candidate.socialAccountId === accountId,
+            );
+            if (variant === undefined) return;
+            change(variant.id, choiceOf(item, variant), {
+              time: utcToZonedInput(at, item.workspaceTimezone),
+            });
+          }}
+        />
       )}
 
       {notice !== undefined && (

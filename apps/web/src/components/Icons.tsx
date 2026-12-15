@@ -20,6 +20,13 @@ const PATHS = {
       <path d="M3 6h.01M3 12h.01M3 18h.01" />
     </>
   ),
+  drafts: (
+    <>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4" />
+      <path d="M9 12h6M9 16h6" />
+    </>
+  ),
   approval: (
     <>
       <path d="M12 2 3 7v6c0 5 4 9 9 10 5-1 9-5 9-10V7z" />

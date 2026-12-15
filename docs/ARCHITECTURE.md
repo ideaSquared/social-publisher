@@ -1201,7 +1201,7 @@ when any account is by hand. `public/robots.txt` allows Meta's fetcher to read `
 
 The web app is React with react-router. Everything below is in `apps/web/src`.
 
-**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the eight sections are a sidebar. Below that they are a bottom tab bar (This week, Calendar, Posts, Ready to post, More); "More" opens a sheet with all eight sections and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
+**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the nine sections are a sidebar. Below that they are a bottom tab bar (This week, Calendar, Posts, Ready to post, More); "More" opens a sheet with all nine sections and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
 
 **Routes.** All inside the shell, after sign-in.
 
@@ -1211,6 +1211,7 @@ The web app is React with react-router. Everything below is in `apps/web/src`.
 | `/calendar`                                                              | Calendar of all ventures, or of the chosen venture with a brand filter                                            |
 | `/posts`, `?filter=`                                                     | Posts list (`GET /posts`)                                                                                         |
 | `/posts/new`, `/posts/:postId`                                           | Composer. The venture is the chosen one, the only one, one picked first, or the post's own                        |
+| `/drafts`                                                                | Drafts the weekly task wrote, by state (`GET /drafts`), with Edit, Reject, Reopen, Build again and Delete         |
 | `/needs-approval`, `/ready-to-post`                                      | As before, filtered by the chosen venture                                                                         |
 | `/campaigns`, `/campaigns/:campaignId`                                   | Campaigns grouped by venture; one campaign                                                                        |
 | `/accounts`, `?status=needs_attention`, `?account=<id>`, `?add=1`        | All accounts (`GET /accounts`); the one place accounts are managed: Manage opens an account's panel under its row |
@@ -1222,7 +1223,7 @@ Old addresses redirect with `replace` and keep the query string and hash: `/work
 
 **Venture filter.** `VentureProvider` (`venture.tsx`) reads `listWorkspaces` once and exposes `useVenture()`. The choice is in `sessionStorage` (`sp-venture`). `?venture=<id>` or `?venture=all` wins and is then removed with `replace`; an unknown id means "All ventures". Pages render only once the list is read, so they never ask for the wrong venture first. A filtered page says "Showing <venture> only." with a "Show all ventures" button. Pages that need one venture's data (`useWorkspace()`) get it from `WorkspaceProvider`, resolved from the address, the post or the campaign.
 
-**Attention.** `AttentionProvider` (`attention.tsx`) reads `GET /attention?workspaceId=` after the ventures are known, every 60 seconds, when the venture changes and on `refresh()`. A failed read keeps the last answer. It feeds the counts in the navigation and the "Needs you" list on This week.
+**Attention.** `AttentionProvider` (`attention.tsx`) reads `GET /attention?workspaceId=` after the ventures are known, every 60 seconds, when the venture changes and on `refresh()`. A failed read keeps the last answer. It feeds the counts in the navigation and the "Needs you" list on This week. It also reads `GET /drafts` on the same schedule and counts the drafts in `failed` and in `queued` or `building` for the chosen venture (`GET /attention` has no draft count); a failed draft read leaves the other numbers alone. The Drafts menu entry shows the sum, and This week shows a "Drafts" section with the two numbers, only when one of them is above 0.
 
 **Accounts page.** `pages/AccountsPage.tsx` holds the table, the "Add an account" form and one open panel. The open account is `?account=<id>`; `components/AccountControls.tsx` holds the panel (`AccountPanel`: status in words, profile address, Discord webhook, reconnection help, delete), the add form (venture, then brand, never defaulted when a venture has several) and the connection chips. An account that the venture filter or the status filter hides is still shown in its panel, with a note naming its venture when that differs; the page then reads `GET /accounts` once more without a venture to find it. Closing returns focus to the row's Manage button. `/ventures/:id#account-<id>` redirects to `/accounts?account=<id>` (`OldAccountAddress` in `redirects.tsx`).
 
@@ -1520,6 +1521,18 @@ else `403`. A draft in a workspace the user cannot see is `404`, as is a bad id.
 - **`DELETE`** is refused (409) when the draft has a post, or the builder has made one for its key.
   Deleting frees the key.
 - The web path of a draft is `/drafts#<id>`.
+
+### The screen
+
+`/drafts` (`pages/DraftsPage.tsx`, the edit form in `components/DraftEditForm.tsx`) lists `GET /drafts`
+in four sections, each hidden when empty: Could not be built, Waiting to be built (queued and
+building), Built (links to `/posts/<postId>` with the post's approval state) and Rejected. Each
+draft shows its facts, the content script in a pre-wrapped block, check notes and a Claim | Source
+table, or "No sources given" in a boxed note. Actions by state: Edit (all), Reopen (rejected),
+Build again (failed, built), Reject (not rejected), Delete (no post). Edit loads the workspace's
+brands and campaigns, offers only the brand's campaigns, and checks with `updateDraftRequestSchema`
+and `validateDraftContent` before `PATCH`. After each action the list is read again and the
+attention numbers refresh. A link to `/drafts#<id>` scrolls to that draft.
 
 ## API
 

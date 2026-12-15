@@ -9,6 +9,7 @@ import type {
   CalendarEntryDto,
   CampaignDetailDto,
   CampaignDto,
+  DraftDto,
   ScheduleSettingsDto,
   MediaAssetDto,
   PlanDto,
@@ -60,6 +61,7 @@ function defaultRoutes(given: Readonly<Record<string, Reply | Handler>>): Record
   return {
     'GET /workspaces': { status: 200, body: { workspaces: ventures } },
     'GET /attention': { status: 200, body: attentionDto() },
+    'GET /drafts': { status: 200, body: { drafts: [] } },
     'GET /account-tests': { status: 200, body: { tests: [] } },
   };
 }
@@ -463,6 +465,45 @@ export function recommendedTimesDto(
       },
     ],
     period: { startDate: '2099-03-01', endDate: '2099-03-21' },
+    ...overrides,
+  };
+}
+
+export function draftDto(overrides: Partial<DraftDto> = {}): DraftDto {
+  return {
+    id: 'd1',
+    key: 'AL-001',
+    state: 'queued',
+    revision: 1,
+    workspaceId: 'w1',
+    workspaceName: 'Main workspace',
+    brandId: '7c1d2c3e-1111-4222-8333-444455556601',
+    brandName: 'Alpha',
+    title: 'Move-in day checklist',
+    format: 'card',
+    platform: 'linkedin',
+    alsoPostTo: [],
+    campaignId: null,
+    campaignName: null,
+    pillar: 'Education',
+    content: 'Check the meter reading.\n\nCaption: Your first week, sorted.',
+    checkNotes: '',
+    link: null,
+    plannedWeek: 3,
+    plannedWeekday: 2,
+    plannedDate: null,
+    music: '',
+    sources: [],
+    resultMessages: [],
+    rejectedNote: null,
+    postId: null,
+    postApprovalState: null,
+    claimedBy: null,
+    leaseExpiresAt: null,
+    createdByKeyName: 'Drafting task',
+    canManage: true,
+    createdAt: '2026-12-10T09:00:00.000Z',
+    updatedAt: '2026-12-10T09:00:00.000Z',
     ...overrides,
   };
 }

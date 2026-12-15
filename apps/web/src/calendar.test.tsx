@@ -569,7 +569,7 @@ describe('calendar of one venture', () => {
 });
 
 describe('main navigation', () => {
-  it('lists the eight sections, This week first, and marks the current one', async () => {
+  it('lists the nine sections, This week first, and marks the current one', async () => {
     mockApi(orgRoutes());
     renderApp('/calendar');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
@@ -581,6 +581,7 @@ describe('main navigation', () => {
       'This week',
       'Calendar',
       'Posts',
+      'Drafts',
       'Needs approval',
       'Ready to post',
       'Campaigns',

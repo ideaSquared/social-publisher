@@ -10,6 +10,7 @@ import { CampaignsPage } from './pages/CampaignsPage.js';
 import { ImportKeysPage } from './pages/ImportKeysPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { MetaAccountsPage } from './pages/MetaAccountsPage.js';
+import { DraftsPage } from './pages/DraftsPage.js';
 import { NeedsApprovalPage } from './pages/NeedsApprovalPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
 import { NewPostRoute, PostRoute } from './pages/PostComposerPage.js';
@@ -74,6 +75,7 @@ export function App() {
             <Route path="posts" element={<PostsPage />} />
             <Route path="posts/new" element={<NewPostRoute />} />
             <Route path="posts/:postId" element={<PostRoute />} />
+            <Route path="drafts" element={<DraftsPage />} />
             <Route path="needs-approval" element={<NeedsApprovalPage />} />
             <Route path="ready-to-post" element={<ReadyToPostPage />} />
             <Route path="campaigns" element={<CampaignsPage />} />

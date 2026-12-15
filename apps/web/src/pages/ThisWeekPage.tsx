@@ -83,6 +83,7 @@ export function ThisWeekPage() {
         </button>
       </div>
       <NeedsYou today={today} timeZone={timeZone} />
+      <DraftsNote />
       <GoingOut
         key={`${monday}|${venture?.id ?? ''}|${timeZone}`}
         dates={dates}
@@ -339,6 +340,41 @@ function NeedsList({
     );
   }
   return <ul className="needs-list">{rows}</ul>;
+}
+
+/** One line about drafts, when some wait to be built or could not be built. Nothing when none. */
+function DraftsNote() {
+  const { drafts } = useAttention();
+  if (drafts.failed === 0 && drafts.waiting === 0) return null;
+  return (
+    <section aria-labelledby="drafts-note-heading">
+      <h2 id="drafts-note-heading">Drafts</h2>
+      <ul className="needs-list">
+        {drafts.failed > 0 && (
+          <NeedsRow
+            tone="danger"
+            count={drafts.failed}
+            label={plural(drafts.failed, 'draft could not be built', 'drafts could not be built')}
+            linkLabel="Open Drafts to see why"
+            to="/drafts"
+          />
+        )}
+        {drafts.waiting > 0 && (
+          <NeedsRow
+            tone="plain"
+            count={drafts.waiting}
+            label={plural(
+              drafts.waiting,
+              'draft waiting to be built',
+              'drafts waiting to be built',
+            )}
+            linkLabel="Open Drafts"
+            to="/drafts"
+          />
+        )}
+      </ul>
+    </section>
+  );
 }
 
 function NeedsRow({

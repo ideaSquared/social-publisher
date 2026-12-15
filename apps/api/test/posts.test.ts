@@ -301,7 +301,7 @@ describe('posts', () => {
     });
     expect(response.status).toBe(201);
     const post = response.body.post as PostDto;
-    expect(post).toMatchObject({ title: 'Launch', brandName: 'Brand one', media: null });
+    expect(post).toMatchObject({ title: 'Launch', brandName: 'Brand one', media: [] });
     expect(post.variants.map((v) => [v.handle, v.caption, v.status, v.scheduledAt])).toEqual([
       [handle('one'), 'First caption', 'draft', null],
       [handle('one_b'), 'Second caption', 'draft', null],
@@ -321,7 +321,7 @@ describe('posts', () => {
     });
     expect(response.status).toBe(201);
     const post = response.body.post as PostDto;
-    expect(post.media?.id).toBe(media.id);
+    expect(post.media.map((m) => m.id)).toEqual([media.id]);
     expect(post.variants.map((v) => [v.status, v.scheduledAt])).toEqual([
       ['scheduled', FUTURE],
       ['draft', null],
@@ -889,7 +889,7 @@ describe('posts', () => {
         mediaAssetId: media.id,
       });
       expect(created.status).toBe(201);
-      expect((created.body.post as PostDto).media?.id).toBe(media.id);
+      expect((created.body.post as PostDto).media.map((m) => m.id)).toEqual([media.id]);
       // A scheduled post in the same range shows the calendar is working.
       const scheduled = await alice.post(`/api/v1/workspaces/${ids.a1}/posts`, {
         brandId: ids.one,

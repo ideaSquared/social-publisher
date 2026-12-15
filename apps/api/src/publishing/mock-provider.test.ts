@@ -8,6 +8,7 @@ function request(overrides: Partial<PublishRequest> = {}): PublishRequest {
     account: { id: 'a', platform: 'instagram', handle: 'h', connectionStatus: 'connected' },
     caption: 'Hello',
     image: null,
+    images: [],
     checkpoint: null,
     saveCheckpoint: async () => undefined,
     ...overrides,
@@ -20,7 +21,11 @@ describe('the mock platform', () => {
     const outcome = await mock.publish(request());
     expect(outcome.kind).toBe('published');
     expect(mock.published).toEqual([
-      { variantId: request().variantId, externalPostId: expect.stringMatching(/^mock_1_/) },
+      {
+        variantId: request().variantId,
+        externalPostId: expect.stringMatching(/^mock_1_/),
+        imageUrls: [],
+      },
     ]);
     expect(mock.callCount(request().variantId)).toBe(1);
   });

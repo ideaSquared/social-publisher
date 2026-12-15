@@ -56,6 +56,8 @@ export interface PostRow {
   readonly summary: StatusSummary;
   /** The post is a plan waiting for approval, not a schedule. */
   readonly awaitingApproval: boolean;
+  /** How many images the post has. The marker "n images" shows from two. */
+  readonly imageCount: number;
 }
 
 /** Groups the calendar's one-entry-per-account list into one row per post, earliest first. */
@@ -86,6 +88,7 @@ export function groupEntriesByPost(entries: readonly CalendarEntryDto[]): PostRo
       accounts: sorted.length,
       summary: summariseStatuses(sorted.map((entry) => entry.status)),
       awaitingApproval: sorted.some((entry) => entry.approvalState === 'awaiting_approval'),
+      imageCount: first.imageCount,
     });
   }
   return rows.sort((a, b) => a.at.localeCompare(b.at) || a.label.localeCompare(b.label));

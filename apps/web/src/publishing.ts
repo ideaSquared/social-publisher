@@ -68,7 +68,8 @@ export function isAwaitingResult(
 export interface FormSnapshot {
   readonly brandId: string;
   readonly title: string;
-  readonly mediaId: string | null;
+  /** The images' IDs, in order. Reordering them is a change. */
+  readonly mediaIds: readonly string[];
   /** The details of the post as one string, so any change to them counts as an edit. */
   readonly details?: string;
   readonly variants: ReadonlyArray<{
@@ -83,7 +84,8 @@ export function isDirty(current: FormSnapshot, saved: FormSnapshot): boolean {
   if (
     current.brandId !== saved.brandId ||
     current.title !== saved.title ||
-    current.mediaId !== saved.mediaId ||
+    current.mediaIds.length !== saved.mediaIds.length ||
+    current.mediaIds.some((id, index) => id !== saved.mediaIds[index]) ||
     (current.details ?? '') !== (saved.details ?? '') ||
     current.variants.length !== saved.variants.length
   ) {
@@ -143,9 +145,9 @@ export interface PostNowPlan {
 export function planPostNow(
   candidates: readonly PostNowCandidate[],
   saved: readonly VariantDto[],
-  media: { readonly width: number; readonly height: number } | null,
+  media: readonly { readonly width: number; readonly height: number }[],
   now: Date,
-  /** The post's format, when one was chosen. A carousel or video needs no image for Instagram. */
+  /** The post's format, when one was chosen. A video, or a carousel with no images, needs no image for Instagram. */
   format: PostFormat | null = null,
 ): PostNowPlan {
   const automatic: PostNowEntry[] = [];

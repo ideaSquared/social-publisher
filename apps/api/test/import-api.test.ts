@@ -11,6 +11,7 @@ import {
   createUser,
   createWorkspace,
   fakeJpeg,
+  mediaIdsOf,
   withDb,
 } from './helpers.js';
 import { importCall } from './import-helpers.js';
@@ -65,6 +66,11 @@ const put = (postKey: string, payload: unknown, useKey: string | undefined = key
 const get = (postKey: string) => importCall('GET', `/posts/${postKey}`, { key });
 const del = (postKey: string) => importCall('DELETE', `/posts/${postKey}`, { key });
 
+const mediaOfPost = (postKey: string) =>
+  withDb((db) => {
+    const found = db.select().from(schema.posts).where(eq(schema.posts.importRef, postKey)).get();
+    return found === undefined ? [] : mediaIdsOf(db, found.id);
+  });
 const dbPost = (postKey: string) =>
   withDb((db) =>
     db
@@ -1481,7 +1487,7 @@ describe('images', () => {
     const created = await put('ISQ-M01', payload);
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect(created.body.variants[0].warnings).toEqual([]);
-    expect((await dbPost('ISQ-M01'))?.mediaAssetId).toBe(first.body.mediaAssetId);
+    expect(await mediaOfPost('ISQ-M01')).toEqual([first.body.mediaAssetId]);
 
     const second = await upload(png('rgb'), 'image/png');
     expect(second.body.mediaAssetId).toBe(first.body.mediaAssetId);
@@ -1492,7 +1498,118 @@ describe('images', () => {
     const third = await upload(png('rgba'), 'image/png');
     const changed = await put('ISQ-M01', { ...payload, mediaAssetId: third.body.mediaAssetId });
     expect(changed.body.outcome).toBe('updated');
-    expect((await dbPost('ISQ-M01'))?.mediaAssetId).toBe(third.body.mediaAssetId);
+    expect(await mediaOfPost('ISQ-M01')).toEqual([third.body.mediaAssetId]);
+  });
+
+  describe('with several images', () => {
+    const slideIds = async (shapes: Array<[number, number]>): Promise<string[]> =>
+      Promise.all(
+        shapes.map(async ([width, height]) => {
+          const response = await upload(fakeJpeg(width, height), 'image/jpeg');
+          expect(response.status).toBeLessThan(300);
+          return response.body.mediaAssetId as string;
+        }),
+      );
+    const carousel = (mediaAssetIds: string[], extra: Body = {}) =>
+      body(
+        {
+          mediaAssetIds,
+          format: 'carousel',
+          variants: [
+            { platform: 'Instagram', caption: 'Swipe.' },
+            { platform: 'X', caption: 'Swipe on X.' },
+          ],
+          ...extra,
+        },
+        13,
+        1,
+      );
+
+    it('stores the images in the order sent and says nothing about it being by hand', async () => {
+      const [a = '', b = '', c = ''] = await slideIds([
+        [1080, 1350],
+        [1080, 1080],
+        [1081, 1350],
+      ]);
+      const created = await put('ISQ-SLIDES1', carousel([c, a, b]));
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      expect(await mediaOfPost('ISQ-SLIDES1')).toEqual([c, a, b]);
+      expect(created.body.warnings.join(' ')).not.toMatch(/posted by hand/i);
+      // Instagram takes it; X does not get several images from the app.
+      expect(created.body.variants[0].warnings).toEqual([]);
+      expect(created.body.variants[1].warnings.join(' ')).toMatch(
+        /does not post several images to X/,
+      );
+    });
+
+    it('treats the same list as unchanged, and a different order as a change', async () => {
+      const [a = '', b = ''] = await slideIds([
+        [1080, 1350],
+        [1080, 1080],
+      ]);
+      expect((await put('ISQ-SLIDES2', carousel([a, b]))).body.outcome).toBe('created');
+      expect((await put('ISQ-SLIDES2', carousel([a, b]))).body.outcome).toBe('unchanged');
+      const reordered = await put('ISQ-SLIDES2', carousel([b, a]));
+      expect(reordered.body.outcome).toBe('updated');
+      expect(await mediaOfPost('ISQ-SLIDES2')).toEqual([b, a]);
+      const fewer = await put('ISQ-SLIDES2', carousel([b]));
+      expect(fewer.body.outcome).toBe('updated');
+      expect(await mediaOfPost('ISQ-SLIDES2')).toEqual([b]);
+    });
+
+    it('still accepts the single id, and a list of one is the same post', async () => {
+      const [a = ''] = await slideIds([[1080, 1350]]);
+      const single = body(
+        { mediaAssetId: a, format: 'card', variants: [{ platform: 'Instagram', caption: 'One.' }] },
+        13,
+        2,
+      );
+      expect((await put('ISQ-SLIDES3', single)).body.outcome).toBe('created');
+      const asList = { ...single, mediaAssetId: undefined, mediaAssetIds: [a] };
+      expect((await put('ISQ-SLIDES3', asList)).body.outcome).toBe('unchanged');
+    });
+
+    it('names the image that is the wrong shape for Instagram', async () => {
+      const [a = '', b = ''] = await slideIds([
+        [1080, 1350],
+        [2000, 500],
+      ]);
+      const response = await put('ISQ-SLIDES4', carousel([a, b]));
+      expect(response.status).toBe(201);
+      expect(response.body.variants[0].warnings.join(' ')).toMatch(/Image 2 is 2000 x 500/);
+    });
+
+    it('refuses more than ten, both fields at once, an unknown id, and an image of another workspace', async () => {
+      const [a = ''] = await slideIds([[1080, 1350]]);
+      expect((await put('ISQ-SLIDES5', carousel(Array.from({ length: 11 }, () => a)))).status).toBe(
+        400,
+      );
+      expect((await put('ISQ-SLIDES5', carousel([a], { mediaAssetId: a }))).status).toBe(400);
+      const unknown = await put('ISQ-SLIDES5', carousel([a, crypto.randomUUID()]));
+      expect(unknown.status).toBe(400);
+      expect(unknown.body.error.fields[0]).toMatchObject({ path: 'mediaAssetIds.1' });
+      expect(await dbPost('ISQ-SLIDES5')).toBeUndefined();
+    });
+
+    it('accepts ten, and the same image twice', async () => {
+      const [a = ''] = await slideIds([[1080, 1080]]);
+      const ten = Array.from({ length: 10 }, () => a);
+      expect((await put('ISQ-SLIDES6', carousel(ten))).status).toBe(201);
+      expect(await mediaOfPost('ISQ-SLIDES6')).toEqual(ten);
+    });
+
+    it('does not change a post that has gone out', async () => {
+      const [a = '', b = ''] = await slideIds([
+        [1080, 1350],
+        [1080, 1080],
+      ]);
+      await put('ISQ-SLIDES7', carousel([a, b]));
+      const post = await dbPost('ISQ-SLIDES7');
+      await setVariantStatus(post?.id ?? '', 'published', { publishedAt: new Date() });
+      const refused = await put('ISQ-SLIDES7', carousel([b, a]));
+      expect(refused.status).toBe(409);
+      expect(await mediaOfPost('ISQ-SLIDES7')).toEqual([a, b]);
+    });
   });
 
   it('is accepted only for the workspace of the post’s brand', async () => {

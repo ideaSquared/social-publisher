@@ -131,7 +131,7 @@ describe('isDirty', () => {
   const saved: FormSnapshot = {
     brandId: 'b',
     title: 't',
-    mediaId: null,
+    mediaIds: [],
     variants: [
       { accountId: 'a', caption: 'one', schedule: '' },
       { accountId: 'b', caption: 'two', schedule: '2099-01-01T10:00' },
@@ -146,7 +146,10 @@ describe('isDirty', () => {
   it('is true when anything the server stores differs', () => {
     expect(isDirty({ ...saved, title: 'x' }, saved)).toBe(true);
     expect(isDirty({ ...saved, brandId: 'x' }, saved)).toBe(true);
-    expect(isDirty({ ...saved, mediaId: 'm' }, saved)).toBe(true);
+    expect(isDirty({ ...saved, mediaIds: ['m'] }, saved)).toBe(true);
+    expect(isDirty({ ...saved, mediaIds: ['m', 'n'] }, { ...saved, mediaIds: ['n', 'm'] })).toBe(
+      true,
+    );
     expect(isDirty({ ...saved, variants: saved.variants.slice(1) }, saved)).toBe(true);
     const changed = [{ accountId: 'a', caption: 'one!', schedule: '' }, ...saved.variants.slice(1)];
     expect(isDirty({ ...saved, variants: changed }, saved)).toBe(true);

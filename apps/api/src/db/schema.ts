@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  unique,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 import {
   APPROVAL_STATES,
   CAMPAIGN_PACINGS,
@@ -463,9 +471,6 @@ export const posts = sqliteTable(
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
     /** Internal name. Never published. */
     title: text('title').notNull().default(''),
-    mediaAssetId: text('media_asset_id').references(() => mediaAssets.id, {
-      onDelete: 'restrict',
-    }),
     campaignId: text('campaign_id').references(() => campaigns.id, { onDelete: 'set null' }),
     /** The planning sheet's code, such as "ISQ-V00". Unique per organisation, ignoring case. */
     postCode: text('post_code'),
@@ -511,6 +516,28 @@ export const posts = sqliteTable(
       table.organisationId,
       sql`lower(${table.importRef})`,
     ),
+  ],
+);
+
+/**
+ * The images of a post, in order. Position 0 is the first image (the cover). A post with one
+ * image has one row. The same asset may appear at two positions. Deleting the post removes its
+ * rows; the images themselves are left to the clean-up in `media/cleanup.ts`.
+ */
+export const postMedia = sqliteTable(
+  'post_media',
+  {
+    postId: text('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    mediaAssetId: text('media_asset_id')
+      .notNull()
+      .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+    position: integer('position').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.postId, table.position] }),
+    index('post_media_media_asset_id_idx').on(table.mediaAssetId),
   ],
 );
 
@@ -581,6 +608,7 @@ export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;
 export type MediaAsset = typeof mediaAssets.$inferSelect;
 export type Post = typeof posts.$inferSelect;
+export type PostMediaRow = typeof postMedia.$inferSelect;
 export type ImportKey = typeof importKeys.$inferSelect;
 export type Campaign = typeof campaigns.$inferSelect;
 export type ScheduleSettingsRow = typeof scheduleSettings.$inferSelect;

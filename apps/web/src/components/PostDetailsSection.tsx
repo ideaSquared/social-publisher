@@ -1,6 +1,6 @@
 import {
   APPROVAL_STATE_LABELS,
-  BY_HAND_FORMAT_NOTICE,
+  byHandFormatNotice,
   POST_FORMATS,
   POST_FORMAT_LABELS,
   WEEKDAY_NAMES,
@@ -35,6 +35,8 @@ interface Props {
   /** The saved post, for who approved it and when. Undefined for a new post. */
   readonly post: PostDto | undefined;
   readonly timeZone: string;
+  /** How many images the post has, which decides whether a carousel has anything to send. */
+  readonly imageCount: number;
 }
 
 /** What the saved post says about its approval, in a sentence. */
@@ -62,11 +64,13 @@ export function PostDetailsSection({
   errors,
   post,
   timeZone,
+  imageCount,
 }: Props) {
   const hasContent =
     JSON.stringify({ ...details, hold: false }) !== JSON.stringify(EMPTY_DETAILS) ||
     DETAILS_ERROR_KEYS.some((key) => errors[key] !== undefined);
-  const byHand = details.format !== '' && formatIsByHand(details.format);
+  const chosenFormat = details.format === '' ? null : details.format;
+  const byHand = chosenFormat !== null && formatIsByHand(chosenFormat, imageCount);
   const approvalText = post === undefined ? null : approvalSentence(post, timeZone);
 
   return (
@@ -117,14 +121,17 @@ export function PostDetailsSection({
           value={details.format}
           onChange={(format) => onChange({ format: format as PostDetailsState['format'] })}
           options={[
-            { value: '', label: 'Automatic: text, or card when it has an image' },
+            {
+              value: '',
+              label: 'Automatic: text, card with one image, carousel with several',
+            },
             ...POST_FORMATS.map((format) => ({ value: format, label: POST_FORMAT_LABELS[format] })),
           ]}
           error={errors['format']}
         />
         {byHand && (
           <p className="notice" role="note">
-            {BY_HAND_FORMAT_NOTICE}
+            {byHandFormatNotice(chosenFormat)}
           </p>
         )}
         <SelectField

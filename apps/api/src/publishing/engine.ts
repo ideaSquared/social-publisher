@@ -3,10 +3,11 @@ import type { Logger } from '../logger.js';
 import type { FailureKind } from '@sp/contracts';
 import { variantIsAutomatic, variantIsManual } from '../accounts/publish-mode.js';
 import type { Database, PublicationVariant } from '../db/index.js';
+import { loadPostMedia } from '../media/post-media.js';
 import { schema } from '../db/index.js';
 import type { Checkpoint, ProviderRegistry, PublishOutcome, RecoveryOutcome } from './provider.js';
 
-const { publicationVariants, socialAccounts, posts, mediaAssets } = schema;
+const { publicationVariants, socialAccounts } = schema;
 
 /**
  * The publishing engine. The database is the source of truth: a variant's status row decides
@@ -20,7 +21,7 @@ const { publicationVariants, socialAccounts, posts, mediaAssets } = schema;
  * The one thing the engine never does is retry an attempt whose result is unknown.
  *
  * Variants that are posted by hand (every account on a manual platform, a Facebook account that
- * is not linked to a Page, and any account of a carousel or video post) never reach a provider. When one is due, it
+ * is not linked to a Page, and any account of a video post, a carousel with no images, or a post with several images on a platform the app cannot send them to) never reach a provider. When one is due, it
  * simply becomes "ready to post" and waits for a person to post it by hand and tick it off:
  *
  *   scheduled --due--> ready_to_post --marked posted--> published
@@ -151,32 +152,32 @@ export function markManualVariantsReady(deps: EngineDeps): number {
 
 /** Everything about a variant that an adapter needs. */
 function loadRequest(deps: EngineDeps, variant: PublicationVariant) {
-  const row = deps.db
-    .select({ account: socialAccounts, media: mediaAssets })
+  const account = deps.db
+    .select()
     .from(socialAccounts)
-    .innerJoin(posts, eq(posts.id, variant.postId))
-    .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
     .where(eq(socialAccounts.id, variant.socialAccountId))
     .get();
-  if (row === undefined) return undefined;
+  if (account === undefined) return undefined;
+  const images = (loadPostMedia(deps.db, [variant.postId]).get(variant.postId) ?? []).map(
+    (media) => ({
+      id: media.id,
+      url: deps.media.publicUrl(media.storageKey),
+      publiclyReachable: deps.media.publiclyReachable,
+      width: media.width,
+      height: media.height,
+    }),
+  );
   return {
     variantId: variant.id,
     account: {
-      id: row.account.id,
-      platform: row.account.platform,
-      handle: row.account.handle,
-      connectionStatus: row.account.connectionStatus,
+      id: account.id,
+      platform: account.platform,
+      handle: account.handle,
+      connectionStatus: account.connectionStatus,
     },
     caption: variant.caption,
-    image:
-      row.media === null
-        ? null
-        : {
-            url: deps.media.publicUrl(row.media.storageKey),
-            publiclyReachable: deps.media.publiclyReachable,
-            width: row.media.width,
-            height: row.media.height,
-          },
+    image: images[0] ?? null,
+    images,
     checkpoint: variant.providerCheckpoint,
   };
 }
@@ -228,8 +229,10 @@ function settle(
         nextAttemptAt,
         failureReason: outcome.message,
         publishStartedAt: null,
-        // A retry means nothing was sent, so there is nothing to check next time.
-        providerCheckpoint: null,
+        // A retry means nothing was sent, so there is nothing to check next time. A provider
+        // may keep what it made that is still valid (carousel uploads), which is not public.
+        providerCheckpoint:
+          outcome.keepCheckpoint === undefined ? null : { ...outcome.keepCheckpoint },
         updatedAt: now,
       })
       .where(stillPublishing)

@@ -18,6 +18,8 @@ import type {
   SocialProvider,
 } from '../src/publishing/provider.js';
 import { FakeLinkedIn, IMAGE_URN, ORG_URN, UPLOAD_URL, linkedInError } from './fake-linkedin.js';
+import { imagesOf } from './publish-request.js';
+import type { RequestOverrides } from './publish-request.js';
 
 const TOKEN = 'LINKEDIN-TOKEN-SECRET-VALUE';
 const NOW = new Date('2026-12-14T12:00:00.000Z');
@@ -69,7 +71,7 @@ interface Saved {
   readonly saved: Checkpoint[];
 }
 
-function request(overrides: Partial<PublishRequest> = {}): Saved {
+function request(overrides: RequestOverrides = {}): Saved {
   const saved: Checkpoint[] = [];
   return {
     saved,
@@ -82,13 +84,12 @@ function request(overrides: Partial<PublishRequest> = {}): Saved {
         connectionStatus: 'connected',
       },
       caption: CAPTION,
-      image: null,
       checkpoint: null,
       saveCheckpoint: (checkpoint) => {
         saved.push(checkpoint);
         return Promise.resolve();
       },
-      ...overrides,
+      ...imagesOf(overrides, null),
     },
   };
 }

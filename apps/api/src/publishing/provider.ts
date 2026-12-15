@@ -3,6 +3,16 @@ import type { ConnectionStatus, Platform } from '@sp/contracts';
 /** Small string facts an adapter records partway through an attempt, such as an upload ID. */
 export type Checkpoint = Readonly<Record<string, string>>;
 
+export interface PublishImage {
+  /** The media asset's ID. A checkpoint that lists these knows which images it was made for. */
+  readonly id: string;
+  readonly url: string;
+  /** False when the image is only on this server, where a platform cannot fetch it. */
+  readonly publiclyReachable: boolean;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface PublishRequest {
   /**
    * Identifies this variant to the platform adapter. The same variant is never meant to be
@@ -16,13 +26,14 @@ export interface PublishRequest {
     readonly connectionStatus: ConnectionStatus;
   };
   readonly caption: string;
-  readonly image: {
-    readonly url: string;
-    /** False when the image is only on this server, where a platform cannot fetch it. */
-    readonly publiclyReachable: boolean;
-    readonly width: number;
-    readonly height: number;
-  } | null;
+  /** The first image, or null when the post has none. Always `images[0]`. */
+  readonly image: PublishImage | null;
+  /**
+   * Every image of the post in order, including the first. Empty when the post has none. A post
+   * with two or more is a carousel: only a provider whose platform has
+   * `multiImagePublishing` is ever asked to send one.
+   */
+  readonly images: readonly PublishImage[];
   /** What an earlier, interrupted attempt recorded. Null on a first attempt. */
   readonly checkpoint: Checkpoint | null;
   /** Records progress durably before the next step, so an interruption can be checked later. */
@@ -46,6 +57,12 @@ export type PublishOutcome =
       readonly message: string;
       /** The least time to wait, when the platform said how long (a rate limit). */
       readonly retryAfterMs?: number | undefined;
+      /**
+       * Progress worth keeping for the next attempt, such as the IDs of uploads that are still
+       * valid. Nothing public has been made. Without it the checkpoint is cleared, as a retry
+       * means nothing was sent.
+       */
+      readonly keepCheckpoint?: Checkpoint | undefined;
     }
   /** Definitely not published, and trying again unchanged would fail the same way. */
   | { readonly kind: 'rejected'; readonly message: string }
@@ -70,6 +87,8 @@ export interface PostReference {
   readonly account: PublishRequest['account'];
   /** The platform's own ID for the post, as recorded when it was published. */
   readonly externalPostId: string;
+  /** What publishing recorded, such as the IDs of photos uploaded for the post. May be null. */
+  readonly checkpoint?: Checkpoint | null;
 }
 
 /** How asking a platform to delete a post ended. Deleting something already gone is a success. */

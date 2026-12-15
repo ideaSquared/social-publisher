@@ -13,8 +13,11 @@ export interface HashedContent {
   readonly plannedWeek: number | null;
   readonly plannedWeekday: number | null;
   readonly plannedDate: string | null;
-  /** The image's SHA-256, so sending the same picture again is not a change. */
-  readonly image: string | null;
+  /**
+   * The images' SHA-256, in order, so sending the same pictures again is not a change. One image
+   * hashes as it always did (the single value), none as null.
+   */
+  readonly images: readonly string[];
   /** Every variant sent, skipped ones too: a skipped variant that finds its account later is a change. */
   readonly variants: ReadonlyArray<{
     readonly platform: string;
@@ -48,7 +51,11 @@ export function contentHashOf(content: HashedContent): string {
     content.plannedWeek,
     content.plannedWeekday,
     content.plannedDate,
-    content.image,
+    content.images.length === 0
+      ? null
+      : content.images.length === 1
+        ? content.images[0]
+        : content.images,
     variants,
   ]);
   return createHash('sha256').update(canonical).digest('hex');

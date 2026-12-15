@@ -521,7 +521,7 @@ function PostCard({
   return (
     <article className="approval-card" aria-labelledby={headingId}>
       <div className="approval-card-head">
-        {post.media !== null && <img src={post.media.url} alt={`Image for ${title}`} />}
+        {post.media[0] !== undefined && <img src={post.media[0].url} alt={`Image for ${title}`} />}
         <div>
           <h4 id={headingId}>
             <Link to={composer}>{title}</Link>
@@ -533,6 +533,7 @@ function PostCard({
           <p className="meta">
             {post.postCode !== null && <>Code: {post.postCode} · </>}
             Format: {POST_FORMAT_LABELS[post.effectiveFormat]}
+            {post.media.length >= 2 && <> · {post.media.length} images</>}
             {post.pillar !== '' && <> · Pillar: {post.pillar}</>}
             {slot !== null && <> · Planned: {describePlannedSlot(slot)}</>}
           </p>

@@ -103,23 +103,25 @@ describe('posts', () => {
   it('reports why an Instagram variant cannot be scheduled', async () => {
     const { schedulingProblems } = await import('./index.js');
     const square = { width: 1080, height: 1080 };
-    expect(schedulingProblems('instagram', { caption: 'ok' }, square)).toEqual([]);
+    expect(schedulingProblems('instagram', { caption: 'ok' }, [square])).toEqual([]);
     expect(
-      schedulingProblems('instagram', { caption: 'ok' }, { width: 1080, height: 566 }),
+      schedulingProblems('instagram', { caption: 'ok' }, [{ width: 1080, height: 566 }]),
     ).toEqual([]);
     expect(
-      schedulingProblems('instagram', { caption: 'ok' }, { width: 1080, height: 1350 }),
+      schedulingProblems('instagram', { caption: 'ok' }, [{ width: 1080, height: 1350 }]),
     ).toEqual([]);
-    expect(schedulingProblems('instagram', { caption: 'ok' }, null)).toHaveLength(1);
+    expect(schedulingProblems('instagram', { caption: 'ok' }, [])).toHaveLength(1);
     expect(
-      schedulingProblems('instagram', { caption: 'ok' }, { width: 1080, height: 1920 }),
+      schedulingProblems('instagram', { caption: 'ok' }, [{ width: 1080, height: 1920 }]),
     ).toHaveLength(1);
-    expect(schedulingProblems('instagram', { caption: 'x'.repeat(2201) }, square)).toHaveLength(1);
+    expect(schedulingProblems('instagram', { caption: 'x'.repeat(2201) }, [square])).toHaveLength(
+      1,
+    );
     expect(
       schedulingProblems(
         'instagram',
         { caption: Array.from({ length: 31 }, (_, i) => `#t${i}`).join(' ') },
-        square,
+        [square],
       ),
     ).toHaveLength(1);
   });
@@ -127,7 +129,7 @@ describe('posts', () => {
   it('counts an emoji as one character of the caption limit', async () => {
     const { schedulingProblems } = await import('./index.js');
     expect(
-      schedulingProblems('instagram', { caption: '🐶'.repeat(2200) }, { width: 1, height: 1 }),
+      schedulingProblems('instagram', { caption: '🐶'.repeat(2200) }, [{ width: 1, height: 1 }]),
     ).toEqual([]);
   });
 });
@@ -184,17 +186,17 @@ describe('X (posted by hand)', () => {
 
   it('allows 280 characters, counting an emoji as one, and needs no image', async () => {
     const { schedulingProblems } = await import('./index.js');
-    expect(schedulingProblems('x', { caption: 'x'.repeat(280) }, null)).toEqual([]);
-    expect(schedulingProblems('x', { caption: '🐶'.repeat(280) }, null)).toEqual([]);
-    const over = schedulingProblems('x', { caption: 'x'.repeat(281) }, null);
+    expect(schedulingProblems('x', { caption: 'x'.repeat(280) }, [])).toEqual([]);
+    expect(schedulingProblems('x', { caption: '🐶'.repeat(280) }, [])).toEqual([]);
+    const over = schedulingProblems('x', { caption: 'x'.repeat(281) }, []);
     expect(over).toEqual(['The caption is 281 characters. X allows 280.']);
   });
 
   it('sets no hashtag or image shape limit, but still accepts an image', async () => {
     const { schedulingProblems } = await import('./index.js');
     const tags = Array.from({ length: 40 }, (_, i) => `#t${i}`).join(' ');
-    expect(schedulingProblems('x', { caption: tags }, { width: 1080, height: 1920 })).toEqual([]);
-    expect(schedulingProblems('x', { caption: 'ok' }, { width: 3000, height: 100 })).toEqual([]);
+    expect(schedulingProblems('x', { caption: tags }, [{ width: 1080, height: 1920 }])).toEqual([]);
+    expect(schedulingProblems('x', { caption: 'ok' }, [{ width: 3000, height: 100 }])).toEqual([]);
   });
 
   it('recognises only https addresses on x.com or twitter.com as post addresses', async () => {
@@ -276,9 +278,9 @@ describe('platforms posted by hand', () => {
     for (const platform of MANUAL_PLATFORMS) {
       expect(PLATFORM_RULES[platform].imageRequired, platform).toBe(false);
       expect(PLATFORM_RULES[platform].maxHashtags, platform).toBeNull();
-      expect(schedulingProblems(platform, { caption: 'ok' }, null), platform).toEqual([]);
+      expect(schedulingProblems(platform, { caption: 'ok' }, []), platform).toEqual([]);
     }
-    expect(schedulingProblems('discord', { caption: 'x'.repeat(2001) }, null)[0]).toBe(
+    expect(schedulingProblems('discord', { caption: 'x'.repeat(2001) }, [])[0]).toBe(
       'The caption is 2001 characters. Discord allows 2000.',
     );
   });

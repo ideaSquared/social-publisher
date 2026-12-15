@@ -4,6 +4,7 @@ import { schema } from '../src/db/index.js';
 import { ContentClient } from './content-helpers.js';
 import {
   addWorkspaceMember,
+  attachMedia,
   createBrand,
   createOrganisation,
   createUser,
@@ -92,10 +93,10 @@ beforeAll(async () => {
           workspaceId: input.workspaceId,
           brandId: input.brandId,
           title: input.title,
-          mediaAssetId: input.withImage === true ? mediaId : null,
         })
         .returning({ id: schema.posts.id })
         .get().id;
+      if (input.withImage === true) attachMedia(db, postId, [mediaId]);
       db.insert(schema.publicationVariants)
         .values({
           workspaceId: input.workspaceId,

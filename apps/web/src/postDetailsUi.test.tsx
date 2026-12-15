@@ -108,7 +108,7 @@ describe('the composer Details section', () => {
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       brandId: ALPHA,
       title: '',
-      mediaAssetId: null,
+      mediaAssetIds: [],
       variants: [],
       campaignId: CAMPAIGN,
       postCode: 'ISQ-V00',
@@ -170,7 +170,7 @@ describe('the composer Details section', () => {
     expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
       brandId: ALPHA,
       title: '',
-      mediaAssetId: null,
+      mediaAssetIds: [],
       variants: [],
     });
   });
@@ -211,12 +211,12 @@ describe('a carousel or video in the composer', () => {
     await user.click(await screen.findByLabelText(/@alpha_ig/));
     const group = screen.getByRole('group', { name: /Instagram @alpha_ig/ });
     expect(within(group).getByText(/Instagram posts need an image/)).toBeInTheDocument();
-    expect(within(group).queryByText(/cannot store carousels or videos/)).not.toBeInTheDocument();
+    expect(within(group).queryByText(/cannot store videos/)).not.toBeInTheDocument();
 
     await user.click(screen.getByText('Details'));
     await user.selectOptions(screen.getByLabelText('Format'), 'Video');
     expect(within(group).queryByText(/Instagram posts need an image/)).not.toBeInTheDocument();
-    const notices = screen.getAllByText(/The app cannot store carousels or videos yet/);
+    const notices = screen.getAllByText(/The app cannot store videos yet/);
     expect(notices).toHaveLength(2);
     expect(notices[0]).toHaveTextContent(/uploaded on the platform yourself/);
   });
@@ -453,6 +453,8 @@ describe('Ready to post', () => {
               handle: 'alpha_ig',
               postFormat: 'carousel',
               postCode: 'ISQ-V00',
+              image: null,
+              images: [],
             }),
           ],
           count: 1,
@@ -460,9 +462,7 @@ describe('Ready to post', () => {
       },
     });
     renderApp('/ready-to-post');
-    expect(
-      await screen.findByText(/The app cannot store carousels or videos yet/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/This carousel has no images stored here/)).toBeInTheDocument();
     expect(screen.getByText(/Code: ISQ-V00\./)).toBeInTheDocument();
   });
 });

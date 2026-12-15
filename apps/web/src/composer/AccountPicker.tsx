@@ -14,6 +14,7 @@ export function AccountPicker({
   brandAccounts,
   accounts,
   format,
+  imageCount,
   workspaceId,
   workspaceName,
   onToggle,
@@ -24,6 +25,8 @@ export function AccountPicker({
   readonly brandAccounts: readonly SocialAccountDto[];
   readonly accounts: readonly AccountForm[];
   readonly format: PostFormat | null;
+  /** How many images the post has, which decides whether the app can send it to an account. */
+  readonly imageCount: number;
   readonly workspaceId: string;
   readonly workspaceName: string;
   readonly onToggle: (account: SocialAccountDto, ticked: boolean) => void;
@@ -62,7 +65,12 @@ export function AccountPicker({
             {brandAccounts.map((account) => {
               const item = accounts.find((entry) => entry.accountId === account.id);
               const locked = item?.locked !== undefined;
-              const mode = variantPublishMode(account.publishMode, format);
+              const mode = variantPublishMode(
+                account.publishMode,
+                format,
+                account.platform,
+                imageCount,
+              );
               const marks = [
                 item?.ownCaption != null ? 'Own caption' : '',
                 item?.ownSchedule != null ? 'Own time' : '',

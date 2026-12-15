@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
-  BY_HAND_FORMAT_NOTICE,
+  CAROUSEL_MIN_IMAGES,
   PLATFORM_RULES,
+  byHandFormatNotice,
   formatIsByHand,
   formatPlatformAccount,
   platformOpenUrl,
@@ -17,6 +18,7 @@ import {
   undoVariantPosted,
 } from '../api/client.js';
 import { SelectField, TextField } from '../components/fields.js';
+import { ImageDownloads } from '../components/ImageDownloads.js';
 import { ResultBanner } from '../components/ResultBanner.js';
 import type { Banner } from '../components/ResultBanner.js';
 import { UNTITLED_POST, formatWhen } from '../format.js';
@@ -34,6 +36,10 @@ const sortOldestFirst = (items: readonly ReadyToPostItemDto[]): ReadyToPostItemD
       Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt) ||
       (a.variantId < b.variantId ? -1 : a.variantId > b.variantId ? 1 : 0),
   );
+
+/** Said on a LinkedIn row for a post with several images. The app does not make PDFs. */
+export const LINKEDIN_PDF_LINE =
+  'LinkedIn shows several images best as one PDF document. The app does not make the PDF.';
 
 /** A file name for the download: the original name, as a .jpg. */
 export function downloadName(filename: string): string {
@@ -381,7 +387,7 @@ function ReadyRow({
         >
           Open {rules.label}
         </a>
-        {item.image !== null && (
+        {item.images.length === 1 && item.image !== null && (
           <a className="button" href={item.image.url} download={downloadName(item.image.filename)}>
             Download image
           </a>
@@ -395,6 +401,12 @@ function ReadyRow({
           Mark as posted
         </button>
       </div>
+      {item.images.length >= CAROUSEL_MIN_IMAGES && (
+        <ImageDownloads images={item.images} title={title} />
+      )}
+      {item.platform === 'linkedin' && item.images.length >= CAROUSEL_MIN_IMAGES && (
+        <p className="hint">{LINKEDIN_PDF_LINE}</p>
+      )}
       {copyMessage !== undefined && <p role="status">{copyMessage}</p>}
       {error !== undefined && (
         <p className="form-error" role="alert">
@@ -462,19 +474,32 @@ function ReadyDetails({
   }, [open, post, item.postId]);
   return (
     <div className="ready-details-body">
-      {item.image !== null &&
-        (imageFailed ? (
-          <p className="meta">The image could not be loaded.</p>
+      {item.images.length >= CAROUSEL_MIN_IMAGES && (
+        <p className="meta">{item.images.length} images, in the order they are posted.</p>
+      )}
+      {item.images.map((image, index) =>
+        imageFailed ? (
+          index === 0 && (
+            <p key="failed" className="meta">
+              The image could not be loaded.
+            </p>
+          )
         ) : (
           <img
+            key={`${image.url}-${index}`}
             className="ready-image"
-            src={item.image.url}
-            alt={`Image for ${title}`}
-            width={item.image.width}
-            height={item.image.height}
+            src={image.url}
+            alt={
+              item.images.length === 1
+                ? `Image for ${title}`
+                : `Image ${index + 1} of ${item.images.length} for ${title}`
+            }
+            width={image.width}
+            height={image.height}
             onError={onImageFailed}
           />
-        ))}
+        ),
+      )}
       <p className="ready-caption caption-text">
         {item.caption === '' ? 'No caption.' : item.caption}
       </p>
@@ -483,8 +508,10 @@ function ReadyDetails({
         {length > rules.captionMaxLength ? ' (over the limit)' : ''}. Brand: {item.brandName}.
         {item.postCode !== null && <> Code: {item.postCode}.</>}
       </p>
-      {formatIsByHand(item.postFormat) && <p className="hint">{BY_HAND_FORMAT_NOTICE}</p>}
-      {rules.videoFirst && !formatIsByHand(item.postFormat) && (
+      {formatIsByHand(item.postFormat, item.images.length) && (
+        <p className="hint">{byHandFormatNotice(item.postFormat)}</p>
+      )}
+      {rules.videoFirst && !formatIsByHand(item.postFormat, item.images.length) && (
         <p className="hint">
           This app stores images only. Add the video on {rules.label} yourself.
         </p>

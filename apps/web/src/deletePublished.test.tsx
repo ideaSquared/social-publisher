@@ -612,7 +612,7 @@ describe('planning', () => {
         },
       ],
       [published('instagram', { status: 'deleted', deletedAt: DELETED_AT })],
-      null,
+      [],
       new Date(),
     );
     expect(plan.automatic).toHaveLength(0);

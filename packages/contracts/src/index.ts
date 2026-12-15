@@ -260,6 +260,17 @@ export interface PlatformRules {
    */
   readonly minAspectRatio: number | null;
   readonly maxAspectRatio: number | null;
+  /**
+   * The most images this platform takes in one post. Checked when a post with two or more
+   * images is scheduled to it. Null when no limit is known (UNVERIFIED, see docs/setup/meta-app.md).
+   */
+  readonly maxImages: number | null;
+  /**
+   * True when this app's provider for the platform can send a post with several images
+   * (Instagram carousel, Facebook multi-photo post, Discord message with several embeds). A
+   * post with several images is posted by hand on every platform where this is false.
+   */
+  readonly multiImagePublishing: boolean;
   readonly nameKind: AccountNameKind;
   /** What the account name field is called in forms: "Handle", "Page name", "Server name". */
   readonly nameLabel: string;
@@ -298,6 +309,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     imageRequired: true,
     minAspectRatio: 4 / 5,
     maxAspectRatio: 1.91,
+    maxImages: 20,
+    multiImagePublishing: true,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._]{1,30}$/,
@@ -318,6 +331,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     imageRequired: false,
     minAspectRatio: null,
     maxAspectRatio: null,
+    maxImages: 4,
+    multiImagePublishing: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9_]{1,15}$/,
@@ -338,6 +353,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     minAspectRatio: null,
     maxAspectRatio: null,
     // A Facebook Page is known by its name, which may have spaces and capitals.
+    maxImages: 10,
+    multiImagePublishing: true,
     nameKind: 'display_name',
     nameLabel: 'Page name',
     namePattern: DISPLAY_NAME_PATTERN,
@@ -356,6 +373,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     imageRequired: false,
     minAspectRatio: null,
     maxAspectRatio: null,
+    maxImages: 20,
+    multiImagePublishing: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9-]{3,100}$/,
@@ -374,6 +393,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     imageRequired: false,
     minAspectRatio: null,
     maxAspectRatio: null,
+    maxImages: 35,
+    multiImagePublishing: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._]{2,24}$/,
@@ -392,6 +413,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     imageRequired: false,
     minAspectRatio: null,
     maxAspectRatio: null,
+    maxImages: null,
+    multiImagePublishing: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._-]{3,30}$/,
@@ -412,6 +435,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     minAspectRatio: null,
     maxAspectRatio: null,
     // A Discord server is known by its name, which may have spaces and capitals.
+    maxImages: 10,
+    multiImagePublishing: true,
     nameKind: 'display_name',
     nameLabel: 'Server name',
     namePattern: DISPLAY_NAME_PATTERN,
@@ -811,6 +836,13 @@ export type AssignMetaAccountRequest = z.infer<typeof assignMetaAccountRequestSc
 /** Uploads are JPEG only: the web app converts other formats before sending. */
 export const MEDIA_MIME_TYPE = 'image/jpeg';
 export const MEDIA_MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * The most images one post can have. It is the strictest limit among the platforms the app
+ * publishes several images to: a Discord message holds 10 embeds, and the app sends a Facebook
+ * post with at most 10 photos. Instagram takes up to 20 and X only 4; those are checked per
+ * platform when a post is scheduled (`schedulingProblems`).
+ */
+export const MEDIA_MAX_PER_POST = 10;
 
 export interface MediaAssetDto {
   readonly id: string;
@@ -900,35 +932,63 @@ export const POST_FORMAT_LABELS: Readonly<Record<PostFormat, string>> = {
   video: 'Video',
 };
 
-/** Formats whose files the app cannot store yet. Their posts are always made by hand. */
-export const BY_HAND_FORMATS: readonly PostFormat[] = ['carousel', 'video'];
+/** The most images a post of this app can have is `MEDIA_MAX_PER_POST`; two or more make a carousel. */
+export const CAROUSEL_MIN_IMAGES = 2;
 
-/** The format a post has: the one chosen, or text without an image and card with one. */
-export function effectivePostFormat(format: PostFormat | null, hasImage: boolean): PostFormat {
-  return format ?? (hasImage ? 'card' : 'text');
-}
-
-/** True for a format the app cannot store, so its posts are made by hand whatever the account. */
-export function formatIsByHand(format: PostFormat | null): boolean {
-  return format !== null && BY_HAND_FORMATS.includes(format);
+/** The format a post has, for a post with this many images. */
+export function effectivePostFormat(format: PostFormat | null, imageCount: number): PostFormat {
+  if (format === 'video') return 'video';
+  // Several images are a carousel, whatever format was chosen (decision 188).
+  if (imageCount >= CAROUSEL_MIN_IMAGES) return 'carousel';
+  return format ?? (imageCount > 0 ? 'card' : 'text');
 }
 
 /**
- * How one variant goes out. This is the one place the account's own mode and the post's format
- * are put together: a carousel or video is by hand even for an account the app publishes to.
+ * True when the app has nothing to send for the post's format, so every account is posted by
+ * hand: a video (video is not stored yet), or a carousel with fewer than two images stored.
+ */
+export function formatIsByHand(format: PostFormat | null, imageCount: number): boolean {
+  if (format === 'video') return true;
+  return format === 'carousel' && imageCount < CAROUSEL_MIN_IMAGES;
+}
+
+/**
+ * How one variant goes out. This is the one place the account's own mode, the platform, the
+ * post's format and its images are put together:
+ *
+ * - a video is by hand;
+ * - a post with two or more images is by hand unless the platform's provider can send several
+ *   images (`multiImagePublishing`);
+ * - a carousel with fewer than two images is by hand (there is nothing to send);
+ * - anything else follows the account.
+ *
  * Everything that asks whether the app posts a variant goes through this, or its database form,
  * `variantIsAutomatic` in the API.
  */
 export function variantPublishMode(
   accountMode: AccountPublishMode,
   format: PostFormat | null,
+  platform: Platform,
+  imageCount: number,
 ): AccountPublishMode {
-  return formatIsByHand(format) ? 'manual' : accountMode;
+  if (formatIsByHand(format, imageCount)) return 'manual';
+  if (imageCount >= CAROUSEL_MIN_IMAGES && !PLATFORM_RULES[platform].multiImagePublishing) {
+    return 'manual';
+  }
+  return accountMode;
 }
 
 /** The sentence shown wherever a post is by hand because of its format. */
-export const BY_HAND_FORMAT_NOTICE =
-  'The app cannot store carousels or videos yet. This post is posted by hand: the files are uploaded on the platform yourself, and the caption and time here are your reminder.';
+export function byHandFormatNotice(format: PostFormat | null): string {
+  return format === 'video'
+    ? 'The app cannot store videos yet. This post is posted by hand: the video is uploaded on the platform yourself, and the caption and time here are your reminder.'
+    : 'This carousel has no images stored here, so it is posted by hand: the slides are uploaded on the platform yourself. Add two or more images to have the app post it to Instagram, Facebook and Discord.';
+}
+
+/** Said under a post with several images, for each account the app cannot send them to. */
+export function multiImageByHandNotice(platform: Platform): string {
+  return `The app does not post several images to ${PLATFORM_RULES[platform].label}. This post is posted by hand there: download the images and upload them yourself.`;
+}
 
 /**
  * Whether a post needs the owner's approval before anything is scheduled.
@@ -972,7 +1032,13 @@ export const savePostRequestSchema = z
     brandId: z.uuid(),
     /** Internal name for the post. Never published. */
     title: z.string().trim().max(120),
-    mediaAssetId: z.uuid().nullable(),
+    /**
+     * The post's images, in order, at most `MEDIA_MAX_PER_POST`. Send this, or the older
+     * `mediaAssetId`, which stands for a list of one (or none, when null).
+     */
+    mediaAssetIds: z.array(z.uuid()).max(MEDIA_MAX_PER_POST).optional(),
+    /** The single image, as before. Ignored when `mediaAssetIds` is sent. */
+    mediaAssetId: z.uuid().nullable().optional(),
     /** May be empty: a post with no accounts is a draft that is not going anywhere yet. */
     variants: z.array(variantInputSchema).max(20),
     // The details below are optional. Leaving one out keeps what the post has; null clears it.
@@ -1025,6 +1091,13 @@ export const savePostRequestSchema = z
     holdForApproval: z.boolean().optional(),
   })
   .superRefine((value, context) => {
+    if (value.mediaAssetIds === undefined && value.mediaAssetId === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['mediaAssetIds'],
+        message: 'Send the images of the post, or an empty list for none.',
+      });
+    }
     const hasWeek = value.plannedWeek != null;
     const hasWeekday = value.plannedWeekday != null;
     const hasDate = value.plannedDate != null;
@@ -1055,6 +1128,14 @@ export const savePostRequestSchema = z
     });
   });
 export type SavePostRequest = z.infer<typeof savePostRequestSchema>;
+
+/** The images a save request asks for, in order: `mediaAssetIds`, else the single `mediaAssetId`. */
+export function requestedMediaIds(
+  body: Pick<SavePostRequest, 'mediaAssetIds' | 'mediaAssetId'>,
+): string[] {
+  if (body.mediaAssetIds !== undefined) return [...body.mediaAssetIds];
+  return body.mediaAssetId == null ? [] : [body.mediaAssetId];
+}
 
 /**
  * Why a variant failed, which decides what is safe to do next.
@@ -1262,7 +1343,8 @@ export interface PostDto {
   readonly brandId: string;
   readonly brandName: string;
   readonly title: string;
-  readonly media: MediaAssetDto | null;
+  /** The post's images in order. The first is the cover. Empty for a post with no image. */
+  readonly media: readonly MediaAssetDto[];
   readonly variants: readonly VariantDto[];
   readonly campaignId: string | null;
   readonly campaignName: string | null;
@@ -1270,7 +1352,10 @@ export interface PostDto {
   readonly pillar: string;
   /** The format chosen, or null for the default. */
   readonly format: PostFormat | null;
-  /** The format in use: the one chosen, or the default for a post with or without an image. */
+  /**
+   * The format in use: the one chosen, or the default for a post with or without an image. Two
+   * or more images make it a carousel, and a video stays a video.
+   */
   readonly effectiveFormat: PostFormat;
   readonly checkNotes: string;
   readonly link: string | null;
@@ -1310,14 +1395,25 @@ export function countHashtags(caption: string): number {
   return caption.match(/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu)?.length ?? 0;
 }
 
+/** What the checks need to know about one image. */
+export interface ImageSize {
+  readonly width: number;
+  readonly height: number;
+}
+
 /**
  * Why a variant cannot be scheduled yet. An empty list means it can.
  * Drafts are allowed to fail these checks; scheduled variants are not.
+ *
+ * `media` is the post's images in order. One image is checked as it always was. With two or
+ * more, each image is checked against the platform's shape rule (the message says which one),
+ * and the count against the platform's limit. A video, or a carousel with fewer than two
+ * images, has nothing the app would send, so only the caption is checked.
  */
 export function schedulingProblems(
   platform: Platform,
   variant: { readonly caption: string },
-  media: { readonly width: number; readonly height: number } | null,
+  media: readonly ImageSize[],
   format: PostFormat | null = null,
 ): string[] {
   const rules = PLATFORM_RULES[platform];
@@ -1334,20 +1430,46 @@ export function schedulingProblems(
       `The caption has ${hashtags} hashtags. ${rules.label} allows ${rules.maxHashtags}.`,
     );
   }
-  // The app does not send the files of a carousel or video, so what it would send is not checked.
-  if (formatIsByHand(format)) return problems;
-  if (media === null) {
+  // The app does not send the files of a video or an empty carousel, so they are not checked.
+  if (formatIsByHand(format, media.length)) return problems;
+  if (media.length === 0) {
     if (rules.imageRequired) problems.push(`${rules.label} posts need an image.`);
-  } else if (rules.minAspectRatio !== null && rules.maxAspectRatio !== null) {
-    const ratio = media.width / media.height;
+    return problems;
+  }
+  const several = media.length >= CAROUSEL_MIN_IMAGES;
+  if (several && rules.maxImages !== null && media.length > rules.maxImages) {
+    problems.push(
+      `The post has ${media.length} images. ${rules.label} allows ${rules.maxImages} in one post.`,
+    );
+  }
+  media.forEach((image, index) => {
+    if (rules.minAspectRatio === null || rules.maxAspectRatio === null) return;
+    const ratio = image.width / image.height;
     // A small tolerance, because 1080 x 566 (the usual "1.91:1") is 1.908.
     if (ratio < rules.minAspectRatio - 0.005 || ratio > rules.maxAspectRatio + 0.005) {
       problems.push(
-        `The image is ${media.width} x ${media.height}. ${rules.label} needs a shape between 4:5 (tall) and 1.91:1 (wide).`,
+        `${several ? `Image ${index + 1} is` : 'The image is'} ${image.width} x ${image.height}. ${rules.label} needs a shape between 4:5 (tall) and 1.91:1 (wide).`,
       );
     }
-  }
+  });
   return problems;
+}
+
+/**
+ * A note, not a problem, about the shapes of several images on one platform. Instagram crops
+ * every image of a carousel to the shape of the first one (UNVERIFIED beyond Meta's sentence
+ * "all images are cropped to the first image's aspect ratio"), so slides of different shapes
+ * lose their edges. Null when there is nothing to say.
+ */
+export function carouselShapeNote(platform: Platform, media: readonly ImageSize[]): string | null {
+  if (platform !== 'instagram' || media.length < CAROUSEL_MIN_IMAGES) return null;
+  const first = media[0];
+  if (first === undefined) return null;
+  const base = first.width / first.height;
+  const differs = media.some((image) => Math.abs(image.width / image.height - base) / base > 0.02);
+  return differs
+    ? 'The images are not all the same shape. Instagram crops every image to the shape of the first one.'
+    : null;
 }
 
 /** A post waiting to be made by hand. */
@@ -1372,13 +1494,17 @@ export interface ReadyToPostItemDto {
   readonly caption: string;
   /** When it was due, as a UTC instant. */
   readonly scheduledAt: string;
-  /** Null when the post has no image. */
-  readonly image: {
-    readonly url: string;
-    readonly filename: string;
-    readonly width: number;
-    readonly height: number;
-  } | null;
+  /** The first image, or null when the post has no image. */
+  readonly image: ReadyToPostImageDto | null;
+  /** Every image in order, including the first. Empty when the post has no image. */
+  readonly images: readonly ReadyToPostImageDto[];
+}
+
+export interface ReadyToPostImageDto {
+  readonly url: string;
+  readonly filename: string;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface ReadyToPostDto {
@@ -1438,7 +1564,10 @@ export interface CalendarEntryDto {
    * time, and `approvalState` says so.
    */
   readonly at: string;
+  /** The first image's address. */
   readonly imageUrl: string | null;
+  /** How many images the post has. */
+  readonly imageCount: number;
   readonly campaignName: string | null;
   readonly postCode: string | null;
   readonly format: PostFormat;

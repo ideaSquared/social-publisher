@@ -56,15 +56,25 @@ function text(body: unknown, key: string): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+/** Instagram takes 2 to 20 items in a carousel. https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media */
+const CAROUSEL_MAX_ITEMS = 20;
+
 /**
  * Publishes to Instagram through Meta's Graph API.
  *
- * Steps, with what is recorded before each so a crash is never answered by posting twice:
+ * One image, with what is recorded before each step so a crash is never answered by posting twice:
  *   1. check the daily publishing limit
  *   2. checkpoint "creating", then create a media container from the image address
  *   3. checkpoint the container ID, then wait until Instagram has processed the image
  *   4. checkpoint "publishing", then publish the container
  *   5. read the post's address
+ *
+ * Two or more images (a carousel) have the same shape with more containers:
+ *   2. one child container for each image (`is_carousel_item=true`), the list of IDs saved
+ *      after each one, so a retry reuses the ones that are still valid and in the same order
+ *   3. wait until every child is processed, then create the parent (`media_type=CAROUSEL`,
+ *      `children`, `caption`), save its ID, and wait until it is processed
+ *   4. checkpoint "publishing" with the parent's ID, then publish the parent
  *
  * Before step 4 nothing is public, so every failure is safe to retry. After step 4 starts, an
  * unclear failure is settled by asking Instagram about the container, never by sending again.
@@ -260,6 +270,7 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
   async function waitUntilProcessed(
     creds: Credentials,
     containerId: string,
+    what = 'the image',
   ): Promise<Failure | 'ready'> {
     for (let attempt = 0; attempt < maxPolls; attempt += 1) {
       if (attempt > 0) await sleep(pollIntervalMs);
@@ -275,7 +286,7 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
         const detail = text(body, 'status');
         return {
           kind: 'rejected',
-          message: `Instagram could not process the image${detail === undefined ? '.' : `: ${detail}`}`,
+          message: `Instagram could not process ${what}${detail === undefined ? '.' : `: ${detail}`}`,
         };
       }
       if (code === 'EXPIRED') {
@@ -287,8 +298,230 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     }
     return {
       kind: 'retry',
-      message: 'Instagram is still processing the image. It will be tried again later.',
+      message: `Instagram is still processing ${what}. It will be tried again later.`,
     };
+  }
+
+  type Prepared =
+    { readonly containerId: string; readonly extra: Record<string, string> } | PublishOutcome;
+
+  /** One image: one container, processed and ready to publish. */
+  async function prepareSingle(
+    request: PublishRequest,
+    creds: Credentials,
+    startedAt: string,
+  ): Promise<Prepared> {
+    const image = request.images[0];
+    if (image === undefined) return { kind: 'rejected', message: 'This post has no image.' };
+    let containerId: string;
+    try {
+      await request.saveCheckpoint({ stage: 'creating', startedAt });
+      const created = await graph.post(
+        `${creds.instagramUserId}/media`,
+        { image_url: image.url, caption: request.caption },
+        creds.token,
+      );
+      const id = text(created, 'id');
+      if (id === undefined) {
+        return { kind: 'retry', message: 'Instagram did not return an upload ID.' };
+      }
+      containerId = id;
+      await request.saveCheckpoint({ stage: 'container', startedAt, containerId });
+    } catch (error) {
+      return failureFor(error, creds);
+    }
+    const processed = await waitUntilProcessed(creds, containerId);
+    if (processed !== 'ready') return processed;
+    return { containerId, extra: {} };
+  }
+
+  /** A retry that keeps the uploads made so far, which are not public. */
+  function keeping(failure: Failure, checkpoint: Record<string, string>): PublishOutcome {
+    return failure.kind === 'retry' ? { ...failure, keepCheckpoint: checkpoint } : failure;
+  }
+
+  /** True when a container Instagram made earlier can still be used. */
+  async function stillValid(creds: Credentials, containerId: string): Promise<boolean> {
+    try {
+      const body = await graph.get(containerId, { fields: 'status_code' }, creds.token);
+      const code = text(body, 'status_code');
+      return code === 'FINISHED' || code === 'IN_PROGRESS';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Several images: a child container for each, in order, then the parent. Containers an
+   * earlier attempt recorded for these same images, in this order, are reused while Instagram
+   * still has them (they expire after 24 hours).
+   */
+  async function prepareCarousel(
+    request: PublishRequest,
+    creds: Credentials,
+    startedAt: string,
+  ): Promise<Prepared> {
+    const { images } = request;
+    const mediaKey = images.map((image) => image.id).join(',');
+    const earlier = request.checkpoint;
+    const sameImages = earlier !== null && earlier['mediaKey'] === mediaKey;
+    const reusable =
+      earlier !== null && sameImages ? (earlier['children'] ?? '').split(',').filter(Boolean) : [];
+    const children: string[] = [];
+    // Reuse the recorded children in order, up to the first one Instagram no longer has.
+    for (const id of reusable.slice(0, images.length)) {
+      if (!(await stillValid(creds, id))) break;
+      children.push(id);
+    }
+    const snapshot = (
+      stage: string,
+      more: Record<string, string> = {},
+    ): Record<string, string> => ({
+      stage,
+      startedAt,
+      kind: 'carousel',
+      mediaKey,
+      children: children.join(','),
+      ...more,
+    });
+
+    try {
+      for (let index = children.length; index < images.length; index += 1) {
+        const image = images[index];
+        if (image === undefined) break;
+        await request.saveCheckpoint(snapshot('creating'));
+        const created = await graph.post(
+          `${creds.instagramUserId}/media`,
+          { image_url: image.url, is_carousel_item: 'true' },
+          creds.token,
+        );
+        const id = text(created, 'id');
+        if (id === undefined) {
+          return keeping(
+            { kind: 'retry', message: 'Instagram did not return an upload ID for an image.' },
+            snapshot('creating'),
+          );
+        }
+        children.push(id);
+        await request.saveCheckpoint(snapshot('creating'));
+      }
+      await request.saveCheckpoint(snapshot('children'));
+    } catch (error) {
+      return keeping(failureFor(error, creds), snapshot('creating'));
+    }
+
+    for (const [index, childId] of children.entries()) {
+      const processed = await waitUntilProcessed(
+        creds,
+        childId,
+        `image ${index + 1} of ${children.length}`,
+      );
+      if (processed !== 'ready') return keeping(processed, snapshot('children'));
+    }
+
+    // The parent from an earlier attempt, if it was made for these children and is still good.
+    let parentId = earlier !== null && sameImages ? earlier['parentId'] : undefined;
+    if (parentId !== undefined && (earlier?.['children'] ?? '') !== children.join(',')) {
+      parentId = undefined;
+    }
+    if (parentId !== undefined && !(await stillValid(creds, parentId))) parentId = undefined;
+    if (parentId === undefined) {
+      try {
+        const created = await graph.post(
+          `${creds.instagramUserId}/media`,
+          { media_type: 'CAROUSEL', children: children.join(','), caption: request.caption },
+          creds.token,
+        );
+        const id = text(created, 'id');
+        if (id === undefined) {
+          return keeping(
+            { kind: 'retry', message: 'Instagram did not return an upload ID for the carousel.' },
+            snapshot('children'),
+          );
+        }
+        parentId = id;
+        await request.saveCheckpoint(snapshot('container', { parentId, containerId: parentId }));
+      } catch (error) {
+        return keeping(failureFor(error, creds), snapshot('children'));
+      }
+    }
+    const processed = await waitUntilProcessed(creds, parentId, 'the carousel');
+    if (processed !== 'ready') {
+      return keeping(processed, snapshot('container', { parentId, containerId: parentId }));
+    }
+    return {
+      containerId: parentId,
+      extra: { kind: 'carousel', mediaKey, children: children.join(','), parentId },
+    };
+  }
+
+  /** Publishes a processed container and settles any doubt by asking Instagram. */
+  async function publishContainer(
+    request: PublishRequest,
+    creds: Credentials,
+    containerId: string,
+    startedAt: string,
+    extra: Record<string, string>,
+  ): Promise<PublishOutcome> {
+    await request.saveCheckpoint({ stage: 'publishing', startedAt, containerId, ...extra });
+    let mediaId: string;
+    try {
+      const published = await graph.post(
+        `${creds.instagramUserId}/media_publish`,
+        { creation_id: containerId },
+        creds.token,
+      );
+      const id = text(published, 'id');
+      if (id === undefined) throw new GraphError('network', 'Instagram did not confirm the post.');
+      mediaId = id;
+    } catch (error) {
+      const definite =
+        error instanceof GraphError &&
+        error.kind === 'api' &&
+        classifyGraphError(error) !== 'transient';
+      if (definite) return failureFor(error, creds);
+      // The publish request may have gone through. Ask Instagram instead of guessing.
+      logger.warn('Instagram publish result unclear, checking', { variantId: request.variantId });
+      let verdict = await verify(creds, containerId, request.caption, Number(startedAt));
+      if (verdict.kind === 'not_published') {
+        // Instagram may still be finishing the request that got no answer. Look once more
+        // before concluding it did not go out, because a retry sends a new upload.
+        await sleep(pollIntervalMs);
+        verdict = await verify(creds, containerId, request.caption, Number(startedAt));
+      }
+      if (verdict.kind === 'published') return verdict;
+      if (verdict.kind === 'not_published') {
+        const isCarousel = extra['kind'] === 'carousel';
+        return {
+          kind: 'retry',
+          message: 'Instagram did not publish the post. It will be tried again.',
+          // The carousel's containers are still good and nothing is public: reuse them.
+          ...(isCarousel
+            ? {
+                keepCheckpoint: {
+                  stage: 'container',
+                  startedAt,
+                  containerId,
+                  ...extra,
+                },
+              }
+            : {}),
+        };
+      }
+      return {
+        kind: 'uncertain',
+        message:
+          'Contact with Instagram was lost while publishing, and it could not be checked whether the post went out.',
+      };
+    }
+
+    let permalink: string | undefined;
+    try {
+      permalink = text(await graph.get(mediaId, { fields: 'permalink' }, creds.token), 'permalink');
+    } catch {
+      // The post is live; its address is a convenience.
+    }
+    return { kind: 'published', externalPostId: mediaId, permalink };
   }
 
   return {
@@ -329,10 +562,16 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     async publish(request: PublishRequest): Promise<PublishOutcome> {
       const creds = await credentials(request);
       if (isFailure(creds)) return creds;
-      if (request.image === null) {
+      if (request.images.length === 0) {
         return { kind: 'rejected', message: 'This post has no image, and Instagram needs one.' };
       }
-      if (!request.image.publiclyReachable) {
+      if (request.images.length > CAROUSEL_MAX_ITEMS) {
+        return {
+          kind: 'rejected',
+          message: `This post has ${request.images.length} images. Instagram allows ${CAROUSEL_MAX_ITEMS} in a carousel.`,
+        };
+      }
+      if (request.images.some((image) => !image.publiclyReachable)) {
         return {
           kind: 'rejected',
           message:
@@ -354,78 +593,12 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
       }
 
       const startedAt = String(now().getTime());
-      let containerId: string;
-      try {
-        await request.saveCheckpoint({ stage: 'creating', startedAt });
-        const created = await graph.post(
-          `${creds.instagramUserId}/media`,
-          { image_url: request.image.url, caption: request.caption },
-          creds.token,
-        );
-        const id = text(created, 'id');
-        if (id === undefined) {
-          return { kind: 'retry', message: 'Instagram did not return an upload ID.' };
-        }
-        containerId = id;
-        await request.saveCheckpoint({ stage: 'container', startedAt, containerId });
-      } catch (error) {
-        return failureFor(error, creds);
-      }
-
-      const processed = await waitUntilProcessed(creds, containerId);
-      if (processed !== 'ready') return processed;
-
-      await request.saveCheckpoint({ stage: 'publishing', startedAt, containerId });
-      let mediaId: string;
-      try {
-        const published = await graph.post(
-          `${creds.instagramUserId}/media_publish`,
-          { creation_id: containerId },
-          creds.token,
-        );
-        const id = text(published, 'id');
-        if (id === undefined)
-          throw new GraphError('network', 'Instagram did not confirm the post.');
-        mediaId = id;
-      } catch (error) {
-        const definite =
-          error instanceof GraphError &&
-          error.kind === 'api' &&
-          classifyGraphError(error) !== 'transient';
-        if (definite) return failureFor(error, creds);
-        // The publish request may have gone through. Ask Instagram instead of guessing.
-        logger.warn('Instagram publish result unclear, checking', { variantId: request.variantId });
-        let verdict = await verify(creds, containerId, request.caption, Number(startedAt));
-        if (verdict.kind === 'not_published') {
-          // Instagram may still be finishing the request that got no answer. Look once more
-          // before concluding it did not go out, because a retry sends a new upload.
-          await sleep(pollIntervalMs);
-          verdict = await verify(creds, containerId, request.caption, Number(startedAt));
-        }
-        if (verdict.kind === 'published') return verdict;
-        if (verdict.kind === 'not_published') {
-          return {
-            kind: 'retry',
-            message: 'Instagram did not publish the post. It will be tried again.',
-          };
-        }
-        return {
-          kind: 'uncertain',
-          message:
-            'Contact with Instagram was lost while publishing, and it could not be checked whether the post went out.',
-        };
-      }
-
-      let permalink: string | undefined;
-      try {
-        permalink = text(
-          await graph.get(mediaId, { fields: 'permalink' }, creds.token),
-          'permalink',
-        );
-      } catch {
-        // The post is live; its address is a convenience.
-      }
-      return { kind: 'published', externalPostId: mediaId, permalink };
+      const prepared =
+        request.images.length >= 2
+          ? await prepareCarousel(request, creds, startedAt)
+          : await prepareSingle(request, creds, startedAt);
+      if (!('containerId' in prepared)) return prepared;
+      return publishContainer(request, creds, prepared.containerId, startedAt, prepared.extra);
     },
 
     async recover(request): Promise<RecoveryOutcome> {
@@ -433,7 +606,9 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
       // Nothing was recorded, or nothing had been sent to Instagram yet.
       if (checkpoint === null) return { kind: 'not_published' };
       const stage = checkpoint['stage'];
-      if (stage === 'creating' || stage === 'container') return { kind: 'not_published' };
+      if (stage === 'creating' || stage === 'children' || stage === 'container') {
+        return { kind: 'not_published' };
+      }
       const containerId = checkpoint['containerId'];
       const startedAt = Number(checkpoint['startedAt']);
       if (stage !== 'publishing' || containerId === undefined || !Number.isFinite(startedAt)) {

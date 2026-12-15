@@ -26,6 +26,7 @@ import type { MockProvider } from '../src/publishing/mock-provider.js';
 import { ContentClient } from './content-helpers.js';
 import { FakeMeta } from './fake-meta.js';
 import {
+  attachMedia,
   createBrand,
   createOrganisation,
   createUser,
@@ -122,9 +123,10 @@ function make(
         : null;
     const postId = db
       .insert(schema.posts)
-      .values({ workspaceId, brandId, title: `Mode ${counter}`, mediaAssetId })
+      .values({ workspaceId, brandId, title: `Mode ${counter}` })
       .returning({ id: schema.posts.id })
       .get().id;
+    if (mediaAssetId !== null) attachMedia(db, postId, [mediaAssetId]);
     const variantId = db
       .insert(schema.publicationVariants)
       .values({

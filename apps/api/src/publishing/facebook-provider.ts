@@ -8,6 +8,7 @@ import { GraphError, classifyGraphError, isObjectGone } from '../meta/graph.js';
 import type { GraphClient } from '../meta/graph.js';
 import { decryptToken } from '../meta/token-crypto.js';
 import type {
+  Checkpoint,
   ExistsOutcome,
   PostReference,
   PublishOutcome,
@@ -33,6 +34,11 @@ export interface FacebookProviderOptions {
 
 /** How far before the attempt began a post may be dated and still count as this attempt's. */
 const CLOCK_SLACK_MS = 2 * 60 * 1000;
+/**
+ * The most photos the app attaches to one Facebook post. Facebook's own limit is not stated in
+ * Meta's reference (UNVERIFIED); this keeps to the app's limit for any post.
+ */
+const FACEBOOK_MAX_PHOTOS = 10;
 const FACEBOOK_ORIGIN = 'https://www.facebook.com';
 const REAUTH_HINT =
   'Add pages_manage_posts, pages_read_engagement and pages_show_list to the Meta login configuration, then reconnect on the Meta accounts page.';
@@ -97,6 +103,12 @@ function permalinkFrom(value: string | undefined): string | undefined {
  *   3. checkpoint "publishing", then make the one call that makes the post public: `/photos`
  *      with the image address and caption, or `/feed` with the text
  *   4. read the post's permalink
+ *
+ * Two or more images make a multi-photo post: each photo is first uploaded unpublished
+ * (`POST /<page>/photos` with `published=false`), its ID saved in the checkpoint, and then one
+ * `POST /<page>/feed` with `attached_media[n]={"media_fbid":"<id>"}` makes the post public. A
+ * retry reuses the saved photo IDs while Facebook still has them. Deleting such a post deletes
+ * the post, then the photos recorded for it, see `remove`.
  *
  * Before step 3 nothing is public, so every failure is safe to try again. After it starts, an
  * unclear failure is settled by asking the Page for its published posts and matching on text and
@@ -378,6 +390,96 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
     }
   }
 
+  /** True when a photo uploaded earlier is still there to attach. */
+  async function photoStillThere(access: Access, photoId: string): Promise<boolean> {
+    try {
+      await graph.get(photoId, { fields: 'id' }, access.token);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Uploads each image as an unpublished photo and returns their IDs in order. Photos recorded
+   * by an earlier attempt for the same images are reused while Facebook still has them. Nothing
+   * is public until the feed post, so a failure here is a retry that keeps what was uploaded.
+   */
+  async function uploadPhotos(
+    request: PublishRequest,
+    access: Access,
+    creds: Credentials,
+    startedAt: string,
+  ): Promise<string[] | PublishOutcome> {
+    const mediaKey = request.images.map((image) => image.id).join(',');
+    const earlier = request.checkpoint;
+    const recorded =
+      earlier !== null && earlier['mediaKey'] === mediaKey
+        ? (earlier['photos'] ?? '').split(',').filter(Boolean)
+        : [];
+    const photoIds: string[] = [];
+    for (const id of recorded.slice(0, request.images.length)) {
+      if (!(await photoStillThere(access, id))) break;
+      photoIds.push(id);
+    }
+    const state = (stage: string): Checkpoint => ({
+      stage,
+      startedAt,
+      kind: 'multi',
+      mediaKey,
+      photos: photoIds.join(','),
+    });
+    try {
+      for (let index = photoIds.length; index < request.images.length; index += 1) {
+        const image = request.images[index];
+        if (image === undefined) break;
+        await request.saveCheckpoint(state('uploading'));
+        const result = await graph.post(
+          `${creds.pageId}/photos`,
+          { url: image.url, published: 'false' },
+          access.token,
+        );
+        const id = text(result, 'id');
+        if (id === undefined) {
+          return {
+            kind: 'retry',
+            message: 'Facebook did not return an ID for an uploaded photo.',
+            keepCheckpoint: state('uploading'),
+          };
+        }
+        photoIds.push(id);
+        await request.saveCheckpoint(state('uploading'));
+      }
+    } catch (error) {
+      const failure = failureFor(error, creds, request.account.id);
+      return failure.kind === 'retry'
+        ? { ...failure, keepCheckpoint: state('uploading') }
+        : failure;
+    }
+    return photoIds;
+  }
+
+  /**
+   * After a post is deleted, deletes the photos uploaded for it. Facebook may keep them in the
+   * Page's photos otherwise (UNVERIFIED). Best effort: a photo that is already gone, or that
+   * cannot be deleted, is only logged, because the post itself is already removed.
+   */
+  async function deleteLeftoverPhotos(
+    access: Access,
+    checkpoint: Checkpoint | null | undefined,
+  ): Promise<void> {
+    if (checkpoint?.['kind'] !== 'multi') return;
+    for (const photoId of (checkpoint['photos'] ?? '').split(',').filter(Boolean)) {
+      try {
+        await graph.delete(photoId, {}, access.token);
+      } catch (error) {
+        if (!isObjectGone(error)) {
+          logger.warn('A photo of a deleted Facebook post could not be deleted', { photoId });
+        }
+      }
+    }
+  }
+
   return {
     platform: 'facebook',
 
@@ -402,13 +504,20 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
         if (success === false) {
           return { kind: 'failed', message: 'Facebook did not delete the post.' };
         }
+        await deleteLeftoverPhotos(access, request.checkpoint);
         return { kind: 'removed' };
       } catch (error) {
-        if (isObjectGone(error)) return { kind: 'already_gone' };
+        if (isObjectGone(error)) {
+          await deleteLeftoverPhotos(access, request.checkpoint);
+          return { kind: 'already_gone' };
+        }
         if (error instanceof GraphError && error.kind !== 'api') {
           // No answer. The delete may have gone through, so ask before saying anything.
           const seen = await lookUp(access, request.externalPostId);
-          if (seen.kind === 'gone') return { kind: 'removed' };
+          if (seen.kind === 'gone') {
+            await deleteLeftoverPhotos(access, request.checkpoint);
+            return { kind: 'removed' };
+          }
           return {
             kind: 'retry',
             message:
@@ -422,10 +531,16 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
     async publish(request: PublishRequest): Promise<PublishOutcome> {
       const creds = await credentials(request);
       if (isFailure(creds)) return creds;
-      if (request.image === null && request.caption.trim() === '') {
+      if (request.images.length === 0 && request.caption.trim() === '') {
         return { kind: 'rejected', message: 'This post has no text and no image.' };
       }
-      if (request.image !== null && !request.image.publiclyReachable) {
+      if (request.images.length > FACEBOOK_MAX_PHOTOS) {
+        return {
+          kind: 'rejected',
+          message: `This post has ${request.images.length} images. The app sends at most ${FACEBOOK_MAX_PHOTOS} photos in one Facebook post.`,
+        };
+      }
+      if (request.images.some((image) => !image.publiclyReachable)) {
         return {
           kind: 'rejected',
           message:
@@ -436,24 +551,58 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
       if (isFailure(access)) return access;
 
       const startedAt = String(now().getTime());
-      const withImage = request.image !== null;
+      const withImage = request.images.length > 0;
+      const several = request.images.length >= 2;
+      let photoIds: string[] = [];
+      let mediaKey = '';
+      if (several) {
+        const uploaded = await uploadPhotos(request, access, creds, startedAt);
+        if (!Array.isArray(uploaded)) return uploaded;
+        photoIds = uploaded;
+        mediaKey = request.images.map((image) => image.id).join(',');
+      }
+      const uploadedState = (): Checkpoint => ({
+        stage: 'uploaded',
+        startedAt,
+        kind: 'multi',
+        mediaKey,
+        photos: photoIds.join(','),
+      });
       let postId: string;
       try {
         // After this checkpoint, the next call may make the post public.
         await request.saveCheckpoint({
           stage: 'publishing',
           startedAt,
-          kind: withImage ? 'photo' : 'feed',
+          kind: several ? 'multi' : withImage ? 'photo' : 'feed',
+          ...(several ? { mediaKey, photos: photoIds.join(',') } : {}),
         });
-        const result =
-          request.image === null
-            ? await graph.post(`${creds.pageId}/feed`, { message: request.caption }, access.token)
-            : await graph.post(
-                `${creds.pageId}/photos`,
-                { url: request.image.url, caption: request.caption },
-                access.token,
-              );
+        let result: unknown;
+        if (several) {
+          const attached: Record<string, string> = {};
+          photoIds.forEach((photoId, index) => {
+            attached[`attached_media[${index}]`] = JSON.stringify({ media_fbid: photoId });
+          });
+          result = await graph.post(
+            `${creds.pageId}/feed`,
+            { message: request.caption, ...attached },
+            access.token,
+          );
+        } else if (request.image === null) {
+          result = await graph.post(
+            `${creds.pageId}/feed`,
+            { message: request.caption },
+            access.token,
+          );
+        } else {
+          result = await graph.post(
+            `${creds.pageId}/photos`,
+            { url: request.image.url, caption: request.caption },
+            access.token,
+          );
+        }
         // A photo returns both `id` (the photo) and `post_id` (the feed post). The post is what is shown.
+        // A feed post returns `id`, which is the post.
         const id = text(result, 'post_id') ?? text(result, 'id');
         if (id === undefined) {
           throw new GraphError('network', 'Facebook did not confirm the post.');
@@ -466,7 +615,10 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
           classifyGraphError(error) !== 'transient';
         // A refusal Meta gave in so many words means nothing was published.
         if (definite || !(error instanceof GraphError)) {
-          return failureFor(error, creds, request.account.id);
+          const failure = failureFor(error, creds, request.account.id);
+          return several && failure.kind === 'retry'
+            ? { ...failure, keepCheckpoint: uploadedState() }
+            : failure;
         }
         // The request may have gone through. Ask Facebook instead of guessing.
         logger.warn('Facebook publish result unclear, checking', { variantId: request.variantId });
@@ -476,6 +628,7 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
           return {
             kind: 'retry',
             message: 'Facebook did not publish the post. It will be tried again.',
+            ...(several ? { keepCheckpoint: uploadedState() } : {}),
           };
         }
         return {
@@ -496,6 +649,10 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
       // Nothing was recorded: nothing had been sent to Facebook.
       if (checkpoint === null) return { kind: 'not_published' };
       const startedAt = Number(checkpoint['startedAt']);
+      // Photos uploaded unpublished, nothing public yet.
+      if (checkpoint['stage'] === 'uploading' || checkpoint['stage'] === 'uploaded') {
+        return { kind: 'not_published' };
+      }
       if (checkpoint['stage'] !== 'publishing' || !Number.isFinite(startedAt)) {
         return {
           kind: 'uncertain',
@@ -517,7 +674,7 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
       const verdict = await verify(
         access,
         request.caption,
-        checkpoint['kind'] === 'photo',
+        checkpoint['kind'] === 'photo' || checkpoint['kind'] === 'multi',
         startedAt,
       );
       if (verdict.kind === 'unknown') {

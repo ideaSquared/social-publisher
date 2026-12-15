@@ -19,7 +19,13 @@ import {
 import type { EngineDeps } from '../src/publishing/engine.js';
 import { createMockProvider } from '../src/publishing/mock-provider.js';
 import type { MockProvider } from '../src/publishing/mock-provider.js';
-import { createBrand, createOrganisation, createWorkspace, withDb } from './helpers.js';
+import {
+  attachMedia,
+  createBrand,
+  createOrganisation,
+  createWorkspace,
+  withDb,
+} from './helpers.js';
 
 /** The publishing engine against the real database, with a mock platform and a controlled clock. */
 const NOW = new Date('2020-05-10T12:00:00.000Z');
@@ -167,10 +173,7 @@ describe('publishing a due variant', () => {
         })
         .returning({ id: schema.mediaAssets.id })
         .get().id;
-      db.update(schema.posts)
-        .set({ mediaAssetId: mediaId })
-        .where(eq(schema.posts.id, row.postId))
-        .run();
+      attachMedia(db, row.postId, [mediaId]);
     });
 
     const seen: unknown[] = [];
@@ -191,6 +194,7 @@ describe('publishing a due variant', () => {
         caption: 'Hello',
         account: 'connected',
         image: {
+          id: expect.any(String),
           url: expect.stringMatching(/^https:\/\/media\.test\/.+\.jpg$/),
           publiclyReachable: true,
           width: 1080,

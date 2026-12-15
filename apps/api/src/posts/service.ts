@@ -8,6 +8,7 @@ import {
   formatIsByHand,
   isHeldForApproval,
   platformUrlProblem,
+  requestedMediaIds,
   postListFilterStatus,
   schedulingProblems,
   variantRemoval,
@@ -18,7 +19,6 @@ import type {
   Platform,
   PlanCalendar,
   PostDto,
-  PostFormat,
   PostListFilter,
   PostListItemDto,
   PublishPostNowAccountDto,
@@ -26,11 +26,17 @@ import type {
   SavePostRequest,
   VariantDto,
 } from '@sp/contracts';
-import { linkSelection, variantHasByHandFormat, variantModeOf } from '../accounts/publish-mode.js';
+import { linkSelection, variantIsManual, variantModeOf } from '../accounts/publish-mode.js';
 import type { Database, MediaAsset, Post, PublicationVariant, Transaction } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, isUniqueViolation } from '../http/errors.js';
 import { toMediaDto } from '../media/routes.js';
+import {
+  findWorkspaceAssets,
+  loadPostMedia,
+  postMediaIds,
+  setPostMedia,
+} from '../media/post-media.js';
 import type { MediaStorage } from '../media/storage.js';
 import type { WorkspaceScope } from '../overview/scope.js';
 import {
@@ -40,16 +46,7 @@ import {
   recalculatePostTimes,
 } from '../schedule/service.js';
 
-const {
-  posts,
-  publicationVariants,
-  socialAccounts,
-  brands,
-  mediaAssets,
-  workspaces,
-  campaigns,
-  users,
-} = schema;
+const { posts, publicationVariants, socialAccounts, brands, workspaces, campaigns, users } = schema;
 
 type Fields = NonNullable<ErrorBody['error']['fields']>;
 type FieldList = Array<Fields[number]>;
@@ -74,9 +71,6 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
   if (rows.length === 0) return [];
   const postIds = rows.map((post) => post.id);
   const brandIds = [...new Set(rows.map((post) => post.brandId))];
-  const mediaIds = [
-    ...new Set(rows.map((post) => post.mediaAssetId).filter((id): id is string => id !== null)),
-  ];
 
   const variantRows = db
     .select({
@@ -95,10 +89,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
     .from(brands)
     .where(inArray(brands.id, brandIds))
     .all();
-  const mediaRows: MediaAsset[] =
-    mediaIds.length === 0
-      ? []
-      : db.select().from(mediaAssets).where(inArray(mediaAssets.id, mediaIds)).all();
+  const mediaByPost = loadPostMedia(db, postIds);
 
   const campaignIds = [
     ...new Set(rows.map((post) => post.campaignId).filter((id): id is string => id !== null)),
@@ -135,11 +126,15 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
   const formats = new Map(rows.map((post) => [post.id, post.format]));
 
   const brandNames = new Map(brandRows.map((brand) => [brand.id, brand.name]));
-  const media = new Map(mediaRows.map((asset) => [asset.id, asset]));
   const variants = new Map<string, VariantDto[]>();
   for (const { variant, platform, handle, ...link } of variantRows) {
     const list = variants.get(variant.postId) ?? [];
-    const mode = variantModeOf({ platform, ...link }, formats.get(variant.postId) ?? null);
+    const mode = variantModeOf(
+      { platform, ...link },
+      formats.get(variant.postId) ?? null,
+      mediaByPost.get(variant.postId)?.length ?? 0,
+      variant.externalPostId,
+    );
     list.push({
       id: variant.id,
       socialAccountId: variant.socialAccountId,
@@ -163,7 +158,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
   }
 
   return rows.map((post) => {
-    const asset = post.mediaAssetId === null ? undefined : media.get(post.mediaAssetId);
+    const assets = mediaByPost.get(post.id) ?? [];
     const calendar = calendarByWorkspace.get(post.workspaceId) ?? null;
     return {
       id: post.id,
@@ -171,14 +166,14 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       brandId: post.brandId,
       brandName: brandNames.get(post.brandId) ?? '',
       title: post.title,
-      media: asset === undefined ? null : toMediaDto(asset, storage),
+      media: assets.map((asset) => toMediaDto(asset, storage)),
       variants: variants.get(post.id) ?? [],
       campaignId: post.campaignId,
       campaignName: post.campaignId === null ? null : (campaignNames.get(post.campaignId) ?? null),
       postCode: post.postCode,
       pillar: post.pillar,
       format: post.format,
-      effectiveFormat: effectivePostFormat(post.format, asset !== undefined),
+      effectiveFormat: effectivePostFormat(post.format, assets.length),
       checkNotes: post.checkNotes,
       link: post.link,
       plannedWeek: post.plannedWeek,
@@ -426,19 +421,22 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
   const held = isHeldForApproval(approvalState);
   const decisionKept = approvalState === before && (before === 'approved' || before === 'rejected');
 
-  // --- The image ---
-  let media: MediaAsset | null = null;
-  if (body.mediaAssetId !== null) {
-    media =
-      tx
-        .select()
-        .from(mediaAssets)
-        .where(and(eq(mediaAssets.id, body.mediaAssetId), eq(mediaAssets.workspaceId, workspaceId)))
-        .get() ?? null;
-    if (media === null) {
-      throw invalid([{ path: 'mediaAssetId', message: 'That image is not in this workspace.' }]);
+  // --- The images, in order ---
+  const mediaIds = requestedMediaIds(body);
+  const assets = findWorkspaceAssets(tx, workspaceId, mediaIds);
+  const media: MediaAsset[] = [];
+  mediaIds.forEach((mediaId, index) => {
+    const asset = assets.get(mediaId);
+    if (asset === undefined) {
+      throw invalid([
+        {
+          path: body.mediaAssetIds === undefined ? 'mediaAssetId' : `mediaAssetIds.${index}`,
+          message: 'That image is not in this workspace.',
+        },
+      ]);
     }
-  }
+    media.push(asset);
+  });
 
   // --- The accounts ---
   // A post with no variants is a valid draft, so there may be no accounts to look up.
@@ -484,8 +482,13 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
   const requested = new Set(body.variants.map((variant) => variant.socialAccountId));
 
   const hasLocked = current.some(isLocked);
-  if (hasLocked && existing !== undefined && body.mediaAssetId !== existing.mediaAssetId) {
-    throw conflict('The image cannot be changed once the post has been published anywhere.');
+  if (hasLocked && existing !== undefined) {
+    const stored = postMediaIds(tx, existing.id);
+    if (stored.length !== mediaIds.length || stored.some((id, index) => id !== mediaIds[index])) {
+      throw conflict(
+        'The images cannot be changed once the post has been published anywhere. That includes adding, removing and reordering them.',
+      );
+    }
   }
   if (hasLocked && held && !isHeldForApproval(before)) {
     throw conflict(
@@ -613,7 +616,6 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
   // --- Write ---
   const postValues = {
     title: body.title,
-    mediaAssetId: body.mediaAssetId,
     ...details,
     approvalState,
     approvalDecidedBy: decisionKept ? (existing?.approvalDecidedBy ?? null) : null,
@@ -653,6 +655,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
     throw error;
   }
   if (post === undefined) throw new Error('Post write returned no row');
+  setPostMedia(tx, post.id, mediaIds);
 
   // Deleted variants are not locked, so leaving one out of the save removes it.
   const removed = current
@@ -752,14 +755,12 @@ export function publishNow(
       .select({
         variant: publicationVariants,
         platform: socialAccounts.platform,
-        media: mediaAssets,
         format: posts.format,
         approvalState: posts.approvalState,
       })
       .from(publicationVariants)
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
       .innerJoin(posts, eq(posts.id, publicationVariants.postId))
-      .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
       .where(eq(publicationVariants.id, variantId))
       .get();
     if (row === undefined) throw new HttpError(404, 'not_found', 'Post not found.');
@@ -785,7 +786,8 @@ export function publishNow(
         'The last attempt may have been published. Check the account first. If the post is not there, confirm that and try again.',
       );
     }
-    const problems = schedulingProblems(row.platform, variant, row.media, row.format);
+    const media = loadPostMedia(tx, [variant.postId]).get(variant.postId) ?? [];
+    const problems = schedulingProblems(row.platform, variant, media, row.format);
     if (problems.length > 0) {
       throw new HttpError(
         422,
@@ -826,28 +828,19 @@ export function publishPostNow(
         platform: socialAccounts.platform,
         handle: socialAccounts.handle,
         ...linkSelection,
-        media: mediaAssets,
         format: posts.format,
         approvalState: posts.approvalState,
       })
       .from(publicationVariants)
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
       .innerJoin(posts, eq(posts.id, publicationVariants.postId))
-      .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
       .where(eq(publicationVariants.postId, postId))
       .orderBy(socialAccounts.platform, socialAccounts.handle)
       .all();
+    const media = loadPostMedia(tx, [postId]).get(postId) ?? [];
 
     return rows.map(
-      ({
-        variant,
-        platform,
-        handle,
-        media,
-        format,
-        approvalState,
-        ...link
-      }): PublishPostNowAccountDto => {
+      ({ variant, platform, handle, format, approvalState, ...link }): PublishPostNowAccountDto => {
         const base = {
           variantId: variant.id,
           socialAccountId: variant.socialAccountId,
@@ -892,7 +885,7 @@ export function publishPostNow(
         const problems = schedulingProblems(platform, variant, media, format);
         if (problems.length > 0) return skip(...problems);
 
-        const manual = variantModeOf({ platform, ...link }, format) === 'manual';
+        const manual = variantModeOf({ platform, ...link }, format, media.length) === 'manual';
         tx.update(publicationVariants)
           .set({
             status: manual ? 'ready_to_post' : 'scheduled',
@@ -938,16 +931,18 @@ export function cancelVariant(db: Database, variantId: string, now = new Date())
  */
 function platformPostedByHand(db: Database, variantId: string): Platform {
   const row = db
-    .select({ platform: socialAccounts.platform, format: posts.format })
+    .select({ platform: socialAccounts.platform, format: posts.format, postId: posts.id })
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
     .innerJoin(posts, eq(posts.id, publicationVariants.postId))
     .where(eq(publicationVariants.id, variantId))
     .get();
   if (row === undefined) throw new HttpError(404, 'not_found', 'Post not found.');
-  // Instagram is never posted by hand, except for a carousel or video, which the app cannot send.
+  const imageCount = postMediaIds(db, row.postId).length;
+  // Instagram is never posted by hand, except for a video, a carousel with no images to send,
+  // or a post with several images (when the platform's provider cannot send those).
   // A Facebook account can be, even if it has been linked to a Page since the post became ready.
-  if (!canPostByHand(row.platform) && !formatIsByHand(row.format)) {
+  if (!canPostByHand(row.platform) && !formatIsByHand(row.format, imageCount)) {
     throw conflict('This account is published to by the app, not by hand.');
   }
   return row.platform;
@@ -1021,7 +1016,7 @@ export function listReadyToPost(
   workspaceIds: readonly string[],
 ): ReadyToPostItemDto[] {
   if (workspaceIds.length === 0) return [];
-  return db
+  const rows = db
     .select({
       variantId: publicationVariants.id,
       postId: posts.id,
@@ -1038,25 +1033,31 @@ export function listReadyToPost(
       format: posts.format,
       caption: publicationVariants.caption,
       scheduledAt: publicationVariants.scheduledAt,
-      media: mediaAssets,
     })
     .from(publicationVariants)
     .innerJoin(posts, eq(posts.id, publicationVariants.postId))
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
     .innerJoin(brands, eq(brands.id, posts.brandId))
     .innerJoin(workspaces, eq(workspaces.id, publicationVariants.workspaceId))
-    .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
     .where(
       and(
         inArray(publicationVariants.workspaceId, [...workspaceIds]),
         eq(publicationVariants.status, 'ready_to_post'),
-        // An account on a platform that can be posted by hand, or a carousel or video on any.
-        or(inArray(socialAccounts.platform, [...MANUAL_PLATFORMS]), variantHasByHandFormat(db)),
+        // An account on a platform that can be posted by hand, or a post that is by hand on any.
+        or(inArray(socialAccounts.platform, [...MANUAL_PLATFORMS]), variantIsManual(db)),
       ),
     )
     .orderBy(asc(publicationVariants.scheduledAt), asc(publicationVariants.id))
-    .all()
-    .map((row) => ({
+    .all();
+  const mediaByPost = loadPostMedia(db, [...new Set(rows.map((row) => row.postId))]);
+  return rows.map((row) => {
+    const images = (mediaByPost.get(row.postId) ?? []).map((asset) => ({
+      url: storage.publicUrl(asset.storageKey),
+      filename: asset.filename,
+      width: asset.width,
+      height: asset.height,
+    }));
+    return {
       variantId: row.variantId,
       postId: row.postId,
       workspaceId: row.workspaceId,
@@ -1069,18 +1070,12 @@ export function listReadyToPost(
       profileUrl: row.profileUrl,
       title: row.title,
       postCode: row.postCode,
-      postFormat: effectivePostFormat(row.format, row.media !== null) as PostFormat,
+      postFormat: effectivePostFormat(row.format, images.length),
       caption: row.caption,
       // A variant only becomes ready from a scheduled time, so this is always set.
       scheduledAt: (row.scheduledAt ?? new Date(0)).toISOString(),
-      image:
-        row.media === null
-          ? null
-          : {
-              url: storage.publicUrl(row.media.storageKey),
-              filename: row.media.filename,
-              width: row.media.width,
-              height: row.media.height,
-            },
-    }));
+      image: images[0] ?? null,
+      images,
+    };
+  });
 }

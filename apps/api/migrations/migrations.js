@@ -9,6 +9,7 @@ import m0006 from './0006_add_discord_webhook_to_accounts.sql';
 import m0007 from './0007_add_campaigns_post_details_approval_schedule.sql';
 import m0008 from './0008_add_import_keys_and_imported_posts.sql';
 import m0009 from './0009_add_campaign_period_and_posting_times.sql';
+import m0010 from './0010_add_post_media.sql';
 
   export default {
     journal,
@@ -22,7 +23,8 @@ m0005,
 m0006,
 m0007,
 m0008,
-m0009
+m0009,
+m0010
     }
   }
   

@@ -1,5 +1,10 @@
 import { useId, useState } from 'react';
-import { PLATFORM_RULES, countHashtags, formatAccountName } from '@sp/contracts';
+import {
+  CAROUSEL_MIN_IMAGES,
+  PLATFORM_RULES,
+  countHashtags,
+  formatAccountName,
+} from '@sp/contracts';
 import type { MediaAssetDto, Platform } from '@sp/contracts';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
@@ -18,7 +23,7 @@ export function PostPreview({
   media,
   variant,
 }: {
-  readonly media: MediaAssetDto | null;
+  readonly media: readonly MediaAssetDto[];
   readonly variant: PreviewVariant | undefined;
 }) {
   const headingId = useId();
@@ -33,16 +38,16 @@ export function PostPreview({
           <p className="meta">Choose an account to see how its post will look.</p>
         ) : (
           <>
-            <p className="meta">
-              {!rules.imageRequired
-                ? `${rules.label} account, shown as the caption with the image, if there is one, below it.`
-                : `${rules.label} account, shown as one square image with the caption below.`}
-            </p>
+            <p className="meta">{describeLayout(variant.platform, media.length)}</p>
             <div className="preview-post">
               <p className="preview-handle">
                 {formatAccountName(variant.platform, variant.handle)}
               </p>
-              <PreviewImage key={media?.url ?? 'none'} media={media} />
+              <PreviewImage
+                key={media[0]?.url ?? 'none'}
+                media={media[0] ?? null}
+                total={media.length}
+              />
               {variant.caption === '' ? (
                 <p className="preview-caption preview-empty">No caption yet.</p>
               ) : (
@@ -80,13 +85,40 @@ export function PostPreview({
   );
 }
 
-function PreviewImage({ media }: { readonly media: MediaAssetDto | null }) {
+/** One line on how the post will look on the platform, for the number of images it has. */
+function describeLayout(platform: Platform, count: number): string {
+  const rules = PLATFORM_RULES[platform];
+  if (count >= CAROUSEL_MIN_IMAGES) {
+    if (!rules.multiImagePublishing) {
+      return `${rules.label} account, posted by hand: ${count} images to download and upload yourself. The first image is shown.`;
+    }
+    if (platform === 'instagram') {
+      return `${rules.label} account, shown as a carousel of ${count} images, cropped to the shape of the first. The first image is shown.`;
+    }
+    if (platform === 'facebook') {
+      return `${rules.label} account, shown as one post with ${count} photos. The first image is shown.`;
+    }
+    return `${rules.label} account, shown as one message with ${count} images, one under another. The first image is shown.`;
+  }
+  return !rules.imageRequired
+    ? `${rules.label} account, shown as the caption with the image, if there is one, below it.`
+    : `${rules.label} account, shown as one square image with the caption below.`;
+}
+
+function PreviewImage({
+  media,
+  total,
+}: {
+  readonly media: MediaAssetDto | null;
+  readonly total: number;
+}) {
   const [failed, setFailed] = useState(false);
   if (media === null) return <div className="preview-image preview-empty">No image chosen.</div>;
   if (failed) return <div className="preview-image preview-empty">Image not available.</div>;
   return (
     <div className="preview-image">
       <img src={media.url} alt="" onError={() => setFailed(true)} />
+      {total >= CAROUSEL_MIN_IMAGES && <span className="preview-count">1 of {total}</span>}
     </div>
   );
 }

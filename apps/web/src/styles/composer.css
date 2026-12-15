@@ -418,3 +418,78 @@ fieldset.override {
 .composer-main > h2 {
   margin-top: var(--sp-6);
 }
+
+/* ---------- Several images ---------- */
+
+.image-list {
+  min-width: 0;
+}
+
+.image-items {
+  display: grid;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.image-items > li {
+  min-width: 0;
+}
+
+.image-row {
+  max-width: 40rem;
+  margin-top: 0;
+}
+
+.image-position {
+  margin: 0 0 var(--sp-2);
+  overflow-wrap: anywhere;
+}
+
+.image-row .actions {
+  gap: var(--sp-2);
+}
+
+.image-rules {
+  margin-top: var(--sp-3);
+}
+
+.image-rules .meta {
+  margin: 0 0 var(--sp-2);
+}
+
+/* "1 of 3" over the first image in the preview. */
+.preview-image {
+  position: relative;
+}
+
+.preview-count {
+  position: absolute;
+  right: var(--sp-2);
+  bottom: var(--sp-2);
+  padding: 0 var(--sp-2);
+  color: var(--fg-inverse);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-inverse);
+  border-radius: var(--radius-sm);
+}
+
+/* The images of a post to download, for an account posted by hand. */
+.image-downloads {
+  margin: var(--sp-3) 0;
+}
+
+.image-downloads-title {
+  margin: 0 0 var(--sp-2);
+}
+
+.download-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  list-style: none;
+}

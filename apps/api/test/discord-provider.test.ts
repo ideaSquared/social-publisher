@@ -5,12 +5,7 @@ import { createDiscordClient } from '../src/discord/client.js';
 import { encryptWebhook } from '../src/discord/webhook-crypto.js';
 import type { LogFields, Logger } from '../src/logger.js';
 import { createDiscordProvider } from '../src/publishing/discord-provider.js';
-import type {
-  ExistsOutcome,
-  PublishOutcome,
-  PublishRequest,
-  RemoveOutcome,
-} from '../src/publishing/provider.js';
+import type { ExistsOutcome, PublishOutcome, RemoveOutcome } from '../src/publishing/provider.js';
 import {
   FakeDiscord,
   INVALID_WEBHOOK_TOKEN,
@@ -20,6 +15,8 @@ import {
   WEBHOOK_URL,
 } from './fake-discord.js';
 import { createBrand, createOrganisation, createWorkspace, withDb } from './helpers.js';
+import { imagesOf } from './publish-request.js';
+import type { RequestOverrides } from './publish-request.js';
 
 const SECRET = 'discord-provider-secret-not-real';
 const NOW = new Date('2026-12-14T12:00:00.000Z');
@@ -102,7 +99,7 @@ interface Run {
 
 async function publish(
   account: { id: string; handle: string },
-  overrides: Partial<Pick<PublishRequest, 'caption' | 'image'>> = {},
+  overrides: Pick<RequestOverrides, 'caption' | 'image' | 'images'> = {},
   secret: string | null = SECRET,
 ): Promise<Run> {
   const checkpoints: Array<Record<string, string>> = [];
@@ -123,13 +120,12 @@ async function publish(
         connectionStatus: 'connected',
       },
       caption: 'Hello @everyone',
-      image: null,
       checkpoint: null,
       saveCheckpoint: (checkpoint) => {
         checkpoints.push({ ...checkpoint });
         return Promise.resolve();
       },
-      ...overrides,
+      ...imagesOf(overrides, null),
     });
   });
   return { outcome, checkpoints };
@@ -171,6 +167,53 @@ describe('publishing to a Discord webhook', () => {
       embeds: [{ image: { url: IMAGE.url } }],
       allowed_mentions: { parse: [] },
     });
+  });
+
+  it('sends several images as one message with an embed for each, in order', async () => {
+    const account = await makeAccount();
+    discord.next({ status: 200, body: MESSAGE });
+    const images = [1, 2, 3].map((n) => ({ ...IMAGE, id: `asset-${n}`, url: `${IMAGE.url}-${n}` }));
+    const { outcome, checkpoints } = await publish(account, { images });
+    expect(outcome.kind).toBe('published');
+    expect(discord.calls).toHaveLength(1);
+    expect(discord.calls[0]?.body).toEqual({
+      content: 'Hello @everyone',
+      embeds: images.map((image) => ({ image: { url: image.url } })),
+      // Nobody can be mentioned by the caption, with one image or several.
+      allowed_mentions: { parse: [] },
+    });
+    expect(discord.embedImages(discord.calls[0])).toEqual(images.map((image) => image.url));
+    expect(checkpoints.map((c) => c['stage'])).toEqual(['publishing']);
+  });
+
+  it('sends ten images, refuses eleven or an unreachable one, before sending', async () => {
+    const account = await makeAccount();
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...IMAGE,
+        id: `a${i}`,
+        url: `${IMAGE.url}-${i}`,
+      }));
+    discord.next({ status: 200, body: MESSAGE });
+    expect((await publish(account, { images: many(10) })).outcome.kind).toBe('published');
+    expect(discord.embedImages(discord.calls[0])).toHaveLength(10);
+    const before = discord.calls.length;
+    expect((await publish(account, { images: many(11) })).outcome.kind).toBe('rejected');
+    expect(
+      (await publish(account, { images: [IMAGE, { ...IMAGE, publiclyReachable: false }] })).outcome
+        .kind,
+    ).toBe('rejected');
+    expect(discord.calls).toHaveLength(before);
+  });
+
+  it('is uncertain, and does not send again, when contact is lost while sending several images', async () => {
+    const account = await makeAccount();
+    discord.next({ throws: 'timeout' });
+    const { outcome } = await publish(account, {
+      images: [IMAGE, { ...IMAGE, url: 'https://app.test/media/b' }],
+    });
+    expect(outcome.kind).toBe('uncertain');
+    expect(discord.calls).toHaveLength(1);
   });
 
   it('omits the link when the server is unknown', async () => {
@@ -308,6 +351,7 @@ describe('recovering an interrupted attempt', () => {
         },
         caption: 'Hello',
         image: null,
+        images: [],
         checkpoint,
       }),
     );

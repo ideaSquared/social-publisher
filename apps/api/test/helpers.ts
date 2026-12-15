@@ -1,5 +1,6 @@
 import { env, exports } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
+import { eq } from 'drizzle-orm';
 import { expect } from 'vitest';
 import type { OrganisationRole, WorkspaceRole } from '@sp/contracts';
 import { hashPassword } from '../src/auth/passwords.js';
@@ -201,4 +202,23 @@ export function fakeJpeg(width: number, height: number): Uint8Array {
     0xff,
     0xd9,
   ]);
+}
+
+/** Gives a post these images, in this order. For tests that build posts directly in the database. */
+export function attachMedia(db: Database, postId: string, mediaAssetIds: readonly string[]): void {
+  db.delete(schema.postMedia).where(eq(schema.postMedia.postId, postId)).run();
+  mediaAssetIds.forEach((mediaAssetId, position) => {
+    db.insert(schema.postMedia).values({ postId, mediaAssetId, position }).run();
+  });
+}
+
+/** The ids of a post's images, in order. */
+export function mediaIdsOf(db: Database, postId: string): string[] {
+  return db
+    .select({ id: schema.postMedia.mediaAssetId })
+    .from(schema.postMedia)
+    .where(eq(schema.postMedia.postId, postId))
+    .orderBy(schema.postMedia.position)
+    .all()
+    .map((row) => row.id);
 }

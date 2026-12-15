@@ -19,6 +19,7 @@ import { FakeDiscord, WEBHOOK_ID, WEBHOOK_TOKEN, WEBHOOK_URL } from './fake-disc
 import { FakeMeta, graphError } from './fake-meta.js';
 import {
   addWorkspaceMember,
+  attachMedia,
   createBrand,
   createOrganisation,
   createUser,
@@ -625,10 +626,7 @@ describe('deleting a whole post', () => {
     );
     const x = await made('x');
     await withDb((db) => {
-      db.update(schema.posts)
-        .set({ mediaAssetId: media.id })
-        .where(eq(schema.posts.id, x.postId))
-        .run();
+      attachMedia(db, x.postId, [media.id]);
     });
     expect((await alice.delete(`/api/v1/posts/${x.postId}`)).status).toBe(204);
     const asset = await withDb((db) =>

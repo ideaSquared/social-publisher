@@ -64,6 +64,7 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
         postCode: posts.postCode,
         format: posts.format,
         approvalState: posts.approvalState,
+        handledOutside: publicationVariants.handledOutside,
       })
       .from(publicationVariants)
       .innerJoin(posts, eq(posts.id, publicationVariants.postId))
@@ -113,6 +114,7 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
         postCode: row.postCode,
         format: effectivePostFormat(row.format, cover?.count ?? 0, cover?.hasVideo ?? false),
         approvalState: row.approvalState,
+        handledOutside: row.handledOutside,
       });
     }
     c.header('Cache-Control', 'no-store');

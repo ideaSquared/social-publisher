@@ -133,6 +133,12 @@ export function postListFilterStatus(filter: PostListFilter): VariantStatus {
 export const postListQuerySchema = z.object({
   workspaceId: z.uuid().optional(),
   filter: z.enum(POST_LIST_FILTERS).optional(),
+  /**
+   * `true` also lists past posts: posts whose every account was handled outside the app (see
+   * `HANDLED_OUTSIDE_POSTED_LABEL`) and whose last time is before today. Left out, they are
+   * not listed, so a long history does not push the posts being worked on off the list.
+   */
+  includePast: z.enum(['true', 'false']).optional(),
 });
 export type PostListQuery = z.infer<typeof postListQuerySchema>;
 
@@ -146,6 +152,8 @@ export interface PostListItemDto extends PostDto {
 export interface PostListDto {
   /** Newest created first. */
   readonly posts: readonly PostListItemDto[];
+  /** How many past posts were left out because `includePast` was not set. */
+  readonly hiddenPast: number;
 }
 
 // ---------- Accounts across workspaces ----------

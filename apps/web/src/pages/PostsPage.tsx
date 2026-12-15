@@ -16,14 +16,19 @@ import {
   POST_LIST_FILTERS,
   formatAccountWithPlatform,
 } from '@sp/contracts';
-import { listAllPosts, toApiError } from '../api/client.js';
+import { listAllPostsWithPast, toApiError } from '../api/client.js';
 import type { ApiError } from '../api/client.js';
 import { ApprovalChip } from '../components/ApprovalChip.js';
 import { ImageLoadFailure } from '../components/MediaPreview.js';
 import { StatusChip } from '../components/StatusChip.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { VideoCover, videoMarkerText } from '../components/VideoMarker.js';
-import { UNTITLED_POST, VARIANT_STATUS_LABELS, formatInZone } from '../format.js';
+import {
+  UNTITLED_POST,
+  VARIANT_STATUS_LABELS,
+  formatInZone,
+  handledOutsideLabel,
+} from '../format.js';
 import { useDocumentTitle } from '../hooks.js';
 import { useVenture } from '../venture.js';
 
@@ -101,10 +106,19 @@ export function filterPosts(
 }
 
 type Loaded =
-  | { readonly key: string; readonly status: 'ready'; readonly posts: readonly PostListItemDto[] }
+  | {
+      readonly key: string;
+      readonly status: 'ready';
+      readonly posts: readonly PostListItemDto[];
+      /** Past posts left out because "Show past posts" is off. */
+      readonly hiddenPast: number;
+    }
   | { readonly key: string; readonly status: 'error'; readonly error: ApiError };
 
 const FILTER_PARAMS = ['q', 'platform', 'brand', 'campaign', 'approval', 'filter'] as const;
+
+/** The address parameter behind "Show past posts". Not a filter: clearing the filters leaves it. */
+const PAST_PARAM = 'past';
 
 /** Every post of every venture, or of the chosen venture, newest first. */
 export function PostsPage() {
@@ -118,25 +132,28 @@ export function PostsPage() {
     brand: useId(),
     campaign: useId(),
     approval: useId(),
+    past: useId(),
   };
+  const includePast = searchParams.get(PAST_PARAM) === '1';
   const rawFilter = searchParams.get('filter');
   const filter = isPostListFilter(rawFilter) ? rawFilter : undefined;
   const workspaceId = venture?.id;
-  const requestKey = `${workspaceId ?? ''}|${filter ?? ''}`;
+  const requestKey = `${workspaceId ?? ''}|${filter ?? ''}|${includePast}`;
 
   const [loaded, setLoaded] = useState<Loaded | undefined>(undefined);
   useEffect(() => {
     const controller = new AbortController();
-    const key = `${workspaceId ?? ''}|${filter ?? ''}`;
-    listAllPosts(
+    const key = `${workspaceId ?? ''}|${filter ?? ''}|${includePast}`;
+    listAllPostsWithPast(
       {
         ...(workspaceId === undefined ? {} : { workspaceId }),
         ...(filter === undefined ? {} : { filter }),
+        ...(includePast ? { includePast: 'true' as const } : {}),
       },
       controller.signal,
     ).then(
-      (posts) => {
-        if (!controller.signal.aborted) setLoaded({ key, status: 'ready', posts });
+      ({ posts, hiddenPast }) => {
+        if (!controller.signal.aborted) setLoaded({ key, status: 'ready', posts, hiddenPast });
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
@@ -145,10 +162,11 @@ export function PostsPage() {
       },
     );
     return () => controller.abort();
-  }, [workspaceId, filter]);
+  }, [workspaceId, filter, includePast]);
   // Posts loaded for another venture or filter count as still loading.
   const current = loaded?.key === requestKey ? loaded : undefined;
   const posts = current?.status === 'ready' ? current.posts : [];
+  const hiddenPast = current?.status === 'ready' ? current.hiddenPast : 0;
 
   const change = (name: string, value: string): void => {
     const next = new URLSearchParams(searchParams);
@@ -293,7 +311,28 @@ export function PostsPage() {
             </div>
           </>
         )}
+        <div className="calendar-filter">
+          <label className="check" htmlFor={ids.past}>
+            <input
+              id={ids.past}
+              type="checkbox"
+              checked={includePast}
+              onChange={(event) => change(PAST_PARAM, event.target.checked ? '1' : '')}
+            />
+            <span>Show past posts</span>
+          </label>
+        </div>
       </div>
+      {current?.status === 'ready' && hiddenPast > 0 && (
+        <p className="meta" role="status">
+          {hiddenPast === 1
+            ? '1 past post is hidden: it was posted by hand outside the app, before today.'
+            : `${hiddenPast} past posts are hidden: they were posted by hand outside the app, before today.`}{' '}
+          <button type="button" onClick={() => change(PAST_PARAM, '1')}>
+            Show past posts
+          </button>
+        </p>
+      )}
       {current === undefined && <p role="status">Loading posts.</p>}
       {current?.status === 'error' && (
         <p className="form-error" role="alert">
@@ -301,7 +340,7 @@ export function PostsPage() {
           {current.error.message}
         </p>
       )}
-      {current?.status === 'ready' && posts.length === 0 && (
+      {current?.status === 'ready' && posts.length === 0 && hiddenPast === 0 && (
         <div className="empty">
           <p>
             {filter === undefined
@@ -408,7 +447,12 @@ function PostItem({
               <li key={variant.id}>
                 <span className="visually-hidden">{describeVariant(variant, timeZone)}</span>
                 <span className="variant-line" aria-hidden="true">
-                  <StatusChip status={variant.status} />
+                  <StatusChip
+                    status={variant.status}
+                    {...(variant.handledOutside
+                      ? { label: handledOutsideLabel(variant.publishedAt) }
+                      : {})}
+                  />
                   <span className="variant-account">
                     {formatAccountWithPlatform(variant.platform, variant.handle)}
                   </span>
@@ -437,7 +481,9 @@ function variantTime(variant: VariantDto, timeZone: string): string {
 function describeVariant(variant: VariantDto, timeZone: string): string {
   const parts = [
     formatAccountWithPlatform(variant.platform, variant.handle),
-    VARIANT_STATUS_LABELS[variant.status],
+    variant.handledOutside
+      ? handledOutsideLabel(variant.publishedAt)
+      : VARIANT_STATUS_LABELS[variant.status],
   ];
   const instant = variant.publishedAt ?? variant.scheduledAt ?? variant.plannedAt;
   if (instant !== null) {

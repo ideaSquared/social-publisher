@@ -1049,6 +1049,7 @@ export function formatIsByHand(format: PostFormat | null, imageCount: number): b
  * - a post with two or more images is by hand unless the platform's provider can send several
  *   images (`multiImagePublishing`);
  * - a carousel with fewer than two images is by hand (there is nothing to send);
+ * - a variant recorded as handled outside the app is by hand (`handledOutside`);
  * - anything else follows the account.
  *
  * `hasVideo` and `imageCount` are what the post holds: a post has either images or one video.
@@ -1061,7 +1062,11 @@ export function variantPublishMode(
   platform: Platform,
   imageCount: number,
   hasVideo = false,
+  handledOutside = false,
 ): AccountPublishMode {
+  // The import API recorded this variant as already handled on the platform itself (see
+  // `HANDLED_OUTSIDE_LABEL`). The app has nothing to send, whatever the account or post.
+  if (handledOutside) return 'manual';
   if (hasVideo) return PLATFORM_RULES[platform].videoPublishing ? accountMode : 'manual';
   // TikTok is sent videos only: anything else is posted by hand there.
   if (PLATFORM_RULES[platform].videoOnly) return 'manual';
@@ -1106,6 +1111,23 @@ export const APPROVAL_STATE_LABELS: Readonly<Record<ApprovalState, string>> = {
   approved: 'Approved',
   rejected: 'Rejected',
 };
+
+/** Said for an account that was posted on the platform itself, by hand, as recorded from the sheet. */
+export const HANDLED_OUTSIDE_POSTED_LABEL = 'Posted by hand (from the sheet)';
+
+/**
+ * What to say about an account recorded as handled outside the app. One state with a time is
+ * enough: the app does nothing at that time either way, so only the words depend on whether the
+ * time has come.
+ */
+export function handledOutsideState(
+  publishedAt: string | null,
+  now: Date,
+): 'posted' | 'scheduled_outside' {
+  return publishedAt !== null && new Date(publishedAt).getTime() > now.getTime()
+    ? 'scheduled_outside'
+    : 'posted';
+}
 
 /** True while nothing may be scheduled or published for the post. */
 export function isHeldForApproval(state: ApprovalState): boolean {
@@ -1407,6 +1429,12 @@ export interface VariantDto {
   readonly failureKind: FailureKind | null;
   /** TikTok variants only: what was chosen for the post. Null for every other variant. */
   readonly tiktok: TiktokPostSettings | null;
+  /**
+   * True when the import API recorded this account as already posted, or scheduled, on the
+   * platform itself. The status is `published` and `publishedAt` is that time (which may still be
+   * ahead). The app never publishes it. See `handledOutsideLabel`.
+   */
+  readonly handledOutside: boolean;
 }
 
 /** Whether a published post is still on its platform, as the platform answered when asked. */
@@ -1765,4 +1793,6 @@ export interface CalendarEntryDto {
   readonly format: PostFormat;
   /** `awaiting_approval` entries are plans, not scheduled posts. */
   readonly approvalState: ApprovalState;
+  /** True for an account recorded as handled on the platform itself, not by the app. */
+  readonly handledOutside: boolean;
 }

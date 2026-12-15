@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNull, ne, not, or, sql } from 'drizzle-orm';
 import {
   LOCKED_VARIANT_STATUSES,
   MANUAL_PLATFORMS,
@@ -9,6 +9,8 @@ import {
   platformUrlProblem,
   requestedMediaIds,
   postListFilterStatus,
+  startOfZonedDay,
+  utcToZonedDate,
   variantRemoval,
 } from '@sp/contracts';
 import type {
@@ -186,6 +188,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       mediaByPost.get(variant.postId)?.length ?? 0,
       variant.externalPostId,
       videoByPost.has(variant.postId),
+      variant.handledOutside,
     );
     list.push({
       id: variant.id,
@@ -206,6 +209,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       failureReason: variant.failureReason,
       failureKind: variant.failureKind,
       tiktok: variant.tiktokSettings ?? null,
+      handledOutside: variant.handledOutside,
     });
     variants.set(variant.postId, list);
   }
@@ -280,35 +284,60 @@ export function variantMatchesFilter(filter: PostListFilter) {
 }
 
 /**
+ * "Past" posts: every account was recorded as handled outside the app, and the latest of their
+ * times is before `threshold` (the start of today in the workspace). They are history, listed
+ * only when asked for.
+ */
+function isPastRecord(threshold: Date) {
+  const own = sql`${publicationVariants.postId} = ${posts.id}`;
+  return sql`(exists (select 1 from ${publicationVariants} where ${own})
+    and not exists (select 1 from ${publicationVariants} where ${own} and ${publicationVariants.handledOutside} = 0)
+    and (select max(${publicationVariants.publishedAt}) from ${publicationVariants} where ${own}) < ${threshold.getTime()})`;
+}
+
+/**
  * Posts in the given workspaces, newest created first, as the per-workspace list builds them.
- * Each workspace is capped as `listPosts` caps it, then the whole answer is capped.
+ * Each workspace is capped as `listPosts` caps it, then the whole answer is capped. Past posts
+ * (see `isPastRecord`) are left out unless `includePast`, and counted in `hiddenPast`, so they
+ * never use up the cap.
  */
 export function listPostsInScope(
   db: Database,
   storage: MediaStorage,
   scope: WorkspaceScope,
   filter: PostListFilter | undefined,
-): PostListItemDto[] {
+  options: { readonly includePast?: boolean; readonly now?: Date } = {},
+): { readonly posts: PostListItemDto[]; readonly hiddenPast: number } {
+  const now = options.now ?? new Date();
   const rows: Post[] = [];
-  for (const workspaceId of scope.ids) {
+  let hiddenPast = 0;
+  for (const workspace of scope.workspaces) {
+    const workspaceId = workspace.id;
+    const threshold = startOfZonedDay(utcToZonedDate(now, workspace.timezone), workspace.timezone);
+    const matching = and(
+      eq(posts.workspaceId, workspaceId),
+      filter === undefined
+        ? undefined
+        : exists(
+            db
+              .select({ one: sql`1` })
+              .from(publicationVariants)
+              .where(and(eq(publicationVariants.postId, posts.id), variantMatchesFilter(filter))),
+          ),
+    );
+    if (options.includePast !== true) {
+      hiddenPast += db
+        .select({ id: posts.id })
+        .from(posts)
+        .where(and(matching, isPastRecord(threshold)))
+        .all().length;
+    }
     rows.push(
       ...db
         .select()
         .from(posts)
         .where(
-          and(
-            eq(posts.workspaceId, workspaceId),
-            filter === undefined
-              ? undefined
-              : exists(
-                  db
-                    .select({ one: sql`1` })
-                    .from(publicationVariants)
-                    .where(
-                      and(eq(publicationVariants.postId, posts.id), variantMatchesFilter(filter)),
-                    ),
-                ),
-          ),
+          and(matching, options.includePast === true ? undefined : not(isPastRecord(threshold))),
         )
         .orderBy(desc(posts.createdAt), desc(posts.id))
         .limit(LIST_LIMIT)
@@ -323,14 +352,17 @@ export function listPostsInScope(
   const timezones = new Map(
     scope.workspaces.map((workspace) => [workspace.id, workspace.timezone]),
   );
-  return toPostDtos(db, storage, page).map((dto, index) => {
-    const workspaceId = page[index]?.workspaceId ?? '';
-    return {
-      ...dto,
-      workspaceName: scope.names.get(workspaceId) ?? '',
-      workspaceTimezone: timezones.get(workspaceId) ?? 'Europe/London',
-    };
-  });
+  return {
+    hiddenPast,
+    posts: toPostDtos(db, storage, page).map((dto, index) => {
+      const workspaceId = page[index]?.workspaceId ?? '';
+      return {
+        ...dto,
+        workspaceName: scope.names.get(workspaceId) ?? '',
+        workspaceTimezone: timezones.get(workspaceId) ?? 'Europe/London',
+      };
+    }),
+  };
 }
 
 export function findPost(db: Database, postId: string): Post | undefined {
@@ -610,7 +642,9 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
   const currentByAccount = new Map(current.map((variant) => [variant.socialAccountId, variant]));
   const requested = new Set(body.variants.map((variant) => variant.socialAccountId));
 
-  const hasLocked = current.some(isLocked);
+  // An account recorded as handled outside the app does not stop the post's images changing or
+  // the post being held for approval: nothing the app does can reach that account's post.
+  const hasLocked = current.some((variant) => isLocked(variant) && !variant.handledOutside);
   if (hasLocked && existing !== undefined) {
     const stored = postMediaIds(tx, existing.id);
     if (video !== null || storedVideo !== null) {
@@ -1136,6 +1170,7 @@ function platformPostedByHand(db: Database, variantId: string): Platform {
       format: posts.format,
       postId: posts.id,
       externalPostId: publicationVariants.externalPostId,
+      handledOutside: publicationVariants.handledOutside,
     })
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
@@ -1149,7 +1184,8 @@ function platformPostedByHand(db: Database, variantId: string): Platform {
   // carousel with no images to send, or a post the platform's provider cannot send.
   // A Facebook account can be, even if it has been linked to a Page since the post became ready.
   const byHand =
-    variantModeOf(row, row.format, imageCount, row.externalPostId, hasVideo) === 'manual';
+    variantModeOf(row, row.format, imageCount, row.externalPostId, hasVideo, row.handledOutside) ===
+    'manual';
   if (!canPostByHand(row.platform) && !byHand) {
     throw conflict('This account is published to by the app, not by hand.');
   }
@@ -1195,6 +1231,15 @@ export function markPosted(
 /** Puts a variant marked as posted by mistake back on the ready-to-post list. */
 export function undoPosted(db: Database, variantId: string, now = new Date()): void {
   platformPostedByHand(db, variantId);
+  const handled = db
+    .select({ handledOutside: publicationVariants.handledOutside })
+    .from(publicationVariants)
+    .where(eq(publicationVariants.id, variantId))
+    .get();
+  if (handled?.handledOutside === true) {
+    undoHandledOutside(db, variantId, now);
+    return;
+  }
   const changed = db
     .update(publicationVariants)
     .set({
@@ -1215,6 +1260,63 @@ export function undoPosted(db: Database, variantId: string, now = new Date()): v
     .returning({ id: publicationVariants.id })
     .all();
   if (changed.length === 0) throw conflict('This has not been marked as posted.');
+}
+
+/**
+ * Takes back "handled outside the app" for one account. The account becomes a normal draft of
+ * its post, which is held for approval again (a post that needed no approval, or was approved,
+ * waits for the owner: approving it is what lets the app post it). Nothing is scheduled. One
+ * transaction, and a second call changes nothing.
+ */
+function undoHandledOutside(db: Database, variantId: string, now: Date): void {
+  db.transaction((tx) => {
+    const variant = tx
+      .update(publicationVariants)
+      .set({
+        status: 'draft',
+        handledOutside: false,
+        publishedAt: null,
+        scheduledAt: null,
+        plannedAt: null,
+        plannedAtSource: null,
+        externalUrl: null,
+        externalPostId: null,
+        ...FRESH_ATTEMPT,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(publicationVariants.id, variantId),
+          eq(publicationVariants.handledOutside, true),
+          eq(publicationVariants.status, 'published'),
+        ),
+      )
+      .returning({ postId: publicationVariants.postId })
+      .get();
+    if (variant === undefined) throw conflict('This has not been marked as posted.');
+    const post = tx.select().from(posts).where(eq(posts.id, variant.postId)).get();
+    if (post === undefined) return;
+    if (post.approvalState === 'not_needed' || post.approvalState === 'approved') {
+      // The accounts the app already scheduled go back to drafts with their times kept as plans,
+      // exactly as when imported content changes after approval.
+      tx.update(publicationVariants)
+        .set({ status: 'draft', scheduledAt: null, ...FRESH_ATTEMPT, updatedAt: now })
+        .where(
+          and(eq(publicationVariants.postId, post.id), eq(publicationVariants.status, 'scheduled')),
+        )
+        .run();
+      tx.update(posts)
+        .set({
+          approvalState: 'awaiting_approval',
+          approvalDecidedBy: null,
+          approvalDecidedAt: null,
+          approvalNote: null,
+          updatedAt: now,
+        })
+        .where(eq(posts.id, post.id))
+        .run();
+    }
+  });
 }
 
 /** What is waiting to be posted by hand in the given workspaces, oldest first. */

@@ -29,6 +29,12 @@ export interface HashedContent {
     readonly accountId: string | null;
     readonly caption: string;
   }>;
+  /**
+   * Accounts the sender says were already posted or scheduled on the platform itself: platform,
+   * the account name when one was given, and the time as milliseconds. Absent or empty for a post
+   * that has none, so every hash made before this field existed stays the same.
+   */
+  readonly handledOutside?: ReadonlyArray<readonly [string, string, number]>;
 }
 
 /** Bump when the shape above changes meaning, so old hashes never match by accident. */
@@ -64,6 +70,13 @@ export function contentHashOf(content: HashedContent): string {
           ? content.images[0]
           : content.images,
     variants,
+    ...(content.handledOutside === undefined || content.handledOutside.length === 0
+      ? []
+      : [
+          [...content.handledOutside].sort((a, b) =>
+            JSON.stringify(a).localeCompare(JSON.stringify(b)),
+          ),
+        ]),
   ]);
   return createHash('sha256').update(canonical).digest('hex');
 }

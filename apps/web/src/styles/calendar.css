@@ -238,6 +238,12 @@
   border-left-style: dashed;
 }
 
+/* History recorded from the sheet: quieter than posts the app will do something about. */
+.post-box-outside {
+  background: var(--bg-sunken);
+  border-left-style: dotted;
+}
+
 .post-box-title {
   overflow-wrap: anywhere;
 }

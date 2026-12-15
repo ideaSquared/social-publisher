@@ -42,6 +42,33 @@ const variantSchema = z
   })
   .strict();
 
+export const HANDLED_OUTSIDE_LIMIT = 20;
+const HANDLED_OUTSIDE_EARLIEST = Date.parse('2020-01-01T00:00:00Z');
+const HANDLED_OUTSIDE_LATEST = Date.parse('2100-01-01T00:00:00Z');
+
+/**
+ * One account the sender says was already posted, or scheduled, on the platform itself (Meta
+ * Business Suite, LinkedIn, X, TikTok). The app records it and never publishes it.
+ */
+const handledOutsideSchema = z
+  .object({
+    /** As in `variants`: "Instagram", "X", "LinkedIn". A variant for it must be in the same push. */
+    platform: z.string().trim().min(1).max(50),
+    /** The account's name, only when the brand has several on the platform. Left out: every variant of the platform. */
+    account: z.string().trim().min(1).max(100).optional(),
+    /** When it was, or will be, posted: an ISO 8601 instant with Z or an offset. */
+    at: z.iso
+      .datetime({
+        offset: true,
+        message: 'Enter the time as an ISO 8601 date and time, such as 2026-11-30T12:00:00Z.',
+      })
+      .refine((value) => {
+        const time = Date.parse(value);
+        return time >= HANDLED_OUTSIDE_EARLIEST && time < HANDLED_OUTSIDE_LATEST;
+      }, 'Enter a time between 2020 and 2099.'),
+  })
+  .strict();
+
 const httpsLink = z
   .string()
   .trim()
@@ -93,6 +120,11 @@ export const importPostRequestSchema = z
      */
     coverMediaAssetId: z.uuid().nullable().optional(),
     variants: z.array(variantSchema).min(1).max(IMPORT_VARIANT_LIMIT),
+    /**
+     * Accounts already posted or scheduled outside the app. Needs a `full` key. Optional, and
+     * additive: a push without it behaves as before. See docs/IMPORT-API.md.
+     */
+    handledOutside: z.array(handledOutsideSchema).max(HANDLED_OUTSIDE_LIMIT).optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -143,6 +175,15 @@ export const importPostRequestSchema = z
         message: 'Use a week and weekday, or a fixed date, not both.',
       });
     }
+    (value.handledOutside ?? []).forEach((entry, index) => {
+      if (matchPlatform(entry.platform) === null) {
+        context.addIssue({
+          code: 'custom',
+          path: ['handledOutside', index, 'platform'],
+          message: `"${entry.platform}" is not a platform this app knows.`,
+        });
+      }
+    });
     value.variants.forEach((variant, index) => {
       if (matchPlatform(variant.platform) === null) {
         context.addIssue({

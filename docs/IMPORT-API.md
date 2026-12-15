@@ -70,7 +70,7 @@ so there is nothing for another website to borrow.
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `drafts` | `GET /whoami`, `GET /context`, `PUT` and `GET /drafts/:key`. See [DRAFTS-API.md](DRAFTS-API.md). It cannot create posts.                                                                                                                                                                       |
 | `build`  | `GET /whoami`, `GET /context`, `GET /drafts/:key`, the build routes (`GET /drafts`, `POST /drafts/claim`, `/drafts/:key/extend`, `/drafts/:key/result`), and everything that builds posts: `POST /media`, the video routes, and `PUT`, `GET` and `DELETE /posts/:key`. It cannot write drafts. |
-| `full`   | Every import route, including any added later. Only a `full` key may call `PUT /campaigns` and the external post routes (sections 13 and 14).                                                                                                                                                  |
+| `full`   | Every import route, including any added later. Only a `full` key may call `PUT /campaigns` and the external post routes (sections 13 and 14), and only a `full` key may send `handledOutside` with `PUT /posts/:key` (section 5, "Already handled outside the app").                           |
 
 - Keys made before scopes existed are `full`, so nothing that works today stops working.
 - A request outside the key's scope is refused with `403` and `key_scope`, before the route does
@@ -267,6 +267,7 @@ The body describes the **whole** post. A field left out is empty, not "unchanged
 | `videoAssetId`                  | no           | The post's video: the `mediaAssetId` from `POST /media/video/<uploadId>/complete` (or the `reused` answer of `start`), for the same workspace as the post. **A post has images or a video, not both**: sending this with `mediaAssetId` or a non-empty `mediaAssetIds` is `400`. A video id in an image field is `400` ("That file is a video, not an image"), and an image id here is `400` ("That file is an image, not a video"). |
 | `coverMediaAssetId`             | no           | The video's cover image: an id from `POST /media`, same workspace. Only with `videoAssetId` (`400` otherwise). Left out: the cover the video was started with, if it had one. `null`: no cover. A video id is `400`.                                                                                                                                                                                                                 |
 | `variants`                      | yes          | 1 to 20 items, each `{ "platform", "caption", "account"? }`. Unknown fields are refused anywhere in the body.                                                                                                                                                                                                                                                                                                                        |
+| `handledOutside`                | no           | 0 to 20 items, each `{ "platform", "at", "account"? }`: accounts already posted, or scheduled, on the platform itself. `full` key only. See "Already handled outside the app" below.                                                                                                                                                                                                                                                 |
 
 Variant: `platform` is a name as the sheet writes it (`Instagram`, `Facebook`, `TikTok`,
 `LinkedIn`, `X`, also `Twitter`, `IG`, `FB`, `YouTube`, `Discord`). `caption` is 1 to 63,206
@@ -320,6 +321,51 @@ Video:
 - Once any account has published, or is publishing, the video and cover cannot change (`409`, as
   for images).
 
+### Already handled outside the app
+
+For posts that were scheduled or posted in Meta Business Suite, LinkedIn, X or TikTok's own
+scheduler before the app existed. Without this, the app would approve and publish them a second
+time.
+
+```json
+{
+  "brand": "ideaSquared",
+  "title": "A little spark",
+  "variants": [
+    { "platform": "Instagram", "caption": "A little spark..." },
+    { "platform": "Facebook", "caption": "A little spark..." },
+    { "platform": "LinkedIn", "caption": "A little spark, longer." }
+  ],
+  "handledOutside": [
+    { "platform": "Instagram", "at": "2026-11-30T12:00:00Z" },
+    { "platform": "Facebook", "at": "2026-11-30T12:00:00Z" }
+  ]
+}
+```
+
+- `platform` is named as in `variants`. With no `account`, the entry covers every variant of that
+  platform in the post; with `account` (matched as in section 9), only that account. `at` is the
+  instant it was, or will be, posted: ISO 8601 with `Z` or an offset, between 2020 and 2099. It is
+  stored in UTC.
+- Every entry needs a variant of the same platform in the same push (`422` otherwise, naming the
+  entry). An account listed twice is `422`. A variant skipped because the brand has no such account
+  records nothing, and says so in `warnings`.
+- A listed account is recorded as **posted by hand outside the app** at `at`. The app never posts
+  it, it does not need approval, and it is not in "Needs approval", "Ready to post" or the failure
+  lists. It shows on the Calendar and Posts list at `at` with the words "Posted by hand (from the
+  sheet)", or, when `at` is still ahead, "Scheduled outside the app for <date>". It is one state
+  with a time, not two: the app does nothing at that time either way, so only the words change when
+  the time passes. There is no job that does it.
+- A post whose every account is listed needs no approval (`approvalState` is `not_needed`), and
+  needs no images or video. They are accepted if sent.
+- The other variants of the post behave exactly as before: approval, scheduling, publishing.
+- A `full` key only. A `build` or `drafts` key that sends a non-empty `handledOutside` gets `403` and
+  `key_scope`, and nothing is changed. An empty list is allowed and says nothing.
+- Each variant in the response has `handledOutsideAt` (UTC, or `null`), and `GET /posts/:key` has
+  `handledOutside` for each account.
+- The owner can take an account back in the app with "Undo" on the post page. It returns to the post
+  as a draft, and the post waits for approval (section 8).
+
 ### Response
 
 `201` when created, `200` otherwise.
@@ -340,6 +386,7 @@ Video:
       "status": "imported",
       "skipReason": null,
       "plannedAt": "2027-01-19T12:00:00.000Z",
+      "handledOutsideAt": null,
       "warnings": []
     },
     {
@@ -348,6 +395,7 @@ Video:
       "status": "skipped",
       "skipReason": "no LinkedIn account for Example Brand",
       "plannedAt": null,
+      "handledOutsideAt": null,
       "warnings": []
     },
     {
@@ -356,6 +404,7 @@ Video:
       "status": "imported",
       "skipReason": null,
       "plannedAt": "2027-01-19T17:00:00.000Z",
+      "handledOutsideAt": null,
       "warnings": ["The caption is 2400 characters. TikTok allows 2200."]
     }
   ],
@@ -399,7 +448,8 @@ The current state of an imported post.
       "plannedAt": "2027-01-19T12:00:00.000Z",
       "scheduledAt": "2027-01-19T12:00:00.000Z",
       "publishedAt": "2027-01-19T12:00:04.000Z",
-      "publishedUrl": "https://www.instagram.com/p/EXAMPLE/"
+      "publishedUrl": "https://www.instagram.com/p/EXAMPLE/",
+      "handledOutside": false
     }
   ]
 }
@@ -423,7 +473,8 @@ has nothing scheduled or published.
 ```
 
 `409` with a plain reason if the post is approved, or any account is scheduled, ready, publishing,
-published or failed. `404` if there is no imported post with that key. After a delete, the key can
+published or failed. An account recorded as handled outside the app (section 5) does not stop a
+delete: it is only a record, and the app has done nothing for it. `404` if there is no imported post with that key. After a delete, the key can
 be used again to create a new post.
 
 ## 8. Idempotency and state rules
@@ -448,6 +499,33 @@ When the content has changed, by the post's state:
 | approved, or scheduled without approval, and nothing has gone out                               | **`reopened_for_approval`**: the content is replaced, the post goes back to waiting for approval, the owner's approval is cleared and its schedule is removed. The response says so. |
 | any account published, publishing, deleted from its platform, or failed with an unknown outcome | **`409`**, with a plain reason. The post is not changed. Changes to a post that has gone out are made by hand in the app.                                                            |
 | in a different brand from the one you now send                                                  | **`409`**. Delete it first if the brand really changed.                                                                                                                              |
+
+#### Accounts handled outside the app (`handledOutside`)
+
+An account recorded as handled outside the app is not "published by the app", so it never causes
+the `409` above, and it never blocks changes to the post's other accounts. Its own rules, by what
+the account is now and what the push says about it:
+
+| The account is now...                                              | The push lists it                                                                                                                           | The push does not list it                                                                                          |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| not there yet (new post, or a new account on the post)             | Recorded at `at`.                                                                                                                           | A normal variant: approval, scheduling and publishing as before.                                                   |
+| a draft, scheduled or failed (clearly, not `uncertain`) by the app | **Moved** to handled outside, at `at`. Its schedule is removed. The post is `reopened_for_approval` if it was approved.                     | Unchanged.                                                                                                         |
+| published, publishing, deleted, or failed `uncertain`, by the app  | **`409`**: "... its LinkedIn account has already been published, so it cannot be recorded as handled outside the app ...". Nothing changes. | As the existing rule: `409` when the content changed, no-op when it did not.                                       |
+| marked "posted" by the owner in the app (by hand)                  | `409`, as the row above.                                                                                                                    | As the existing rule.                                                                                              |
+| already handled outside                                            | Same `at` and caption: no change. A new `at`, or a new caption, is written (it is a record of the sheet).                                   | **Stays handled outside.** Removing "Yes" from the sheet never makes the app post it. Only "Undo" in the app does. |
+| handled outside, then marked deleted from its platform             | Left as it is (deleted).                                                                                                                    | Left as it is.                                                                                                     |
+
+- The fingerprint includes the `handledOutside` list (platform, account as named, time), but only
+  when the list is not empty, so every fingerprint made before this existed is the same. Sending
+  the same list again is `unchanged`.
+- After the owner uses "Undo", sending the same content again is `unchanged` (nothing to do), so
+  the account stays in the app's normal flow. A later push whose content differs, with the platform
+  still listed, records it as handled outside again, unless the app has published it by then
+  (`409`).
+- When every account is handled outside, the post's `approvalState` is `not_needed` whatever it was.
+  When one stops being, because a new variant is added or "Undo" is used, the post is
+  `awaiting_approval` and the owner decides, as for any new post.
+- The post's images may change while the only locked accounts are ones handled outside.
 
 A post made in the app (the composer) has no import key. It is never matched, changed, read or
 deleted by these routes, even if its code equals your key: `PUT` answers `409`, and `GET` and

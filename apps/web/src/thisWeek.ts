@@ -56,6 +56,11 @@ export interface PostRow {
   readonly summary: StatusSummary;
   /** The post is a plan waiting for approval, not a schedule. */
   readonly awaitingApproval: boolean;
+  /**
+   * The row is for the accounts recorded as handled outside the app. They sit in a row of their
+   * own, so a post with some accounts handled outside still shows where the app posts the rest.
+   */
+  readonly outside: boolean;
   /** How many images the post has. The marker "n images" shows from two. */
   readonly imageCount: number;
   /** The post holds a video. The marker "Video" shows. */
@@ -66,8 +71,9 @@ export interface PostRow {
 export function groupEntriesByPost(entries: readonly CalendarEntryDto[]): PostRow[] {
   const byPost = new Map<string, CalendarEntryDto[]>();
   for (const entry of entries) {
-    const list = byPost.get(entry.postId);
-    if (list === undefined) byPost.set(entry.postId, [entry]);
+    const groupKey = entry.handledOutside ? `${entry.postId}|outside` : entry.postId;
+    const list = byPost.get(groupKey);
+    if (list === undefined) byPost.set(groupKey, [entry]);
     else list.push(entry);
   }
   const rows: PostRow[] = [];
@@ -89,7 +95,10 @@ export function groupEntriesByPost(entries: readonly CalendarEntryDto[]): PostRo
       platforms,
       accounts: sorted.length,
       summary: summariseStatuses(sorted.map((entry) => entry.status)),
-      awaitingApproval: sorted.some((entry) => entry.approvalState === 'awaiting_approval'),
+      outside: first.handledOutside,
+      awaitingApproval:
+        !first.handledOutside &&
+        sorted.some((entry) => entry.approvalState === 'awaiting_approval'),
       imageCount: first.imageCount,
       hasVideo: first.hasVideo,
     });

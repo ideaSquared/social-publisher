@@ -784,6 +784,14 @@ export const publicationVariants = sqliteTable(
      * commercial content, consent). Null for every other platform.
      */
     tiktokSettings: text('tiktok_settings', { mode: 'json' }).$type<TiktokPostSettings>(),
+    /**
+     * Set by the import API for an account that was already posted, or scheduled, on the platform
+     * itself (`handledOutside`). The status is then `published` with no external ID, and
+     * `published_at` is the time it was or will be posted, which may be ahead. The app never
+     * publishes such a variant: it is by hand in `variantPublishMode` and its SQL twins. Cleared
+     * only by "Undo", which returns the variant to a draft that needs approval.
+     */
+    handledOutside: integer('handled_outside', { mode: 'boolean' }).notNull().default(false),
     ...timestamps,
   },
   (table) => [

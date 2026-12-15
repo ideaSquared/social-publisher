@@ -1,4 +1,5 @@
 import { isoWeekday, utcToZonedInput } from '@sp/contracts';
+import { HANDLED_OUTSIDE_POSTED_LABEL, handledOutsideState } from '@sp/contracts';
 import type { VariantStatus } from '@sp/contracts';
 
 export const VARIANT_STATUS_LABELS: Readonly<Record<VariantStatus, string>> = {
@@ -85,4 +86,27 @@ export function formatDuration(milliseconds: number): string {
   const rest = seconds % 60;
   const minuteText = minutes === 1 ? '1 minute' : `${minutes} minutes`;
   return rest === 0 ? minuteText : `${minuteText} ${rest === 1 ? '1 second' : `${rest} seconds`}`;
+}
+
+/**
+ * The short words for an account recorded as handled outside the app: "Posted by hand (from the
+ * sheet)" once its time has come, "Scheduled outside the app" before. One state with a time is
+ * enough, because the app does nothing at that time either way.
+ */
+export function handledOutsideLabel(publishedAt: string | null, now: Date = new Date()): string {
+  return handledOutsideState(publishedAt, now) === 'posted'
+    ? HANDLED_OUTSIDE_POSTED_LABEL
+    : 'Scheduled outside the app';
+}
+
+/** The same with the time, such as "Scheduled outside the app for Mon 2 Mar 2099, 09:30". */
+export function handledOutsideSentence(
+  publishedAt: string | null,
+  timeZone: string,
+  now: Date = new Date(),
+): string {
+  if (publishedAt === null || handledOutsideState(publishedAt, now) === 'posted') {
+    return handledOutsideLabel(publishedAt, now);
+  }
+  return `Scheduled outside the app for ${formatWhen(publishedAt, timeZone)}`;
 }

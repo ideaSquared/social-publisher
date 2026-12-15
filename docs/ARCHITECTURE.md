@@ -1478,6 +1478,42 @@ and rules are in [IMPORT-API.md](IMPORT-API.md); this is how they are built.
   posts list and the approval list include them. A page that shows "Imported" and when it last
   arrived reads those fields.
 
+### Accounts handled outside the app (full keys)
+
+The owner schedules and posts natively too (Meta Business Suite, LinkedIn, X, TikTok). Importing
+those rows as normal posts would have the app post them again, so `PUT /import/posts/:key` takes an
+optional `handledOutside: [{ platform, at, account? }]` (`import/schema.ts`, `import/handled.ts`).
+The rules are in [IMPORT-API.md](IMPORT-API.md#already-handled-outside-the-app).
+
+- **Representation: the by-hand "posted" record, plus a flag.** A handled account is a
+  `publication_variants` row with `status = 'published'`, no `external_post_id`, `published_at = at`
+  (which may be ahead), and the new column `handled_outside` (migration `0018_add_handled_outside`,
+  boolean, default false). No new status, no parallel table: everything that reads "published by
+  hand" (campaign counts, clean-up, taken times, the Calendar's `coalesce(published_at, ...)`) reads
+  it without change. "Posted" against "scheduled outside the app" is decided when it is shown, by
+  comparing `published_at` with now (`handledOutsideState` in the contracts), so nothing has to run
+  when the time passes.
+- **Never published.** The engine claims only `status = 'scheduled'` rows that are `variantIsAutomatic`.
+  A handled row is `published`, so it is never due, and `variantPublishMode` (new last argument
+  `handledOutside`), `variantModeOf` and the SQL twin `postIsByHandForVariant` all say `manual` for
+  it, so even a corrupted row (scheduled and due) is not automatic and `publishVariant` skips it.
+  `import-handled.test.ts` proves both, and that `markManualVariantsReady` never lists it.
+- **Approval.** `approvePost` schedules `draft` variants only, so a handled account is untouched when
+  the owner approves the rest. A post whose every account is handled is set to `not_needed`; adding
+  an account, or "Undo", sets it to `awaiting_approval`. `savePostIn` ignores handled accounts when it
+  decides that a post "has been published" (images may change, the post may be held), but still
+  treats them as locked for caption and time (the import writes their caption itself).
+- **Undo.** `POST /variants/:id/undo-posted` (`undoPosted`) is the existing by-hand undo. For a
+  handled account it clears the flag and the time, makes the account a `draft`, sends the other
+  scheduled accounts of the post back to drafts and sets the post to `awaiting_approval`.
+- **Lists.** `GET /posts` leaves out "past" posts (every account handled outside, last time before the
+  start of today in the venture's zone) unless `includePast=true`, and answers `hiddenPast`. This is
+  in the query, before the per-venture cap of 200, so a long history cannot push live posts off the
+  list. The Calendar gives each entry `handledOutside`, and the web groups those accounts in a row of
+  their own so a post's app-posted accounts keep their own day.
+- **Scope.** The route stays `build` and `full` in `IMPORT_ROUTE_SCOPES`; the handler refuses a
+  non-empty `handledOutside` from any key that is not `full` (403 `key_scope`).
+
 ### Campaigns and external posts (full keys)
 
 Two routes exist so a retired spreadsheet can be moved in. Both are `full`-only rows in

@@ -18,9 +18,10 @@ import { HttpError, conflict, invalid, isUniqueViolation, notFound } from '../ht
 import { assetProblem, findWorkspaceAssets } from '../media/post-media.js';
 import { variantModeOf } from '../accounts/publish-mode.js';
 import { videoFactsOf } from '../posts/problems.js';
-import { savePostIn } from '../posts/service.js';
+import { FRESH_ATTEMPT, savePostIn } from '../posts/service.js';
 import { loadSlotSettings } from '../schedule/service.js';
 import { contentHashOf } from './content-hash.js';
+import { resolveHandledOutside } from './handled.js';
 import { assertNotExternalKey } from './external-posts.js';
 import { findOrCreateCampaign, matchVariants, resolveBrand } from './matching.js';
 import type { VariantMatch } from './matching.js';
@@ -39,6 +40,11 @@ export interface ImportVariantResult {
   readonly skipReason: string | null;
   /** The time worked out for it from the schedule settings (UTC, ISO 8601), or null. */
   readonly plannedAt: string | null;
+  /**
+   * When the account was, or will be, posted on the platform itself (UTC, ISO 8601), if it is
+   * recorded as handled outside the app. The app never posts it. Null otherwise.
+   */
+  readonly handledOutsideAt: string | null;
   /** Problems with the caption or image against the platform's rules. They do not stop the import. */
   readonly warnings: readonly string[];
 }
@@ -145,6 +151,8 @@ export function importPost(
     );
   }
 
+  const handled = resolveHandledOutside(request, matches);
+
   const requestedIds =
     request.mediaAssetIds !== undefined
       ? request.mediaAssetIds
@@ -230,6 +238,7 @@ export function importPost(
       accountId: match.account?.id ?? null,
       caption: match.caption,
     })),
+    handledOutside: handled.hashEntries,
   });
 
   const existing = findImportedPost(db, organisationId, key);
@@ -272,7 +281,22 @@ export function importPost(
     if (existing.contentHash === hash) {
       outcome = 'unchanged';
     } else {
+      // An account the sender wants recorded as handled outside the app may be moved there only
+      // while the app has not published it, and has not been told it may have.
+      for (const target of handled.targets.values()) {
+        const previous = previousVariants.find((v) => v.socialAccountId === target.accountId);
+        if (previous === undefined || previous.handledOutside) continue;
+        const reason = reachedPlatform(previous);
+        if (reason !== null) {
+          const label = PLATFORM_RULES[target.platform].label;
+          throw conflict(
+            `The post ${key} was not changed, because its ${label} account ${reason}, so it cannot be recorded as handled outside the app. If it was posted by hand outside the app, leave ${label} out of handledOutside.`,
+          );
+        }
+      }
       for (const variant of previousVariants) {
+        // An account recorded as handled outside the app is not one the app published.
+        if (variant.handledOutside) continue;
         const reason = reachedPlatform(variant);
         if (reason !== null) {
           throw conflict(
@@ -297,6 +321,12 @@ export function importPost(
         .filter((variant) => variant.plannedAtSource === 'manual' && variant.plannedAt !== null)
         .map((variant) => [variant.socialAccountId, variant.plannedAt?.toISOString() ?? null]),
     );
+    const previousByAccount = new Map(previousVariants.map((v) => [v.socialAccountId, v]));
+    const isHandled = (accountId: string): boolean =>
+      handled.targets.has(accountId) || previousByAccount.get(accountId)?.handledOutside === true;
+    const allHandled = chosen.every(
+      (match) => match.account !== undefined && isHandled(match.account.id),
+    );
     const saveBody: SavePostRequest = {
       brandId: brand.id,
       title: request.title,
@@ -309,7 +339,11 @@ export function importPost(
           : [
               {
                 socialAccountId: match.account.id,
-                caption: match.caption,
+                // An account already handled outside the app is a record, not content: the save
+                // leaves it as it is (its caption is brought up to date below).
+                caption: previousByAccount.get(match.account.id)?.handledOutside
+                  ? (previousByAccount.get(match.account.id)?.caption ?? match.caption)
+                  : match.caption,
                 // A time typed by hand in the approval page is kept when only the words change.
                 scheduledAt: keepTimes ? (manualTimes.get(match.account.id) ?? null) : null,
               },
@@ -324,7 +358,12 @@ export function importPost(
       plannedWeekday: request.plannedWeekday ?? null,
       plannedDate: request.plannedDate ?? null,
       // A rejected post stays rejected: leaving this out keeps its state and its reason.
-      holdForApproval: before === 'rejected' && outcome === 'updated' ? undefined : true,
+      // A post whose every account is handled outside the app has nothing to approve.
+      holdForApproval: allHandled
+        ? false
+        : before === 'rejected' && outcome === 'updated'
+          ? undefined
+          : true,
     };
     try {
       post = db.transaction((tx) => {
@@ -335,6 +374,35 @@ export function importPost(
           { ...saveBody, campaignId: campaign?.id ?? null },
           { workspaceId: workspace.id, userId: null, existing, now },
         );
+        // Record the accounts that were handled outside the app. The app never publishes them:
+        // status `published` with no platform ID is the by-hand "posted" record, and the flag
+        // keeps it by hand and lets "Undo" send it back to approval.
+        for (const target of handled.targets.values()) {
+          const previous = previousByAccount.get(target.accountId);
+          if (previous?.handledOutside === true && previous.status === 'deleted') continue;
+          const caption = chosen.find((match) => match.account?.id === target.accountId)?.caption;
+          tx.update(publicationVariants)
+            .set({
+              status: 'published',
+              handledOutside: true,
+              publishedAt: target.at,
+              scheduledAt: null,
+              plannedAt: null,
+              plannedAtSource: null,
+              externalPostId: null,
+              externalUrl: null,
+              ...(caption === undefined ? {} : { caption }),
+              ...FRESH_ATTEMPT,
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(publicationVariants.postId, saved.id),
+                eq(publicationVariants.socialAccountId, target.accountId),
+              ),
+            )
+            .run();
+        }
         return tx
           .update(posts)
           .set({
@@ -342,6 +410,14 @@ export function importPost(
             importRef: existing?.importRef ?? key,
             contentHash: hash,
             lastImportedAt: now,
+            ...(allHandled
+              ? {
+                  approvalState: 'not_needed' as const,
+                  approvalDecidedBy: null,
+                  approvalDecidedAt: null,
+                  approvalNote: null,
+                }
+              : {}),
           })
           .where(eq(posts.id, saved.id))
           .returning()
@@ -373,6 +449,19 @@ export function importPost(
         status: 'skipped',
         skipReason: match.skipReason,
         plannedAt: null,
+        handledOutsideAt: null,
+        warnings: [],
+      };
+    }
+    const row = plannedBy.get(account.id);
+    if (row?.handledOutside === true) {
+      return {
+        platform: match.platform,
+        account: formatAccountName(match.platform, account.handle),
+        status: 'imported',
+        skipReason: null,
+        plannedAt: null,
+        handledOutsideAt: row.publishedAt?.toISOString() ?? null,
         warnings: [],
       };
     }
@@ -381,7 +470,8 @@ export function importPost(
       account: formatAccountName(match.platform, account.handle),
       status: 'imported',
       skipReason: null,
-      plannedAt: plannedBy.get(account.id)?.plannedAt?.toISOString() ?? null,
+      plannedAt: row?.plannedAt?.toISOString() ?? null,
+      handledOutsideAt: null,
       warnings: [
         ...schedulingProblems(match.platform, { caption: match.caption }, media, format, {
           video: video === null ? null : videoFactsOf(video),
@@ -403,9 +493,13 @@ export function importPost(
     };
   });
 
-  const warnings: string[] = [];
+  const warnings: string[] = [...handled.warnings];
+  const handledCount = stored.filter((row) => row.variant.handledOutside).length;
+  const everyAccountHandled = stored.length > 0 && handledCount === stored.length;
   const settings = loadSlotSettings(db, workspace.id);
-  if (settings === null) {
+  if (everyAccountHandled) {
+    // Nothing is planned for a post the app will not post, so no schedule advice applies.
+  } else if (settings === null) {
     warnings.push(
       `No schedule settings are saved for the ${workspace.name} workspace, so no times were worked out. Save the settings for that workspace in the app.`,
     );
@@ -417,7 +511,7 @@ export function importPost(
       'No planned slot (week and weekday, or date) was sent, so no times were worked out.',
     );
   }
-  if (video === null && formatIsByHand(format, media.length)) {
+  if (video === null && !everyAccountHandled && formatIsByHand(format, media.length)) {
     warnings.push(
       `The format is ${format}. ${byHandFormatNotice(format)} The caption and time are only a reminder.`,
     );
@@ -430,18 +524,32 @@ export function importPost(
         post.lastImportedAt.getTime() > post.approvalDecidedAt.getTime()
       : false;
 
+  const outsideNote = ((): string => {
+    if (handledCount === 0) return '';
+    if (everyAccountHandled) {
+      return handledCount === 1
+        ? ' Its account is recorded as handled outside the app, so the post needs no approval and the app will not post it.'
+        : ` All ${handledCount} accounts are recorded as handled outside the app, so the post needs no approval and the app will not post it.`;
+    }
+    return ` ${handledCount} of its ${stored.length} accounts ${handledCount === 1 ? 'is' : 'are'} recorded as handled outside the app and will not be posted by it; the rest wait for approval.`;
+  })();
   const message = ((): string => {
     const state = describeState(post.approvalState);
     switch (outcome) {
       case 'created':
-        return `Created. The post is ${state}.`;
+        return everyAccountHandled ? 'Created.' : `Created. The post is ${state}.`;
       case 'unchanged':
-        return `Nothing changed. The post is ${state}.`;
+        return everyAccountHandled ? 'Nothing changed.' : `Nothing changed. The post is ${state}.`;
       case 'updated':
         return post.approvalState === 'rejected'
           ? 'Updated with the new content. The post is still rejected: the owner has to reopen it for approval.'
-          : 'Updated. The post is still waiting for approval.';
+          : post.approvalState === 'awaiting_approval'
+            ? 'Updated. The post is still waiting for approval.'
+            : 'Updated.';
       case 'reopened_for_approval':
+        if (post.approvalState === 'not_needed') {
+          return `The content changed after the post was ${describeState(before)}. Its times were cleared.`;
+        }
         return `The content changed after the post was ${describeState(before)}. It is waiting for approval again, and its times were cleared.`;
     }
   })();
@@ -455,7 +563,7 @@ export function importPost(
       webPath: webPathOf(post),
       approvalState: post.approvalState,
       newContentSinceRejection: newContent,
-      message,
+      message: `${message}${outsideNote}`,
       variants,
       warnings,
     },
@@ -471,6 +579,8 @@ export interface ImportedVariantState {
   readonly publishedAt: string | null;
   /** The post's address on its platform, once published and when the platform gave one. */
   readonly publishedUrl: string | null;
+  /** True when the account is recorded as handled outside the app: `publishedAt` is its time. */
+  readonly handledOutside: boolean;
 }
 
 export interface ImportedPostState {
@@ -515,6 +625,7 @@ export function readImportedPost(db: Database, post: Post, key: string): Importe
       scheduledAt: variant.scheduledAt?.toISOString() ?? null,
       publishedAt: variant.publishedAt?.toISOString() ?? null,
       publishedUrl: variant.status === 'published' ? variant.externalUrl : null,
+      handledOutside: variant.handledOutside,
     })),
   };
 }
@@ -533,7 +644,10 @@ export function deleteImportedPost(db: Database, post: Post, key: string): void 
     .from(publicationVariants)
     .where(eq(publicationVariants.postId, post.id))
     .all();
-  const inUse = variants.find((variant) => !['draft', 'cancelled'].includes(variant.status));
+  // An account recorded as handled outside the app is only a record: the app has done nothing.
+  const inUse = variants.find(
+    (variant) => !variant.handledOutside && !['draft', 'cancelled'].includes(variant.status),
+  );
   if (inUse !== undefined) {
     throw conflict(
       `The post ${key} has an account that is ${inUse.status.replace('_', ' ')}, so it can only be removed in the app.`,

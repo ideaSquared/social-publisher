@@ -484,19 +484,19 @@ to settle an ambiguous name.
 Every error is `{ "error": { "code", "message", "fields"? } }`. `fields` is a list of
 `{ "path", "message" }` for validation errors, with paths such as `variants.2.account`.
 
-| Status | `code`              | When                                                                                                                                                                                   |
-| ------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `validation_failed` | The body or query is not valid: not JSON, a missing or unknown field, a bad value, a bad post key, an unusable image id.                                                               |
-| 401    | `unauthenticated`   | No key, or a wrong, malformed or revoked one. Always the same body.                                                                                                                    |
-| 403    | `key_scope`         | The key's scope does not allow this request. See [Key scopes](#key-scopes). Nothing was changed.                                                                                       |
-| 404    | `not_found`         | No imported post has that key, or no such route.                                                                                                                                       |
-| 409    | `code_taken`        | The key is used by something of another kind: an external post (on `PUT /posts/:key` and `PUT /drafts/:key`), or a post or a draft (on `PUT /external-posts/:key`). Nothing was saved. |
-| 409    | `conflict`          | The post cannot be changed or deleted in its current state, belongs to another brand, or clashes with a post made in the app. The message says why.                                    |
-| 413    | `payload_too_large` | The body is over the limit. Checked before the body is read.                                                                                                                           |
-| 415    | `unsupported_media` | Not `application/json` for JSON; not a readable JPEG or PNG for an image, with the reason (such as interlaced PNG); not a readable MP4 or MOV for a video (section 12).                |
-| 422    | `validation_failed` | The request is well formed but names things the app cannot match: brand, account, or every variant skipped.                                                                            |
-| 429    | `too_many_attempts` | Too many failed attempts from this address. `Retry-After` says how long.                                                                                                               |
-| 500    | `internal_error`    | A fault in the app. The body is always `Something went wrong.` with nothing else.                                                                                                      |
+| Status | `code`              | When                                                                                                                                                                                                                                                               |
+| ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | `validation_failed` | The body or query is not valid: not JSON, a missing or unknown field, a bad value, a bad post key, an unusable image id.                                                                                                                                           |
+| 401    | `unauthenticated`   | No key, or a wrong, malformed or revoked one. Always the same body.                                                                                                                                                                                                |
+| 403    | `key_scope`         | The key's scope does not allow this request. See [Key scopes](#key-scopes). Nothing was changed.                                                                                                                                                                   |
+| 404    | `not_found`         | No imported post has that key, or no such route.                                                                                                                                                                                                                   |
+| 409    | `code_taken`        | The key is used by something of another kind: an external post (on `PUT /posts/:key` and `PUT /drafts/:key`), or a post or a draft (on `PUT /external-posts/:key`). Nothing was saved.                                                                             |
+| 409    | `conflict`          | The post cannot be changed or deleted in its current state, belongs to another brand, or clashes with a post made in the app. The same `409` is used for a draft or a campaign suggestion written under a key that belongs to another brand. The message says why. |
+| 413    | `payload_too_large` | The body is over the limit. Checked before the body is read.                                                                                                                                                                                                       |
+| 415    | `unsupported_media` | Not `application/json` for JSON; not a readable JPEG or PNG for an image, with the reason (such as interlaced PNG); not a readable MP4 or MOV for a video (section 12).                                                                                            |
+| 422    | `validation_failed` | The request is well formed but names things the app cannot match: brand, account, or every variant skipped.                                                                                                                                                        |
+| 429    | `too_many_attempts` | Too many failed attempts from this address. `Retry-After` says how long.                                                                                                                                                                                           |
+| 500    | `internal_error`    | A fault in the app. The body is always `Something went wrong.` with nothing else.                                                                                                                                                                                  |
 
 A retry is safe after a network error or a 5xx: `PUT` and `DELETE` are idempotent, and an image
 sent twice is stored once.
@@ -853,7 +853,7 @@ no captions, images or accounts.
 
 A key is the same kind as a post code: letters, numbers, hyphens and underscores, starting with a
 letter or number, at most 40 characters, not case-sensitive. It is unique among external posts,
-posts (by code or import key) and drafts. A clash is `409` `code_taken`, whichever way round, and
+posts (by code or import key) and drafts. The owner's composer refuses a post code that an external post has, as it refuses a code another post has. A clash on the import routes is `409` `code_taken`, whichever way round, and
 nothing is saved: `PUT /external-posts/:key` when a post or a draft has the key, and `PUT /posts/:key`
 or `PUT /drafts/:key` (for a new key) when an external post has it. Delete the external post to free
 the key.

@@ -175,8 +175,21 @@ The answer:
 ```
 
 - `outcome` is `created` (status 201), `updated` or `unchanged` (status 200).
-- `warnings` says what does not stop the draft being kept, such as a platform the brand has no
-  account for.
+- `warnings` says what does not stop the draft being kept. It is sent every time the draft is
+  written, including when the outcome is `unchanged`. The warnings are:
+  - a platform the brand has no account for;
+  - the planned date is outside the dates of the campaign the draft names ("The planned date
+    2027-04-15 is outside the dates of the campaign "Spring launch" (2027-03-01 to 2027-03-31). The
+    draft was kept as it is."). A campaign without dates never gives this one;
+  - the planned date has already passed ("The planned date 2027-01-05 has already passed. The draft
+    was kept as it is."), judged by the date in the venture's time zone.
+
+  A planned week and weekday count as a date only when the venture has a week 1 start. None of
+  these refuses the draft.
+
+- **A key belongs to the brand it was made for.** Writing a key that already belongs to a draft of
+  a different brand gets `409` and `conflict`, and nothing is changed. Use a new key for the other
+  brand. (The owner can still move a draft between brands in the app.)
 - `webPath` is where the owner can see the draft in the app.
 
 ## 4. The content script
@@ -352,21 +365,21 @@ builder all make the first builder's result stale.
 
 The shape is the one in [IMPORT-API.md](IMPORT-API.md#10-errors). These are the ones drafts add.
 
-| Status | `code`              | When                                                                                          |
-| ------ | ------------------- | --------------------------------------------------------------------------------------------- |
-| 400    | `validation_failed` | The body is not valid: not JSON, an unknown or missing field, a bad value or key.             |
-| 403    | `key_scope`         | The key's scope does not allow this request.                                                  |
-| 404    | `not_found`         | No draft has that key (`GET`).                                                                |
-| 409    | `post_locked`       | The draft's post has gone out, so the draft cannot change.                                    |
-| 409    | `conflict`          | A post that was not built from this draft already has the key.                                |
-| 409    | `code_taken`        | An external post has the key. Nothing was saved. Choose another key.                          |
-| 422    | `validation_failed` | The brand cannot be matched.                                                                  |
-| 422    | `unknown_campaign`  | The campaign does not exist for that brand. Nothing is created.                               |
-| 422    | `invalid_content`   | The content does not fit its format. `fields` lists each problem.                             |
-| 409    | `stale_claim`       | The claim on the draft is no longer held. Nothing was changed.                                |
-| 422    | `post_missing`      | `built` was reported but no imported post has the draft's key. Send the post first.           |
-| 429    | `draft_limit`       | The key has made 20 drafts in the last 24 hours. `Retry-After` says how many seconds to wait. |
-| 429    | `suggestion_limit`  | The key has made 2 campaign suggestions in the last 24 hours. `Retry-After` says the wait.    |
+| Status | `code`              | When                                                                                                                               |
+| ------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `validation_failed` | The body is not valid: not JSON, an unknown or missing field, a bad value or key.                                                  |
+| 403    | `key_scope`         | The key's scope does not allow this request.                                                                                       |
+| 404    | `not_found`         | No draft has that key (`GET`).                                                                                                     |
+| 409    | `post_locked`       | The draft's post has gone out, so the draft cannot change.                                                                         |
+| 409    | `conflict`          | A post that was not built from this draft already has the key, or the draft (or campaign suggestion) belongs to a different brand. |
+| 409    | `code_taken`        | An external post has the key. Nothing was saved. Choose another key.                                                               |
+| 422    | `validation_failed` | The brand cannot be matched.                                                                                                       |
+| 422    | `unknown_campaign`  | The campaign does not exist for that brand. Nothing is created.                                                                    |
+| 422    | `invalid_content`   | The content does not fit its format. `fields` lists each problem.                                                                  |
+| 409    | `stale_claim`       | The claim on the draft is no longer held. Nothing was changed.                                                                     |
+| 422    | `post_missing`      | `built` was reported but no imported post has the draft's key. Send the post first.                                                |
+| 429    | `draft_limit`       | The key has made 20 drafts in the last 24 hours. `Retry-After` says how many seconds to wait.                                      |
+| 429    | `suggestion_limit`  | The key has made 2 campaign suggestions in the last 24 hours. `Retry-After` says the wait.                                         |
 
 ## 9. Limits
 

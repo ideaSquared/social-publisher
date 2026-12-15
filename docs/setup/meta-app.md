@@ -347,10 +347,42 @@ post the Page token cannot read is taken as gone. Check after the first real del
 (the app counts that as success, and so does any later check that says gone); and that the Page
 token from `GET /<page>?fields=access_token` is accepted for deleting (as for posting).
 
-## Video reels (researched 15 December 2026, not yet built into the providers)
+## Video reels (researched 15 December 2026, in the providers, never tried against Meta)
 
-Read for the video foundations. "UNVERIFIED" means the page read did not say, or was inconsistent, and
-nothing here was tried against Meta. The functions are in `apps/api/src/publishing/meta-video.ts`.
+Read before the video foundations were built; the providers now send videos as reels. "UNVERIFIED"
+means the page read did not say, or was inconsistent, and **nothing here has been tried against
+Meta**: no reel has been sent to a real account. The functions are in
+`apps/api/src/publishing/meta-video.ts` and are called by the Instagram and Facebook providers.
+
+### What is verified and what is not
+
+Verified, by tests against a stand-in for Meta that follows Meta's pages: the order of the calls,
+what is saved before each step, what the app does when an answer is lost at each step, how errors map
+to outcomes, that a reel is never started or published twice, and that a reel still being processed
+is waited for up to 30 minutes (docs/ARCHITECTURE.md, "A reel the platform is still processing").
+
+**Not verified**, and the first thing to look at on the first real reel:
+
+- That a reel is accepted at all with the permissions the app has (Standard or Advanced Access, and
+  whether Page Publishing Authorization or two-factor sign-in apply to your Pages).
+- **The finish phase of a Facebook reel.** Meta's page writes the value as `finish` in the list and
+  `complete` in one sentence. The app sends `finish`. If Meta answers that the phase is not valid,
+  pass `finishPhase: 'complete'` where the Facebook provider is created (`apps/api/src/index.ts`).
+  What happens if `finish` is refused: the reel is `rejected` with Meta's message, and nothing is
+  published.
+- That Meta's fetcher reads the video from this site: the Range, header and robots.txt behaviour
+  (see below), and that a Cloudflare Access Bypass for `/robots.txt` is needed or not.
+- That a Facebook reel can be deleted with `DELETE /<video-id>`.
+- How long processing takes. The app waits up to 30 minutes in total.
+- The exact thresholds of every limit below, and what Meta does with a shape that is not 9:16.
+- That `permalink_url` is returned for a reel; the address `https://www.facebook.com/reel/<id>` is a
+  guess used when it is not.
+
+**No new Meta permission is expected.** Reels use `instagram_basic` and `instagram_content_publish`,
+and `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`, which the app already
+requests (below). The Meta login configuration does not change. If the first reel is refused for a
+missing permission, the account shows "Reconnect needed" with Meta's message, and nothing is
+published.
 
 ### Permissions: nothing new to add
 
@@ -374,7 +406,8 @@ nothing here was tried against Meta. The functions are in `apps/api/src/publishi
 - Then poll `GET /<container-id>?fields=status_code`: `IN_PROGRESS`, `FINISHED`, `ERROR`, `EXPIRED`
   (not published within 24 hours), `PUBLISHED`. Meta recommends once a minute for no more than 5
   minutes. Typical processing time is not documented (UNVERIFIED); the functions return `in_progress`
-  after a few checks and are called again about a minute later, for up to 30 minutes.
+  after a few checks, and the engine asks again about a minute later, for up to 30 minutes in all,
+  and then fails the post as "gave up" (nothing was published).
 - Then `POST /<ig-user-id>/media_publish` with `creation_id`. Video uploads are asynchronous: a
   container id does not mean the upload worked.
 - **Specs** (the Instagram media reference): MOV or MP4, no edit lists, **the `moov` atom at the front
@@ -406,9 +439,12 @@ nothing here was tried against Meta. The functions are in `apps/api/src/publishi
 token>` and either the bytes (`offset`, `file_size`) or, for a hosted file, a **`file_url` header**:
   the functions use the hosted-file form with this app's public address. A hosted file's host must let
   the `facebookexternalhit/1.1` user agent through its `robots.txt`, and Meta CDN (fbcdn) addresses are
-  refused. This site has no `robots.txt` of its own, so the single-page app's fallback would answer
-  `/robots.txt` with HTML (UNVERIFIED whether Meta takes that as "allowed"). The wiring step should add
-  a `robots.txt` that allows it.
+  refused. This site now serves `/robots.txt` (`apps/web/public/robots.txt`): it allows
+  `facebookexternalhit` to fetch `/media/` and disallows everything else for every crawler. **With
+  Cloudflare Access in front, `/robots.txt` also needs a Bypass rule**, because it is outside
+  `/media/*` (docs/DEPLOY.md, section 5). Until it exists, Meta's fetcher gets the Access login page
+  instead of the file, and **Facebook Reels may fail** (UNVERIFIED how Meta treats a robots.txt it
+  cannot read). Instagram is not documented to read robots.txt.
 - `GET /<video-id>?fields=status` returns `video_status` (`uploading`, `upload_complete`, `processing`,
   `ready`, `error`, `expired`, `upload_failed`) and three phases: `uploading_phase`, `processing_phase`
   and `publishing_phase` (with `publish_status`: `draft`, `scheduled`, `published`, `error`).
@@ -435,6 +471,9 @@ token>` and either the bytes (`offset`, `file_size`) or, for a hosted file, a **
   If it is refused, the person deletes the reel on Facebook.
 - **Reel's address:** `https://www.facebook.com/reel/<video-id>` is a guess (UNVERIFIED), used only when
   the `permalink_url` field is not returned.
+- **Cover:** the pages read list no cover image address for a Page reel, so the app sends none to
+  Facebook (Facebook uses a frame of the video). The cover is used on Instagram (`cover_url`),
+  in a Discord message, and for the by-hand downloads.
 
 ### Which Facebook route for short vertical videos
 
@@ -451,9 +490,11 @@ A webhook can attach a file: `multipart/form-data` with `files[n]` fields and a 
 is 20 MiB for all users", per file, and does not state a limit for the whole request. One third-party
 source says 25 MiB for the request: UNVERIFIED. A short video of tens of megabytes may be over 20 MiB.
 Whether Discord shows a posted link to an `.mp4` as an inline player is **not documented**, and no
-source was found (UNVERIFIED). A reasonable rule for the wiring step: attach the file when it is under
-20 MiB, and otherwise post the public `/media/<key>.mp4` address in the message, then look at how it
-shows in a test channel.
+source was found (UNVERIFIED). **What the app does:** a video under 20 MiB is attached to the message,
+streamed from storage with a request body of known length (never held in memory); a video of 20 MiB
+or more is posted as its public `/media/<key>.mp4` address in the message, with the cover as the
+picture. Look at how both show in a test channel. A failure to read Discord's answer is `uncertain`
+and is never retried: a webhook cannot be asked whether a message arrived.
 
 ## Limits worth knowing
 

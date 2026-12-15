@@ -110,15 +110,15 @@ In the Cloudflare dashboard, open **Zero Trust > Access > Applications**. The la
 1. Add a **self-hosted** application for `social.ideasquared.co.uk`, with a policy that allows only
    your own email address.
 2. Add a second self-hosted application for `social.ideasquared.co.uk/media/*`. Instagram fetches
-   images from here and cannot sign in.
+   images and videos from here and cannot sign in.
 3. Add a third for `social.ideasquared.co.uk/api/v1/oauth/*`. Meta sends you back here after you
    connect an account. The two routes there check the app's own sign-in, so the bypass is safe.
 4. Add a fourth for `social.ideasquared.co.uk/api/v1/health`. shipper checks it after every deploy and
    cannot sign in. Without it, every deploy fails its health check and is rolled back. It returns only
    `{"status":"ok"}`.
 
-**The three extra applications (steps 2 to 4) must each have a policy with the action "Bypass" and
-"Everyone" included.** A policy with the action "Allow" is not enough: it still sends visitors to a
+**The three extra applications (steps 2 to 4) and the one in "Let Facebook read robots.txt" below
+must each have a policy with the action "Bypass" and "Everyone" included.** A policy with the action "Allow" is not enough: it still sends visitors to a
 login page, and Instagram cannot fetch the image. If images show as broken in the app, this is the
 first thing to check.
 
@@ -126,6 +126,32 @@ first thing to check.
    (see [Import API](IMPORT-API.md)). The generator is a script, not a person, and cannot sign in to
    Cloudflare. See "Let the generator in" below.
 6. Open the app in a private window. You should be asked to sign in to Cloudflare first.
+
+### Let Facebook read robots.txt
+
+**This is needed for Facebook Reels, and is outside `/media/*`.** When the app publishes a video to a
+Facebook Page as a reel, Meta's fetcher reads the video from `/media/...` and, Meta's documentation
+says, first reads the site's `/robots.txt`, which must allow it. The app serves one
+(`apps/web/public/robots.txt`): it lets `facebookexternalhit` fetch `/media/` and disallows everything
+else for every crawler. With Access in front, the fetcher is sent to the Cloudflare login page instead
+of the file, so add one more Bypass:
+
+1. In **Zero Trust > Access > Applications**, choose **Add an application**, then **Self-hosted**.
+2. Name it, for example "Social Publisher robots.txt".
+3. Under **Public hostname** enter the subdomain `social`, the domain `ideasquared.co.uk`, and the path
+   `robots.txt`.
+4. Add a policy. Give it any name, set the **Action** to **Bypass**, and under **Include** choose
+   **Everyone**.
+5. Save the application.
+
+Check it from your own computer: `curl -i https://social.ideasquared.co.uk/robots.txt` must answer `200`
+with `User-agent: facebookexternalhit` as its first group. A `302` or a Cloudflare page means the
+Bypass is missing or its action is not "Bypass".
+
+**Until this exists, Facebook Reels may fail.** What Meta does when it cannot read the file is not
+documented (UNVERIFIED): it may refuse to fetch the video, and the post then fails with Meta's message.
+Instagram reels do not depend on it, as far as Meta's documentation says. The file shows nothing
+private: it only says that crawlers are not welcome.
 
 ### Let the generator in
 
@@ -164,6 +190,10 @@ then stay behind Cloudflare Access like the rest of the app.
 
 ### Check it worked
 
+In the app, open a post that has a video: the player must play it, and `curl -I
+https://social.ideasquared.co.uk/media/<key>.mp4` must answer `200` with `Accept-Ranges: bytes` and no
+redirect.
+
 In the app, open a post that has an image and press **Check public access** under the image. It must
 say "Public". If it says "Not public", the Bypass rule for `/media/*` is missing, or its policy action
 is not "Bypass". The same page also shows the full address of the image, with
@@ -178,7 +208,8 @@ How many users Cloudflare's free Zero Trust plan allows was not confirmed. This 
 
 Set `MOCK_PUBLISHING` to `"true"` in the `vars` of `apps/api/wrangler.jsonc`, and merge. Posts then
 go to a stand-in that keeps them in memory. A caption containing `[reject]`, `[retry]` or
-`[uncertain]` gets that result. Set it back to `"false"` before connecting real accounts.
+`[uncertain]` gets that result, and a video post whose caption contains `[processing]` is first
+reported as still being processed and published about a minute later. Set it back to `"false"` before connecting real accounts.
 
 ## Deploying by hand
 

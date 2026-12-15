@@ -71,6 +71,24 @@ so there is nothing for another website to borrow.
 3. **`PUT /posts/<post code>`** with the whole post, including `mediaAssetIds`, the ids in slide
    order (or `mediaAssetId` for one image). Read the
    `outcome`, the per-variant results and the warnings, and write them to your own records.
+
+   **For a post with a video instead of images**, do this in place of steps 2 and 3, in this order
+   (details in section 12):
+
+   1. `POST /media?brand=<name>` with the cover image, if the post has one. Keep its `mediaAssetId`.
+   2. `POST /media/video/start?brand=<name>` with the file's name, size, type and SHA-256 (and the
+      cover's id). If the answer is `200` with `"reused": true` the video is already stored: skip
+      to 5.
+   3. `PUT /media/video/<uploadId>/parts/<n>` for each part, `n` from 1, in any order.
+   4. `POST /media/video/<uploadId>/complete`. Keep `mediaAssetId`.
+   5. `PUT /posts/<post code>` with `"videoAssetId": "<that id>"` and, if there is a cover,
+      `"coverMediaAssetId": "<the cover's id>"`. Send **no** image ids.
+
+   **Send the post soon after the video.** A stored video that no post uses is deleted 24 hours
+   after it was stored (the same rule as for images), and an upload that stops half way is aborted
+   after 24 hours. **Export the mp4 with fast start** (ffmpeg: `-movflags +faststart`): Instagram
+   refuses a file with its index at the end, and the response warns about it.
+
 4. Later, **`GET /posts/<post code>`** to learn whether the owner approved it and, once it is
    published, where.
 5. For a row removed from your plan: **`DELETE /posts/<post code>`**.
@@ -213,20 +231,22 @@ The body describes the **whole** post. A field left out is empty, not "unchanged
 }
 ```
 
-| Field                           | Required     | Notes                                                                                                                                                                                                                                                           |
-| ------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `brand` or `brandId`            | one of them  | A name (matched as in section 9) or an exact id from `whoami`.                                                                                                                                                                                                  |
-| `campaign`                      | no           | Up to 100 characters. Matched ignoring case within the brand, and created in the brand if there is none.                                                                                                                                                        |
-| `title`                         | yes          | 1 to 120 characters. The post's internal name. Never published.                                                                                                                                                                                                 |
-| `format`                        | no           | `text`, `card`, `carousel` or `video`. Left out: text without an image, card with one.                                                                                                                                                                          |
-| `pillar`                        | no           | Up to 100 characters.                                                                                                                                                                                                                                           |
-| `checkNotes`                    | no           | "Check before posting". Up to 5,000 characters. Shown to the owner when approving.                                                                                                                                                                              |
-| `link`                          | no           | An `https` address, up to 500 characters.                                                                                                                                                                                                                       |
-| `plannedWeek`, `plannedWeekday` | both or none | Week 1 to 520, and weekday 1 (Monday) to 7 (Sunday).                                                                                                                                                                                                            |
-| `plannedDate`                   | no           | `YYYY-MM-DD`. Instead of a week and weekday, never with them. A fixed date is never moved by the workspace's break.                                                                                                                                             |
-| `mediaAssetIds`                 | no           | The images in slide order, from `POST /media`, all for the same workspace as the post. 0 to 10 ids; the first is the cover. The same id may appear twice. Each must exist in the post's workspace or the answer is `400` with the path `mediaAssetIds.<index>`. |
-| `mediaAssetId`                  | no           | One image, as before. Send this or `mediaAssetIds`, not both (`400`). A list of one is the same post.                                                                                                                                                           |
-| `variants`                      | yes          | 1 to 20 items, each `{ "platform", "caption", "account"? }`. Unknown fields are refused anywhere in the body.                                                                                                                                                   |
+| Field                           | Required     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `brand` or `brandId`            | one of them  | A name (matched as in section 9) or an exact id from `whoami`.                                                                                                                                                                                                                                                                                                                                                                       |
+| `campaign`                      | no           | Up to 100 characters. Matched ignoring case within the brand, and created in the brand if there is none.                                                                                                                                                                                                                                                                                                                             |
+| `title`                         | yes          | 1 to 120 characters. The post's internal name. Never published.                                                                                                                                                                                                                                                                                                                                                                      |
+| `format`                        | no           | `text`, `card`, `carousel` or `video`. Left out: text without an image, card with one.                                                                                                                                                                                                                                                                                                                                               |
+| `pillar`                        | no           | Up to 100 characters.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `checkNotes`                    | no           | "Check before posting". Up to 5,000 characters. Shown to the owner when approving.                                                                                                                                                                                                                                                                                                                                                   |
+| `link`                          | no           | An `https` address, up to 500 characters.                                                                                                                                                                                                                                                                                                                                                                                            |
+| `plannedWeek`, `plannedWeekday` | both or none | Week 1 to 520, and weekday 1 (Monday) to 7 (Sunday).                                                                                                                                                                                                                                                                                                                                                                                 |
+| `plannedDate`                   | no           | `YYYY-MM-DD`. Instead of a week and weekday, never with them. A fixed date is never moved by the workspace's break.                                                                                                                                                                                                                                                                                                                  |
+| `mediaAssetIds`                 | no           | The images in slide order, from `POST /media`, all for the same workspace as the post. 0 to 10 ids; the first is the cover. The same id may appear twice. Each must exist in the post's workspace or the answer is `400` with the path `mediaAssetIds.<index>`.                                                                                                                                                                      |
+| `mediaAssetId`                  | no           | One image, as before. Send this or `mediaAssetIds`, not both (`400`). A list of one is the same post.                                                                                                                                                                                                                                                                                                                                |
+| `videoAssetId`                  | no           | The post's video: the `mediaAssetId` from `POST /media/video/<uploadId>/complete` (or the `reused` answer of `start`), for the same workspace as the post. **A post has images or a video, not both**: sending this with `mediaAssetId` or a non-empty `mediaAssetIds` is `400`. A video id in an image field is `400` ("That file is a video, not an image"), and an image id here is `400` ("That file is an image, not a video"). |
+| `coverMediaAssetId`             | no           | The video's cover image: an id from `POST /media`, same workspace. Only with `videoAssetId` (`400` otherwise). Left out: the cover the video was started with, if it had one. `null`: no cover. A video id is `400`.                                                                                                                                                                                                                 |
+| `variants`                      | yes          | 1 to 20 items, each `{ "platform", "caption", "account"? }`. Unknown fields are refused anywhere in the body.                                                                                                                                                                                                                                                                                                                        |
 
 Variant: `platform` is a name as the sheet writes it (`Instagram`, `Facebook`, `TikTok`,
 `LinkedIn`, `X`, also `Twitter`, `IG`, `FB`, `YouTube`, `Discord`). `caption` is 1 to 63,206
@@ -251,11 +271,34 @@ Images and formats:
   and Instagram crops every slide to the shape of the first. These are warnings, not refusals; the
   owner sees them when approving, and they stop scheduling until fixed.
 - `format: "carousel"` with no images, or with one image, is posted by hand on every account.
-  `format: "video"` is always posted by hand: video files are not stored yet. For both, the post
+  `format: "video"` **with no `videoAssetId`** is posted by hand on every account. For both, the post
   `warnings` say so, and the caption and the planned time are the owner's reminder.
 - The images are part of the fingerprint, in order. Sending one image hashes as before, so a post
   already pushed with one image stays `unchanged`. Reordering the slides, or adding or removing
   one, is a change.
+
+Video:
+
+- **A post with a video is a video**, whatever `format` says (send `"video"`; any other format is
+  stored as sent but the post is still treated as a video). The app posts it itself, as a reel, to
+  Instagram and to a Facebook Page that is linked, and to a Discord channel that has a webhook (the
+  file is attached when it is under 20 MiB, and its public address is posted in the message when it
+  is larger). TikTok, YouTube, X, LinkedIn and an account that is not linked are posted by hand, and
+  the variant `warnings` say so ("The app does not post videos to TikTok. This post is posted by hand
+  there ...").
+- The variant `warnings` also carry the platform's video rules, in plain words with the fix, for
+  every account the app posts to: Instagram reels need H.264 or H.265 video, AAC audio, 3 seconds to
+  15 minutes, at most 300 MB, at most 1920 pixels wide, 23 to 60 frames per second and **the index
+  (the `moov` atom) at the start of the file** ("... Export the video again with fast start switched
+  on (in ffmpeg: -movflags +faststart)"); Facebook reels need 3 to 90 seconds, a tall (9:16) picture
+  of at least 540 x 960 and 24 to 60 frames per second. A value the app could not read (the frame
+  rate, the sound format) never causes a warning. The warnings do not stop the import; they stop
+  scheduling until fixed, and the owner sees them when approving.
+- The video, and its cover, are part of the fingerprint (by their SHA-256). The same push again is
+  `unchanged`; a new cover, or a different video, is a change (`updated`, or `reopened_for_approval`
+  after approval). Pushing images where a video was, or the reverse, replaces one with the other.
+- Once any account has published, or is publishing, the video and cover cannot change (`409`, as
+  for images).
 
 ### Response
 
@@ -305,10 +348,11 @@ Images and formats:
 - `variants` has one entry for each variant you sent, in the order you sent them. `plannedAt` is a
   UTC time, or `null` when none could be worked out.
 - Per-variant `warnings`: the platform's rules for caption length, hashtags, image needed and image
-  shape. They do not stop the import.
+  shape, and for a video its length, size, shape, codec, sound, frame rate and index position. They
+  do not stop the import.
 - `warnings`: things about the whole post, such as "No schedule settings are saved for the Example
   Workspace workspace, so no times were worked out", "No planned slot ... was sent", and the by-hand
-  notice for a carousel or video.
+  notice for a carousel, or for a video format with no video.
 - `newContentSinceRejection`: true when the post is rejected and new content arrived after it was
   rejected.
 
@@ -366,7 +410,7 @@ be used again to create a new post.
 
 `PUT` is an idempotent upsert. The app keeps a **fingerprint** (SHA-256) of everything you sent for
 the post: the brand it resolved to, campaign (ignoring case), title, format, pillar, notes, link,
-planned slot, the images' bytes in order, and for each variant its platform, the account it resolved to,
+planned slot, the images' bytes in order (or the video's bytes and its cover's), and for each variant its platform, the account it resolved to,
 and its caption. The order of variants does not matter. It is a fingerprint of what was sent, not of
 what the post holds now.
 
@@ -420,17 +464,17 @@ to settle an ambiguous name.
 Every error is `{ "error": { "code", "message", "fields"? } }`. `fields` is a list of
 `{ "path", "message" }` for validation errors, with paths such as `variants.2.account`.
 
-| Status | `code`              | When                                                                                                                                                |
-| ------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `validation_failed` | The body or query is not valid: not JSON, a missing or unknown field, a bad value, a bad post key, an unusable image id.                            |
-| 401    | `unauthenticated`   | No key, or a wrong, malformed or revoked one. Always the same body.                                                                                 |
-| 404    | `not_found`         | No imported post has that key, or no such route.                                                                                                    |
-| 409    | `conflict`          | The post cannot be changed or deleted in its current state, belongs to another brand, or clashes with a post made in the app. The message says why. |
-| 413    | `payload_too_large` | The body is over the limit. Checked before the body is read.                                                                                        |
-| 415    | `unsupported_media` | Not `application/json` for JSON; not a readable JPEG or PNG for an image, with the reason (such as interlaced PNG).                                 |
-| 422    | `validation_failed` | The request is well formed but names things the app cannot match: brand, account, or every variant skipped.                                         |
-| 429    | `too_many_attempts` | Too many failed attempts from this address. `Retry-After` says how long.                                                                            |
-| 500    | `internal_error`    | A fault in the app. The body is always `Something went wrong.` with nothing else.                                                                   |
+| Status | `code`              | When                                                                                                                                                                    |
+| ------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `validation_failed` | The body or query is not valid: not JSON, a missing or unknown field, a bad value, a bad post key, an unusable image id.                                                |
+| 401    | `unauthenticated`   | No key, or a wrong, malformed or revoked one. Always the same body.                                                                                                     |
+| 404    | `not_found`         | No imported post has that key, or no such route.                                                                                                                        |
+| 409    | `conflict`          | The post cannot be changed or deleted in its current state, belongs to another brand, or clashes with a post made in the app. The message says why.                     |
+| 413    | `payload_too_large` | The body is over the limit. Checked before the body is read.                                                                                                            |
+| 415    | `unsupported_media` | Not `application/json` for JSON; not a readable JPEG or PNG for an image, with the reason (such as interlaced PNG); not a readable MP4 or MOV for a video (section 12). |
+| 422    | `validation_failed` | The request is well formed but names things the app cannot match: brand, account, or every variant skipped.                                                             |
+| 429    | `too_many_attempts` | Too many failed attempts from this address. `Retry-After` says how long.                                                                                                |
+| 500    | `internal_error`    | A fault in the app. The body is always `Something went wrong.` with nothing else.                                                                                       |
 
 A retry is safe after a network error or a 5xx: `PUT` and `DELETE` are idempotent, and an image
 sent twice is stored once.
@@ -443,7 +487,8 @@ sent twice is stored once.
 | Image upload, and the JPEG it becomes | 8 MB                                                                  |
 | PNG size                              | 2160 x 2700 pixels (5,832,000 pixels)                                 |
 | Variants in one post                  | 20                                                                    |
-| Images in one post                    | 10                                                                    |
+| Images in one post                    | 10, or one video with an optional cover (never both)                  |
+| Video file                            | 500 MiB, in parts of 8 MiB (section 12)                               |
 | Title, campaign, pillar               | 120, 100 and 100 characters                                           |
 | Check notes                           | 5,000 characters                                                      |
 | Link                                  | 500 characters, `https`                                               |
@@ -457,9 +502,15 @@ for a fraction of a second, so do not upload many images in parallel.
 ## 12. Video
 
 Sends one video (MP4 or QuickTime) so that it is stored, checked and ready to be attached to a post.
-A video is too large for one request, so it is sent in **parts**. These calls store the file only:
-they do not attach it to any post. Attaching a stored video to an imported post is a later step (see
-`docs/video-wiring-notes.md`), and until then `PUT /posts/:key` has no field for it.
+A video is too large for one request, so it is sent in **parts**. These calls store the file only.
+The `mediaAssetId` they return is what `PUT /posts/:key` takes as **`videoAssetId`** (section 5),
+with the cover's id as `coverMediaAssetId`. A video that is not attached to a post within 24 hours
+is deleted.
+
+**Export the file with fast start.** Instagram only accepts an mp4 whose index (the `moov` atom) is
+before the picture data. With ffmpeg: `ffmpeg -i in.mov -c:v libx264 -c:a aac -movflags +faststart
+out.mp4`. The `complete` answer says `"fastStart": false` and has a warning when it is not; the post's
+warnings repeat it for each Instagram account.
 
 All paths are under `/api/v1/import/media/video`. Authentication, error bodies, the `429` rule and
 `Cache-Control: no-store` are as in sections 1 and 10.
@@ -570,12 +621,17 @@ size as shown after rotation, video codec, whether it has sound, whether the ind
   "fileSize": 27394715,
   "videoCodec": "avc1",
   "hasAudio": true,
+  "audioCodec": "mp4a",
+  "frameRate": 30,
   "fastStart": true,
   "warnings": [],
   "coverMediaAssetId": null,
   "reused": false
 }
 ```
+
+`audioCodec` is the sound track's format (`mp4a` is AAC), `null` for no sound. `frameRate` is the
+average frames per second, `null` when the file's sample table could not give it.
 
 - `warnings` are things that will probably stop a platform accepting the file, in plain words, such
   as an index at the end of the file (Instagram needs it at the start: export with "fast start"), a
@@ -620,6 +676,40 @@ recognised before any byte is sent.
 Parts of 8 MiB are well below Cloudflare's request body limits (100 MB on Free and Pro, 200 MB on
 Business; see `docs/ARCHITECTURE.md`, "Video"). `/api/v1/import/*` is already bypassed by Cloudflare
 Access, so no extra rule is needed.
+
+### Attaching the video to a post, and resuming a push
+
+After `complete` (or a `reused` answer from `start`), send the post:
+
+```
+PUT /api/v1/import/posts/ISQ-V07
+{ "brand": "Example Brand", "title": "Launch reel", "format": "video",
+  "videoAssetId": "98c83220-b431-4415-a355-6f4bea853a21",
+  "coverMediaAssetId": "6f1c0b6e-0000-4000-8000-000000000010",
+  "plannedWeek": 3, "plannedWeekday": 2,
+  "variants": [ { "platform": "Instagram", "caption": "Watch this." },
+                { "platform": "TikTok", "caption": "Watch this on TikTok." } ] }
+```
+
+The order of calls for one post, and what to do when a run stops half way:
+
+1. Cover image (`POST /media`): safe to repeat, the same image gives the same id.
+2. `start` with the SHA-256. A video already stored is recognised: `200`, `"reused": true`, no bytes
+   to send, go to step 5. Otherwise it answers `201` with an `uploadId`: **write the `uploadId`
+   down at once** (in the generator's own records). A run that stops during step 3 resumes with
+   `GET /media/video/<uploadId>`, which lists the parts the app holds, and sends only the missing
+   ones. If the id was lost, `start` again begins a **new** upload (it does not find the old one):
+   the old one is aborted by the app after 24 hours, and until then it counts towards the limit of
+   10 unfinished uploads per workspace. A file whose upload was completed is still recognised as
+   `reused`.
+3. The parts. Sending one again replaces it.
+4. `complete`: safe to repeat.
+5. `PUT /posts/<key>`: safe to repeat; the same push is `unchanged`.
+
+Errors for the `PUT` that concern video: `400` for images and a video together, a video id in an
+image field, an image id as the video, a cover that is a video or is not in the workspace, or a
+`videoAssetId` that does not exist ("That video is not in the <workspace> workspace. Upload it with
+this brand."); `409` when the post has already gone out and the video or cover differs.
 
 ### A complete example in shell
 

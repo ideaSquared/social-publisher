@@ -86,8 +86,13 @@ embed. The image must be reachable from the internet, so `PUBLIC_ORIGIN` has to 
 (see [Deploy](../DEPLOY.md)). Mentions never work: `@everyone`, roles and people in a caption stay as
 plain text.
 
-The caption limit is 2000 characters.
+A post with a **video** is one message too. A video under 20 MiB (Discord's documented limit for one
+file) is attached and plays in the channel. A video of 20 MiB or more is posted as its public address
+in the message, with the cover image as the picture, and the caption then has about 120 fewer
+characters. UNVERIFIED: whether Discord shows a link to an mp4 as a player, and whether it counts the
+whole request against 20 MiB. Check how both look in a test channel.
 
+The caption limit is 2000 characters.
 If the app loses contact with Discord while sending, it cannot ask whether the message arrived,
 because a webhook cannot list its messages. The post is marked as not known to have been published.
 Look in the channel, and then mark it as posted by hand or send it again.

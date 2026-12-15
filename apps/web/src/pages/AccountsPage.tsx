@@ -272,21 +272,33 @@ function AccountTable({
   }
   return (
     <div className="table-scroll" role="region" aria-label="Accounts table" tabIndex={0}>
-      <table className="data-table accounts-table">
-        <thead>
-          <tr>
-            <th scope="col">Venture</th>
-            <th scope="col">Brand</th>
-            <th scope="col">Platform</th>
-            <th scope="col">Account</th>
-            <th scope="col">How it posts</th>
-            <th scope="col">Status</th>
-            <th scope="col">
+      <table className="data-table accounts-table" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">
+              Venture
+            </th>
+            <th scope="col" role="columnheader">
+              Brand
+            </th>
+            <th scope="col" role="columnheader">
+              Platform
+            </th>
+            <th scope="col" role="columnheader">
+              Account
+            </th>
+            <th scope="col" role="columnheader">
+              How it posts
+            </th>
+            <th scope="col" role="columnheader">
+              Status
+            </th>
+            <th scope="col" role="columnheader">
               <span className="visually-hidden">Manage</span>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {accounts.map((account) => (
             <AccountRow
               key={account.id}
@@ -316,20 +328,30 @@ function AccountRow({
   const name = formatAccountName(account.platform, account.handle);
   return (
     <>
-      <tr>
-        <th scope="row">{account.workspaceName}</th>
-        <td>{account.brandName}</td>
-        <td>{PLATFORM_RULES[account.platform].label}</td>
-        <td>{name}</td>
-        <td>{account.publishMode === 'automatic' ? 'The app posts' : 'You post by hand'}</td>
-        <td>
+      <tr role="row">
+        <th scope="row" role="rowheader" data-label="Venture">
+          {account.workspaceName}
+        </th>
+        <td role="cell" data-label="Brand">
+          {account.brandName}
+        </td>
+        <td role="cell" data-label="Platform">
+          {PLATFORM_RULES[account.platform].label}
+        </td>
+        <td role="cell" data-label="Account">
+          {name}
+        </td>
+        <td role="cell" data-label="How it posts">
+          {account.publishMode === 'automatic' ? 'The app posts' : 'You post by hand'}
+        </td>
+        <td role="cell" data-label="Status">
           {account.publishMode === 'manual' ? (
             <PostedByHandChip />
           ) : (
             <ConnectionChip status={account.connectionStatus} />
           )}
         </td>
-        <td>
+        <td role="cell">
           <button
             type="button"
             id={`manage-${account.id}`}
@@ -342,8 +364,10 @@ function AccountRow({
         </td>
       </tr>
       {isOpen && panel !== null && (
-        <tr className="account-panel-row">
-          <td colSpan={7}>{panel}</td>
+        <tr className="account-panel-row" role="row">
+          <td colSpan={7} role="cell">
+            {panel}
+          </td>
         </tr>
       )}
     </>

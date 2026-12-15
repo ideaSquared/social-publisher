@@ -187,6 +187,19 @@ describe('the Accounts page', () => {
     expect(currentAddress()).toBe('/accounts?account=a1');
   });
 
+  it('labels each cell with its column, for the stacked layout on narrow screens', async () => {
+    mockApi(routes());
+    renderApp('/accounts');
+    const row = (
+      await within(await screen.findByRole('table')).findAllByRole('row')
+    )[1] as HTMLElement;
+    expect(
+      Array.from(row.querySelectorAll('[data-label]')).map((cell) =>
+        cell.getAttribute('data-label'),
+      ),
+    ).toEqual(['Venture', 'Brand', 'Platform', 'Account', 'How it posts', 'Status']);
+  });
+
   it('keeps the table in its own labelled region, so the page does not scroll sideways', async () => {
     mockApi(routes());
     renderApp('/accounts');

@@ -321,13 +321,15 @@ describe('the approval list', () => {
         item('a', {
           effectiveFormat: 'carousel',
           format: 'carousel',
+          media: [mediaDto({ url: '/media/a1.jpg' }), mediaDto({ url: '/media/a2.jpg' })],
           variants: [linkedin()],
         }),
       ]),
     });
     renderApp();
     const card = await screen.findByRole('article', { name: 'Post a' });
-    expect(within(card).getByText(/cannot store carousels or videos yet/)).toBeInTheDocument();
+    expect(within(card).getByText(/ready to download on Ready to post/)).toBeInTheDocument();
+    expect(within(card).queryByText(/cannot store/)).toBeNull();
   });
 });
 

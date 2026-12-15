@@ -366,7 +366,8 @@ export function settingsFromDto(dto: ScheduleSettingsDto): ScheduleSettings | nu
 
 /**
  * The first slot of a platform's group after `after` that none of `taken` uses, looking up to
- * `maxDays` days ahead. A slot is the group's first time plus whole gaps, up to `perDay` a day.
+ * `maxDays` days ahead. A slot is the group's first time plus whole gaps, up to `perDay` a day and
+ * never past midnight.
  * `taken` holds instants (milliseconds) already used by other posts on the same group.
  */
 export function nextFreeSlot(options: {
@@ -391,6 +392,8 @@ export function nextFreeSlot(options: {
     const date = addDays(todayLocal, day);
     for (let position = 0; position < perDay; position += 1) {
       const wall = slotWallTime(date, rule, position);
+      // A position that runs past midnight is not a slot: the next day starts at its first time.
+      if (wall.date !== date) break;
       const instant = wallTimeToInstant(wall.date, wall.time, options.timeZone);
       if (instant.getTime() > options.after.getTime() && !options.taken.has(instant.getTime())) {
         return instant;

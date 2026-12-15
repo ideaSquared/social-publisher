@@ -87,7 +87,16 @@ describe('the Accounts page', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((header) => header.textContent),
-    ).toEqual(['Venture', 'Brand', 'Platform', 'Account', 'How it posts', 'Status', 'Manage']);
+    ).toEqual([
+      'Venture',
+      'Brand',
+      'Platform',
+      'Account',
+      'How it posts',
+      'Status',
+      'Last tested',
+      'Manage',
+    ]);
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(3);
     expect(
@@ -100,7 +109,8 @@ describe('the Accounts page', () => {
       '@ideasquared',
       'The app posts',
       'Connected',
-      'Manage',
+      'Not tested yet.',
+      'Test Manage',
     ]);
     expect(rows[0]).toHaveTextContent('ideaSquared');
     expect(
@@ -113,6 +123,7 @@ describe('the Accounts page', () => {
       '@Adopt Dont Shop',
       'You post by hand',
       'Posted by hand',
+      'The app does not post here, so there is nothing to test.',
       'Manage',
     ]);
     expect(rows[2]).toHaveTextContent('Reconnection needed');
@@ -197,7 +208,7 @@ describe('the Accounts page', () => {
       Array.from(row.querySelectorAll('[data-label]')).map((cell) =>
         cell.getAttribute('data-label'),
       ),
-    ).toEqual(['Venture', 'Brand', 'Platform', 'Account', 'How it posts', 'Status']);
+    ).toEqual(['Venture', 'Brand', 'Platform', 'Account', 'How it posts', 'Status', 'Last tested']);
   });
 
   it('keeps the table in its own labelled region, so the page does not scroll sideways', async () => {

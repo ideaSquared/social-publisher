@@ -1,3 +1,4 @@
+import { INSTAGRAM_DELETE_PERMISSION_MESSAGE } from '@sp/contracts';
 import type { Platform } from '@sp/contracts';
 import type {
   ExistsOutcome,
@@ -46,12 +47,19 @@ export interface MockProvider extends SocialProvider {
   callCount(variantId: string): number;
 }
 
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
 /**
  * A stand-in for a social platform, for tests and for trying the app without real
  * accounts. It keeps what it "published" in memory.
  *
  * Outside tests, a caption can steer it: a caption containing [reject], [retry] or
- * [uncertain] gets that outcome instead of being published. A video post whose caption contains
+ * [uncertain] gets that outcome instead of being published. A post's caption can also steer what
+ * happens when it is deleted or looked up afterwards, which is how a connection test is made to fail
+ * on purpose: [delete-permission] (refused for lack of permission), [delete-fail] (refused),
+ * [delete-retry] (a temporary error), [delete-ignored] (says it deleted the post, but it stays)
+ * and [exists-unknown] (the platform cannot be asked). [slow] makes publishing and deleting each take
+ * three seconds, so a test can be watched step by step. A video post whose caption contains
  * [processing] is first reported as still being processed (the engine waits, then asks again),
  * as a real reel is, and is published on the next call.
  */
@@ -71,6 +79,10 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
   const existsCounts = new Map<string, number>();
   /** Posts that were published and have since been deleted. */
   const gone = new Set<string>();
+  /** The caption each post was published with, by the platform's ID. */
+  const captions = new Map<string, string>();
+  /** Posts a caption said must stay on the platform whatever is asked of it. */
+  const stays = new Set<string>();
   let counter = 0;
 
   const doPublish = (request: PublishRequest): string => {
@@ -83,6 +95,7 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
       videoUrl: request.video?.url ?? null,
       coverUrl: request.video?.cover?.url ?? null,
     });
+    captions.set(externalPostId, request.caption);
     return externalPostId;
   };
 
@@ -119,6 +132,7 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
     existsCalls: (variantId) => existsCounts.get(variantId) ?? 0,
 
     async remove(request: PostReference): Promise<RemoveOutcome> {
+      if ((captions.get(request.externalPostId) ?? '').includes('[slow]')) await pause(3000);
       removeCounts.set(request.variantId, (removeCounts.get(request.variantId) ?? 0) + 1);
       const step = removeScripts.get(request.variantId)?.shift();
       if (step !== undefined) {
@@ -126,6 +140,20 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
         return step;
       }
       if (gone.has(request.externalPostId)) return { kind: 'already_gone' };
+      const caption = captions.get(request.externalPostId) ?? '';
+      if (caption.includes('[delete-permission]')) {
+        return { kind: 'permission_refused', message: INSTAGRAM_DELETE_PERMISSION_MESSAGE };
+      }
+      if (caption.includes('[delete-fail]')) {
+        return { kind: 'failed', message: 'The mock platform refused to delete the post.' };
+      }
+      if (caption.includes('[delete-retry]')) {
+        return { kind: 'retry', message: 'The mock platform is temporarily unavailable.' };
+      }
+      if (caption.includes('[delete-ignored]')) {
+        stays.add(request.externalPostId);
+        return { kind: 'removed' };
+      }
       gone.add(request.externalPostId);
       return { kind: 'removed' };
     },
@@ -134,10 +162,15 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
       existsCounts.set(request.variantId, (existsCounts.get(request.variantId) ?? 0) + 1);
       const step = existsScripts.get(request.variantId)?.shift();
       if (step !== undefined) return step;
+      if ((captions.get(request.externalPostId) ?? '').includes('[exists-unknown]')) {
+        return { kind: 'unknown', message: 'The mock platform could not be asked.' };
+      }
+      if (stays.has(request.externalPostId)) return { kind: 'exists' };
       return gone.has(request.externalPostId) ? { kind: 'gone' } : { kind: 'exists' };
     },
 
     async publish(request: PublishRequest): Promise<PublishOutcome> {
+      if (request.caption.includes('[slow]')) await pause(3000);
       calls.set(request.variantId, (calls.get(request.variantId) ?? 0) + 1);
       const step = scripts.get(request.variantId)?.shift();
       if (step?.kind === 'crash_before_publishing') {

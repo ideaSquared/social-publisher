@@ -111,7 +111,13 @@ function assignMetaAccount(
       })
       .from(brands)
       .innerJoin(workspaces, eq(workspaces.id, brands.workspaceId))
-      .where(and(eq(brands.id, request.brandId), eq(brands.workspaceId, request.workspaceId)))
+      .where(
+        and(
+          eq(brands.id, request.brandId),
+          eq(brands.workspaceId, request.workspaceId),
+          eq(workspaces.isInternal, false),
+        ),
+      )
       .get();
     if (brand === undefined || brand.organisationId !== request.organisationId) {
       throw new AssignmentRefused('That brand does not belong to that workspace.');

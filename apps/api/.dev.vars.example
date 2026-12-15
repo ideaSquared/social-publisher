@@ -5,7 +5,7 @@
 SETUP_TOKEN=change-me-to-a-long-random-value
 
 # "true" publishes to a stand-in platform that keeps posts in memory, so the app can be tried
-# without real accounts. A caption containing [reject], [retry] or [uncertain] gets that result, and a video post with [processing]
+# without real accounts. A caption containing [reject], [retry] or [uncertain] gets that result (a connection test also understands [delete-fail], [delete-permission] and [slow]), and a video post with [processing]
 # is first reported as still processing, then published.
 MOCK_PUBLISHING=true
 

@@ -1,0 +1,520 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_TEST_CAPTION, INSTAGRAM_DELETE_PERMISSION_MESSAGE } from '@sp/contracts';
+import type { AccountTestDto, AccountTestStepDto, AccountTestStepStatus } from '@sp/contracts';
+import {
+  accountListItemDto,
+  attentionDto,
+  errorReply,
+  mockApi,
+  sessionDto,
+} from './test/mockApi.js';
+import { ADS, ISQ, TWO_VENTURES, renderApp } from './test/helpers.js';
+
+const instagram = accountListItemDto({
+  id: 'a1',
+  workspaceId: ISQ,
+  workspaceName: 'ideaSquared',
+  brandName: 'Founder notes',
+  platform: 'instagram',
+  handle: 'ideasquared',
+  publishMode: 'automatic',
+  connectionStatus: 'connected',
+  appDeletion: 'unknown',
+});
+const facebook = accountListItemDto({
+  id: 'a2',
+  workspaceId: ADS,
+  workspaceName: 'AdoptDontShop',
+  brandName: 'AdoptDontShop',
+  platform: 'facebook',
+  handle: 'Adopt Dont Shop',
+  publishMode: 'automatic',
+  connectionStatus: 'connected',
+  appDeletion: 'app',
+});
+const refusedInstagram = accountListItemDto({
+  id: 'a3',
+  workspaceId: ADS,
+  workspaceName: 'AdoptDontShop',
+  brandName: 'AdoptDontShop',
+  platform: 'instagram',
+  handle: 'adoptdontshop',
+  publishMode: 'automatic',
+  connectionStatus: 'connected',
+  appDeletion: 'by_hand',
+});
+const linkedin = accountListItemDto({
+  id: 'a4',
+  workspaceId: ADS,
+  workspaceName: 'AdoptDontShop',
+  brandName: 'AdoptDontShop',
+  platform: 'linkedin',
+  handle: 'Adopt Dont Shop',
+  publishMode: 'manual',
+  connectionStatus: 'not_connected',
+});
+
+const STEPS = ['posting', 'on_platform', 'deleting', 'gone'] as const;
+
+function steps(states: readonly AccountTestStepStatus[]): AccountTestStepDto[] {
+  return STEPS.map((step, index) => {
+    const status = states[index] ?? 'pending';
+    return {
+      step,
+      status,
+      startedAt: status === 'pending' ? null : '2026-12-14T12:00:00.000Z',
+      finishedAt: status === 'done' || status === 'failed' ? '2026-12-14T12:00:02.000Z' : null,
+      durationMs: status === 'pending' || status === 'skipped' ? null : 2000,
+      message: null,
+    };
+  });
+}
+
+function testDto(overrides: Partial<AccountTestDto> = {}): AccountTestDto {
+  return {
+    id: 't1',
+    socialAccountId: 'a1',
+    workspaceId: ISQ,
+    platform: 'instagram',
+    handle: 'ideasquared',
+    batchId: null,
+    status: 'running',
+    caption: DEFAULT_TEST_CAPTION,
+    steps: steps(['running']),
+    postState: 'not_posted',
+    address: null,
+    failure: null,
+    message: null,
+    createdAt: '2026-12-14T12:00:00.000Z',
+    startedAt: '2026-12-14T12:00:00.000Z',
+    finishedAt: null,
+    durationMs: 2000,
+    unresolved: false,
+    canRetryDelete: false,
+    ...overrides,
+  };
+}
+
+function routes(accounts = [instagram, facebook, refusedInstagram, linkedin]) {
+  return {
+    ...TWO_VENTURES,
+    'GET /accounts': { status: 200, body: { accounts } },
+    'GET /account-tests': { status: 200, body: { tests: [] } },
+  };
+}
+
+const sequence = <T,>(replies: readonly T[]) => {
+  let next = 0;
+  return () => {
+    const reply = replies[Math.min(next, replies.length - 1)];
+    next += 1;
+    return reply as T;
+  };
+};
+
+describe('the confirmation before a test', () => {
+  it('says plainly that a real post will appear, shows the image and caption, and posts nothing yet', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi(routes());
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test Instagram @ideasquared' }));
+    const section = screen.getByRole('region', { name: 'Test Instagram @ideasquared' });
+    expect(section).toHaveFocus();
+    expect(within(section).getByText(/A real post will appear publicly/)).toBeVisible();
+    expect(within(section).getByText(/Followers may see it, or be notified/)).toBeVisible();
+    expect(within(section).getByText(/counts toward Instagram's posting limits/)).toBeVisible();
+    expect(within(section).getByRole('img', { name: /the words Connection test/ })).toHaveAttribute(
+      'src',
+      '/api/v1/account-tests/image',
+    );
+    expect(within(section).getByRole('textbox', { name: 'Caption of the test post' })).toHaveValue(
+      DEFAULT_TEST_CAPTION,
+    );
+    expect(
+      within(section).getByText(/The app has not tried deleting on Instagram yet\. It will try\./),
+    ).toBeVisible();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+
+    await user.click(within(section).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('region', { name: 'Test Instagram @ideasquared' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test Instagram @ideasquared' })).toHaveFocus();
+  });
+
+  it('skips an Instagram account that refused deleting unless it is ticked', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...routes(),
+      'POST /account-tests': {
+        status: 201,
+        body: { tests: [testDto({ status: 'queued', steps: steps([]) })], refused: [] },
+      },
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test all connected accounts' }));
+    const section = screen.getByRole('region', { name: 'Test all connected accounts' });
+    const boxes = within(section).getAllByRole('checkbox');
+    expect(boxes).toHaveLength(3);
+    const refused = within(section).getByRole('checkbox', { name: /adoptdontshop/ });
+    expect(refused).not.toBeChecked();
+    expect(
+      within(section).getByText(
+        'Instagram has refused to let this app delete posts, so you would have to delete the test post on Instagram yourself. This account is not ticked.',
+      ),
+    ).toBeVisible();
+    expect(within(section).getByRole('checkbox', { name: /Adopt Dont Shop/ })).toBeChecked();
+    expect(within(section).getByText('The app deletes the test post itself.')).toBeVisible();
+    // The account by hand is not offered at all.
+    expect(within(section).queryByText(/LinkedIn/)).toBeNull();
+
+    await user.click(within(section).getByRole('button', { name: 'Post a test and delete it' }));
+    const body = calls.find((call) => call.method === 'POST')?.body;
+    expect(body).toEqual({
+      accountIds: ['a1', 'a2'],
+      caption: DEFAULT_TEST_CAPTION,
+      confirmManualDeletion: [],
+    });
+  });
+
+  it('sends the account the person ticked, with their agreement to delete by hand, and the edited caption', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...routes([refusedInstagram]),
+      'POST /account-tests': {
+        status: 201,
+        body: { tests: [testDto({ socialAccountId: 'a3' })], refused: [] },
+      },
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test Instagram @adoptdontshop' }));
+    const section = screen.getByRole('region', { name: 'Test Instagram @adoptdontshop' });
+    const box = within(section).getByRole('checkbox');
+    expect(box).not.toBeChecked();
+    expect(
+      within(section).getByRole('button', { name: 'Post a test and delete it' }),
+    ).toBeDisabled();
+    await user.click(box);
+    const caption = within(section).getByRole('textbox', { name: 'Caption of the test post' });
+    await user.clear(caption);
+    await user.type(caption, 'Hello from a test');
+    await user.click(within(section).getByRole('button', { name: 'Post a test and delete it' }));
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      accountIds: ['a3'],
+      caption: 'Hello from a test',
+      confirmManualDeletion: ['a3'],
+    });
+  });
+
+  it('offers no test for an account the app does not post to, and says so', async () => {
+    mockApi(routes());
+    renderApp('/accounts');
+    await screen.findByRole('table');
+    expect(screen.queryByRole('button', { name: /Test LinkedIn/ })).toBeNull();
+    expect(
+      screen.getByText('The app does not post here, so there is nothing to test.'),
+    ).toBeVisible();
+  });
+
+  it('offers no test to someone who cannot manage the venture', async () => {
+    mockApi({
+      ...routes([instagram]),
+      'GET /auth/session': { status: 200, body: sessionDto('member') },
+      'GET /workspaces': {
+        status: 200,
+        body: {
+          workspaces: [{ ...TWO_VENTURES['GET /workspaces'].body.workspaces[0], canManage: false }],
+        },
+      },
+    });
+    renderApp('/accounts');
+    await screen.findByRole('table');
+    expect(screen.queryByRole('button', { name: /^Test / })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Test all connected accounts' })).toBeNull();
+  });
+
+  it('shows the literal reason when the server declines an account', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...routes([instagram]),
+      'POST /account-tests': {
+        status: 201,
+        body: {
+          tests: [],
+          refused: [
+            {
+              accountId: 'a1',
+              message:
+                "@ideasquared has been tested 3 times in the last hour. A test is a real post and counts toward Instagram's limits. Try again in 12 minutes.",
+            },
+          ],
+        },
+      },
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test Instagram @ideasquared' }));
+    await user.click(screen.getByRole('button', { name: 'Post a test and delete it' }));
+    expect(await screen.findByText(/has been tested 3 times in the last hour/)).toBeVisible();
+  });
+});
+
+describe('a test in progress', () => {
+  it('shows the four steps with literal statuses and times, and ends with a result', async () => {
+    const user = userEvent.setup();
+    const poll = sequence<AccountTestDto[]>([
+      [],
+      [testDto({ steps: steps(['done', 'running']) })],
+      [
+        testDto({
+          status: 'passed',
+          steps: steps(['done', 'done', 'done', 'done']),
+          postState: 'deleted',
+          finishedAt: '2026-12-14T12:00:09.000Z',
+          durationMs: 9000,
+        }),
+      ],
+    ]);
+    mockApi({
+      ...routes([instagram]),
+      'POST /account-tests': {
+        status: 201,
+        body: { tests: [testDto({ status: 'queued', steps: steps([]) })], refused: [] },
+      },
+      'GET /account-tests': () => ({ status: 200, body: { tests: poll() } }),
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test Instagram @ideasquared' }));
+    await user.click(screen.getByRole('button', { name: 'Post a test and delete it' }));
+
+    const run = await screen.findByRole('region', { name: 'Instagram @ideasquared' });
+    const list = within(run).getByRole('list', {
+      name: 'Steps of the test of Instagram @ideasquared',
+    });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.firstChild?.textContent),
+    ).toEqual(['Posting', 'On Instagram', 'Deleting', 'Gone']);
+    // Then the first poll: posting done, on Instagram in progress.
+    expect(await within(run).findByText('In progress', {}, { timeout: 4000 })).toBeVisible();
+    expect(within(run).getByText('Testing now.')).toBeVisible();
+    // And the last: everything done, with the time taken.
+    expect(
+      await within(run).findByText(
+        'Passed. The test post was posted, found, deleted and confirmed gone. Took 9 seconds.',
+        {},
+        { timeout: 4000 },
+      ),
+    ).toBeVisible();
+    expect(within(run).getAllByText('Done')).toHaveLength(4);
+  });
+
+  it('keeps showing a test that is running after the page is loaded again', async () => {
+    mockApi({
+      ...routes([instagram]),
+      'GET /account-tests': {
+        status: 200,
+        body: { tests: [testDto({ steps: steps(['done', 'done', 'running']) })] },
+      },
+    });
+    renderApp('/accounts');
+    const run = await screen.findByRole('region', { name: 'Instagram @ideasquared' });
+    expect(within(run).getByText('In progress')).toBeVisible();
+    expect(within(run).getAllByText('Done')).toHaveLength(2);
+    // No confirmation is asked for again.
+    expect(screen.queryByRole('button', { name: 'Post a test and delete it' })).toBeNull();
+  });
+
+  it('keeps a test that was running when the page was loaded on show after it ends', async () => {
+    const poll = sequence<AccountTestDto[]>([
+      [testDto({ steps: steps(['done', 'running']) })],
+      [
+        testDto({
+          status: 'passed',
+          steps: steps(['done', 'done', 'done', 'done']),
+          postState: 'deleted',
+          finishedAt: '2026-12-14T12:00:09.000Z',
+          durationMs: 9000,
+        }),
+      ],
+    ]);
+    mockApi({
+      ...routes([instagram]),
+      'GET /account-tests': () => ({ status: 200, body: { tests: poll() } }),
+    });
+    renderApp('/accounts');
+    const run = await screen.findByRole('region', { name: 'Instagram @ideasquared' });
+    expect(
+      await within(run).findByText(/^Passed\. The test post was posted/, {}, { timeout: 4000 }),
+    ).toBeVisible();
+  });
+
+  it('shows a queued test as waiting for the one before it', async () => {
+    mockApi({
+      ...routes([instagram, facebook]),
+      'GET /account-tests': {
+        status: 200,
+        body: {
+          tests: [
+            testDto({ id: 't1', steps: steps(['running']), batchId: 'b' }),
+            testDto({
+              id: 't2',
+              socialAccountId: 'a2',
+              platform: 'facebook',
+              handle: 'Adopt Dont Shop',
+              status: 'queued',
+              steps: steps([]),
+              startedAt: null,
+              durationMs: null,
+              batchId: 'b',
+              createdAt: '2026-12-14T12:00:01.000Z',
+            }),
+          ],
+        },
+      },
+    });
+    renderApp('/accounts');
+    const queued = await screen.findByRole('region', { name: 'Facebook Adopt Dont Shop' });
+    expect(within(queued).getByText('Waiting for the test before it to finish.')).toBeVisible();
+    expect(within(queued).getAllByText('Waiting')).toHaveLength(4);
+  });
+});
+
+describe('a test that did not finish cleanly', () => {
+  const stuck = testDto({
+    status: 'failed',
+    steps: steps(['done', 'done', 'failed', 'skipped']),
+    postState: 'live',
+    address: 'https://www.instagram.com/p/abc/',
+    failure: 'permission_refused',
+    message: `The test post was published but could not be deleted. It is still on Instagram at https://www.instagram.com/p/abc/. Delete it there. ${INSTAGRAM_DELETE_PERMISSION_MESSAGE}`,
+    finishedAt: '2026-12-14T12:00:09.000Z',
+    durationMs: 9000,
+    unresolved: true,
+    canRetryDelete: true,
+  });
+
+  it('says what state the platform is in, links the post, and stays until it is dealt with', async () => {
+    mockApi({
+      ...routes([instagram]),
+      'GET /account-tests': { status: 200, body: { tests: [stuck] } },
+    });
+    renderApp('/accounts');
+    const run = await screen.findByRole('region', { name: 'Instagram @ideasquared' });
+    expect(
+      within(run).getByText(/It is still on Instagram at https:\/\/www\.instagram\.com\/p\/abc\//),
+    ).toBeVisible();
+    expect(within(run).getByText(/Add `instagram_manage_contents`/)).toBeVisible();
+    expect(
+      within(run).getByRole('link', { name: 'Open the test post on Instagram' }),
+    ).toHaveAttribute('href', 'https://www.instagram.com/p/abc/');
+    expect(within(run).getByRole('button', { name: 'Try deleting again' })).toBeVisible();
+    expect(within(run).getByRole('button', { name: 'Mark as deleted' })).toBeVisible();
+    expect(within(run).getAllByText('Skipped')).toHaveLength(1);
+  });
+
+  it('tries deleting again, and then shows the new result', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...routes([instagram]),
+      'GET /account-tests': { status: 200, body: { tests: [stuck] } },
+      'POST /account-tests/t1/retry-delete': {
+        status: 200,
+        body: { test: testDto({ steps: steps(['done', 'done', 'running']) }) },
+      },
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Try deleting again' }));
+    expect(calls.some((call) => call.path === '/account-tests/t1/retry-delete')).toBe(true);
+    const run = await screen.findByRole('region', { name: 'Instagram @ideasquared' });
+    expect(await within(run).findByText('Testing now.')).toBeVisible();
+  });
+
+  it('asks before marking it as deleted, and shows the refusal while it is still there', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...routes([instagram]),
+      'GET /account-tests': { status: 200, body: { tests: [stuck] } },
+      'POST /account-tests/t1/resolve': errorReply(
+        409,
+        'conflict',
+        'This test post is still on Instagram. Delete it there first.',
+      ),
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Mark as deleted' }));
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Confirm mark as deleted' }));
+    expect(
+      await screen.findByText('This test post is still on Instagram. Delete it there first.'),
+    ).toBeVisible();
+  });
+
+  it('is shown on the account row as the last test, failed', async () => {
+    mockApi(
+      routes([
+        {
+          ...instagram,
+          lastTest: {
+            id: 't1',
+            status: 'failed',
+            finishedAt: '2026-12-14T12:00:09.000Z',
+            durationMs: 9000,
+            unresolved: true,
+            message: stuck.message,
+          },
+        },
+      ]),
+    );
+    renderApp('/accounts');
+    expect(
+      await screen.findByText(
+        'Last tested: failed, 14 Dec 2026, 12:00 UTC (9 seconds). The test post may still be on the platform.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('is on This week under "Needs you" until it is dealt with', async () => {
+    mockApi({
+      ...TWO_VENTURES,
+      'GET /calendar': { status: 200, body: { entries: [] } },
+      'GET /attention': {
+        status: 200,
+        body: attentionDto({
+          counts: {
+            failed: 0,
+            unknownResult: 0,
+            accountsNeedingReconnection: 0,
+            readyToPost: 0,
+            awaitingApproval: 0,
+            testPostsLeftLive: 1,
+          },
+          testPostsLeftLive: [
+            {
+              testId: 't1',
+              accountId: 'a1',
+              workspaceId: ISQ,
+              workspaceName: 'ideaSquared',
+              platform: 'instagram',
+              handle: 'ideasquared',
+              address: 'https://www.instagram.com/p/abc/',
+              message: stuck.message ?? '',
+            },
+          ],
+        }),
+      },
+    });
+    renderApp('/');
+    expect(
+      await screen.findByText(
+        (_content, element) =>
+          element?.tagName === 'STRONG' && element.textContent === '1 test post may still be live',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/It is still on Instagram at/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open the account' })).toHaveAttribute(
+      'href',
+      '/accounts?account=a1',
+    );
+  });
+});

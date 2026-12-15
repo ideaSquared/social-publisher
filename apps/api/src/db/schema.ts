@@ -15,10 +15,14 @@ import {
   CAMPAIGN_PACINGS,
   CAMPAIGN_STAGES,
   CAMPAIGN_STATUSES,
+  ACCOUNT_TEST_FAILURES,
+  ACCOUNT_TEST_POST_STATES,
+  ACCOUNT_TEST_STATUSES,
   CONNECTION_STATUSES,
   CAMPAIGN_SUGGESTION_STATES,
   DRAFT_FORMATS,
   DRAFT_STATES,
+  INSTAGRAM_DELETE_STATES,
   FACEBOOK_PAGES_STATES,
   FAILURE_KINDS,
   IMPORT_KEY_SCOPES,
@@ -34,6 +38,8 @@ import type {
   DraftMessage,
   DraftSource,
   Platform,
+  AccountTestStep,
+  AccountTestStepStatus,
   PostingTimesByGroup,
   SlotGroup,
   SlotRule,
@@ -129,6 +135,11 @@ export const workspaces = sqliteTable(
     description: text('description').notNull().default(''),
     timezone: text('timezone').notNull().default('Europe/London'),
     status: text('status', { enum: WORKSPACE_STATUSES }).notNull().default('active'),
+    /**
+     * True for the hidden workspace that holds connection-test posts while they are being
+     * published. Nobody is a member and no list shows it. See account-tests/service.ts.
+     */
+    isInternal: integer('is_internal', { mode: 'boolean' }).notNull().default(false),
     ...timestamps,
   },
   (table) => [unique('workspaces_org_slug_unique').on(table.organisationId, table.slug)],
@@ -204,6 +215,14 @@ export const metaConnections = sqliteTable(
     /** Meta's own message when the last attempt failed. Never contains a token. */
     facebookPagesMessage: text('facebook_pages_message'),
     facebookPagesCheckedAt: time('facebook_pages_checked_at'),
+    /**
+     * What the last attempt to delete an Instagram post learned: `works`, `refused` (Meta said
+     * the app lacks `instagram_manage_contents`) or `unknown` (not tried since the login was made).
+     */
+    instagramDeleteState: text('instagram_delete_state', { enum: INSTAGRAM_DELETE_STATES })
+      .notNull()
+      .default('unknown'),
+    instagramDeleteCheckedAt: time('instagram_delete_checked_at'),
     ...timestamps,
   },
   (table) => [index('meta_connections_organisation_id_idx').on(table.organisationId)],
@@ -703,6 +722,70 @@ export const publicationVariants = sqliteTable(
   ],
 );
 
+/** One step of a connection test, as stored. */
+export interface StoredTestStep {
+  status: AccountTestStepStatus;
+  startedAt: number | null;
+  finishedAt: number | null;
+  message: string | null;
+}
+export type StoredTestSteps = Record<AccountTestStep, StoredTestStep>;
+
+/**
+ * One "Test this account" run: post, check, delete, check. A first-class record that the
+ * scheduler drives (see account-tests/service.ts), so it survives restarts.
+ *
+ * While the test post is being published it exists as a hidden post and variant in the
+ * organisation's internal workspace, so the publishing engine sends it exactly like a real
+ * post. Their IDs are kept here with no foreign keys, because they are removed as soon as
+ * publishing ends; what is needed afterwards (the platform's ID, address, checkpoint) is copied
+ * into this row.
+ */
+export const accountTests = sqliteTable(
+  'account_tests',
+  {
+    id: id(),
+    /** The account's workspace, for access checks. */
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    socialAccountId: text('social_account_id')
+      .notNull()
+      .references(() => socialAccounts.id, { onDelete: 'cascade' }),
+    startedBy: text('started_by').references(() => users.id, { onDelete: 'set null' }),
+    batchId: text('batch_id'),
+    caption: text('caption').notNull(),
+    status: text('status', { enum: ACCOUNT_TEST_STATUSES }).notNull().default('queued'),
+    steps: text('steps', { mode: 'json' }).$type<StoredTestSteps>().notNull(),
+    postState: text('post_state', { enum: ACCOUNT_TEST_POST_STATES })
+      .notNull()
+      .default('not_posted'),
+    failure: text('failure', { enum: ACCOUNT_TEST_FAILURES }),
+    message: text('message'),
+    /** The hidden post, variant and image while the test post is being published. */
+    hiddenPostId: text('hidden_post_id'),
+    hiddenVariantId: text('hidden_variant_id'),
+    hiddenMediaAssetId: text('hidden_media_asset_id'),
+    /** Copied from the variant once published: what delete and exists need. */
+    externalPostId: text('external_post_id'),
+    externalUrl: text('external_url'),
+    providerCheckpoint: text('provider_checkpoint', { mode: 'json' }).$type<
+      Record<string, string>
+    >(),
+    /** Set when the person dealt with a test post that could not be deleted by the app. */
+    resolvedAt: time('resolved_at'),
+    resolvedBy: text('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+    startedAt: time('started_at'),
+    finishedAt: time('finished_at'),
+    ...timestamps,
+  },
+  (table) => [
+    index('account_tests_account_idx').on(table.socialAccountId, table.createdAt),
+    index('account_tests_status_idx').on(table.status),
+    index('account_tests_workspace_idx').on(table.workspaceId),
+  ],
+);
+
 export type Organisation = typeof organisations.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Workspace = typeof workspaces.$inferSelect;
@@ -850,4 +933,5 @@ export type Campaign = typeof campaigns.$inferSelect;
 export type Draft = typeof drafts.$inferSelect;
 export type CampaignSuggestion = typeof campaignSuggestions.$inferSelect;
 export type ScheduleSettingsRow = typeof scheduleSettings.$inferSelect;
+export type AccountTest = typeof accountTests.$inferSelect;
 export type PublicationVariant = typeof publicationVariants.$inferSelect;

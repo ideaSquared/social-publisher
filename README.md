@@ -23,11 +23,20 @@ platform. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
 on it that can be posted now: Instagram accounts are published at once and accounts on the other
 platforms become ready to post by hand. See "Save and post now" in [Architecture](docs/ARCHITECTURE.md).
 
-A published post can be deleted from the app. On Facebook Pages the app deletes it on Facebook. On
-Instagram it cannot (Meta's permission for that is not requested), so you delete it on Instagram and
-mark it as deleted here, after the app checks that it is gone. Accounts posted by hand are marked as
+A published post can be deleted from the app. On Facebook Pages and Discord the app deletes it. On
+Instagram the app tries, which Meta allows only once the permission `instagram_manage_contents` has
+been added to the login configuration (see [Meta app setup](docs/setup/meta-app.md)); if Instagram
+refuses, you delete the post on Instagram and mark it as deleted here. Accounts posted by hand are marked as
 deleted on your word. "Delete from all accounts" does this for every account of a post in one step and keeps the post; "Delete post" removes the post from the app. A deleted post shows as "Deleted". See "Deleting published posts" in
 [Architecture](docs/ARCHITECTURE.md).
+
+**Test this account.** On the Accounts page, an organisation owner or admin (or a venture admin) can
+test any account the app posts to, or all of them one after another. The app posts a clearly
+labelled test post (a plain "Connection test" image and a caption you can change), checks that it
+is on the platform, deletes it and checks that it is gone, showing each step as it happens. A test
+post is real and public for a moment, and counts toward the platform's limits. If it cannot be
+deleted, it stays on the Accounts page and under "Needs you" on This week until you delete it again
+or mark it as deleted. See "Connection tests" in [Architecture](docs/ARCHITECTURE.md).
 
 Posts can be grouped into **campaigns** (per brand), and carry the details of a content plan: a
 code, pillar, format, notes to check before posting, a link and a planned week and weekday or fixed

@@ -1,14 +1,23 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AttentionDto } from '@sp/contracts';
-import { getAttention, toApiError } from './api/client.js';
+import { getAttention, listDrafts, toApiError } from './api/client.js';
 import type { ApiError } from './api/client.js';
 import { useVenture } from './venture.js';
 
 /** How often what needs attention is read again while the app is open. */
 export const ATTENTION_REFRESH_MS = 60_000;
 
+/** Drafts that need the owner's eye: ones that could not be built, and ones waiting to be built. */
+export interface DraftCounts {
+  readonly failed: number;
+  /** Queued and building. */
+  readonly waiting: number;
+}
+
 interface AttentionValue {
+  /** Draft counts for the chosen venture. Zero until they have been read, or if they cannot be. */
+  readonly drafts: DraftCounts;
   /** The last answer for the chosen venture. Undefined until the first one arrives. */
   readonly attention: AttentionDto | undefined;
   /** The error of the latest read, if it failed. The last answer stays in `attention`. */
@@ -19,12 +28,20 @@ interface AttentionValue {
   readonly refresh: () => void;
 }
 
+const NO_DRAFTS: DraftCounts = { failed: 0, waiting: 0 };
+
 const AttentionContext = createContext<AttentionValue>({
+  drafts: NO_DRAFTS,
   attention: undefined,
   error: undefined,
   readAt: 0,
   refresh: () => undefined,
 });
+
+interface DraftAnswer {
+  readonly ventureId: string;
+  readonly counts: DraftCounts;
+}
 
 interface Answer {
   /** The venture the answer is for. An empty string is "All ventures". */
@@ -48,6 +65,7 @@ export function AttentionProvider({ children }: { readonly children: ReactNode }
     readonly ventureId: string;
     readonly error: ApiError;
   }>();
+  const [draftAnswer, setDraftAnswer] = useState<DraftAnswer | undefined>(undefined);
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
 
@@ -67,6 +85,29 @@ export function AttentionProvider({ children }: { readonly children: ReactNode }
     return () => controller.abort();
   }, [ready, ventureId, tick]);
 
+  // The attention answer has no draft counts, so the drafts are read here and counted. A failed
+  // read keeps the last counts: the navigation must not lose its other numbers over it.
+  useEffect(() => {
+    if (!ready) return undefined;
+    const controller = new AbortController();
+    listDrafts({}, controller.signal).then(
+      (list) => {
+        if (controller.signal.aborted) return;
+        const own =
+          ventureId === '' ? list.drafts : list.drafts.filter((d) => d.workspaceId === ventureId);
+        setDraftAnswer({
+          ventureId,
+          counts: {
+            failed: own.filter((d) => d.state === 'failed').length,
+            waiting: own.filter((d) => d.state === 'queued' || d.state === 'building').length,
+          },
+        });
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [ready, ventureId, tick]);
+
   useEffect(() => {
     const timer = setInterval(refresh, ATTENTION_REFRESH_MS);
     return () => clearInterval(timer);
@@ -76,12 +117,13 @@ export function AttentionProvider({ children }: { readonly children: ReactNode }
     // An answer for another venture is not shown as this venture's.
     const current = answer?.ventureId === ventureId ? answer : undefined;
     return {
+      drafts: draftAnswer?.ventureId === ventureId ? draftAnswer.counts : NO_DRAFTS,
       attention: current?.data,
       error: failure?.ventureId === ventureId ? failure.error : undefined,
       readAt: current?.readAt ?? 0,
       refresh,
     };
-  }, [answer, failure, ventureId, refresh]);
+  }, [answer, failure, draftAnswer, ventureId, refresh]);
   return <AttentionContext.Provider value={value}>{children}</AttentionContext.Provider>;
 }
 
@@ -94,13 +136,16 @@ export function useReadyCount(): {
   readonly count: number;
   readonly approvalCount: number;
   readonly reconnectCount: number;
+  /** Drafts that could not be built plus drafts waiting to be built. */
+  readonly draftCount: number;
   readonly refresh: () => void;
 } {
-  const { attention, refresh } = useAttention();
+  const { attention, drafts, refresh } = useAttention();
   return {
     count: attention?.counts.readyToPost ?? 0,
     approvalCount: attention?.counts.awaitingApproval ?? 0,
     reconnectCount: attention?.counts.accountsNeedingReconnection ?? 0,
+    draftCount: drafts.failed + drafts.waiting,
     refresh,
   };
 }

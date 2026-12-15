@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
-import { formatAccountName } from '@sp/contracts';
+import { INSTAGRAM_DELETE_PERMISSION_MESSAGE, formatAccountName } from '@sp/contracts';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { Logger } from '../logger.js';
-import { markConnectionNeedsAttention } from '../meta/connections.js';
+import { markConnectionNeedsAttention, recordInstagramDeleteState } from '../meta/connections.js';
 import { GraphError, classifyGraphError, isObjectGone } from '../meta/graph.js';
 import type { FetchLike, GraphClient } from '../meta/graph.js';
 import { decryptToken } from '../meta/token-crypto.js';
@@ -16,6 +16,7 @@ import type {
   PublishRequest,
   PublishVideo,
   RecoveryOutcome,
+  RemoveOutcome,
   SocialProvider,
 } from './provider.js';
 
@@ -62,6 +63,16 @@ function text(body: unknown, key: string): string | undefined {
   const value = isRecord(body) ? body[key] : undefined;
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
+
+/**
+ * How an Instagram post is deleted. Meta's reference for IG Media (Deleting) shows a `DELETE`
+ * heading and cURL example (`curl -i -X DELETE`) but a Request Syntax block that says `POST`.
+ * UNVERIFIED which one Meta really accepts. `DELETE /<IG_MEDIA_ID>` is the defensible reading
+ * (it is what the heading, the example and the Facebook Graph API's own deletes use). If Meta
+ * answers that with "unsupported request" in practice, change this one constant to `'POST'`.
+ * https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-media
+ */
+export const INSTAGRAM_DELETE_METHOD: 'DELETE' | 'POST' = 'DELETE';
 
 /** Instagram takes 2 to 20 items in a carousel. https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media */
 const CAROUSEL_MAX_ITEMS = 20;
@@ -575,15 +586,100 @@ export function createInstagramProvider(options: InstagramProviderOptions): Soci
     return { kind: 'published', externalPostId: mediaId, permalink };
   }
 
+  /** Whether Instagram still has the post: `exists`, `gone` (error 100 / 33) or `unknown`. */
+  async function instagramLookUp(
+    mediaId: string,
+    token: string,
+  ): Promise<'exists' | 'gone' | 'unknown'> {
+    try {
+      await graph.get(mediaId, { fields: 'id' }, token);
+      return 'exists';
+    } catch (error) {
+      return isObjectGone(error) ? 'gone' : 'unknown';
+    }
+  }
+
   return {
     platform: 'instagram',
 
     /**
+     * Deletes the post: `DELETE /<media>`, which Meta documents with the
+     * `instagram_manage_contents` permission (see `INSTAGRAM_DELETE_METHOD`). When Meta refuses for
+     * a missing permission the outcome is `permission_refused`; the login is not marked as
+     * needing to be made again, because it works. What happened is recorded on the connection.
+     * An unclear result is settled by asking, never by assuming.
+     */
+    async remove(request: PostReference): Promise<RemoveOutcome> {
+      const creds = await credentials(request);
+      if (isFailure(creds)) return { kind: 'not_connected', message: creds.message };
+      const learn = (state: 'works' | 'refused'): void =>
+        recordInstagramDeleteState(db, creds.connectionId, state, now());
+      try {
+        const result =
+          INSTAGRAM_DELETE_METHOD === 'DELETE'
+            ? await graph.delete(request.externalPostId, {}, creds.token)
+            : await graph.post(request.externalPostId, {}, creds.token);
+        if (isRecord(result) && result['success'] === false) {
+          return { kind: 'failed', message: 'Instagram did not delete the post.' };
+        }
+        learn('works');
+        return { kind: 'removed' };
+      } catch (error) {
+        if (!(error instanceof GraphError)) throw error;
+        if (error.kind !== 'api') {
+          // No answer: the delete may have gone through. Ask before saying anything.
+          const seen = await instagramLookUp(request.externalPostId, creds.token);
+          if (seen === 'gone') return { kind: 'removed' };
+          return {
+            kind: 'retry',
+            message:
+              'Contact with Instagram was lost while deleting. Check whether the post is still on Instagram, then try again.',
+          };
+        }
+        const failure = classifyGraphError(error);
+        if (isObjectGone(error)) {
+          // Meta also answers 100 / 33 for a missing permission, so look before believing it.
+          const seen = await instagramLookUp(request.externalPostId, creds.token);
+          if (seen === 'gone') return { kind: 'already_gone' };
+          if (seen === 'exists') {
+            learn('refused');
+            return { kind: 'permission_refused', message: INSTAGRAM_DELETE_PERMISSION_MESSAGE };
+          }
+          return {
+            kind: 'retry',
+            message: 'Instagram could not be asked whether the post is still there. Try again.',
+          };
+        }
+        if (failure === 'token') {
+          return {
+            kind: 'not_connected',
+            message: needsReconnect(
+              creds.connectionId,
+              'Instagram no longer accepts this connection: it has expired or been revoked. Connect the account again.',
+            ).message,
+          };
+        }
+        if (failure === 'permission' || error.code === 3) {
+          learn('refused');
+          return { kind: 'permission_refused', message: INSTAGRAM_DELETE_PERMISSION_MESSAGE };
+        }
+        const reason = error.userMessage ?? error.message;
+        if (failure === 'rate_limit' || failure === 'transient') {
+          return {
+            kind: 'retry',
+            message: `Instagram could not delete the post now. ${reason}`.trim(),
+          };
+        }
+        return {
+          kind: 'failed',
+          message: `Instagram refused to delete the post. ${reason}`.trim(),
+        };
+      }
+    },
+
+    /**
      * Asks Instagram whether the post is still there: `GET /<media>?fields=id`. A deleted post is
      * expected to answer error 100, subcode 33, which Meta does not document (UNVERIFIED).
-     * Instagram posts are not deleted from here: Meta documents `DELETE /<media>` only with the
-     * `instagram_manage_contents` permission, which this app does not request, so there is no
-     * `remove`.
      */
     async exists(request: PostReference): Promise<ExistsOutcome> {
       const creds = await credentials(request);

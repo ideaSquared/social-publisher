@@ -1,6 +1,10 @@
 import { ERROR_CODES, MEDIA_MIME_TYPE } from '@sp/contracts';
 import type {
   AccountListItemDto,
+  AccountTestDto,
+  AccountTestResponse,
+  StartAccountTestsRequest,
+  StartAccountTestsResponse,
   ApplyPlanRequest,
   ApplyPlanResponse,
   ApprovalFilter,
@@ -41,6 +45,12 @@ import type {
   CheckPresenceResponse,
   CreateBrandRequest,
   CreateWorkspaceRequest,
+  DraftDto,
+  DraftListDto,
+  DraftState,
+  RejectDraftRequest,
+  UpdateDraftRequest,
+  UpdateDraftResponse,
   CreateSocialAccountRequest,
   DeleteFromAccountsResponse,
   DeleteFromPlatformResponse,
@@ -751,6 +761,44 @@ export async function approveMany(body: ApproveManyRequest): Promise<ApproveMany
   return (await request('POST', '/approvals/approve-many', { body })) as ApproveManyResponse;
 }
 
+// ---------- Drafts ----------
+
+/** Drafts in every workspace the user can see, newest change first. */
+export async function listDrafts(
+  query: { readonly state?: DraftState; readonly brandId?: string } = {},
+  signal?: AbortSignal,
+): Promise<DraftListDto> {
+  const params = new URLSearchParams();
+  if (query.state !== undefined) params.set('state', query.state);
+  if (query.brandId !== undefined) params.set('brandId', query.brandId);
+  const text = params.toString();
+  const result = await request('GET', `/drafts${text === '' ? '' : `?${text}`}`, { signal });
+  return { drafts: pick(result, 'drafts') };
+}
+
+export async function updateDraft(
+  draftId: string,
+  body: UpdateDraftRequest,
+): Promise<UpdateDraftResponse> {
+  return (await request('PATCH', `/drafts/${id(draftId)}`, { body })) as UpdateDraftResponse;
+}
+
+export async function rejectDraft(draftId: string, body: RejectDraftRequest): Promise<DraftDto> {
+  return pick(await request('POST', `/drafts/${id(draftId)}/reject`, { body }), 'draft');
+}
+
+export async function reopenDraft(draftId: string): Promise<DraftDto> {
+  return pick(await request('POST', `/drafts/${id(draftId)}/reopen`, { body: {} }), 'draft');
+}
+
+export async function requeueDraft(draftId: string): Promise<DraftDto> {
+  return pick(await request('POST', `/drafts/${id(draftId)}/requeue`, { body: {} }), 'draft');
+}
+
+export async function deleteDraft(draftId: string): Promise<void> {
+  await request('DELETE', `/drafts/${id(draftId)}`);
+}
+
 // ---------- Across workspaces: attention, search, lists ----------
 
 /** What needs the person, in every workspace they can see or in one. */
@@ -861,4 +909,41 @@ export async function createImportKey(
 
 export async function revokeImportKey(keyId: string): Promise<ImportKeyDto> {
   return pick(await request('POST', `/import-keys/${id(keyId)}/revoke`, { body: {} }), 'key');
+}
+
+// ---------- Connection tests ("Test this account") ----------
+
+/** The address of the picture a test posts, for the preview in the confirmation. */
+export const ACCOUNT_TEST_IMAGE_URL = `${API_BASE}/account-tests/image`;
+
+/** Tests that are queued or running, that need dealing with, or that started in the last day. */
+export async function listAccountTests(
+  workspaceId: string | undefined,
+  signal?: AbortSignal,
+): Promise<readonly AccountTestDto[]> {
+  const query = workspaceId === undefined ? '' : `?workspaceId=${id(workspaceId)}`;
+  return pick(await request('GET', `/account-tests${query}`, { signal }), 'tests');
+}
+
+/** Queues a test for each account. The server runs them one after another. */
+export async function startAccountTests(
+  body: StartAccountTestsRequest,
+): Promise<StartAccountTestsResponse> {
+  return (await request('POST', '/account-tests', { body })) as StartAccountTestsResponse;
+}
+
+/** Asks the server to delete a test post again. */
+export async function retryTestDelete(testId: string): Promise<AccountTestDto> {
+  const result = (await request('POST', `/account-tests/${id(testId)}/retry-delete`, {
+    body: {},
+  })) as AccountTestResponse;
+  return result.test;
+}
+
+/** Says the test post was deleted by hand. The server checks where it can. */
+export async function resolveAccountTest(testId: string): Promise<AccountTestDto> {
+  const result = (await request('POST', `/account-tests/${id(testId)}/resolve`, {
+    body: {},
+  })) as AccountTestResponse;
+  return result.test;
 }

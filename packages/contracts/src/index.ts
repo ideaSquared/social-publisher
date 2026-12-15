@@ -9,6 +9,7 @@ import type { PostSource } from './imports.js';
 import type { PostDraftDto } from './drafts.js';
 import { MAX_PLANNED_WEEK } from './schedule.js';
 import { isCalendarDate } from './time.js';
+import type { AccountLastTestDto, AppDeletion, InstagramDeleteState } from './accountTests.js';
 
 export {
   InvalidLocalTimeError,
@@ -37,6 +38,7 @@ export * from './plans.js';
 export * from './imports.js';
 export * from './drafts.js';
 export * from './video.js';
+export * from './accountTests.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -734,6 +736,13 @@ export interface SocialAccountDto {
    * other platform.
    */
   readonly discordWebhook: DiscordWebhookDto | null;
+  /**
+   * Whether the app can delete a post on this account itself, as far as it knows. Instagram is
+   * `unknown` until a delete has been tried, then `app` or `by_hand` (refused).
+   */
+  readonly appDeletion: AppDeletion;
+  /** The latest "Test this account" run, or null when the account has never been tested. */
+  readonly lastTest: AccountLastTestDto | null;
 }
 
 // ---------- Meta connection (Instagram and Facebook) ----------
@@ -766,6 +775,8 @@ export interface MetaConnectionDto {
   readonly expiresAt: string | null;
   /** When the list of accounts was last read from Meta. */
   readonly refreshedAt: string | null;
+  /** What the last attempt to delete an Instagram post learned. */
+  readonly instagramDeletion: InstagramDeleteState;
 }
 
 /** The social account a Meta account (an Instagram account or a Facebook Page) is assigned to. */
@@ -901,17 +912,24 @@ export type VariantStatus = (typeof VARIANT_STATUSES)[number];
 export const LOCKED_VARIANT_STATUSES: readonly VariantStatus[] = ['publishing', 'published'];
 
 /**
- * Platforms whose API lets this app delete a post it published: a Facebook post with the Page
- * token, and a Discord message with the webhook that sent it. Instagram is not here: Meta
- * documents deleting media only with `instagram_manage_contents`, which this app does not
- * request. See docs/setup/meta-app.md.
+ * Platforms where the app tries to delete a post it published: a Facebook post with the Page
+ * token, a Discord message with the webhook that sent it, and an Instagram post, which Meta
+ * documents only with the `instagram_manage_contents` permission. Instagram is tried, and when
+ * Meta refuses because the permission is missing, the person deletes the post on Instagram and
+ * marks it as deleted. See docs/setup/meta-app.md.
  */
-export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = ['facebook', 'discord'];
+export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = [
+  'instagram',
+  'facebook',
+  'discord',
+];
 
 /**
  * What the app can do about a published post that is no longer wanted on its platform.
  *
- * - `api`: the app deletes it on the platform (Facebook linked to a Page, Discord with a webhook).
+ * - `api`: the app tries to delete it on the platform (Instagram, Facebook linked to a Page,
+ *   Discord with a webhook). Instagram may refuse for lack of a permission, and then the person
+ *   deletes it there.
  * - `check_only`: the app can ask whether it is still there, but the person deletes it.
  * - `by_hand`: the app cannot see the platform. The person deletes it and says so.
  *

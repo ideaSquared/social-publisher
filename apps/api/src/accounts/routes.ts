@@ -7,11 +7,13 @@ import {
   workspaceScopeQuerySchema,
 } from '@sp/contracts';
 import type {
+  AccountLastTestDto,
   AccountListDto,
   AccountListItemDto,
   CreateSocialAccountRequest,
   SocialAccountDto,
 } from '@sp/contracts';
+import { appDeletionOf, lastTestsByAccount } from '../account-tests/service.js';
 import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
 import type { Database, SocialAccount } from '../db/index.js';
@@ -52,8 +54,13 @@ export function toAccountDto(
   account: SocialAccount,
   brandName: string,
   connectionExpiresAt: Date | null = null,
+  extras: {
+    readonly instagramDeleteState?: 'unknown' | 'works' | 'refused' | null;
+    readonly lastTest?: AccountLastTestDto | null;
+  } = {},
 ): SocialAccountDto {
   const connected = account.connectionStatus !== 'not_connected';
+  const publishMode = publishModeOf(account);
   return {
     id: account.id,
     workspaceId: account.workspaceId,
@@ -64,7 +71,7 @@ export function toAccountDto(
     profileUrl: account.profileUrl,
     displayName: account.displayName,
     connectionStatus: effectiveConnectionStatus(account.connectionStatus, connectionExpiresAt),
-    publishMode: publishModeOf(account),
+    publishMode,
     connectionExpiresAt: connected ? (connectionExpiresAt?.toISOString() ?? null) : null,
     // The name and channel only. The address is a secret and has no place in a response.
     discordWebhook:
@@ -74,6 +81,12 @@ export function toAccountDto(
             name: account.discordWebhookName ?? '',
             channelId: account.discordChannelId ?? '',
           },
+    appDeletion: appDeletionOf(
+      account.platform,
+      extras.instagramDeleteState ?? null,
+      publishMode === 'automatic',
+    ),
+    lastTest: extras.lastTest ?? null,
   };
 }
 
@@ -81,6 +94,7 @@ const accountSelection = {
   account: socialAccounts,
   brandName: brands.name,
   expiresAt: metaConnections.expiresAt,
+  instagramState: metaConnections.instagramDeleteState,
 };
 
 /** One account as the API shows it, or undefined when it does not exist. */
@@ -92,19 +106,34 @@ export function getAccountDto(db: Database, accountId: string): SocialAccountDto
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .where(eq(socialAccounts.id, accountId))
     .get();
-  return row === undefined ? undefined : toAccountDto(row.account, row.brandName, row.expiresAt);
+  if (row === undefined) return undefined;
+  const lastTest = lastTestsByAccount(db, [row.account.id], new Date()).get(row.account.id);
+  return toAccountDto(row.account, row.brandName, row.expiresAt, {
+    instagramDeleteState: row.instagramState,
+    lastTest: lastTest ?? null,
+  });
 }
 
 export function listAccountDtos(db: Database, workspaceId: string): SocialAccountDto[] {
-  return db
+  const rows = db
     .select(accountSelection)
     .from(socialAccounts)
     .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .where(eq(socialAccounts.workspaceId, workspaceId))
     .orderBy(brands.name, socialAccounts.platform, socialAccounts.handle)
-    .all()
-    .map((row) => toAccountDto(row.account, row.brandName, row.expiresAt));
+    .all();
+  const tests = lastTestsByAccount(
+    db,
+    rows.map((row) => row.account.id),
+    new Date(),
+  );
+  return rows.map((row) =>
+    toAccountDto(row.account, row.brandName, row.expiresAt, {
+      instagramDeleteState: row.instagramState,
+      lastTest: tests.get(row.account.id) ?? null,
+    }),
+  );
 }
 
 /** Every account in the given workspaces, with the workspace name, in the order the contract says. */
@@ -113,7 +142,7 @@ export function listAccountItems(
   workspaceIds: readonly string[],
 ): AccountListItemDto[] {
   if (workspaceIds.length === 0) return [];
-  return db
+  const rows = db
     .select({ ...accountSelection, workspaceName: workspaces.name })
     .from(socialAccounts)
     .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
@@ -126,11 +155,19 @@ export function listAccountItems(
       socialAccounts.platform,
       socialAccounts.handle,
     )
-    .all()
-    .map((row) => ({
-      ...toAccountDto(row.account, row.brandName, row.expiresAt),
-      workspaceName: row.workspaceName,
-    }));
+    .all();
+  const tests = lastTestsByAccount(
+    db,
+    rows.map((row) => row.account.id),
+    new Date(),
+  );
+  return rows.map((row) => ({
+    ...toAccountDto(row.account, row.brandName, row.expiresAt, {
+      instagramDeleteState: row.instagramState,
+      lastTest: tests.get(row.account.id) ?? null,
+    }),
+    workspaceName: row.workspaceName,
+  }));
 }
 
 /**

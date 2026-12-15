@@ -636,18 +636,22 @@ one.
 What the app can do about a published post is `variantRemoval` in `packages/contracts`, sent with
 each variant as `removal`:
 
-| `removal`    | When                                                                                                                | The app can                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `api`        | Facebook linked to a Page, or Discord with a webhook, and the app holds the post's ID                               | Check, and delete on Facebook or Discord |
-| `check_only` | Instagram, and the app holds the post's ID                                                                          | Check. The owner deletes it              |
-| `by_hand`    | Every other platform, a Facebook or Discord account that is not linked, and any post the app did not publish itself | Nothing. The owner says it is deleted    |
+| `removal`    | When                                                                                                                | The app can                           |
+| ------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `api`        | Instagram, Facebook linked to a Page, or Discord with a webhook, and the app holds the post's ID                    | Check, and try to delete              |
+| `check_only` | Nothing at present (kept for a platform that can be asked but not told)                                             | Check. The owner deletes it           |
+| `by_hand`    | Every other platform, a Facebook or Discord account that is not linked, and any post the app did not publish itself | Nothing. The owner says it is deleted |
 
 Provider capabilities are optional. `remove(request)` answers `removed`, `already_gone`,
-`not_supported`, `not_connected`, `retry` or `failed` (the last three with a message).
+`not_supported`, `permission_refused`, `not_connected`, `retry` or `failed` (the last four with a
+message). `permission_refused` is Instagram's answer when Meta says the app lacks
+`instagram_manage_contents`: the login works, so the account is **not** marked as needing to be
+connected again, and the flows answer "must delete yourself" with the literal message, so Mark as
+deleted stays the fallback.
 `exists(request)` answers `exists`, `gone` or `unknown` (with a message). The Facebook adapter
 implements both, with the same login and Page token handling and error classification as
 publishing, and never logs a token. The Discord adapter implements both with the account's
-webhook (see "The Discord adapter"). The Instagram adapter implements `exists` only. The stand-in
+webhook (see "The Discord adapter"). The Instagram adapter implements both: `remove` is `DELETE /<media>` (see "Deleting posts" in `docs/setup/meta-app.md` for the UNVERIFIED DELETE-or-POST question and the one constant that switches it), and it records on the Meta connection what the attempt learned (`instagram_delete_state`: `unknown`, `works` or `refused`, cleared when the login is made again). The stand-in
 platform implements both, and can be told a post was deleted elsewhere.
 
 - **Facebook delete:** `DELETE /<post_id>` with the Page token. Error 100 with subcode 33 is
@@ -711,6 +715,68 @@ platform implements both, and can be told a post was deleted elsewhere.
    accounts keeps the plain "Confirm delete". Focus goes to Cancel when the confirmation opens. The
    post page is the only place the whole post is deleted; the posts list has no delete action.
    The server rules above are unchanged.
+
+### Connection tests ("Test this account")
+
+Code: `apps/api/src/account-tests/` (`service.ts`, `routes.ts`, `test-image.ts`), table
+`account_tests`, web `components/AccountTests.tsx` on the Accounts page.
+
+A test posts a labelled post to one automatic account, checks it is there, deletes it and checks it
+is gone, and records each step. It is a first-class, persisted run that the scheduler drives, not
+something an HTTP request waits for.
+
+- **Who:** an organisation owner or admin, or the admin of the account's workspace
+  (`getWorkspaceAccess(...).canManage`). Anyone who can see the account can read the result. A
+  stranger gets 404.
+- **Start:** `POST /account-tests` with `{ accountIds, caption?, confirmManualDeletion? }`. It writes
+  one `queued` row per account and returns at once with the rows and a `refused` list (account, literal
+  reason). Refusals: the app does not post there; not connected; already queued or running (one per
+  account); an earlier test post that may still be live; the hourly limit (3 per account, said in
+  words, and that a test counts toward the platform's limits); an Instagram account that has refused
+  deleting unless the account is in `confirmManualDeletion`.
+- **One at a time:** a queued test starts only when none is running, so "Test all connected
+  accounts" runs one after another.
+- **Posting reuses the engine.** When a test starts, the scheduler gives the engine an ordinary post
+  and variant (a `card` with the bundled 1080 by 1080 "Connection test" JPEG stored in R2 like an
+  upload, and the caption, scheduled now) in a hidden **internal workspace** (`workspaces.is_internal`,
+  one per organisation, "Connection tests"). The engine's claim, checkpoint, `in_progress`,
+  interrupted-attempt recovery and "an unclear result is settled by asking, never by sending again"
+  rules all apply with the same provider code. The test follows the variant: `published` moves it on,
+  `failed` ends it (`uncertain` leaves the post state `unknown`), and a temporary error (the engine
+  would retry in minutes) ends the test as "nothing was posted, run it again later" rather than
+  waiting. Long processing keeps the test running while the engine waits (it gives up after 30
+  minutes).
+- **Why a hidden workspace:** every list, count, calendar, search, campaign, plan, approval, import
+  match and "Needs you" read goes through the workspaces a user can access
+  (`workspaces/access.ts`), which never includes an internal one, and the Meta assignment options
+  skip it. So test posts need no filter in each query. The post, variant and image are removed as
+  soon as publishing ends (the engine is done with them); the platform's ID, address and checkpoint
+  are copied to the `account_tests` row. A leftover (a restart between steps) is removed on the next
+  wake-up.
+- **The other steps** call the provider's `exists` and `remove` directly, recorded before and after.
+  Both are safe to repeat, so a restart only asks again. If a delete does not report success, the test
+  asks `exists` before saying anything: gone counts as deleted.
+- **Steps:** Posting, On <platform>, Deleting, Gone. Each has a status (`pending`, `running`,
+  `done`, `failed`, `skipped`), start and finish times and a message. If "On <platform>" cannot be
+  answered the step fails but the post is still deleted, and the test does not pass.
+- **Failure messages say what state the platform is in** (`post_state`: `not_posted`, `live`,
+  `unknown`, `deleted`), for example "The test post was published but could not be deleted. It is
+  still on Instagram at <address>. Delete it there." Instagram's refusal adds the literal permission
+  message. A test that is `failed` with the post `live` or `unknown` and not resolved is **unresolved**:
+  it shows on the Accounts page (the row says the post may still be on the platform, the test stays
+  listed with its steps) and under "Needs you" on This week (`testPostsLeftLive` in the attention
+  counts and list), and blocks another test of that account. Two buttons: **Try deleting again**
+  (`POST /account-tests/:id/retry-delete`, back to the Deleting step) and **Mark as deleted**
+  (`POST /account-tests/:id/resolve`, which asks the platform and refuses while the post is still
+  there, as for real posts).
+- **Reads:** `GET /account-tests` (active, unresolved and the last day's tests, optional
+  `workspaceId` and `accountId`), `GET /account-tests/:id`, `GET /account-tests/image` (the picture
+  shown in the confirmation). The account list carries `lastTest` and `appDeletion`
+  (`app`, `unknown`, `by_hand`) for each account. The web app polls while a test is queued or
+  running (every second at first, then every three), and shows running tests again after a reload.
+- **Mock platform:** captions steer the end of a test: `[delete-permission]`, `[delete-fail]`,
+  `[delete-retry]`, `[delete-ignored]` (says deleted, stays), `[exists-unknown]`, as well as the
+  existing `[reject]`, `[retry]` and `[uncertain]`.
 
 #### The Discord adapter
 
@@ -1135,7 +1201,7 @@ when any account is by hand. `public/robots.txt` allows Meta's fetcher to read `
 
 The web app is React with react-router. Everything below is in `apps/web/src`.
 
-**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the eight sections are a sidebar. Below that they are a bottom tab bar (This week, Calendar, Posts, Ready to post, More); "More" opens a sheet with all eight sections and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
+**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the nine sections are a sidebar. Below that they are a bottom tab bar (This week, Calendar, Posts, Ready to post, More); "More" opens a sheet with all nine sections and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
 
 **Routes.** All inside the shell, after sign-in.
 
@@ -1145,6 +1211,7 @@ The web app is React with react-router. Everything below is in `apps/web/src`.
 | `/calendar`                                                              | Calendar of all ventures, or of the chosen venture with a brand filter                                            |
 | `/posts`, `?filter=`                                                     | Posts list (`GET /posts`)                                                                                         |
 | `/posts/new`, `/posts/:postId`                                           | Composer. The venture is the chosen one, the only one, one picked first, or the post's own                        |
+| `/drafts`                                                                | Drafts the weekly task wrote, by state (`GET /drafts`), with Edit, Reject, Reopen, Build again and Delete         |
 | `/needs-approval`, `/ready-to-post`                                      | As before, filtered by the chosen venture                                                                         |
 | `/campaigns`, `/campaigns/:campaignId`                                   | Campaigns grouped by venture; one campaign                                                                        |
 | `/accounts`, `?status=needs_attention`, `?account=<id>`, `?add=1`        | All accounts (`GET /accounts`); the one place accounts are managed: Manage opens an account's panel under its row |
@@ -1156,7 +1223,7 @@ Old addresses redirect with `replace` and keep the query string and hash: `/work
 
 **Venture filter.** `VentureProvider` (`venture.tsx`) reads `listWorkspaces` once and exposes `useVenture()`. The choice is in `sessionStorage` (`sp-venture`). `?venture=<id>` or `?venture=all` wins and is then removed with `replace`; an unknown id means "All ventures". Pages render only once the list is read, so they never ask for the wrong venture first. A filtered page says "Showing <venture> only." with a "Show all ventures" button. Pages that need one venture's data (`useWorkspace()`) get it from `WorkspaceProvider`, resolved from the address, the post or the campaign.
 
-**Attention.** `AttentionProvider` (`attention.tsx`) reads `GET /attention?workspaceId=` after the ventures are known, every 60 seconds, when the venture changes and on `refresh()`. A failed read keeps the last answer. It feeds the counts in the navigation and the "Needs you" list on This week.
+**Attention.** `AttentionProvider` (`attention.tsx`) reads `GET /attention?workspaceId=` after the ventures are known, every 60 seconds, when the venture changes and on `refresh()`. A failed read keeps the last answer. It feeds the counts in the navigation and the "Needs you" list on This week. It also reads `GET /drafts` on the same schedule and counts the drafts in `failed` and in `queued` or `building` for the chosen venture (`GET /attention` has no draft count); a failed draft read leaves the other numbers alone. The Drafts menu entry shows the sum, and This week shows a "Drafts" section with the two numbers, only when one of them is above 0.
 
 **Accounts page.** `pages/AccountsPage.tsx` holds the table, the "Add an account" form and one open panel. The open account is `?account=<id>`; `components/AccountControls.tsx` holds the panel (`AccountPanel`: status in words, profile address, Discord webhook, reconnection help, delete), the add form (venture, then brand, never defaulted when a venture has several) and the connection chips. An account that the venture filter or the status filter hides is still shown in its panel, with a note naming its venture when that differs; the page then reads `GET /accounts` once more without a venture to find it. Closing returns focus to the row's Manage button. `/ventures/:id#account-<id>` redirects to `/accounts?account=<id>` (`OldAccountAddress` in `redirects.tsx`).
 
@@ -1455,6 +1522,18 @@ else `403`. A draft in a workspace the user cannot see is `404`, as is a bad id.
   Deleting frees the key.
 - The web path of a draft is `/drafts#<id>`.
 
+### The screen
+
+`/drafts` (`pages/DraftsPage.tsx`, the edit form in `components/DraftEditForm.tsx`) lists `GET /drafts`
+in four sections, each hidden when empty: Could not be built, Waiting to be built (queued and
+building), Built (links to `/posts/<postId>` with the post's approval state) and Rejected. Each
+draft shows its facts, the content script in a pre-wrapped block, check notes and a Claim | Source
+table, or "No sources given" in a boxed note. Actions by state: Edit (all), Reopen (rejected),
+Build again (failed, built), Reject (not rejected), Delete (no post). Edit loads the workspace's
+brands and campaigns, offers only the brand's campaigns, and checks with `updateDraftRequestSchema`
+and `validateDraftContent` before `PATCH`. After each action the list is read again and the
+attention numbers refresh. A link to `/drafts#<id>` scrolls to that draft.
+
 ### Campaign suggestions
 
 The weekly drafting task writes content based on existing campaigns and never creates one. It may
@@ -1463,7 +1542,7 @@ any campaign list, not in the context's `campaigns`, and a draft cannot name it 
 `unknown_campaign`). It becomes a campaign only when the owner approves it on the Campaigns screen.
 The key-holder's side is in [DRAFTS-API.md](DRAFTS-API.md#11-suggesting-a-campaign).
 
-- **Table.** `campaign_suggestions` (migration `0014_add_campaign_suggestions`): per organisation, the
+- **Table.** `campaign_suggestions` (migration `0015_add_campaign_suggestions`): per organisation, the
   key unique ignoring case; the brand and workspace; `name`, `goal`, `audience`, `call_to_action`,
   `start_date`, `end_date` (both or neither), `reason`, `sources` (JSON); `state` (`suggested`,
   `approved`, `dismissed`); `campaign_id` (set on approval); `content_hash`; `created_by_key_id`.

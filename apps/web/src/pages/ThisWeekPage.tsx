@@ -83,6 +83,7 @@ export function ThisWeekPage() {
         </button>
       </div>
       <NeedsYou today={today} timeZone={timeZone} />
+      <DraftsNote />
       <GoingOut
         key={`${monday}|${venture?.id ?? ''}|${timeZone}`}
         dates={dates}
@@ -254,6 +255,42 @@ function NeedsList({
     );
   }
 
+  if (counts.testPostsLeftLive > 0) {
+    rows.push(
+      <NeedsRow
+        key="test-posts"
+        tone="danger"
+        marker={
+          <span className="status-chip status-failed">
+            <span className="status-dot" aria-hidden="true" />
+            Test post
+          </span>
+        }
+        count={counts.testPostsLeftLive}
+        label={plural(
+          counts.testPostsLeftLive,
+          'test post may still be live',
+          'test posts may still be live',
+        )}
+        linkLabel="Open the account"
+        to={
+          attention.testPostsLeftLive[0] === undefined
+            ? '/accounts'
+            : `/accounts?account=${encodeURIComponent(attention.testPostsLeftLive[0].accountId)}`
+        }
+      >
+        <ul className="needs-lines">
+          {attention.testPostsLeftLive.slice(0, FAILED_LINES).map((item) => (
+            <li key={item.testId}>
+              {formatPlatformAccount(item.platform, item.handle)}
+              {showVenture && <> ({item.workspaceName})</>}. {item.message}
+            </li>
+          ))}
+        </ul>
+      </NeedsRow>,
+    );
+  }
+
   if (counts.readyToPost > 0) {
     const oldest = attention.oldestReadyToPostAt;
     const oldestDate = oldest === null ? undefined : utcToZonedDate(oldest, timeZone);
@@ -303,6 +340,41 @@ function NeedsList({
     );
   }
   return <ul className="needs-list">{rows}</ul>;
+}
+
+/** One line about drafts, when some wait to be built or could not be built. Nothing when none. */
+function DraftsNote() {
+  const { drafts } = useAttention();
+  if (drafts.failed === 0 && drafts.waiting === 0) return null;
+  return (
+    <section aria-labelledby="drafts-note-heading">
+      <h2 id="drafts-note-heading">Drafts</h2>
+      <ul className="needs-list">
+        {drafts.failed > 0 && (
+          <NeedsRow
+            tone="danger"
+            count={drafts.failed}
+            label={plural(drafts.failed, 'draft could not be built', 'drafts could not be built')}
+            linkLabel="Open Drafts to see why"
+            to="/drafts"
+          />
+        )}
+        {drafts.waiting > 0 && (
+          <NeedsRow
+            tone="plain"
+            count={drafts.waiting}
+            label={plural(
+              drafts.waiting,
+              'draft waiting to be built',
+              'drafts waiting to be built',
+            )}
+            linkLabel="Open Drafts"
+            to="/drafts"
+          />
+        )}
+      </ul>
+    </section>
+  );
 }
 
 function NeedsRow({

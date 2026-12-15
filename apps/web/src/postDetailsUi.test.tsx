@@ -216,7 +216,7 @@ describe('a carousel or video in the composer', () => {
     await user.click(screen.getByText('Details'));
     await user.selectOptions(screen.getByLabelText('Format'), 'Video');
     expect(within(group).queryByText(/Instagram posts need an image/)).not.toBeInTheDocument();
-    const notices = screen.getAllByText(/The app cannot store videos yet/);
+    const notices = screen.getAllByText(/no video is stored here/);
     expect(notices).toHaveLength(2);
     expect(notices[0]).toHaveTextContent(/uploaded on the platform yourself/);
   });

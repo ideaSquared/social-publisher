@@ -43,6 +43,11 @@ export interface VideoUploadProps {
   readonly initial?: VideoAssetDto | null;
   /** Called with the stored video, or null when it is removed. */
   readonly onChange?: (video: VideoAssetDto | null) => void;
+  /**
+   * Called with true while a file is being checked, sent or paused (so a form should not be saved
+   * yet), and with false otherwise.
+   */
+  readonly onBusyChange?: (busy: boolean) => void;
   // The rest is for tests.
   readonly api?: VideoUploadApi;
   readonly store?: UploadStore;
@@ -58,7 +63,7 @@ async function defaultUploadCover(workspaceId: string, file: File): Promise<Medi
 
 /**
  * Choose a video, send it in parts with progress, pause and carry on, and see it played back.
- * Not used in any page yet: see docs/video-wiring-notes.md.
+ * Mounted in the composer's media section (`composer/MediaSection.tsx`).
  *
  * An upload that is interrupted (a closed tab, a lost connection) is remembered in this browser.
  * Choosing the same file again sends only the parts the server does not have.
@@ -67,6 +72,7 @@ export function VideoUpload({
   workspaceId,
   initial = null,
   onChange,
+  onBusyChange,
   api = videoUploadApi,
   store: givenStore,
   readInfo = readVideoFileInfo,
@@ -234,6 +240,10 @@ export function VideoUpload({
   }
 
   const busy = phase.kind === 'checking' || phase.kind === 'uploading';
+  const unfinished = busy || phase.kind === 'paused' || coverBusy;
+  useEffect(() => {
+    onBusyChange?.(unfinished);
+  }, [unfinished, onBusyChange]);
   const percent =
     progress === undefined ? 0 : Math.floor((progress.sentBytes / progress.totalBytes) * 100);
 

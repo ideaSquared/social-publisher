@@ -15,6 +15,7 @@ export function AccountPicker({
   accounts,
   format,
   imageCount,
+  hasVideo,
   workspaceId,
   workspaceName,
   onToggle,
@@ -27,6 +28,8 @@ export function AccountPicker({
   readonly format: PostFormat | null;
   /** How many images the post has, which decides whether the app can send it to an account. */
   readonly imageCount: number;
+  /** True when the post holds a video, which the app sends as a reel where it can. */
+  readonly hasVideo: boolean;
   readonly workspaceId: string;
   readonly workspaceName: string;
   readonly onToggle: (account: SocialAccountDto, ticked: boolean) => void;
@@ -70,6 +73,7 @@ export function AccountPicker({
                 format,
                 account.platform,
                 imageCount,
+                hasVideo,
               );
               const marks = [
                 item?.ownCaption != null ? 'Own caption' : '',

@@ -25,6 +25,7 @@ import { TextAreaField, TextField } from '../components/fields.js';
 import { useReadyCount } from '../attention.js';
 import { RecommendedSlots } from '../components/RecommendedSlots.js';
 import { VentureNote } from '../components/VentureNote.js';
+import { VideoCover, videoMarkerText } from '../components/VideoMarker.js';
 import { UNTITLED_POST, formatDay, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { joinNames } from '../publishing.js';
@@ -522,6 +523,9 @@ function PostCard({
     <article className="approval-card" aria-labelledby={headingId}>
       <div className="approval-card-head">
         {post.media[0] !== undefined && <img src={post.media[0].url} alt={`Image for ${title}`} />}
+        {post.video !== null && (
+          <VideoCover video={post.video} title={title} className="approval-cover" />
+        )}
         <div>
           <h4 id={headingId}>
             <Link to={composer}>{title}</Link>
@@ -534,6 +538,12 @@ function PostCard({
             {post.postCode !== null && <>Code: {post.postCode} · </>}
             Format: {POST_FORMAT_LABELS[post.effectiveFormat]}
             {post.media.length >= 2 && <> · {post.media.length} images</>}
+            {post.video !== null && (
+              <>
+                {' · '}
+                <span className="video-marker">{videoMarkerText(post.video)}</span>
+              </>
+            )}
             {post.pillar !== '' && <> · Pillar: {post.pillar}</>}
             {slot !== null && <> · Planned: {describePlannedSlot(slot)}</>}
           </p>

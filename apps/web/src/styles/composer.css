@@ -493,3 +493,32 @@ fieldset.override {
   padding: 0;
   list-style: none;
 }
+
+/* The choice between images and a video, and what is said about the video. */
+.media-kind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+
+.media-switch-confirm {
+  margin: var(--sp-2) 0 var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+}
+
+.video-accounts {
+  margin: var(--sp-3) 0 0;
+  padding-inline-start: var(--sp-5);
+}
+
+.preview-image .preview-video-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 9 / 16;
+  max-height: 20rem;
+  object-fit: cover;
+}

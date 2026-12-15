@@ -22,6 +22,7 @@ import { ApprovalChip } from '../components/ApprovalChip.js';
 import { ImageLoadFailure } from '../components/MediaPreview.js';
 import { StatusChip } from '../components/StatusChip.js';
 import { VentureNote } from '../components/VentureNote.js';
+import { VideoCover, videoMarkerText } from '../components/VideoMarker.js';
 import { UNTITLED_POST, VARIANT_STATUS_LABELS, formatInZone } from '../format.js';
 import { useDocumentTitle } from '../hooks.js';
 import { useVenture } from '../venture.js';
@@ -358,6 +359,7 @@ function PostItem({
   const cover = post.media[0];
   return (
     <li className="post-item">
+      {post.video !== null && <VideoCover video={post.video} title={title} />}
       {cover !== undefined &&
         (imageFailed ? (
           <ImageLoadFailure announce={false} />
@@ -385,6 +387,12 @@ function PostItem({
             {post.postCode !== null && <>Code: {post.postCode} · </>}
             Format: {POST_FORMAT_LABELS[post.effectiveFormat]}
             {post.media.length >= 2 && <> · {post.media.length} images</>}
+            {post.video !== null && (
+              <>
+                {' · '}
+                <span className="video-marker">{videoMarkerText(post.video)}</span>
+              </>
+            )}
           </p>
         )}
         {post.approvalState !== 'not_needed' && (

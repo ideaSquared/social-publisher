@@ -37,6 +37,8 @@ interface Props {
   readonly timeZone: string;
   /** How many images the post has, which decides whether a carousel has anything to send. */
   readonly imageCount: number;
+  /** True when the post holds a video. */
+  readonly hasVideo: boolean;
 }
 
 /** What the saved post says about its approval, in a sentence. */
@@ -65,12 +67,14 @@ export function PostDetailsSection({
   post,
   timeZone,
   imageCount,
+  hasVideo,
 }: Props) {
   const hasContent =
     JSON.stringify({ ...details, hold: false }) !== JSON.stringify(EMPTY_DETAILS) ||
     DETAILS_ERROR_KEYS.some((key) => errors[key] !== undefined);
   const chosenFormat = details.format === '' ? null : details.format;
-  const byHand = chosenFormat !== null && formatIsByHand(chosenFormat, imageCount);
+  // A stored video is sent as a reel where the platform allows it, whatever format was chosen.
+  const byHand = !hasVideo && chosenFormat !== null && formatIsByHand(chosenFormat, imageCount);
   const approvalText = post === undefined ? null : approvalSentence(post, timeZone);
 
   return (

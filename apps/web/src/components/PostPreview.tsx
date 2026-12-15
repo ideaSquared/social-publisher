@@ -1,11 +1,12 @@
 import { useId, useState } from 'react';
+import { VideoCover, videoMarkerText } from './VideoMarker.js';
 import {
   CAROUSEL_MIN_IMAGES,
   PLATFORM_RULES,
   countHashtags,
   formatAccountName,
 } from '@sp/contracts';
-import type { MediaAssetDto, Platform } from '@sp/contracts';
+import type { MediaAssetDto, Platform, VideoAssetDto } from '@sp/contracts';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
 
@@ -21,9 +22,12 @@ export interface PreviewVariant {
  */
 export function PostPreview({
   media,
+  video = null,
   variant,
 }: {
   readonly media: readonly MediaAssetDto[];
+  /** The post's video. Shown as its cover (or a placeholder): the preview never plays it. */
+  readonly video?: VideoAssetDto | null;
   readonly variant: PreviewVariant | undefined;
 }) {
   const headingId = useId();
@@ -38,16 +42,27 @@ export function PostPreview({
           <p className="meta">Choose an account to see how its post will look.</p>
         ) : (
           <>
-            <p className="meta">{describeLayout(variant.platform, media.length)}</p>
+            <p className="meta">
+              {video === null
+                ? describeLayout(variant.platform, media.length)
+                : describeVideoLayout(variant.platform)}
+            </p>
             <div className="preview-post">
               <p className="preview-handle">
                 {formatAccountName(variant.platform, variant.handle)}
               </p>
-              <PreviewImage
-                key={media[0]?.url ?? 'none'}
-                media={media[0] ?? null}
-                total={media.length}
-              />
+              {video === null ? (
+                <PreviewImage
+                  key={media[0]?.url ?? 'none'}
+                  media={media[0] ?? null}
+                  total={media.length}
+                />
+              ) : (
+                <div className="preview-image">
+                  <VideoCover video={video} title="this post" className="preview-video-cover" />
+                  <span className="preview-count">{videoMarkerText(video)}</span>
+                </div>
+              )}
               {variant.caption === '' ? (
                 <p className="preview-caption preview-empty">No caption yet.</p>
               ) : (
@@ -103,6 +118,21 @@ function describeLayout(platform: Platform, count: number): string {
   return !rules.imageRequired
     ? `${rules.label} account, shown as the caption with the image, if there is one, below it.`
     : `${rules.label} account, shown as one square image with the caption below.`;
+}
+
+/** One line on how a post with a video will look on the platform. */
+function describeVideoLayout(platform: Platform): string {
+  const rules = PLATFORM_RULES[platform];
+  if (!rules.videoPublishing) {
+    return `${rules.label} account, posted by hand: the video is downloaded and uploaded on ${rules.label} yourself. The cover is shown.`;
+  }
+  if (platform === 'instagram') {
+    return `${rules.label} account, posted as a reel. The cover is shown.`;
+  }
+  if (platform === 'facebook') {
+    return `${rules.label} account, posted as a Page reel. The cover is shown.`;
+  }
+  return `${rules.label} account, posted as one message with the video. The cover is shown.`;
 }
 
 function PreviewImage({

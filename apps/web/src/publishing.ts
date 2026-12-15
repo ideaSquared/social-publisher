@@ -12,6 +12,7 @@ import type {
   PostFormat,
   PublishPostNowAccountDto,
   VariantDto,
+  VideoFacts,
 } from '@sp/contracts';
 
 export interface FailureExplanation {
@@ -70,6 +71,8 @@ export interface FormSnapshot {
   readonly title: string;
   /** The images' IDs, in order. Reordering them is a change. */
   readonly mediaIds: readonly string[];
+  /** The video's ID and its cover's, when the post has a video. A change of either is a change. */
+  readonly video?: string;
   /** The details of the post as one string, so any change to them counts as an edit. */
   readonly details?: string;
   readonly variants: ReadonlyArray<{
@@ -86,6 +89,7 @@ export function isDirty(current: FormSnapshot, saved: FormSnapshot): boolean {
     current.title !== saved.title ||
     current.mediaIds.length !== saved.mediaIds.length ||
     current.mediaIds.some((id, index) => id !== saved.mediaIds[index]) ||
+    (current.video ?? '') !== (saved.video ?? '') ||
     (current.details ?? '') !== (saved.details ?? '') ||
     current.variants.length !== saved.variants.length
   ) {
@@ -149,6 +153,8 @@ export function planPostNow(
   now: Date,
   /** The post's format, when one was chosen. A video, or a carousel with no images, needs no image for Instagram. */
   format: PostFormat | null = null,
+  /** The post's stored video, if it has one. Then `media` is empty. */
+  video: VideoFacts | null = null,
 ): PostNowPlan {
   const automatic: PostNowEntry[] = [];
   const byHand: PostNowEntry[] = [];
@@ -190,6 +196,7 @@ export function planPostNow(
         { caption: candidate.caption },
         media,
         format,
+        { video, publishMode: candidate.publishMode },
       );
       if (problems.length > 0) skip(...problems);
       else if (candidate.publishMode === 'manual') byHand.push({ ...candidate, name });

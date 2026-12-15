@@ -1,6 +1,7 @@
 # TikTok integration: notes for the engineer who builds it
 
-Status: **nothing is built.** There is no TikTok client, provider, schema, OAuth route, page or video
+Status: **nothing is built for TikTok.** (The video storage this document calls (A) exists as foundations: see
+ARCHITECTURE "Video" and `video-wiring-notes.md`. Posts cannot use it yet.) There is no TikTok client, provider, schema, OAuth route, page or video
 storage. `PLATFORM_RULES.tiktok` is `publishMode: 'manual'`. The owner's steps are in
 [setup/tiktok-app.md](setup/tiktok-app.md). Do not start (B) or (C) until the owner has a TikTok
 developer app. Last checked 2026-12-15.

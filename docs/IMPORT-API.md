@@ -19,6 +19,7 @@ The app's address in the examples is `https://social.ideasquared.co.uk`. All exa
 9. [Matching rules](#9-matching-rules)
 10. [Errors](#10-errors)
 11. [Limits](#11-limits)
+12. [Video](#12-video)
 
 All paths below are under `/api/v1/import`. Every response is JSON, except that an upload's body is
 the image itself. Every response has `Cache-Control: no-store`.
@@ -180,6 +181,8 @@ one over 2160 x 2700 is refused with 415, and a file over 8 MB is refused with 4
 a single image. Nothing about the order is stored by this call; the order is the order of
 `mediaAssetIds` in the `PUT`. Two identical slides give the same id, which may then appear twice in
 the list.
+
+A video's file is sent in parts, with the calls in section 12, and its cover image is sent here.
 
 ## 5. `PUT /api/v1/import/posts/:key`
 
@@ -450,3 +453,191 @@ sent twice is stored once.
 
 Requests are handled one at a time by the app's single database object. A PNG conversion holds it
 for a fraction of a second, so do not upload many images in parallel.
+
+## 12. Video
+
+Sends one video (MP4 or QuickTime) so that it is stored, checked and ready to be attached to a post.
+A video is too large for one request, so it is sent in **parts**. These calls store the file only:
+they do not attach it to any post. Attaching a stored video to an imported post is a later step (see
+`docs/video-wiring-notes.md`), and until then `PUT /posts/:key` has no field for it.
+
+All paths are under `/api/v1/import/media/video`. Authentication, error bodies, the `429` rule and
+`Cache-Control: no-store` are as in sections 1 and 10.
+
+### The steps
+
+1. Work out the file's SHA-256 (64 hexadecimal characters) and its size in bytes.
+2. **`POST /media/video/start`**: declare the file. If the same bytes are already stored for the
+   brand's workspace, the answer says so and **nothing is sent**.
+3. **`PUT /media/video/:uploadId/parts/:n`** for each part, `n` from 1 to `totalParts`.
+4. **`POST /media/video/:uploadId/complete`**: the app joins the parts and checks the file.
+5. To resume after a crash: **`GET /media/video/:uploadId`** lists the parts the app has. Send the
+   missing ones, then complete.
+6. To give up: **`DELETE /media/video/:uploadId`**.
+
+### Start
+
+```
+POST /api/v1/import/media/video/start?brand=Example%20Brand
+Authorization: Bearer sp_import_...
+Content-Type: application/json
+
+{
+  "filename": "ISQ-V07.mp4",
+  "fileSize": 27394715,
+  "mimeType": "video/mp4",
+  "sha256": "2c228bfc0a76dd35d2c85d79ad12fac039c1c6c6b85f88e68432927e73d1633b",
+  "coverMediaAssetId": "6f1c0b6e-0000-4000-8000-000000000010"
+}
+```
+
+- `brand` or `brandId` as in section 4. The video belongs to that brand's workspace.
+- `mimeType` is `video/mp4` or `video/quicktime`. `fileSize` is from 1 byte to 524,288,000 (500 MiB).
+- `sha256` is **required**. It is how the same bytes are recognised (below).
+- `coverMediaAssetId` is optional: the id from `POST /media` of an image for the same workspace.
+  It can also be sent when completing.
+
+`201` for a new upload:
+
+```json
+{
+  "uploadId": "0b6c7a9e-0000-4000-8000-000000000020",
+  "state": "uploading",
+  "fileSize": 27394715,
+  "partSize": 8388608,
+  "totalParts": 4,
+  "parts": [],
+  "mediaAssetId": null,
+  "reused": false
+}
+```
+
+`200` when the same bytes are already stored in that workspace (same `sha256`, whatever the file
+name). The body is then the final answer, as for a completed upload, with `"reused": true`: do not
+send any parts.
+
+### Parts
+
+```
+PUT /api/v1/import/media/video/<uploadId>/parts/1
+Authorization: Bearer sp_import_...
+Content-Type: application/octet-stream
+Content-Length: 8388608
+
+<bytes 0 to 8388607 of the file>
+```
+
+- **The part size is fixed at 8,388,608 bytes (8 MiB).** Every part is exactly that long except the
+  last, which is whatever remains (`fileSize - 8388608 * (totalParts - 1)`). Read `partSize` and
+  `totalParts` from the start answer rather than hard-coding them. A part of any other length is
+  refused with `400`, because R2 needs equal parts.
+- A **`Content-Length` header is required**. A chunked body (no length) is refused with `411`.
+- Part `n` holds bytes `(n - 1) * partSize` up to `n * partSize - 1`.
+- **Sending a part again replaces it**, so a retry after a timeout is safe. Parts may be sent in any
+  order. Send one at a time: the app handles requests one by one.
+- Answer: `200 { "partNumber": 1, "size": 8388608 }`.
+- Parts are streamed to storage and never held in the app's memory.
+
+### Status (to resume)
+
+`GET /media/video/<uploadId>` returns the same body as start, with `parts` listing
+`{ "partNumber", "size" }` for every part the app holds. `state` is `uploading`, `completing` or
+`completed`. After a crash, send the parts that are not listed, then complete. An upload nobody has
+touched for **24 hours** is aborted and forgotten: the status is then `404`, and the run starts
+again with `start`.
+
+### Complete
+
+```
+POST /api/v1/import/media/video/<uploadId>/complete
+Authorization: Bearer sp_import_...
+Content-Type: application/json        (only when sending a body)
+
+{ "coverMediaAssetId": "6f1c0b6e-0000-4000-8000-000000000010" }
+```
+
+The body is optional. The app joins the parts, then checks the stored file by reading only what it
+needs: its size, its SHA-256 (against the one declared at the start), and the MP4's index (duration,
+size as shown after rotation, video codec, whether it has sound, whether the index is at the start).
+`201`:
+
+```json
+{
+  "mediaAssetId": "98c83220-b431-4415-a355-6f4bea853a21",
+  "width": 1080,
+  "height": 1920,
+  "durationMs": 30000,
+  "fileSize": 27394715,
+  "videoCodec": "avc1",
+  "hasAudio": true,
+  "fastStart": true,
+  "warnings": [],
+  "coverMediaAssetId": null,
+  "reused": false
+}
+```
+
+- `warnings` are things that will probably stop a platform accepting the file, in plain words, such
+  as an index at the end of the file (Instagram needs it at the start: export with "fast start"), a
+  codec other than H.264 or H.265, a length under 3 or over 90 seconds, or a picture wider than it
+  is tall. They do not stop the upload.
+- Completing is **safe to repeat**: a second `complete` returns the same video. If the SHA-256 turns
+  out to match a video stored meanwhile, the answer is `200` with `"reused": true` and that video's id.
+
+### Identical bytes
+
+The same bytes sent again give the same `mediaAssetId`. The match is on the SHA-256 of the whole
+file within one workspace. The app does not hash the file while it arrives (a Worker cannot keep a
+hash running across the separate part requests), so the SHA-256 comes from the caller and is
+**verified on complete**, by reading the stored file back once. A file that does not match what was
+declared is deleted and refused. Because the declared hash is known at the start, a repeated file is
+recognised before any byte is sent.
+
+### Errors specific to video
+
+| Status | When                                                                                                                                          |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | A bad body, a missing `sha256`, a part number outside `1..totalParts`, a part of the wrong length.                                            |
+| 404    | No such upload (never started, another organisation's, cancelled, or aborted after 24 hours).                                                 |
+| 409    | `complete` with parts missing (the message names them), a part sent after finishing began, or 10 unfinished uploads already in the workspace. |
+| 411    | A part without a `Content-Length`.                                                                                                            |
+| 413    | `fileSize` over 500 MiB.                                                                                                                      |
+| 415    | The stored file is not an MP4 or MOV video, is cut short, has no video track or no index. The file is deleted; start again.                   |
+| 422    | The SHA-256 does not match; the stored size differs from the declared size; the cover is not an image in the workspace; no such brand.        |
+| 503    | The video store did not answer. The upload is kept: send the part again or complete again.                                                    |
+
+### Limits
+
+| What                             | Limit                                         |
+| -------------------------------- | --------------------------------------------- |
+| File                             | 500 MiB, MP4 or QuickTime (H.264 recommended) |
+| Part                             | 8 MiB, fixed; the last part may be shorter    |
+| Parts                            | 63 at most                                    |
+| Unfinished uploads per workspace | 10                                            |
+| Quiet unfinished upload          | Aborted after 24 hours                        |
+| A stored video no post uses      | Removed after 24 hours, as for images         |
+
+Parts of 8 MiB are well below Cloudflare's request body limits (100 MB on Free and Pro, 200 MB on
+Business; see `docs/ARCHITECTURE.md`, "Video"). `/api/v1/import/*` is already bypassed by Cloudflare
+Access, so no extra rule is needed.
+
+### A complete example in shell
+
+```bash
+FILE=ISQ-V07.mp4; BRAND="Example Brand"
+SIZE=$(stat -c %s "$FILE"); SHA=$(sha256sum "$FILE" | cut -d' ' -f1)
+START=$(curl -sS -X POST "$APP/api/v1/import/media/video/start?brand=$(jq -rn --arg b "$BRAND" '$b|@uri')" \
+  -H "Authorization: Bearer $IMPORT_KEY" -H "Content-Type: application/json" \
+  -d "{\"filename\":\"$FILE\",\"fileSize\":$SIZE,\"mimeType\":\"video/mp4\",\"sha256\":\"$SHA\"}")
+UPLOAD=$(echo "$START" | jq -r '.uploadId // empty'); [ -z "$UPLOAD" ] && { echo "$START"; exit 0; }  # reused
+PART=$(echo "$START" | jq .partSize); TOTAL=$(echo "$START" | jq .totalParts)
+for ((n=1; n<=TOTAL; n++)); do
+  dd if="$FILE" bs="$PART" skip=$((n-1)) count=1 status=none |
+    curl -sS -X PUT "$APP/api/v1/import/media/video/$UPLOAD/parts/$n" \
+      -H "Authorization: Bearer $IMPORT_KEY" -H "Content-Type: application/octet-stream" --data-binary @-
+done
+curl -sS -X POST "$APP/api/v1/import/media/video/$UPLOAD/complete" -H "Authorization: Bearer $IMPORT_KEY"
+```
+
+This was run against the app locally with a 26 MB, 30 second, 1080 x 1920 H.264 file: four parts,
+stored with the answer above; a second run answered `reused: true` without sending a byte.

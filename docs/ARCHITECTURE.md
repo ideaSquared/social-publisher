@@ -1097,6 +1097,110 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
 
   After that the post has no image in the app. The platform keeps its own copy.
 
+## Video
+
+Built as foundations: a video can be uploaded, checked, stored and played back, and the functions that
+publish it as an Instagram or Facebook reel exist and are tested. **No post can use a video yet** and
+no provider calls the reel functions. `docs/video-wiring-notes.md` lists what the next step must do.
+
+### Storage and upload protocol
+
+- A video is a `media_assets` row with `kind = 'video'` (images have `kind = 'image'`), plus
+  `duration_ms`, `video_codec`, `has_audio`, `fast_start` and an optional `cover_media_asset_id`
+  (an image of the same workspace). `file_size`, `mime_type`, `width` and `height` are the columns
+  images already use; `width` and `height` are the size as shown, after rotation. Migration
+  `0010_add_video_assets.sql` is additive.
+- The file is an R2 object `<workspace id>/<uuid>.mp4` (or `.mov`), served at `/media/<key>`.
+- A video is sent in **parts of exactly 8 MiB** (the last may be shorter) to the Worker, which streams
+  each part into an R2 **multipart upload** (`createMultipartUpload`, `uploadPart`, `complete`,
+  `abort`). The part body goes through a `FixedLengthStream`, because R2 needs a stream of known
+  length, so a part is never read into memory. R2 needs equal parts of at least 5 MiB, and the part size
+  is far below every Cloudflare plan's request body limit (100 MB Free and Pro, 200 MB Business). The
+  plan of the zone is not known (UNVERIFIED); 8 MiB works on all.
+- State lives in two tables: `media_uploads` (one row per upload: workspace, file name, size, type,
+  declared SHA-256, R2's upload id, state `uploading` / `completing` / `completed`) and
+  `media_upload_parts` (part number, ETag and size; sending a part again replaces its row).
+- Routes for signed-in people, same access rules as image upload (a workspace manager; a stranger gets
+  404, a viewer 403), in `media/video-routes.ts`:
+  `POST /workspaces/:id/media/video-uploads` (start), `GET .../video-uploads/:uploadId` (status, to
+  resume after a reload), `PUT .../video-uploads/:uploadId/parts/:n`, `POST .../:uploadId/complete`,
+  `DELETE .../:uploadId` (cancel), and `PUT /workspaces/:id/media/:mediaId/cover`.
+- The import API has the same set under `/api/v1/import/media/video/...` (`import/video-routes.ts`,
+  mounted before the other import routes, with the same key check on its own paths). See
+  `docs/IMPORT-API.md`, section 12.
+- The shared logic is `media/video-uploads.ts`. `media/video-storage.ts` is the R2 wrapper
+  (`VideoStorage`), and `media/mp4.ts` the reader.
+
+### Limits
+
+500 MiB per file, 63 parts, MP4 or QuickTime (`.mov`). H.264 in an MP4 is recommended. WebM is not
+accepted: the reader understands the MP4 family only, and Instagram and Facebook want MP4 or MOV.
+Ten unfinished uploads per workspace. A part with a wrong length, or without a `Content-Length`, is
+refused.
+
+### Checking a file
+
+On `complete` the parts are joined, then the object is checked **by range reads only**
+(`media/mp4.ts`, pure TypeScript, no dependencies). Top-level boxes are walked by reading 16-byte
+headers, so `moov` is found whether it is at the start or the end, and only `moov` is read whole (at
+most 32 MiB). It reads `mvhd` (duration), each `trak`'s `tkhd` (size and the rotation matrix),
+`mdhd`, `hdlr` (video or sound) and the first `stsd` entry (the codec). A file is refused, with a
+literal message, if it is not a video, is cut short, has no index, is fragmented, has an unreadable
+index, or has no video track. The file is then deleted and the upload forgotten.
+When the SHA-256 was declared, the stored object is streamed once through `node:crypto` and compared
+(it cannot be hashed while it arrives, because the parts are separate requests and a Worker keeps no
+hash state between them). A mismatch deletes the file. The same bytes in the same workspace are one
+video: a repeated start returns the stored video and no byte needs sending.
+Things that will probably stop a platform accepting the file (index at the end, codec, length under
+3 s or over 90 s, a wide picture, under 540 x 960, over 300 MB) are returned as `warnings`, computed
+from the stored columns. They do not stop the upload.
+
+### Serving
+
+`/media/<key>.mp4` goes through `media/serve-video.ts`: `GET` and `HEAD`, `Content-Type` from the
+object, `Content-Length`, `Accept-Ranges: bytes`, the same long cache header as images, `ETag`, `304`
+for `If-None-Match`, a single range as `206` with `Content-Range`, `416` with `Content-Range: bytes
+*/<size>` for an unsatisfiable range, and the whole file for a range it does not take (several
+ranges, another unit, `If-Range` that does not match). The object is streamed from R2. Image
+responses are unchanged. `publicMedia` gives a video the same full https address as an image: the key
+pattern in `media/storage.ts` accepts `.mp4` and `.mov`.
+
+### Clean-up
+
+- `cleanUpVideoUploads` (called from the scheduler's housekeeping, after `cleanUpMedia`) aborts an
+  upload whose last activity was over 24 hours ago, deletes its joined file if it stopped while
+  finishing, and forgets finished upload records after 24 hours.
+- A finished video that no post uses is removed by the existing `cleanUpMedia`, **with the same query
+  as images** (not attached to any post by `posts.media_asset_id`, older than 24 hours). A cover is an
+  image that no post uses, so `cleanUpMedia` leaves an image alone while a video names it as its
+  cover. When videos can be attached to posts through the new post-media relation, that query
+  (and the 30-day rule) must change: see `docs/video-wiring-notes.md`.
+
+### Meta reels (not wired)
+
+`publishing/meta-video.ts` holds `publishInstagramReel`, `publishFacebookReel`, `recover...`,
+`...ReelExists` and `remove...` as plain functions. They take the Graph client, a token, the public
+video address, the caption, an optional cover address and the usual `checkpoint` and
+`saveCheckpoint`, and return the providers' outcomes plus `in_progress`, which means "processing is
+not finished: call again after `retryAfterMs` with the saved checkpoint, do not count it as an
+attempt". Errors are mapped with `classifyGraphError`. The rules are the image providers': a checkpoint
+before each step that can make the post public, an unclear publish settled by asking the platform,
+`uncertain` only when it cannot be asked. Instagram: container with `media_type=REELS`, poll
+`status_code`, `media_publish`. Facebook: `video_reels` `start`, the `file_url` header on
+`rupload.facebook.com`, `finish` with `video_state=PUBLISHED`, poll the video's `status`. Instagram
+reels cannot be deleted from here (no `instagram_manage_contents`); Facebook deletion is UNVERIFIED.
+Research and unverified points are in `docs/setup/meta-app.md`, "Video reels".
+
+### Web
+
+`VideoUpload` (`apps/web/src/components/VideoUpload.tsx`) is built and tested but mounted in no page.
+It checks the file in the browser (type, size, and length and shape through a `<video>` element), sends
+parts one at a time with progress, retries a failed part three times with a growing wait, pauses and
+resumes, remembers the upload in `localStorage` so choosing the same file after a reload sends only
+the missing parts, cancels, plays the stored file with the native player (which seeks through the
+range support above), and picks a cover through the existing image upload. The Content Security Policy
+in `apps/web/public/_headers` gained `media-src 'self' blob:` (the `blob:` is for the length check).
+
 ## Web app: navigation and layout
 
 The web app is React with react-router. Everything below is in `apps/web/src`.
@@ -1382,5 +1486,5 @@ Sending video files through the import API.
 Learning recommended windows from the owner's own results. The app collects no engagement data yet.
 The design is in `docs/POSTING-TIMES.md`.
 
-Storing videos. Until then their posts are made by hand: see "Carousels and videos are posted by
-hand".
+Attaching stored videos to posts (the video foundations are in "Video"), and publishing them. Until then their posts are made by hand: see "Carousels and videos are
+posted by hand".

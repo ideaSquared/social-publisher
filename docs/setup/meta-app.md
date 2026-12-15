@@ -347,6 +347,114 @@ post the Page token cannot read is taken as gone. Check after the first real del
 (the app counts that as success, and so does any later check that says gone); and that the Page
 token from `GET /<page>?fields=access_token` is accepted for deleting (as for posting).
 
+## Video reels (researched 15 December 2026, not yet built into the providers)
+
+Read for the video foundations. "UNVERIFIED" means the page read did not say, or was inconsistent, and
+nothing here was tried against Meta. The functions are in `apps/api/src/publishing/meta-video.ts`.
+
+### Permissions: nothing new to add
+
+- **Instagram reels** need `instagram_basic` and `instagram_content_publish`, which the app already
+  requests. A Facebook Login for Business login also needs `pages_read_engagement`, which it has.
+  **No new permission.** Pages that need Page Publishing Authorization cannot publish until it is done,
+  and a login that needs two-factor authentication must have completed it.
+- **Facebook Page reels** need `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`, and
+  a Page access token from a person who can perform the `CREATE_CONTENT` task on the Page. The app
+  already requests all three, so **no new permission and no change to the Meta login configuration**.
+  The Page videos reference does not mention `publish_video`. Whether the app's current Standard or
+  Advanced Access covers video is UNVERIFIED, like the rest of publishing (see above).
+
+### Instagram reels
+
+- `POST /<ig-user-id>/media` with `media_type=REELS`, `video_url` (a public https address Meta
+  fetches), `caption` (up to 2,200 characters, 30 hashtags, 20 tags), `cover_url` (a public image
+  address; wins over `thumb_offset`), `thumb_offset` (milliseconds of the frame to use, default 0),
+  `share_to_feed` (`true` shows the reel in Feed and Reels; neither value guarantees the Reels tab) and
+  optionally `audio_name`, `collaborators`, `upload_type=resumable`.
+- Then poll `GET /<container-id>?fields=status_code`: `IN_PROGRESS`, `FINISHED`, `ERROR`, `EXPIRED`
+  (not published within 24 hours), `PUBLISHED`. Meta recommends once a minute for no more than 5
+  minutes. Typical processing time is not documented (UNVERIFIED); the functions return `in_progress`
+  after a few checks and are called again about a minute later, for up to 30 minutes.
+- Then `POST /<ig-user-id>/media_publish` with `creation_id`. Video uploads are asynchronous: a
+  container id does not mean the upload worked.
+- **Specs** (the Instagram media reference): MOV or MP4, no edit lists, **the `moov` atom at the front
+  of the file**; HEVC or H.264, progressive scan, closed GOP, 4:2:0; AAC audio up to 48 kHz, mono or
+  stereo (128 kbps); 23 to 60 frames per second; at most 1920 pixels across; aspect ratio from 0.01:1
+  to 10:1 (9:16 recommended); video bitrate at most 25 Mbps; **3 seconds to 15 minutes**; **at most
+  300 MB**. The app warns about an index at the end, a codec other than H.264 or H.265, length and
+  shape; it does not check the other items.
+- **Limits:** 100 API-published posts in a moving 24 hours, enforced on `media_publish` (the carousel
+  section of the same page says 50: unclear, plan for 50); 400 containers in 24 hours.
+  `GET /<ig-user-id>/content_publishing_limit` reports usage, and the functions check it.
+- **What Meta needs from the host of `video_url`:** the page says only "We cURL media used in
+  publishing attempts" and that the file must be publicly reachable when the attempt is made. Range
+  support and particular headers are not mentioned (UNVERIFIED). This app serves ranges, a correct
+  `Content-Type` and `Content-Length`, with no redirect and no sign-in.
+- **Resumable upload** (`upload_type=resumable`, then a POST of the file to
+  `https://rupload.facebook.com/ig-api-upload/<version>/<container-id>` with
+  `Authorization: OAuth <token>`, and `offset` and `file_size` headers or a `file_url` header) is for a
+  file that is not on a public server, and the page says it is only for apps that have implemented
+  Facebook Login for Business. It is not needed here, because every video is on a public address.
+- Errors: the page lists no reel-specific codes. A container that fails reports its reason in `status`,
+  which the functions show as the failure message.
+- Deleting: not from this app. `DELETE /<media>` needs `instagram_manage_contents`, which is not requested.
+
+### Facebook Page reels
+
+- `POST /<page-id>/video_reels` with `upload_phase=start` returns a `video_id` and an `upload_url`.
+  Send the video to `rupload.facebook.com/video-upload/<video-id>` with `Authorization: OAuth <Page
+token>` and either the bytes (`offset`, `file_size`) or, for a hosted file, a **`file_url` header**:
+  the functions use the hosted-file form with this app's public address. A hosted file's host must let
+  the `facebookexternalhit/1.1` user agent through its `robots.txt`, and Meta CDN (fbcdn) addresses are
+  refused. This site has no `robots.txt` of its own, so the single-page app's fallback would answer
+  `/robots.txt` with HTML (UNVERIFIED whether Meta takes that as "allowed"). The wiring step should add
+  a `robots.txt` that allows it.
+- `GET /<video-id>?fields=status` returns `video_status` (`uploading`, `upload_complete`, `processing`,
+  `ready`, `error`, `expired`, `upload_failed`) and three phases: `uploading_phase`, `processing_phase`
+  and `publishing_phase` (with `publish_status`: `draft`, `scheduled`, `published`, `error`).
+- Then `POST /<page-id>/video_reels` with `video_id`, `upload_phase=finish`, `video_state=PUBLISHED` and
+  `description` (hashtags allowed; optional `title`, `is_ai_generated`, `scheduled_publish_time`). The
+  page writes the value as `finish` in the list and as `complete` in one sentence, and `completed` and
+  `complete` for the status values: **UNVERIFIED**. The functions use `finish` and take the other
+  spelling as one option.
+- **Specs:** MP4 recommended; 9:16; 1080 x 1920 recommended, 540 x 960 minimum; 24 to 60 fps, fixed,
+  progressive; **3 to 90 seconds** (a Page story reel: 60); H.264 or H.265 (VP9 and AV1 also supported),
+  4:2:0, closed GOP of 2 to 5 seconds; AAC-LC, 48 kHz, stereo, 128 kbps or more. **File size is not
+  stated.**
+- **Limit:** 30 API-published reels per Page in a moving 24 hours.
+- **Errors:** `1363040` unsupported aspect ratio, `1363127` resolution, `1363128` duration, `1363129`
+  frame rate; upload errors `OffsetInvalidError`, `PartialRequestError`, `ProcessingFailedError`. The
+  functions pass Meta's own text through.
+- **Telling whether a publish went out when the answer was lost:** read the video's `status`. A
+  `publishing_phase.publish_status` of `published` means it did. `processing_phase` or
+  `publishing_phase` in progress or complete means the `finish` request arrived. Both `not_started`
+  means it did not. The functions never send `finish` again.
+- **Deleting:** the reels page has no deletion section. The Page videos page says a video cannot be
+  deleted through that endpoint and points to the Video node, whose reference page is for an API removed
+  after v3.2. `DELETE /<video-id>` with the Page token is what the functions try, and it is UNVERIFIED.
+  If it is refused, the person deletes the reel on Facebook.
+- **Reel's address:** `https://www.facebook.com/reel/<video-id>` is a guess (UNVERIFIED), used only when
+  the `permalink_url` field is not returned.
+
+### Which Facebook route for short vertical videos
+
+Use **`video_reels`**. It is the documented way to publish a Reel, with published 9:16 specs and a
+status to poll. `POST /<page-id>/videos` with `file_url` is simpler (one call, no phases) and needs the
+same permissions, but it makes an ordinary video post: Meta's page gives no size or length limit for
+it, and nothing says it is distributed as a Reel (UNVERIFIED). It remains a fallback for a video that
+does not meet the reel specs.
+
+### Discord
+
+A webhook can attach a file: `multipart/form-data` with `files[n]` fields and a `payload_json` field
+(<https://docs.discord.com/developers/resources/webhook>). Discord's reference says "The default limit
+is 20 MiB for all users", per file, and does not state a limit for the whole request. One third-party
+source says 25 MiB for the request: UNVERIFIED. A short video of tens of megabytes may be over 20 MiB.
+Whether Discord shows a posted link to an `.mp4` as an inline player is **not documented**, and no
+source was found (UNVERIFIED). A reasonable rule for the wiring step: attach the file when it is under
+20 MiB, and otherwise post the public `/media/<key>.mp4` address in the message, then look at how it
+shows in a test channel.
+
 ## Limits worth knowing
 
 From Meta's content publishing page:
@@ -435,6 +543,13 @@ https://docs.discord.com/developers/resources/message):
 - https://docs.discord.com/developers/resources/webhook
 - https://docs.discord.com/developers/resources/message
 - https://developers.facebook.com/docs/graph-api/guides/error-handling/
+- https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/content-publishing
+- https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media
+- https://developers.facebook.com/docs/video-api/guides/reels-publishing/
+- https://developers.facebook.com/docs/graph-api/reference/page/videos/
+- https://developers.facebook.com/docs/graph-api/reference/video/
+- https://docs.discord.com/developers/resources/webhook
+- https://docs.discord.com/developers/reference
 
 The Facebook Page details (endpoints, fields, permissions and error codes) were supplied from Meta's
 v27.0 documentation by the owner. They were not re-read for this guide.

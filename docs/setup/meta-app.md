@@ -345,7 +345,7 @@ connection page and before a test starts. Making the login again clears it.
    and open the configuration the app uses (the one whose ID is `META_CONFIG_ID`).
 2. In its permissions, add `instagram_manage_contents`. Keep `instagram_basic` and
    `instagram_content_publish`. Save the configuration. Its ID does not change.
-3. In Social Publisher, open **Accounts**, then **Connect Instagram and Facebook**, and press
+3. In Social Publisher, open **Accounts**, then **Connect Meta**, and press
    **Reconnect Meta**. Approve the new permission when Meta asks. The existing logins, assignments
    and history are kept.
 4. Back on **Accounts**, press **Test this account** on an Instagram account. It posts a labelled

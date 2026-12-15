@@ -444,6 +444,17 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
       return { kind: 'exists' };
     } catch (error) {
       if (isObjectGone(error)) return { kind: 'gone' };
+      // Facebook also answers a deleted post with error 10 ("Object does not exist, cannot be
+      // loaded due to missing permission..."), the same code as a missing permission. Seen on a
+      // real Page in December 2026. Reading the Page itself with the same token tells the two
+      // apart: if that works, the permissions are there and the post is gone.
+      if (
+        error instanceof GraphError &&
+        classifyGraphError(error) === 'permission' &&
+        (await pageStillReadable(access))
+      ) {
+        return { kind: 'gone' };
+      }
       const problem = removalProblem(error, access, access.accountId);
       return {
         kind: 'unknown',
@@ -452,6 +463,16 @@ export function createFacebookProvider(options: FacebookProviderOptions): Social
             ? problem.message
             : 'Facebook could not be asked whether the post is still there.',
       };
+    }
+  }
+
+  /** True when the Page can be read with this token, so its permissions are in place. */
+  async function pageStillReadable(access: Access): Promise<boolean> {
+    try {
+      await graph.get(access.pageId, { fields: 'id' }, access.token);
+      return true;
+    } catch {
+      return false;
     }
   }
 

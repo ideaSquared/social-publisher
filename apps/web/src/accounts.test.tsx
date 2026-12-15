@@ -54,7 +54,7 @@ describe('the Accounts page', () => {
     mockApi(routes());
     renderApp('/accounts');
     expect(await screen.findByRole('heading', { level: 1, name: 'Accounts' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Connect Instagram and Facebook' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Connect Meta' })).toHaveAttribute(
       'href',
       '/accounts/meta',
     );
@@ -66,6 +66,42 @@ describe('the Accounts page', () => {
     expect(screen.queryByText(/managed on each venture/)).not.toBeInTheDocument();
   });
 
+  it('has a Connect TikTok button that lists each TikTok account with its own connect link', async () => {
+    mockApi(
+      routes([
+        ...accounts,
+        accountListItemDto({
+          id: 't1',
+          workspaceId: ISQ,
+          workspaceName: 'ideaSquared',
+          brandName: 'Founder notes',
+          platform: 'tiktok',
+          handle: 'ideasquared',
+          publishMode: 'manual',
+          connectionStatus: 'not_connected',
+        }),
+      ]),
+    );
+    renderApp('/accounts');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Connect TikTok' }));
+    const section = screen.getByRole('region', { name: 'Connect TikTok' });
+    expect(within(section).getByText(/not connected\./)).toBeInTheDocument();
+    expect(within(section).getByRole('link', { name: /Connect TikTok for/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/oauth/tiktok/start?accountId=t1'),
+    );
+  });
+
+  it('says to add a TikTok account first when there is none', async () => {
+    mockApi(routes());
+    renderApp('/accounts');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Connect TikTok' }));
+    const section = screen.getByRole('region', { name: 'Connect TikTok' });
+    expect(within(section).getByText(/No TikTok account has been added/)).toBeInTheDocument();
+  });
+
   it('hides the connection link from someone who does not manage the organisation', async () => {
     mockApi({
       ...routes(),
@@ -73,9 +109,7 @@ describe('the Accounts page', () => {
     });
     renderApp('/accounts');
     await screen.findByRole('table');
-    expect(
-      screen.queryByRole('link', { name: 'Connect Instagram and Facebook' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Connect Meta' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add accounts from a list' })).toBeInTheDocument();
   });
 

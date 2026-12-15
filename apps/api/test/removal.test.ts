@@ -430,6 +430,30 @@ describe('checking whether a post is still there', () => {
     expect((await check(instagram.variantId)).body.presence).toBe('unknown');
   });
 
+  it('reads error 10 as gone when the Page itself can still be read', async () => {
+    // What Facebook answered for a deleted post on a real Page: error 10, the missing-permission code.
+    const fb = await made('facebook');
+    facebookMeta(fb);
+    meta.on(
+      'GET',
+      fb.externalPostId,
+      graphError(10, 'Object does not exist, cannot be loaded due to missing permission.'),
+    );
+    expect((await check(fb.variantId)).body.presence).toBe('gone');
+    const account = await withDb((db) =>
+      db
+        .select()
+        .from(schema.socialAccounts)
+        .where(eq(schema.socialAccounts.id, fb.accountId))
+        .get(),
+    );
+    expect(account?.connectionStatus).toBe('connected');
+
+    // When the Page cannot be read either, it is a real permission problem: not "gone".
+    meta.on('GET', fb.pageId, graphError(10, 'Missing permission.'));
+    expect((await check(fb.variantId)).body.presence).toBe('unknown');
+  });
+
   it('does not treat other errors as the post being gone', async () => {
     const fb = await made('facebook');
     facebookMeta(fb);

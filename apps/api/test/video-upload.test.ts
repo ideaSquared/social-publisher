@@ -678,7 +678,10 @@ describe('housekeeping', () => {
     const stored = await uploadWholeVideo({ client: alice.client, workspaceId: ws }, video());
     const mediaId = stored.body.media.id as string;
     await withDb((db) => {
-      db.insert(schema.posts).values({ workspaceId: ws, brandId, mediaAssetId: mediaId }).run();
+      const post = db.insert(schema.posts).values({ workspaceId: ws, brandId }).returning().get();
+      db.insert(schema.postMedia)
+        .values({ postId: post.id, mediaAssetId: mediaId, position: 0 })
+        .run();
     });
     await withDb((db) =>
       cleanUpMedia(db, createR2Storage(env.MEDIA), NOW_PLUS(25 * 60 * 60 * 1000)),

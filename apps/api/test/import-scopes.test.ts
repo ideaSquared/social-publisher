@@ -42,6 +42,14 @@ const ROUTES: readonly (readonly [string, string])[] = [
   ['DELETE', '/posts/ISQ-A01'],
 ];
 
+/** Routes only a full key may call: campaigns and external posts. */
+const FULL_ONLY_ROUTES: readonly (readonly [string, string])[] = [
+  ['PUT', '/campaigns'],
+  ['PUT', '/external-posts/ISQ-X01'],
+  ['DELETE', '/external-posts/ISQ-X01'],
+  ['GET', '/external-posts'],
+];
+
 describe('making a key with a scope', () => {
   it('returns the scope and lists it', async () => {
     const made = await owner.post(listPath(), { name: 'Listed', scope: 'drafts' });
@@ -92,6 +100,12 @@ describe('a drafts key', () => {
     expect(response.body.error.message).toContain('"drafts" scope');
   });
 
+  it.each(FULL_ONLY_ROUTES)('is refused on %s %s with key_scope', async (method, path) => {
+    const response = await importCall(method, path, { key: keys.drafts, ...bodyFor(method) });
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('key_scope');
+  });
+
   it('is refused a route that does not exist, with the same answer as any other', async () => {
     const response = await importCall('GET', '/nothing-here', { key: keys.drafts });
     expect(response.status).toBe(403);
@@ -120,7 +134,22 @@ describe.each(['build', 'full'] as const)('a %s key', (scope) => {
   });
 });
 
+describe('a build key on the full-only routes', () => {
+  it.each(FULL_ONLY_ROUTES)('is refused on %s %s with key_scope', async (method, path) => {
+    const response = await importCall(method, path, { key: keys.build, ...bodyFor(method) });
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('key_scope');
+    expect(response.body.error.message).toContain('"build" scope');
+  });
+});
+
 describe('a full key', () => {
+  it.each(FULL_ONLY_ROUTES)('gets past the scope check on %s %s', async (method, path) => {
+    const response = await importCall(method, path, { key: keys.full, ...bodyFor(method) });
+    expect(response.body?.error?.code).not.toBe('key_scope');
+    expect(response.status).not.toBe(401);
+  });
+
   it('still gets the usual 404 for a route that does not exist', async () => {
     expect((await importCall('GET', '/nothing-here', { key: keys.full })).status).toBe(404);
   });
@@ -134,13 +163,21 @@ describe('the scope table', () => {
       'PUT /campaign-suggestions/:key',
       'GET /campaign-suggestions/:key',
     ]);
+    const fullOnly = new Set([
+      'PUT /campaigns',
+      'PUT /external-posts/:key',
+      'DELETE /external-posts/:key',
+      'GET /external-posts',
+    ]);
     for (const rule of IMPORT_ROUTE_SCOPES) {
       const name = `${rule.method} ${rule.path}`;
       const expected = everyone.has(name)
         ? IMPORT_KEY_SCOPES
-        : writers.has(name)
-          ? (['drafts', 'full'] as const)
-          : (['build', 'full'] as const);
+        : fullOnly.has(name)
+          ? (['full'] as const)
+          : writers.has(name)
+            ? (['drafts', 'full'] as const)
+            : (['build', 'full'] as const);
       expect(rule.scopes, name).toEqual(expected);
     }
   });

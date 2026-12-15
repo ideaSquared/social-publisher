@@ -6,7 +6,11 @@ import {
   claimDraftsRequestSchema,
   draftResultRequestSchema,
   extendDraftRequestSchema,
+  importCampaignRequestSchema,
   importDraftListQuerySchema,
+  externalPostKeySchema,
+  externalPostListQuerySchema,
+  putExternalPostRequestSchema,
   importCampaignSuggestionRequestSchema,
   importDraftRequestSchema,
   MEDIA_MAX_BYTES,
@@ -43,6 +47,8 @@ import {
   postKeySchema,
 } from './schema.js';
 import { readImportContext } from './context.js';
+import { importCampaign } from './campaigns.js';
+import { deleteExternalPost, listExternalPosts, saveExternalPost } from './external-posts.js';
 import { deleteImportedPost, findImportedPost, importPost, readImportedPost } from './service.js';
 
 const { organisations, socialAccounts, mediaAssets, scheduleSettings } = schema;
@@ -111,6 +117,9 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
 
   const suggestionKeyParam = (c: Context<ImportEnv>): string =>
     parse(postKeySchema, c.req.param('key') ?? '');
+
+  const externalKeyParam = (c: Context<ImportEnv>): string =>
+    parse(externalPostKeySchema, c.req.param('key') ?? '');
 
   const scheduleChanged = async (): Promise<void> => {
     try {
@@ -487,6 +496,70 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
       () => 'ok',
     );
     return c.json(found);
+  });
+
+  // ---------- campaigns (full keys only) ----------
+
+  router.put('/campaigns', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const body = parse(importCampaignRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
+    const result = await audited(
+      c,
+      'put_campaign',
+      null,
+      () => importCampaign(db, organisationId, body),
+      (done) => done.response.outcome,
+    );
+    return c.json(result.response, result.status);
+  });
+
+  // ---------- external posts (full keys only) ----------
+
+  router.put('/external-posts/:key', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const key = externalKeyParam(c);
+    const body = parse(putExternalPostRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
+    const result = await audited(
+      c,
+      'put_external_post',
+      key,
+      () => saveExternalPost(db, { organisationId, now: new Date() }, key, body),
+      (done) => done.response.outcome,
+    );
+    return c.json(result.response, result.status);
+  });
+
+  router.delete('/external-posts/:key', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const key = externalKeyParam(c);
+    const stored = await audited(
+      c,
+      'delete_external_post',
+      key,
+      () => {
+        const deleted = deleteExternalPost(db, organisationId, key);
+        if (deleted === undefined) throw notFound('No external post has that key.');
+        return deleted;
+      },
+      () => 'deleted',
+    );
+    return c.json({ outcome: 'deleted', key: stored });
+  });
+
+  router.get('/external-posts', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const query = parse(externalPostListQuerySchema, {
+      ...(c.req.query('brand') === undefined ? {} : { brand: c.req.query('brand') }),
+      ...(c.req.query('brandId') === undefined ? {} : { brandId: c.req.query('brandId') }),
+    });
+    const list = await audited(
+      c,
+      'list_external_posts',
+      null,
+      () => listExternalPosts(db, organisationId, query),
+      (done) => `${done.length}`,
+    );
+    return c.json({ externalPosts: list });
   });
 
   // Nothing else is under /import. Answering here keeps an unknown path from reaching the

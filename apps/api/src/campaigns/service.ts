@@ -1,6 +1,8 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   DATED_CAMPAIGN_STATUS_MESSAGE,
+  MAX_CAMPAIGN_DAYS,
+  daysBetween,
   effectiveCampaignStatus,
   utcToZonedDate,
 } from '@sp/contracts';
@@ -14,10 +16,11 @@ import type {
   DeleteCampaignResponse,
   Platform,
   PostDto,
+  UpdateCampaignRequest,
 } from '@sp/contracts';
 import type { Campaign, Database, Transaction } from '../db/index.js';
 import { schema } from '../db/index.js';
-import { HttpError, conflict, invalid, isUniqueViolation } from '../http/errors.js';
+import { HttpError, conflict, invalid, isUniqueViolation, notFound } from '../http/errors.js';
 import type { MediaStorage } from '../media/storage.js';
 import { deletePostEverywhere } from '../posts/removal.js';
 import type { RemovalDeps } from '../posts/removal.js';
@@ -286,21 +289,32 @@ export function deleteCampaignKeepingPosts(db: Database, campaign: Campaign): nu
   });
 }
 
-/** The only statuses a client may send for a campaign: pause it, or resume it. */
+/** The only statuses a client may send for a campaign with dates: pause it, or resume it. */
 const DATED_CAMPAIGN_STATUSES = ['paused', 'active'];
 
 export const DUPLICATE_CAMPAIGN_NAME = 'This brand already has a campaign with that name.';
 
 /**
- * Makes a campaign in a workspace. The one place campaigns are created: the Campaigns screen and
- * approving a campaign suggestion both come here, so they obey the same rules. `body` has been
- * validated against `createCampaignRequestSchema`. Refuses a brand outside the workspace (422),
- * a status the dates decide (422) and a name the brand already uses, ignoring case (409).
+ * What `createCampaign` takes: a validated create request, or the same without a period. A
+ * campaign may have no dates, in the database and through the import API; the Campaigns screen
+ * always sends both.
+ */
+export type NewCampaign = Omit<CreateCampaignRequest, 'startDate' | 'endDate'> & {
+  readonly startDate: string | null;
+  readonly endDate: string | null;
+};
+
+/**
+ * Makes a campaign in a workspace. The one place campaigns are created: the Campaigns screen,
+ * approving a campaign suggestion and the import API all come here, so they obey the same rules.
+ * `body` has been validated against `createCampaignRequestSchema` (or, for the import API, has
+ * both dates or neither). Refuses a brand outside the workspace (422), a status the dates decide
+ * for a campaign with dates (422) and a name the brand already uses, ignoring case (409).
  */
 export function createCampaign(
   db: Database | Transaction,
   workspaceId: string,
-  body: CreateCampaignRequest,
+  body: NewCampaign,
 ): Campaign {
   const inWorkspace =
     db
@@ -311,7 +325,8 @@ export function createCampaign(
   if (!inWorkspace) {
     throw invalid([{ path: 'brandId', message: 'That brand is not in this workspace.' }]);
   }
-  if (body.status !== undefined && !DATED_CAMPAIGN_STATUSES.includes(body.status)) {
+  const dated = body.startDate !== null && body.endDate !== null;
+  if (dated && body.status !== undefined && !DATED_CAMPAIGN_STATUSES.includes(body.status)) {
     throw invalid([{ path: 'status', message: DATED_CAMPAIGN_STATUS_MESSAGE }]);
   }
   try {
@@ -336,6 +351,61 @@ export function createCampaign(
       })
       .returning()
       .get();
+  } catch (error) {
+    if (isUniqueViolation(error)) throw conflict(DUPLICATE_CAMPAIGN_NAME);
+    throw error;
+  }
+}
+
+/**
+ * Changes a campaign. The one place campaigns are updated: the Campaigns screen and the import
+ * API both come here. `body` has been validated against `updateCampaignRequestSchema`. A period
+ * is both dates or neither (one date sent alone is checked against the stored other), at most
+ * `MAX_CAMPAIGN_DAYS` long, and a campaign with dates may only be paused or resumed by status.
+ * Every problem is a 400 that names the field; a name the brand already uses is a 409.
+ */
+export function updateCampaign(
+  db: Database,
+  campaign: Campaign,
+  body: UpdateCampaignRequest,
+): Campaign {
+  const startDate = body.startDate ?? campaign.startDate;
+  const endDate = body.endDate ?? campaign.endDate;
+  if (startDate === null && endDate !== null) {
+    throw invalid([{ path: 'startDate', message: 'Enter a start date.' }]);
+  }
+  if (startDate !== null && endDate === null) {
+    throw invalid([{ path: 'endDate', message: 'Enter an end date.' }]);
+  }
+  if (startDate !== null && endDate !== null) {
+    // One date may be sent alone, so the pair is checked against the stored other one.
+    const days = daysBetween(startDate, endDate) + 1;
+    if (days < 1) {
+      throw invalid([
+        { path: 'endDate', message: 'The end date must be on or after the start date.' },
+      ]);
+    }
+    if (days > MAX_CAMPAIGN_DAYS) {
+      throw invalid([
+        {
+          path: 'endDate',
+          message: `A campaign can be at most ${MAX_CAMPAIGN_DAYS} days long.`,
+        },
+      ]);
+    }
+    if (body.status !== undefined && !DATED_CAMPAIGN_STATUSES.includes(body.status)) {
+      throw invalid([{ path: 'status', message: DATED_CAMPAIGN_STATUS_MESSAGE }]);
+    }
+  }
+  try {
+    const updated = db
+      .update(campaigns)
+      .set({ ...defined(body), updatedAt: new Date() })
+      .where(eq(campaigns.id, campaign.id))
+      .returning()
+      .get();
+    if (updated === undefined) throw notFound('Campaign not found.');
+    return updated;
   } catch (error) {
     if (isUniqueViolation(error)) throw conflict(DUPLICATE_CAMPAIGN_NAME);
     throw error;

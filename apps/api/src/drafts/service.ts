@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
-import { DRAFT_CREATE_LIMIT, DRAFT_CREATE_WINDOW_MS, PLATFORM_RULES } from '@sp/contracts';
+import {
+  DRAFT_CREATE_LIMIT,
+  DRAFT_CREATE_WINDOW_MS,
+  PLATFORM_RULES,
+  plannedDateOf,
+  plannedSlotOf,
+  utcToZonedDate,
+} from '@sp/contracts';
 import type {
   ApprovalState,
   DraftDto,
@@ -13,9 +20,10 @@ import type {
   UpdateDraftRequest,
 } from '@sp/contracts';
 import { validateDraftContent } from '@sp/contracts';
-import type { Database, Draft, Post } from '../db/index.js';
+import type { Campaign, Database, Draft, Post } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, isUniqueViolation } from '../http/errors.js';
+import { assertNotExternalKey } from '../import/external-posts.js';
 import { resolveBrand } from '../import/matching.js';
 import { findImportedPost, reachedPlatform } from '../import/service.js';
 
@@ -28,6 +36,7 @@ const {
   publicationVariants,
   socialAccounts,
   importKeys,
+  scheduleSettings,
 } = schema;
 
 export const draftWebPath = (draft: { id: string }): string => `/drafts#${draft.id}`;
@@ -202,8 +211,16 @@ export function saveDraft(
 ): SaveDraftResult {
   const { organisationId, now } = ctx;
   const { brand, workspace } = resolveBrand(db, organisationId, request);
+  // Checked first: a key belongs to the brand it was made for, whatever else is wrong.
+  const owned = writer.kind === 'key' ? findDraftByKey(db, organisationId, key) : undefined;
+  if (writer.kind === 'key' && owned !== undefined && owned.brandId !== brand.id) {
+    throw conflict(
+      `The draft ${key} belongs to a different brand, so nothing was changed. Use a different key, or ask the owner to move it.`,
+    );
+  }
 
   let campaignId: string | null = null;
+  let campaignRow: Campaign | undefined;
   if (request.campaign != null) {
     const campaign = db
       .select()
@@ -229,6 +246,7 @@ export function saveDraft(
       );
     }
     campaignId = campaign.id;
+    campaignRow = campaign;
   }
 
   const main: Platform = request.platform;
@@ -259,6 +277,19 @@ export function saveDraft(
       (platform) =>
         `${brand.name} has no ${PLATFORM_RULES[platform].label} account, so nothing can be posted there until one is added.`,
     );
+  warnings.push(
+    ...dateWarnings({
+      db,
+      workspace,
+      now,
+      campaign: campaignRow,
+      slot: {
+        plannedWeek: request.plannedWeek ?? null,
+        plannedWeekday: request.plannedWeekday ?? null,
+        plannedDate: request.plannedDate ?? null,
+      },
+    }),
+  );
 
   const fields = {
     brandId: brand.id,
@@ -281,6 +312,7 @@ export function saveDraft(
   const hash = contentHashOf(fields);
 
   const existing = writer.kind === 'owner' ? writer.draft : findDraftByKey(db, organisationId, key);
+  if (existing === undefined) assertNotExternalKey(db, organisationId, key);
 
   // A post that is not this draft's has the key: leave it alone.
   const clash = db
@@ -362,6 +394,55 @@ export function saveDraft(
     .returning()
     .get();
   return { status: 200, outcome: 'updated', draft: updated, warnings };
+}
+
+/**
+ * Warnings about a draft's planned date. Neither stops the draft being kept: a date outside the
+ * period of the campaign it names, and a date that has already passed. A week and weekday count
+ * only when the venture has a week 1 start to turn them into a date.
+ */
+function dateWarnings(input: {
+  readonly db: Database;
+  readonly workspace: { readonly id: string; readonly timezone: string };
+  readonly now: Date;
+  readonly campaign: Campaign | undefined;
+  readonly slot: {
+    readonly plannedWeek: number | null;
+    readonly plannedWeekday: number | null;
+    readonly plannedDate: string | null;
+  };
+}): string[] {
+  const { db, workspace, now, campaign } = input;
+  const slot = plannedSlotOf(input.slot);
+  if (slot === null) return [];
+  let date: string;
+  if (slot.kind === 'date') {
+    date = slot.date;
+  } else {
+    const settings = db
+      .select()
+      .from(scheduleSettings)
+      .where(eq(scheduleSettings.workspaceId, workspace.id))
+      .get();
+    if (settings === undefined) return [];
+    date = plannedDateOf(slot, {
+      week1Start: settings.week1Start,
+      breakStart: settings.breakStart,
+      breakWeeks: settings.breakWeeks,
+    });
+  }
+  const warnings: string[] = [];
+  if (campaign !== undefined && campaign.startDate !== null && campaign.endDate !== null) {
+    if (date < campaign.startDate || date > campaign.endDate) {
+      warnings.push(
+        `The planned date ${date} is outside the dates of the campaign "${campaign.name}" (${campaign.startDate} to ${campaign.endDate}). The draft was kept as it is.`,
+      );
+    }
+  }
+  if (date < utcToZonedDate(now, workspace.timezone)) {
+    warnings.push(`The planned date ${date} has already passed. The draft was kept as it is.`);
+  }
+  return warnings;
 }
 
 export function putDraftResponse(result: SaveDraftResult, key: string): PutDraftResponse {

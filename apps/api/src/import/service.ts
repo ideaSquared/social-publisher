@@ -21,6 +21,7 @@ import { videoFactsOf } from '../posts/problems.js';
 import { savePostIn } from '../posts/service.js';
 import { loadSlotSettings } from '../schedule/service.js';
 import { contentHashOf } from './content-hash.js';
+import { assertNotExternalKey } from './external-posts.js';
 import { findOrCreateCampaign, matchVariants, resolveBrand } from './matching.js';
 import type { VariantMatch } from './matching.js';
 import type { ImportPostRequest } from './schema.js';
@@ -233,6 +234,7 @@ export function importPost(
 
   const existing = findImportedPost(db, organisationId, key);
   if (existing === undefined) {
+    assertNotExternalKey(db, organisationId, key);
     const clash = db
       .select({ id: posts.id })
       .from(posts)

@@ -22,6 +22,7 @@ const {
   campaigns,
   campaignSuggestions,
   drafts,
+  externalPosts,
   posts,
   publicationVariants,
   socialAccounts,
@@ -105,6 +106,17 @@ export function readImportContext(
     .where(and(eq(drafts.organisationId, organisationId), inArray(drafts.brandId, brandIds)))
     .all();
 
+  const externalRows = db
+    .select()
+    .from(externalPosts)
+    .where(
+      and(
+        eq(externalPosts.organisationId, organisationId),
+        inArray(externalPosts.brandId, brandIds),
+      ),
+    )
+    .all();
+
   const suggestionRows = db
     .select()
     .from(campaignSuggestions)
@@ -124,6 +136,7 @@ export function readImportContext(
     const earliest = addDays(today, -IMPORT_CONTEXT_RECENT_DAYS);
     const brandPosts = postRows.filter((post) => post.brandId === brand.id);
     const brandDrafts = draftRows.filter((draft) => draft.brandId === brand.id);
+    const brandExternal = externalRows.filter((row) => row.brandId === brand.id);
 
     const items: ImportContextItem[] = [];
     for (const post of brandPosts) {
@@ -161,6 +174,23 @@ export function readImportContext(
         state: draft.state,
       });
     }
+    for (const external of brandExternal) {
+      // With a date, that date decides. Without one, only when it was recorded lately.
+      const plannedDate = external.plannedDate;
+      if (plannedDate === null ? external.createdAt < since : plannedDate < earliest) continue;
+      items.push({
+        code: external.key,
+        title: external.title,
+        pillar: external.pillar,
+        format: external.format,
+        campaign:
+          external.campaignId === null ? null : (campaignNames.get(external.campaignId) ?? null),
+        platforms: external.platforms,
+        plannedDate,
+        kind: 'external',
+        state: 'external',
+      });
+    }
     // Planned later first would hide what was done lately: order by date, undated last.
     items.sort(
       (a, b) =>
@@ -174,8 +204,9 @@ export function readImportContext(
       if (post.importRef !== null) codes.add(post.importRef);
     }
     for (const draft of brandDrafts) codes.add(draft.key);
+    for (const external of brandExternal) codes.add(external.key);
     const pillars = new Set<string>();
-    for (const row of [...brandPosts, ...brandDrafts]) {
+    for (const row of [...brandPosts, ...brandDrafts, ...brandExternal]) {
       if (row.pillar !== '') pillars.add(row.pillar);
     }
 

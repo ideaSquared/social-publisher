@@ -20,6 +20,8 @@ The app's address in the examples is `https://social.ideasquared.co.uk`. All exa
 10. [Errors](#10-errors)
 11. [Limits](#11-limits)
 12. [Video](#12-video)
+13. [`PUT /campaigns`](#13-put-apiv1importcampaigns) (full keys)
+14. [External posts](#14-external-posts) (full keys)
 
 All paths below are under `/api/v1/import`. Every response is JSON, except that an upload's body is
 the image itself. Every response has `Cache-Control: no-store`.
@@ -68,7 +70,7 @@ so there is nothing for another website to borrow.
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `drafts` | `GET /whoami`, `GET /context`, `PUT` and `GET /drafts/:key`. See [DRAFTS-API.md](DRAFTS-API.md). It cannot create posts.                                                                                                                                                                       |
 | `build`  | `GET /whoami`, `GET /context`, `GET /drafts/:key`, the build routes (`GET /drafts`, `POST /drafts/claim`, `/drafts/:key/extend`, `/drafts/:key/result`), and everything that builds posts: `POST /media`, the video routes, and `PUT`, `GET` and `DELETE /posts/:key`. It cannot write drafts. |
-| `full`   | Every import route, including any added later.                                                                                                                                                                                                                                                 |
+| `full`   | Every import route, including any added later. Only a `full` key may call `PUT /campaigns` and the external post routes (sections 13 and 14).                                                                                                                                                  |
 
 - Keys made before scopes existed are `full`, so nothing that works today stops working.
 - A request outside the key's scope is refused with `403` and `key_scope`, before the route does
@@ -482,18 +484,19 @@ to settle an ambiguous name.
 Every error is `{ "error": { "code", "message", "fields"? } }`. `fields` is a list of
 `{ "path", "message" }` for validation errors, with paths such as `variants.2.account`.
 
-| Status | `code`              | When                                                                                                                                                                    |
-| ------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `validation_failed` | The body or query is not valid: not JSON, a missing or unknown field, a bad value, a bad post key, an unusable image id.                                                |
-| 401    | `unauthenticated`   | No key, or a wrong, malformed or revoked one. Always the same body.                                                                                                     |
-| 403    | `key_scope`         | The key's scope does not allow this request. See [Key scopes](#key-scopes). Nothing was changed.                                                                        |
-| 404    | `not_found`         | No imported post has that key, or no such route.                                                                                                                        |
-| 409    | `conflict`          | The post cannot be changed or deleted in its current state, belongs to another brand, or clashes with a post made in the app. The message says why.                     |
-| 413    | `payload_too_large` | The body is over the limit. Checked before the body is read.                                                                                                            |
-| 415    | `unsupported_media` | Not `application/json` for JSON; not a readable JPEG or PNG for an image, with the reason (such as interlaced PNG); not a readable MP4 or MOV for a video (section 12). |
-| 422    | `validation_failed` | The request is well formed but names things the app cannot match: brand, account, or every variant skipped.                                                             |
-| 429    | `too_many_attempts` | Too many failed attempts from this address. `Retry-After` says how long.                                                                                                |
-| 500    | `internal_error`    | A fault in the app. The body is always `Something went wrong.` with nothing else.                                                                                       |
+| Status | `code`              | When                                                                                                                                                                                                                                                               |
+| ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | `validation_failed` | The body or query is not valid: not JSON, a missing or unknown field, a bad value, a bad post key, an unusable image id.                                                                                                                                           |
+| 401    | `unauthenticated`   | No key, or a wrong, malformed or revoked one. Always the same body.                                                                                                                                                                                                |
+| 403    | `key_scope`         | The key's scope does not allow this request. See [Key scopes](#key-scopes). Nothing was changed.                                                                                                                                                                   |
+| 404    | `not_found`         | No imported post has that key, or no such route.                                                                                                                                                                                                                   |
+| 409    | `code_taken`        | The key is used by something of another kind: an external post (on `PUT /posts/:key` and `PUT /drafts/:key`), or a post or a draft (on `PUT /external-posts/:key`). Nothing was saved.                                                                             |
+| 409    | `conflict`          | The post cannot be changed or deleted in its current state, belongs to another brand, or clashes with a post made in the app. The same `409` is used for a draft or a campaign suggestion written under a key that belongs to another brand. The message says why. |
+| 413    | `payload_too_large` | The body is over the limit. Checked before the body is read.                                                                                                                                                                                                       |
+| 415    | `unsupported_media` | Not `application/json` for JSON; not a readable JPEG or PNG for an image, with the reason (such as interlaced PNG); not a readable MP4 or MOV for a video (section 12).                                                                                            |
+| 422    | `validation_failed` | The request is well formed but names things the app cannot match: brand, account, or every variant skipped.                                                                                                                                                        |
+| 429    | `too_many_attempts` | Too many failed attempts from this address. `Retry-After` says how long.                                                                                                                                                                                           |
+| 500    | `internal_error`    | A fault in the app. The body is always `Something went wrong.` with nothing else.                                                                                                                                                                                  |
 
 A retry is safe after a network error or a 5xx: `PUT` and `DELETE` are idempotent, and an image
 sent twice is stored once.
@@ -750,3 +753,193 @@ curl -sS -X POST "$APP/api/v1/import/media/video/$UPLOAD/complete" -H "Authoriza
 
 This was run against the app locally with a 26 MB, 30 second, 1080 x 1920 H.264 file: four parts,
 stored with the answer above; a second run answered `reused: true` without sending a byte.
+
+## 13. `PUT /api/v1/import/campaigns`
+
+Makes a campaign, or changes one, for a brand. **Only a `full` key may call it** (any other scope gets
+`403` `key_scope`). It exists for moving existing campaigns into the app. Posts and drafts still
+never create a campaign. It uses the same code as the Campaigns screen, so every rule below is the
+owner's rule. It never deletes a campaign.
+
+A campaign is found by its brand and its name, ignoring case. `Content-Type: application/json`, at
+most 256 KiB. Unknown fields are refused with `400`.
+
+```json
+{
+  "brand": "Example Brand",
+  "name": "Spring launch",
+  "stage": "awareness",
+  "type": "Always-on",
+  "status": "active",
+  "goal": "Get sign-ups",
+  "audience": "Landlords",
+  "callToAction": "Join the waiting list",
+  "watchFor": "No promises about dates",
+  "startDate": "2027-03-01",
+  "endDate": "2027-03-31",
+  "pacing": "even"
+}
+```
+
+| Field                | Rules                                                                                                |
+| -------------------- | ---------------------------------------------------------------------------------------------------- |
+| `brand` or `brandId` | One of them, as in [section 9](#9-matching-rules).                                                   |
+| `name`               | Required. 1 to 100 characters. It finds the campaign, and is never changed by this call.             |
+| `stage`              | Optional. One of `awareness`, `consideration`, `conversion`, or `null` for no stage.                 |
+| `type`               | Optional. Free text, up to 60 characters, such as `Always-on` or `Direct ask`.                       |
+| `status`             | Optional. One of `planned`, `active`, `paused`, `finished`. See below.                               |
+| `goal`               | Optional. Up to 1,000 characters.                                                                    |
+| `audience`           | Optional. Up to 1,000 characters.                                                                    |
+| `callToAction`       | Optional. Up to 500 characters.                                                                      |
+| `watchFor`           | Optional. Up to 1,000 characters.                                                                    |
+| `startDate`          | Optional. `YYYY-MM-DD`.                                                                              |
+| `endDate`            | Optional. `YYYY-MM-DD`, on or after `startDate`. The period is at most 731 days, counting both days. |
+| `pacing`             | Optional. One of `even`, `front_loaded`, `phases`.                                                   |
+
+Accepted values, exactly (lower case, no other spelling):
+
+- `stage`: `awareness`, `consideration`, `conversion` (or `null`)
+- `status`: `planned`, `active`, `paused`, `finished`
+- `pacing`: `even`, `front_loaded`, `phases`
+- `type` is free text, not a list.
+
+**A field you leave out is left alone.** On a new campaign it takes the default the Campaigns screen
+gives: no stage, an empty `type`, `goal`, `audience`, `callToAction` and `watchFor`, status
+`planned`, pacing `even`, and no dates. On an existing campaign nothing changes, so a change the
+owner made in the app to a field you do not send is kept. To clear a text field send `""`; to clear
+the stage send `null`. A period cannot be removed once it is set.
+
+**Dates and status.** A campaign may have no dates (send neither). A new campaign needs both dates or
+neither (`400` otherwise); on an existing campaign one date may be sent alone, and is checked against
+the stored other one. For a campaign **with** dates, the status follows the dates (planned before the
+start, active during, finished after), so the only `status` you may send is `paused` (stop it) or
+`active` (resume it); `planned` or `finished` gets `400` with the field `status`. A campaign
+**without** dates keeps whatever status you send, and it counts as open unless it is `finished`.
+
+Answer:
+
+```json
+{
+  "outcome": "created",
+  "id": "6f1c0b6e-0000-4000-8000-000000000003",
+  "name": "Spring launch",
+  "webPath": "/campaigns/6f1c0b6e-0000-4000-8000-000000000003"
+}
+```
+
+| `outcome`   | Status | Meaning                                                                                  |
+| ----------- | ------ | ---------------------------------------------------------------------------------------- |
+| `created`   | 201    | A new campaign.                                                                          |
+| `updated`   | 200    | The campaign existed and at least one field you sent differs. Only those fields changed. |
+| `unchanged` | 200    | Everything you sent is already as stored. Nothing was written.                           |
+
+`name` in the answer is the name as stored, which may differ in case from the one you sent. A brand
+that cannot be matched, or belongs to another organisation, is `422`. A bad value is `400` with
+`fields`. Sending the same request again is always `unchanged`.
+
+A campaign made here shows in `GET /context` like any other: `campaigns` lists every campaign of the
+brand that is not finished, with `status` the one its dates give today, or the stored one when it has
+no dates (so a campaign without dates and status `planned` is listed as `planned`).
+
+## 14. External posts
+
+An **external post** is a record of a post that is handled outside the app, for example one already
+scheduled by hand on the platform. The app only remembers it, so the drafting task knows the code is
+taken and the angle was used. **It is never published and never shown as a post:** it is in no post
+list, calendar, approval list, ready-to-post list or count, and the scheduler never reads it. It has
+no captions, images or accounts.
+
+**Only a `full` key may call these three routes** (any other scope gets `403` `key_scope`).
+
+A key is the same kind as a post code: letters, numbers, hyphens and underscores, starting with a
+letter or number, at most 40 characters, not case-sensitive. It is unique among external posts,
+posts (by code or import key) and drafts. The owner's composer refuses a post code that an external post has, as it refuses a code another post has. A clash on the import routes is `409` `code_taken`, whichever way round, and
+nothing is saved: `PUT /external-posts/:key` when a post or a draft has the key, and `PUT /posts/:key`
+or `PUT /drafts/:key` (for a new key) when an external post has it. Delete the external post to free
+the key.
+
+### `PUT /api/v1/import/external-posts/:key`
+
+Writes the whole record: a field you leave out is empty. Unknown fields are refused with `400`.
+
+```json
+{
+  "brand": "Example Brand",
+  "title": "Three tips for move-in day",
+  "format": "card",
+  "platforms": ["Instagram", "X"],
+  "campaign": "Spring launch",
+  "pillar": "Education",
+  "plannedDate": "2027-03-04",
+  "note": "Scheduled on the platforms by hand"
+}
+```
+
+| Field                | Rules                                                                                                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `brand` or `brandId` | One of them, as in [section 9](#9-matching-rules).                                                                                                                                                                         |
+| `title`              | Required. 1 to 120 characters.                                                                                                                                                                                             |
+| `format`             | Required. One of `text`, `card`, `carousel`, `video`.                                                                                                                                                                      |
+| `platforms`          | Required, 1 to 10. Each a platform as the sheet writes it (`Instagram`, `X`, `Twitter`, `LinkedIn`, `Facebook`, `TikTok`, `YouTube`, `Discord`, matched ignoring case). Repeats are ignored. An unknown platform is `400`. |
+| `campaign`           | Optional. The name of a campaign that **already exists** for the brand, matched ignoring case. It is never created.                                                                                                        |
+| `pillar`             | Optional. Up to 100 characters.                                                                                                                                                                                            |
+| `plannedDate`        | Optional. `YYYY-MM-DD`, or `null`. The date the post was or will be published.                                                                                                                                             |
+| `note`               | Optional. Up to 500 characters.                                                                                                                                                                                            |
+
+Answer:
+
+```json
+{
+  "outcome": "created",
+  "key": "EX-020",
+  "campaign": "Spring launch",
+  "warnings": []
+}
+```
+
+`outcome` is `created` (201), `updated` (200, the record existed and a field differs) or
+`unchanged` (200). `key` is the key as stored. `campaign` is the stored campaign's name, or `null`.
+If you named a campaign that does not exist, the record is stored **with no campaign**, no campaign is
+created, and `warnings` says so (the same warning comes with every repeat). Create the campaign
+(section 13) and send the record again: it is then linked (`updated`).
+
+### `DELETE /api/v1/import/external-posts/:key`
+
+Deletes the record and nothing else. Answer `200` `{ "outcome": "deleted", "key": "EX-020" }`, or `404`
+when there is no such record.
+
+### `GET /api/v1/import/external-posts?brand=<name>`
+
+Lists the organisation's external posts, by brand and then key. `?brand=` (a name) or `?brandId=`
+narrows it to one brand; with neither, every brand. An unknown brand is `422`.
+
+```json
+{
+  "externalPosts": [
+    {
+      "key": "EX-020",
+      "brand": "Example Brand",
+      "brandId": "6f1c0b6e-0000-4000-8000-000000000002",
+      "title": "Three tips for move-in day",
+      "format": "card",
+      "platforms": ["instagram", "x"],
+      "campaign": "Spring launch",
+      "pillar": "Education",
+      "plannedDate": "2027-03-04",
+      "note": "Scheduled on the platforms by hand",
+      "createdAt": "2027-02-01T09:00:00.000Z",
+      "updatedAt": "2027-02-01T09:00:00.000Z"
+    }
+  ]
+}
+```
+
+`platforms` come back as the app's own names: `instagram`, `x`, `facebook`, `linkedin`, `tiktok`,
+`youtube`, `discord`.
+
+### In `GET /context`
+
+External posts are in the context of their brand (see [DRAFTS-API.md](DRAFTS-API.md#2-get-apiv1importcontext)):
+their keys are in `codes`, their pillars in `pillars`, and they are in `recent` with `kind` `external`
+and `state` `external`. They are recent when `plannedDate` is on or after 28 days ago (so anything
+planned later too), or, with no date, when the record was written in the last 28 days.

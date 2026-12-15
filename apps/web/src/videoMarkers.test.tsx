@@ -197,7 +197,7 @@ describe('Ready to post with a video', () => {
     expect(image).toHaveAttribute('download', 'Launch reel-cover.jpg');
     // The row carries the marker, and no old line says that only images are stored.
     expect(screen.getByText('Video, 0:32')).toBeInTheDocument();
-    expect(screen.queryByText(/This app stores images only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/This post has no video\./)).not.toBeInTheDocument();
     expect(screen.queryByText(/no video is stored here/)).not.toBeInTheDocument();
     expect(
       screen.getByText(
@@ -249,7 +249,7 @@ describe('Ready to post with a video', () => {
     await screen.findByRole('link', { name: 'Download video' });
     expect(screen.queryByRole('link', { name: 'Download cover image' })).not.toBeInTheDocument();
     // Where no video is stored the line stays, once, for the YouTube row only.
-    await waitFor(() => expect(screen.getAllByText(/This app stores images only/)).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByText(/This post has no video\./)).toHaveLength(1));
   });
 
   it('names a download after the video, with the right extension', () => {

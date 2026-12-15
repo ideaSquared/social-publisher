@@ -579,10 +579,10 @@ function PostCard({
         <p>Reason given: {post.approvalNote}</p>
       )}
       {post.checkNotes !== '' && (
-        <div className="approval-notes" role="note" aria-label="Check before posting">
-          <h5>Check before posting</h5>
+        <details className="approval-notes">
+          <summary>Writer's notes</summary>
           <p>{post.checkNotes}</p>
-        </div>
+        </details>
       )}
 
       {post.variants.length === 0 ? (

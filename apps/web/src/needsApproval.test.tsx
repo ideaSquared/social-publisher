@@ -148,7 +148,9 @@ describe('the approval list', () => {
       within(card).getByRole('link', { name: 'https://example.com/report' }),
     ).toBeInTheDocument();
     expect(within(card).getByAltText('Image for Post a')).toHaveAttribute('src', '/media/pic.jpg');
-    const notes = within(card).getByRole('note', { name: 'Check before posting' });
+    // The writer's notes are folded away until opened.
+    const notes = within(card).getByText("Writer's notes").closest('details');
+    expect(notes).not.toHaveAttribute('open');
     expect(notes).toHaveTextContent('Check the figures against the report.');
     expect(within(card).getByText('10 of 3,000 characters')).toBeInTheDocument();
     expect(within(card).getByText('300 of 280 characters (over the limit)')).toBeInTheDocument();

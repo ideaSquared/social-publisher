@@ -544,13 +544,14 @@ function ReadyDetails({
         rules.videoFirst &&
         !formatIsByHand(item.postFormat, item.images.length) && (
           <p className="hint">
-            This app stores images only. Add the video on {rules.label} yourself.
+            This post has no video. {rules.label} needs one: add a video to the post first.
           </p>
         )}
       {post !== undefined && post.checkNotes !== '' && (
-        <p>
-          <strong>Check before posting:</strong> {post.checkNotes}
-        </p>
+        <details className="approval-notes">
+          <summary>Writer's notes</summary>
+          <p>{post.checkNotes}</p>
+        </details>
       )}
       {post !== undefined && post.link !== null && (
         <p>

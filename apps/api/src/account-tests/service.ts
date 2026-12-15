@@ -3,12 +3,18 @@ import {
   ACCOUNT_TEST_HOURLY_LIMIT,
   ACCOUNT_TEST_STEPS,
   DEFAULT_TEST_CAPTION,
+  DEFAULT_TIKTOK_TEST_CAPTION,
   INSTAGRAM_DELETE_PERMISSION_MESSAGE,
   MEDIA_MIME_TYPE,
   NO_API_REMOVAL_PLATFORMS,
   PLATFORM_RULES,
-  TIKTOK_NO_TEST_MESSAGE,
+  TIKTOK_TEST_NO_CHECK_MESSAGE,
+  TIKTOK_TEST_NO_DELETE_MESSAGE,
+  TIKTOK_TEST_NO_PRIVATE_MESSAGE,
+  TIKTOK_TEST_PRIVACY,
+  accountTestStepsFor,
   formatAccountName,
+  tiktokLeftForYouMessage,
 } from '@sp/contracts';
 import type {
   AccountLastTestDto,
@@ -19,12 +25,13 @@ import type {
   AppDeletion,
   Platform,
   StartAccountTestsRequest,
+  TiktokPostSettings,
   StartAccountTestsResponse,
 } from '@sp/contracts';
 import { publishModeOf } from '../accounts/publish-mode.js';
-import type { AccountTest, Database } from '../db/index.js';
+import type { AccountTest, Database, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
-import type { StoredTestSteps } from '../db/schema.js';
+import type { StoredTestStep, StoredTestSteps } from '../db/schema.js';
 import { conflict, forbidden, notFound } from '../http/errors.js';
 import type { Logger } from '../logger.js';
 import type { MediaStorage } from '../media/storage.js';
@@ -34,8 +41,16 @@ import type {
   ProviderRegistry,
   RemoveOutcome,
 } from '../publishing/provider.js';
+import type { CreatorLookup } from '../tiktok/creator-lookup.js';
 import { getWorkspaceAccess } from '../workspaces/access.js';
 import { TEST_IMAGE_HEIGHT, TEST_IMAGE_WIDTH, testImageBytes } from './test-image.js';
+import {
+  TEST_VIDEO_DURATION_MS,
+  TEST_VIDEO_FRAME_RATE,
+  TEST_VIDEO_HEIGHT,
+  TEST_VIDEO_WIDTH,
+  testVideoBytes,
+} from './test-video.js';
 
 const {
   accountTests,
@@ -46,6 +61,7 @@ const {
   posts,
   publicationVariants,
   socialAccounts,
+  tiktokConnections,
   workspaces,
 } = schema;
 
@@ -76,6 +92,8 @@ export interface AccountTestDeps {
   readonly storage: MediaStorage;
   readonly providers: ProviderRegistry;
   readonly logger: Logger;
+  /** Reads a TikTok account's creator info before a TikTok test posts. Left out, the provider checks. */
+  readonly tiktokCreator?: CreatorLookup | undefined;
   readonly now?: () => Date;
 }
 
@@ -93,15 +111,27 @@ const HIDDEN_WORKSPACE_SLUG = '_connection-tests';
 
 // ---------- Steps ----------
 
-function freshSteps(): StoredTestSteps {
-  const blank = { status: 'pending' as const, startedAt: null, finishedAt: null, message: null };
-  return {
-    posting: { ...blank },
-    on_platform: { ...blank },
-    deleting: { ...blank },
-    gone: { ...blank },
-  };
+const BLANK_STEP: StoredTestStep = {
+  status: 'pending',
+  startedAt: null,
+  finishedAt: null,
+  message: null,
+};
+
+/** The steps of a new test of this platform, all waiting. */
+function freshSteps(platform: Platform): StoredTestSteps {
+  const steps: StoredTestSteps = {};
+  for (const step of accountTestStepsFor(platform)) steps[step] = { ...BLANK_STEP };
+  return steps;
 }
+
+/** The steps this test has, in order. */
+function stepsOf(steps: StoredTestSteps): AccountTestStep[] {
+  return ACCOUNT_TEST_STEPS.filter((step) => steps[step] !== undefined);
+}
+
+const stepOf = (steps: StoredTestSteps, step: AccountTestStep): StoredTestStep =>
+  steps[step] ?? BLANK_STEP;
 
 function setStep(
   steps: StoredTestSteps,
@@ -110,14 +140,19 @@ function setStep(
   now: Date,
   message: string | null = null,
 ): StoredTestSteps {
-  const current = steps[step];
+  const current = stepOf(steps, step);
   return {
     ...steps,
     [step]: {
       status,
       startedAt: status === 'pending' ? null : (current.startedAt ?? now.getTime()),
       finishedAt:
-        status === 'done' || status === 'failed' || status === 'skipped' ? now.getTime() : null,
+        status === 'done' ||
+        status === 'failed' ||
+        status === 'skipped' ||
+        status === 'not_possible'
+          ? now.getTime()
+          : null,
       message,
     },
   };
@@ -143,6 +178,14 @@ function loadRows(db: Database, where: ReturnType<typeof eq> | undefined): TestR
     .where(where)
     .orderBy(desc(accountTests.createdAt), desc(accountTests.id))
     .all();
+}
+
+/**
+ * A TikTok test passed and its private video is still on the account: the app cannot delete it, so
+ * the person does, then says so. A reminder, never counted as a post that may be live.
+ */
+export function isLeftForYou(test: AccountTest): boolean {
+  return test.status === 'passed' && test.postState === 'left_for_you' && test.resolvedAt === null;
 }
 
 /** The test post may still be on the platform and nobody has dealt with it. */
@@ -173,8 +216,8 @@ export function toTestDto({ test, platform, handle }: TestRow, now: Date): Accou
     batchId: test.batchId,
     status: test.status,
     caption: test.caption,
-    steps: ACCOUNT_TEST_STEPS.map((step) => {
-      const stored = test.steps[step];
+    steps: stepsOf(test.steps).map((step) => {
+      const stored = stepOf(test.steps, step);
       const started = stored.startedAt;
       const finished = stored.finishedAt;
       return {
@@ -195,6 +238,7 @@ export function toTestDto({ test, platform, handle }: TestRow, now: Date): Accou
     finishedAt: test.finishedAt?.toISOString() ?? null,
     durationMs: durationOf(test, now),
     unresolved: isUnresolved(test),
+    leftForYou: isLeftForYou(test),
     canRetryDelete: canRetryDelete(test),
   };
 }
@@ -223,6 +267,11 @@ export function listTests(
       or(
         inArray(accountTests.status, ['queued', 'running']),
         gte(accountTests.createdAt, since),
+        and(
+          eq(accountTests.status, 'passed'),
+          eq(accountTests.postState, 'left_for_you'),
+          isNull(accountTests.resolvedAt),
+        ),
         and(
           eq(accountTests.status, 'failed'),
           inArray(accountTests.postState, ['live', 'unknown']),
@@ -256,6 +305,7 @@ export function lastTestsByAccount(
       finishedAt: test.finishedAt?.toISOString() ?? null,
       durationMs: durationOf(test, now),
       unresolved: isUnresolved(test),
+      leftForYou: isLeftForYou(test),
       message: test.message,
     });
   }
@@ -327,6 +377,7 @@ export function startAccountTests(
   const started: AccountTestDto[] = [];
   const refused: Array<{ accountId: string; message: string }> = [];
   const confirmed = new Set(body.confirmManualDeletion ?? []);
+  const consented = new Set(body.tiktokConsent ?? []);
 
   for (const { account, instagramState } of loaded) {
     const name = formatAccountName(account.platform, account.handle);
@@ -335,11 +386,7 @@ export function startAccountTests(
       refused.push({ accountId: account.id, message });
     };
     const automatic = publishModeOf(account) === 'automatic';
-    if (account.platform === 'tiktok') {
-      // A test needs an image post, which TikTok does not take, and TikTok cannot delete a post.
-      refuse(TIKTOK_NO_TEST_MESSAGE);
-      continue;
-    }
+    const isTiktok = account.platform === 'tiktok';
     if (!automatic) {
       refuse('The app does not post here, so there is nothing to test.');
       continue;
@@ -349,7 +396,11 @@ export function startAccountTests(
       continue;
     }
     const provider = deps.providers.get(account.platform);
-    if (provider?.remove === undefined || provider.exists === undefined) {
+    // TikTok has neither: its test is post-only and the person deletes the video.
+    if (
+      provider === undefined ||
+      (!isTiktok && (provider.remove === undefined || provider.exists === undefined))
+    ) {
       refuse(`The app cannot delete posts on ${label}, so it cannot test this account.`);
       continue;
     }
@@ -361,6 +412,13 @@ export function startAccountTests(
       .all();
     if (earlier.some((test) => test.status === 'queued' || test.status === 'running')) {
       refuse(`${name} is already being tested.`);
+      continue;
+    }
+    const leftForYou = earlier.find(isLeftForYou);
+    if (leftForYou !== undefined) {
+      refuse(
+        `An earlier test video is still on ${name}${leftForYou.externalUrl === null ? '' : ` at ${leftForYou.externalUrl}`}. Delete it in TikTok and tick "I have deleted it" before testing ${name} again.`,
+      );
       continue;
     }
     const leftLive = earlier.find(isUnresolved);
@@ -380,7 +438,30 @@ export function startAccountTests(
       );
       continue;
     }
-    if (
+    if (isTiktok) {
+      const facts = db
+        .select({ facts: tiktokConnections.creatorFacts })
+        .from(tiktokConnections)
+        .where(eq(tiktokConnections.socialAccountId, account.id))
+        .get()?.facts;
+      // What was last read may be out of date, so the test asks again before it posts.
+      if (facts !== null && facts !== undefined && !facts.privacyOptions.includes('SELF_ONLY')) {
+        refuse(TIKTOK_TEST_NO_PRIVATE_MESSAGE);
+        continue;
+      }
+      if (!confirmed.has(account.id)) {
+        refuse(
+          `TikTok does not let the app delete posts, so the test video would stay on ${name} until you delete it in TikTok. Tick the account to test it anyway.`,
+        );
+        continue;
+      }
+      if (!consented.has(account.id)) {
+        refuse(
+          `Tick "By posting, you agree to TikTok’s Music Usage Confirmation" to test ${name}. TikTok asks every person who posts to agree to it.`,
+        );
+        continue;
+      }
+    } else if (
       appDeletionOf(account.platform, instagramState, true) === 'by_hand' &&
       !confirmed.has(account.id)
     ) {
@@ -396,9 +477,10 @@ export function startAccountTests(
         socialAccountId: account.id,
         startedBy: userId,
         batchId,
-        caption,
+        caption:
+          isTiktok && caption === DEFAULT_TEST_CAPTION ? DEFAULT_TIKTOK_TEST_CAPTION : caption,
         status: 'queued',
-        steps: freshSteps(),
+        steps: freshSteps(account.platform),
         createdAt: now,
         updatedAt: now,
       })
@@ -440,8 +522,9 @@ export function retryDelete(db: Database, testId: string, now: Date): void {
 }
 
 /**
- * The person says they deleted the test post themselves. Where the platform can be asked, it is,
- * and a post that is still there is refused. Where it cannot, their word is taken.
+ * The person says they deleted the test post themselves ("Mark as deleted", or "I have deleted
+ * it" for a TikTok test video). Where the platform can be asked, it is, and a post that is still
+ * there is refused. Where it cannot (TikTok), their word is taken.
  */
 export async function resolveTest(
   deps: AccountTestDeps,
@@ -450,8 +533,12 @@ export async function resolveTest(
 ): Promise<void> {
   const row = getTestRow(deps.db, testId);
   if (row === undefined) throw notFound('Test not found.');
-  if (!isUnresolved(row.test)) throw conflict('This test post has already been dealt with.');
-  if (row.test.externalPostId !== null) {
+  const leftForYou = isLeftForYou(row.test);
+  if (!leftForYou && !isUnresolved(row.test)) {
+    throw conflict('This test post has already been dealt with.');
+  }
+  // TikTok cannot be asked, so the person's word is taken for a test video left for them.
+  if (!leftForYou && row.test.externalPostId !== null) {
     const answer = await askExists(deps, row.test, row.platform, row.handle);
     if (answer.kind === 'exists') {
       throw conflict(`This test post is still on ${labelOf(row.platform)}. Delete it there first.`);
@@ -617,7 +704,7 @@ async function cleanUpHidden(deps: AccountTestDeps, test: AccountTest): Promise<
   });
   if (storageKey !== undefined) {
     await deps.storage.delete(storageKey).catch((error: unknown) => {
-      deps.logger.warn('Could not remove a test image', { testId: test.id, error });
+      deps.logger.warn('Could not remove a test image or video', { testId: test.id, error });
     });
   }
   return { ...test, hiddenPostId: null, hiddenMediaAssetId: null };
@@ -643,33 +730,84 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
   if (account === undefined || owner === undefined) {
     return fail(deps, test, 'posting', 'not_posted', 'not_posted', 'The account no longer exists.');
   }
+  const isTiktok = account.platform === 'tiktok';
+  if (isTiktok && deps.tiktokCreator !== undefined) {
+    // A test is only ever posted as "Only me". Ask TikTok now, not what was read earlier.
+    const creator = await deps.tiktokCreator(account.id);
+    if (creator.kind === 'failed') {
+      return fail(
+        deps,
+        test,
+        'posting',
+        'not_posted',
+        'not_posted',
+        `TikTok could not be asked about this account, so nothing was posted. ${creator.message}`,
+      );
+    }
+    if (!creator.facts.privacyOptions.includes(TIKTOK_TEST_PRIVACY)) {
+      return fail(
+        deps,
+        test,
+        'posting',
+        'not_posted',
+        'not_posted',
+        TIKTOK_TEST_NO_PRIVATE_MESSAGE,
+      );
+    }
+  }
   const hidden = internalWorkspace(db, owner.organisationId);
-  const bytes = testImageBytes();
-  const storageKey = `${hidden.workspaceId}/${crypto.randomUUID()}.jpg`;
+  const bytes = isTiktok ? testVideoBytes() : testImageBytes();
+  const extension = isTiktok ? 'mp4' : 'jpg';
+  const mimeType = isTiktok ? 'video/mp4' : MEDIA_MIME_TYPE;
+  const noun = isTiktok ? 'video' : 'image';
+  const storageKey = `${hidden.workspaceId}/${crypto.randomUUID()}.${extension}`;
   try {
-    await deps.storage.put(storageKey, bytes, MEDIA_MIME_TYPE);
+    await deps.storage.put(storageKey, bytes, mimeType);
   } catch (error) {
-    deps.logger.error('Could not store the test image', { testId: test.id, error });
+    deps.logger.error(`Could not store the test ${noun}`, { testId: test.id, error });
     return fail(
       deps,
       test,
       'posting',
       'not_posted',
       'not_posted',
-      'The test image could not be stored.',
+      `The test ${noun} could not be stored.`,
     );
   }
+  // What a test sends to TikTok: private, nothing allowed, no commercial content, consent given
+  // by the person who started the test (the request is refused without it).
+  const tiktokSettings: TiktokPostSettings | null = isTiktok
+    ? {
+        privacyLevel: TIKTOK_TEST_PRIVACY,
+        allowComment: false,
+        allowDuet: false,
+        allowStitch: false,
+        commercial: { enabled: false, yourBrand: false, brandedContent: false },
+        consentGiven: true,
+      }
+    : null;
   const ids = db.transaction((tx) => {
     const asset = tx
       .insert(mediaAssets)
       .values({
         workspaceId: hidden.workspaceId,
-        filename: 'connection-test.jpg',
+        filename: `connection-test.${extension}`,
         storageKey,
-        mimeType: MEDIA_MIME_TYPE,
+        mimeType,
         fileSize: bytes.length,
-        width: TEST_IMAGE_WIDTH,
-        height: TEST_IMAGE_HEIGHT,
+        ...(isTiktok
+          ? {
+              kind: 'video' as const,
+              width: TEST_VIDEO_WIDTH,
+              height: TEST_VIDEO_HEIGHT,
+              durationMs: TEST_VIDEO_DURATION_MS,
+              videoCodec: 'avc1',
+              hasAudio: true,
+              audioCodec: 'mp4a',
+              frameRate: TEST_VIDEO_FRAME_RATE,
+              fastStart: true,
+            }
+          : { width: TEST_IMAGE_WIDTH, height: TEST_IMAGE_HEIGHT }),
       })
       .returning({ id: mediaAssets.id })
       .get();
@@ -680,12 +818,17 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
         organisationId: owner.organisationId,
         brandId: hidden.brandId,
         title: 'Connection test',
-        format: 'card',
+        format: isTiktok ? 'video' : 'card',
       })
       .returning({ id: posts.id })
       .get();
     tx.insert(postMedia)
-      .values({ postId: post.id, mediaAssetId: asset.id, position: 0, role: 'image' })
+      .values({
+        postId: post.id,
+        mediaAssetId: asset.id,
+        position: 0,
+        role: isTiktok ? 'video' : 'image',
+      })
       .run();
     const variant = tx
       .insert(publicationVariants)
@@ -696,6 +839,7 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
         caption: test.caption,
         status: 'scheduled',
         scheduledAt: now,
+        tiktokSettings,
       })
       .returning({ id: publicationVariants.id })
       .get();
@@ -724,9 +868,9 @@ function fail(
   const now = clock(deps);
   let steps = setStep(test.steps, step, 'failed', now, message);
   let reached = false;
-  for (const later of ACCOUNT_TEST_STEPS) {
+  for (const later of stepsOf(test.steps)) {
     if (later === step) reached = true;
-    else if (reached && steps[later].status === 'pending')
+    else if (reached && stepOf(steps, later).status === 'pending')
       steps = setStep(steps, later, 'skipped', now);
   }
   const updated = deps.db
@@ -751,7 +895,7 @@ function fail(
 function finish(deps: AccountTestDeps, test: AccountTest, label: string): AccountTest {
   const now = clock(deps);
   // The post was never seen on the platform while it was live, so the test cannot be a pass.
-  const problem = test.steps.on_platform.status === 'failed';
+  const problem = stepOf(test.steps, 'on_platform').status === 'failed';
   const updated = deps.db
     .update(accountTests)
     .set({
@@ -771,13 +915,60 @@ function finish(deps: AccountTestDeps, test: AccountTest, label: string): Accoun
   return updated ?? test;
 }
 
+/**
+ * A TikTok test whose video TikTok has published. TikTok cannot delete a post or look one up, so
+ * the test ends here as passed, with the Deleting and Gone steps marked not possible and one thing
+ * left for the person: delete the private video in TikTok and say so. See decision 253.
+ */
+async function finishLeftForYou(
+  deps: AccountTestDeps,
+  test: AccountTest,
+  variant: PublicationVariant,
+): Promise<AccountTest> {
+  const now = clock(deps);
+  // Posting was finished when TikTok had the video: keep that time.
+  let steps =
+    test.steps.posting?.status === 'done'
+      ? test.steps
+      : setStep(test.steps, 'posting', 'done', now);
+  steps = setStep(steps, 'processing', 'done', now);
+  steps = setStep(steps, 'published', 'done', now);
+  steps = setStep(steps, 'deleting', 'not_possible', now, TIKTOK_TEST_NO_DELETE_MESSAGE);
+  steps = setStep(steps, 'gone', 'not_possible', now, TIKTOK_TEST_NO_CHECK_MESSAGE);
+  const updated = deps.db
+    .update(accountTests)
+    .set({
+      status: 'passed',
+      postState: 'left_for_you',
+      failure: null,
+      message: tiktokLeftForYouMessage(variant.externalUrl),
+      externalPostId: variant.externalPostId,
+      externalUrl: variant.externalUrl,
+      providerCheckpoint: variant.providerCheckpoint,
+      steps,
+      finishedAt: now,
+      updatedAt: now,
+    })
+    .where(and(eq(accountTests.id, test.id), eq(accountTests.status, 'running')))
+    .returning()
+    .get();
+  deps.logger.info('TikTok account test finished, video left for the person', { testId: test.id });
+  // The video is on TikTok now: the hidden copy and its file are no longer needed.
+  return cleanUpHidden(deps, updated ?? test);
+}
+
 /** Looks at the engine's variant and moves the posting step on when it has ended. */
 async function stepPosting(
   deps: AccountTestDeps,
   test: AccountTest,
   label: string,
+  platform: Platform,
 ): Promise<AccountTest | 'wait'> {
   const now = clock(deps);
+  const isTiktok = platform === 'tiktok';
+  // A TikTok test that has handed the video over is waiting at TikTok: that is where it fails.
+  const failStep: AccountTestStep =
+    test.steps.processing?.status === 'running' ? 'processing' : 'posting';
   if (test.hiddenVariantId === null) return startPosting(deps, test);
   const variant = deps.db
     .select()
@@ -788,7 +979,7 @@ async function stepPosting(
     return fail(
       deps,
       test,
-      'posting',
+      failStep,
       'unknown',
       'posting_unclear',
       `The record of the test post is missing, so it is not known whether it reached ${label}. Check ${label}, delete the test post there if it is there, then use Mark as deleted.`,
@@ -800,12 +991,13 @@ async function stepPosting(
         return fail(
           deps,
           test,
-          'posting',
+          failStep,
           'unknown',
           'posting_unclear',
           `${label} did not give the test post an ID, so it cannot be checked or deleted. Check ${label}, delete it there if it is there, then use Mark as deleted.`,
         );
       }
+      if (isTiktok) return finishLeftForYou(deps, test, variant);
       const next = save(deps, test, {
         externalPostId: variant.externalPostId,
         externalUrl: variant.externalUrl,
@@ -823,7 +1015,7 @@ async function stepPosting(
         return fail(
           deps,
           cleaned,
-          'posting',
+          failStep,
           'unknown',
           'posting_unclear',
           `It is not known whether the test post reached ${label}. Check ${label}, delete the test post there if it is there, then use Mark as deleted. ${reason}`,
@@ -832,7 +1024,7 @@ async function stepPosting(
       return fail(
         deps,
         cleaned,
-        'posting',
+        failStep,
         'not_posted',
         'not_posted',
         `The test post was not published, so nothing was posted to ${label}. ${reason}`,
@@ -849,11 +1041,21 @@ async function stepPosting(
         return fail(
           deps,
           cleaned,
-          'posting',
+          failStep,
           'not_posted',
           'not_posted',
           `The test post was not published, so nothing was posted to ${label}. ${variant.failureReason ?? ''} Run the test again later.`.trim(),
         );
+      }
+      if (
+        isTiktok &&
+        variant.processingStartedAt !== null &&
+        test.steps.processing?.status === 'pending'
+      ) {
+        // TikTok has the whole video and is working on it.
+        save(deps, test, {
+          steps: setStep(setStep(test.steps, 'posting', 'done', now), 'processing', 'running', now),
+        });
       }
       return 'wait';
     }
@@ -863,7 +1065,7 @@ async function stepPosting(
       return fail(
         deps,
         await cleanUpHidden(deps, test),
-        'posting',
+        failStep,
         'not_posted',
         'not_posted',
         `The test post was not published, so nothing was posted to ${label}.`,
@@ -883,7 +1085,8 @@ async function advanceTest(deps: AccountTestDeps, first: AccountTest): Promise<A
   // half an hour. A test that is still going has stopped moving, and must not hold up the rest.
   const startedAt = test.startedAt?.getTime() ?? test.createdAt.getTime();
   if (clock(deps).getTime() - startedAt > STUCK_AFTER_MS) {
-    const step = ACCOUNT_TEST_STEPS.find((name) => test.steps[name].status !== 'done') ?? 'gone';
+    const step =
+      stepsOf(test.steps).find((name) => stepOf(test.steps, name).status !== 'done') ?? 'gone';
     return test.externalPostId !== null
       ? fail(
           deps,
@@ -907,14 +1110,18 @@ async function advanceTest(deps: AccountTestDeps, first: AccountTest): Promise<A
 
   for (let guard = 0; guard < 8 && test.status === 'running'; guard += 1) {
     const now = clock(deps);
-    if (test.steps.posting.status === 'pending' || test.steps.posting.status === 'running') {
-      const next = await stepPosting(deps, test, label);
+    if (
+      stepOf(test.steps, 'posting').status === 'pending' ||
+      stepOf(test.steps, 'posting').status === 'running' ||
+      test.steps.processing?.status === 'running'
+    ) {
+      const next = await stepPosting(deps, test, label, platform);
       if (next === 'wait') return test;
       test = next;
       continue;
     }
 
-    if (test.steps.on_platform.status === 'running') {
+    if (stepOf(test.steps, 'on_platform').status === 'running') {
       const answer = await askExists(deps, test, platform, handle);
       if (answer.kind === 'exists') {
         test = save(deps, test, {
@@ -951,12 +1158,15 @@ async function advanceTest(deps: AccountTestDeps, first: AccountTest): Promise<A
       continue;
     }
 
-    if (test.steps.deleting.status === 'pending' && test.steps.on_platform.status === 'done') {
+    if (
+      stepOf(test.steps, 'deleting').status === 'pending' &&
+      stepOf(test.steps, 'on_platform').status === 'done'
+    ) {
       test = save(deps, test, { steps: setStep(test.steps, 'deleting', 'running', now) });
       continue;
     }
 
-    if (test.steps.deleting.status === 'running') {
+    if (stepOf(test.steps, 'deleting').status === 'running') {
       const result = await askRemove(deps, test, platform, handle);
       if (result.kind === 'removed' || result.kind === 'already_gone') {
         test = save(deps, test, {
@@ -989,7 +1199,7 @@ async function advanceTest(deps: AccountTestDeps, first: AccountTest): Promise<A
       continue;
     }
 
-    if (test.steps.gone.status === 'running') {
+    if (stepOf(test.steps, 'gone').status === 'running') {
       const answer = await askExists(deps, test, platform, handle);
       if (answer.kind === 'gone') {
         test = finish(

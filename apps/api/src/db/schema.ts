@@ -801,7 +801,8 @@ export interface StoredTestStep {
   finishedAt: number | null;
   message: string | null;
 }
-export type StoredTestSteps = Record<AccountTestStep, StoredTestStep>;
+/** Only the steps the platform has are stored (see `accountTestStepsFor`). */
+export type StoredTestSteps = Partial<Record<AccountTestStep, StoredTestStep>>;
 
 /**
  * One "Test this account" run: post, check, delete, check. A first-class record that the

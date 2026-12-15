@@ -722,7 +722,8 @@ Code: `apps/api/src/account-tests/` (`service.ts`, `routes.ts`, `test-image.ts`)
 `account_tests`, web `components/AccountTests.tsx` on the Accounts page.
 
 A test posts a labelled post to one automatic account, checks it is there, deletes it and checks it
-is gone, and records each step. It is a first-class, persisted run that the scheduler drives, not
+is gone, and records each step. TikTok cannot delete or look up a post, so its test is post-only: see
+"TikTok tests: post only" below. It is a first-class, persisted run that the scheduler drives, not
 something an HTTP request waits for.
 
 - **Who:** an organisation owner or admin, or the admin of the account's workspace
@@ -756,8 +757,9 @@ something an HTTP request waits for.
 - **The other steps** call the provider's `exists` and `remove` directly, recorded before and after.
   Both are safe to repeat, so a restart only asks again. If a delete does not report success, the test
   asks `exists` before saying anything: gone counts as deleted.
-- **Steps:** Posting, On <platform>, Deleting, Gone. Each has a status (`pending`, `running`,
-  `done`, `failed`, `skipped`), start and finish times and a message. If "On <platform>" cannot be
+- **Steps:** Posting, On <platform>, Deleting, Gone (TikTok: Posting, Processing at TikTok,
+  Published, Deleting, Gone). Each has a status (`pending`, `running`,
+  `done`, `failed`, `skipped`, and `not_possible` for the TikTok steps that cannot be done), start and finish times and a message. If "On <platform>" cannot be
   answered the step fails but the post is still deleted, and the test does not pass.
 - **Failure messages say what state the platform is in** (`post_state`: `not_posted`, `live`,
   `unknown`, `deleted`), for example "The test post was published but could not be deleted. It is
@@ -769,7 +771,7 @@ something an HTTP request waits for.
   (`POST /account-tests/:id/retry-delete`, back to the Deleting step) and **Mark as deleted**
   (`POST /account-tests/:id/resolve`, which asks the platform and refuses while the post is still
   there, as for real posts).
-- **Reads:** `GET /account-tests` (active, unresolved and the last day's tests, optional
+- **Reads:** `GET /account-tests` (active, unresolved, TikTok tests not yet acknowledged and the last day's tests, optional
   `workspaceId` and `accountId`), `GET /account-tests/:id`, `GET /account-tests/image` (the picture
   shown in the confirmation). The account list carries `lastTest` and `appDeletion`
   (`app`, `unknown`, `by_hand`) for each account. The web app polls while a test is queued or
@@ -777,6 +779,17 @@ something an HTTP request waits for.
 - **Mock platform:** captions steer the end of a test: `[delete-permission]`, `[delete-fail]`,
   `[delete-retry]`, `[delete-ignored]` (says deleted, stays), `[exists-unknown]`, as well as the
   existing `[reject]`, `[retry]` and `[uncertain]`.
+
+#### TikTok tests: post only
+
+A connected TikTok account is tested too, but TikTok's API can neither delete a post nor look one up, so the test is **post-only** and the person deletes the video (decision 253).
+
+- **The video.** `account-tests/test-video.ts` holds the bytes (base64, like the test image). It is a 4 second, 540 by 960, 30 frames per second MP4 (H.264 main profile, silent AAC track, index at the start, about 33 KB) saying "Connection test", "Social Publisher" and "This post will be deleted". The source file and how it was made are in `account-tests/assets/` (`make-test-video.sh` runs ffmpeg; `make-test-video-module.mjs` writes the TypeScript copy). It meets TikTok's media requirements (MP4, H.264, 23 to 60 fps, each side 360 to 4096 pixels; no minimum length is documented). It is stored in R2 as a `kind = 'video'` asset in the hidden workspace for the run and removed with the hidden post, as the image is.
+- **The run.** The same engine, hidden workspace and TikTok provider as a real post. Settings are fixed: privacy `SELF_ONLY`, comments, Duet and Stitch off, no commercial content, consent given. Before posting, creator info is read from TikTok again (`tiktok/creator-lookup.ts`); if it does not offer "Only me" the test fails at Posting with "TikTok does not offer "Only me" for this account now..." and nothing is posted. A request is refused at once on the same words when the stored creator info already lacks it.
+- **Steps** (`accountTestStepsFor`): Posting, Processing at TikTok, Published, Deleting, Gone. Posting is done when the whole video has been handed over (the engine reports it as processing), Processing at TikTok runs while the engine asks TikTok for the status, Published when TikTok says so. Deleting and Gone are `not_possible` (a step status) with "TikTok does not let apps delete posts." and "TikTok does not let apps look up a post." Only the steps of the platform are stored, so other platforms' rows are unchanged.
+- **Result.** `status = passed`, `post_state = left_for_you`, `message` = "The test video was posted to TikTok as private (only this account can see it). The app cannot delete TikTok posts. Delete it in TikTok." plus the address when known (UNVERIFIED: TikTok documents none). `leftForYou` is true on the test and in "Last tested" (`AccountLastTestDto`) until the person presses **I have deleted it** (`POST /account-tests/:id/resolve`, no question to TikTok, `resolved_at` set). It is **not** `unresolved`: it is not under "Needs you" (`testPostsLeftLive` does not count it) and does not use the "may still be live" wording. While it is not acknowledged the result stays on the Accounts page, also after a reload, and a new test of that account is refused. Failures are as for other platforms: refused by TikTok at any point before it is public is `failed`, `not_posted`; a video still processing when the test gives up is `failed`, `unknown` and unresolved, settled by Mark as deleted. An unclear result is settled by asking TikTok for the status, never by sending again.
+- **Confirmation.** For a TikTok account it shows the creator's name and @name from creator info (read when the confirmation opens), the video, "Only me" with comments, Duet and Stitch off, and the consent line as a box that must be ticked for each ticked TikTok account (`tiktokConsent` in `POST /account-tests`; the account must also be in `confirmManualDeletion`). TikTok accounts are not ticked by default in "Test all connected accounts", as for an Instagram account that refused deleting. The video is served at `GET /account-tests/video` (single byte ranges supported).
+- **Mock.** The real TikTok client and provider run against `tiktok/mock-tiktok.ts`. Captions steer it: `[tiktok-processing]` (three looks), `[tiktok-stall]`, `[tiktok-fail:<reason>]`, `[tiktok-init:<code>]`. A login `mock-code+noprivate` is an account not offered "Only me".
 
 #### The Discord adapter
 
@@ -1057,7 +1070,7 @@ other TikTok post, and every post to a TikTok account that is not connected, is 
   Direct Post guidelines; its settings are saved with the variant and required to schedule (decision 241).
 - **Routes.** `GET /api/v1/tiktok` (can TikTok be connected?), `GET /api/v1/accounts/:id/tiktok/creator-info`,
   `DELETE /api/v1/accounts/:id/tiktok`.
-- **Tests.** "Test this account" is refused for TikTok with a reason; deleting a post is by hand.
+- **Tests.** "Test this account" posts a bundled private video (decision 253, "Connection tests"); deleting a post is by hand.
 - **Mock.** With `MOCK_PUBLISHING` the real client and provider run against `tiktok/mock-tiktok.ts`
   (decision 244).
 

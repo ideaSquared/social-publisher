@@ -15,6 +15,7 @@
  *   mock-code+badcode          a code TikTok refuses
  *   mock-code+nocomments       an account with comments switched off
  *   mock-code+maxdur30         an account that can post 30 seconds at most
+ *   mock-code+noprivate        an account that is not offered "Only me" (only everyone and followers)
  *   mock-code+private          creator info says nothing can be posted now (the daily cap)
  *   mock-code@bob              a different TikTok person (the default is "u1")
  *
@@ -99,6 +100,19 @@ const json = (status: number, body: unknown): Response =>
 
 const apiError = (status: number, code: string, message: string): Response =>
   json(status, { data: {}, error: { code, message, log_id: 'mock-log' } });
+
+const ALL_VISIBILITIES = [
+  'PUBLIC_TO_EVERYONE',
+  'MUTUAL_FOLLOW_FRIENDS',
+  'FOLLOWER_OF_CREATOR',
+  'SELF_ONLY',
+];
+
+/** The visibilities this login is offered. */
+function offeredTo(login: Login): string[] {
+  if (login.flags.has('noprivate')) return ['PUBLIC_TO_EVERYONE', 'FOLLOWER_OF_CREATOR'];
+  return login.flags.has('public') ? ALL_VISIBILITIES : ['SELF_ONLY'];
+}
 
 function parseLogin(code: string): Login | undefined {
   const match = /^mock-code((?:\+[a-z0-9]+)*)(?:@([a-z0-9]+))?$/.exec(code);
@@ -209,9 +223,7 @@ export function createMockTiktok(options: { readonly now?: () => number } = {}):
         creator_avatar_url: 'https://mock.invalid/avatar.jpg',
         creator_username: `mock_${login.user}`,
         creator_nickname: `Mock creator ${login.user}`,
-        privacy_level_options: login.flags.has('public')
-          ? ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY']
-          : ['SELF_ONLY'],
+        privacy_level_options: offeredTo(login),
         comment_disabled: login.flags.has('nocomments'),
         duet_disabled: !login.flags.has('public'),
         stitch_disabled: !login.flags.has('public'),
@@ -237,9 +249,7 @@ export function createMockTiktok(options: { readonly now?: () => number } = {}):
     const forced = /\[tiktok-init:([a-z_]+)\]/.exec(title)?.[1];
     if (forced !== undefined) return apiError(403, forced, 'Refused on purpose by the mock.');
     const privacy = typeof info['privacy_level'] === 'string' ? info['privacy_level'] : '';
-    const offered = login.flags.has('public')
-      ? ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY']
-      : ['SELF_ONLY'];
+    const offered = offeredTo(login);
     if (!offered.includes(privacy)) {
       return apiError(
         403,

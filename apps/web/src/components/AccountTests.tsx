@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import {
   ACCOUNT_TEST_STEP_LABELS,
   DEFAULT_TEST_CAPTION,
+  DEFAULT_TIKTOK_TEST_CAPTION,
   PLATFORM_RULES,
   TEST_CAPTION_MAX,
+  TIKTOK_MUSIC_USAGE_URL,
+  TIKTOK_TEST_NO_PRIVATE_MESSAGE,
+  TIKTOK_TEST_PRIVACY,
   formatAccountName,
   formatPlatformAccount,
 } from '@sp/contracts';
@@ -19,12 +23,15 @@ import type {
 } from '@sp/contracts';
 import {
   ACCOUNT_TEST_IMAGE_URL,
+  ACCOUNT_TEST_VIDEO_URL,
+  getTiktokCreatorInfo,
   listAccountTests,
   resolveAccountTest,
   retryTestDelete,
   startAccountTests,
   toApiError,
 } from '../api/client.js';
+import { useResource } from '../hooks.js';
 import { formatDuration, formatUtcDateTime } from '../format.js';
 import { ConfirmAction } from './ConfirmAction.js';
 
@@ -36,11 +43,7 @@ export function pollDelay(polls: number): number {
 /** An account the app can test: it posts there, it is connected, and the person manages it. */
 export function isTestable(account: AccountListItemDto, canManage: boolean): boolean {
   return (
-    canManage &&
-    account.publishMode === 'automatic' &&
-    account.connectionStatus === 'connected' &&
-    // TikTok has no test: it needs a video and TikTok cannot delete a post.
-    account.platform !== 'tiktok'
+    canManage && account.publishMode === 'automatic' && account.connectionStatus === 'connected'
   );
 }
 
@@ -50,7 +53,6 @@ export function lastTestedText(account: {
   readonly lastTest: AccountLastTestDto | null;
   readonly platform?: Platform;
 }): string {
-  if (account.platform === 'tiktok') return 'The app does not run a test post on TikTok.';
   if (account.publishMode === 'manual') {
     return 'The app does not post here, so there is nothing to test.';
   }
@@ -60,7 +62,11 @@ export function lastTestedText(account: {
   if (test.status === 'running') return 'Being tested now.';
   const when = test.finishedAt === null ? '' : `, ${formatUtcDateTime(test.finishedAt)}`;
   const took = test.durationMs === null ? '' : ` (${formatDuration(test.durationMs)})`;
-  if (test.status === 'passed') return `Last tested: passed${when}${took}.`;
+  if (test.status === 'passed') {
+    return test.leftForYou
+      ? `Last tested: passed${when}${took}. The test video is still on TikTok as private. Delete it in TikTok, then say so here.`
+      : `Last tested: passed${when}${took}.`;
+  }
   return `Last tested: failed${when}${took}.${
     test.unresolved ? ' The test post may still be on the platform.' : ''
   }`;
@@ -68,8 +74,11 @@ export function lastTestedText(account: {
 
 // ---------- The confirmation ----------
 
-function deletionSentence(account: AccountListItemDto): string {
+function deletionSentence(account: AccountListItemDto, ticked: boolean): string {
   const label = PLATFORM_RULES[account.platform].label;
+  if (account.platform === 'tiktok') {
+    return `TikTok does not let apps delete posts. The test video is posted as "Only me", and you delete it in TikTok afterwards.${ticked ? '' : ' This account is not ticked.'}`;
+  }
   if (account.appDeletion === 'by_hand') {
     return `${label} has refused to let this app delete posts, so you would have to delete the test post on ${label} yourself. This account is not ticked.`;
   }
@@ -77,6 +86,90 @@ function deletionSentence(account: AccountListItemDto): string {
     return `The app has not tried deleting on ${label} yet. It will try. If ${label} refuses, you will have to delete the test post on ${label} yourself.`;
   }
   return 'The app deletes the test post itself.';
+}
+
+/**
+ * What the confirmation shows for a TikTok account: who it is (read from TikTok now), that the
+ * video is posted as "Only me", and TikTok's consent line as a box that must be ticked. TikTok's
+ * content sharing guidelines ask for the person to see and agree to this before anything is posted.
+ */
+function TiktokTestRow({
+  account,
+  ticked,
+  consent,
+  onConsent,
+  onUsable,
+}: {
+  readonly account: AccountListItemDto;
+  readonly ticked: boolean;
+  readonly consent: boolean;
+  readonly onConsent: (value: boolean) => void;
+  readonly onUsable: (usable: boolean) => void;
+}) {
+  const consentId = useId();
+  const { state } = useResource(
+    useCallback((signal: AbortSignal) => getTiktokCreatorInfo(account.id, signal), [account.id]),
+  );
+  const creator = state.status === 'ready' ? state.data : undefined;
+  const offersPrivate = creator?.privacyOptions.includes(TIKTOK_TEST_PRIVACY) ?? false;
+  const usable = creator !== undefined && offersPrivate;
+  useEffect(() => {
+    onUsable(usable);
+    // The parent keeps a map keyed by account: report again only when the answer changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usable]);
+  return (
+    <div className="test-tiktok">
+      {state.status === 'loading' && <p className="meta">Reading this account from TikTok.</p>}
+      {state.status === 'error' && (
+        <p className="form-error" role="alert">
+          <span className="error-prefix">Error: </span>
+          {state.error.message} This account cannot be tested until TikTok answers.
+        </p>
+      )}
+      {creator !== undefined && (
+        <>
+          <p>
+            Posting as{' '}
+            <strong>
+              {creator.nickname === ''
+                ? formatAccountName('tiktok', account.handle)
+                : creator.nickname}
+            </strong>
+            {creator.username !== '' && ` (@${creator.username})`}.
+          </p>
+          {offersPrivate ? (
+            <p>
+              Who can view it: <strong>Only me</strong>. Comments, Duet and Stitch are off. It is
+              not commercial content.
+            </p>
+          ) : (
+            <p className="form-error" role="alert">
+              <span className="error-prefix">Error: </span>
+              {TIKTOK_TEST_NO_PRIVATE_MESSAGE}
+            </p>
+          )}
+        </>
+      )}
+      {usable && (
+        <label className="check" htmlFor={consentId}>
+          <input
+            id={consentId}
+            type="checkbox"
+            checked={consent}
+            disabled={!ticked}
+            onChange={(event) => onConsent(event.target.checked)}
+          />{' '}
+          <span>
+            By posting, you agree to TikTok&rsquo;s{' '}
+            <a href={TIKTOK_MUSIC_USAGE_URL} target="_blank" rel="noreferrer noopener">
+              Music Usage Confirmation
+            </a>
+          </span>
+        </label>
+      )}
+    </div>
+  );
 }
 
 /** Says plainly what a test does and asks which accounts to test. Nothing is posted before Confirm. */
@@ -92,7 +185,15 @@ export function TestConfirmation({
   const headingId = useId();
   const captionId = useId();
   const section = useRef<HTMLElement | null>(null);
-  const [caption, setCaption] = useState(DEFAULT_TEST_CAPTION);
+  const [caption, setCaption] = useState(
+    accounts.length === 1 && accounts[0]?.platform === 'tiktok'
+      ? DEFAULT_TIKTOK_TEST_CAPTION
+      : DEFAULT_TEST_CAPTION,
+  );
+  // TikTok accounts the person agreed to TikTok's Music Usage Confirmation for, and the ones TikTok
+  // said can be tested ("Only me" offered, creator info read).
+  const [consented, setConsented] = useState<ReadonlySet<string>>(new Set());
+  const [usable, setUsable] = useState<ReadonlySet<string>>(new Set());
   const [ticked, setTicked] = useState<ReadonlySet<string>>(
     () => new Set(accounts.filter((account) => account.appDeletion !== 'by_hand').map((a) => a.id)),
   );
@@ -109,6 +210,19 @@ export function TestConfirmation({
     };
   }, []);
 
+  const flag = (
+    set: Dispatch<SetStateAction<ReadonlySet<string>>>,
+    id: string,
+    on: boolean,
+  ): void =>
+    set((current) => {
+      if (current.has(id) === on) return current;
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
   const toggle = (id: string): void =>
     setTicked((current) => {
       const next = new Set(current);
@@ -120,7 +234,7 @@ export function TestConfirmation({
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     const chosen = accounts.filter((account) => ticked.has(account.id));
-    if (chosen.length === 0 || busy) return;
+    if (chosen.length === 0 || busy || !ready) return;
     setBusy(true);
     setError(undefined);
     startAccountTests({
@@ -128,6 +242,9 @@ export function TestConfirmation({
       caption: caption.trim(),
       confirmManualDeletion: chosen
         .filter((account) => account.appDeletion === 'by_hand')
+        .map((account) => account.id),
+      tiktokConsent: chosen
+        .filter((account) => account.platform === 'tiktok' && consented.has(account.id))
         .map((account) => account.id),
     }).then(
       (response) => onStarted(response),
@@ -138,6 +255,12 @@ export function TestConfirmation({
     );
   };
 
+  const chosenTiktok = accounts.filter((a) => ticked.has(a.id) && a.platform === 'tiktok');
+  const chosenOther = accounts.filter((a) => ticked.has(a.id) && a.platform !== 'tiktok');
+  const hasTiktok = accounts.some((a) => a.platform === 'tiktok');
+  const hasOther = accounts.some((a) => a.platform !== 'tiktok');
+  // A ticked TikTok account needs creator info that offers "Only me", and the consent ticked.
+  const ready = chosenTiktok.every((a) => usable.has(a.id) && consented.has(a.id));
   const platforms = [
     ...new Set(
       accounts.filter((a) => ticked.has(a.id)).map((a) => PLATFORM_RULES[a.platform].label),
@@ -157,26 +280,53 @@ export function TestConfirmation({
           ? 'Test all connected accounts'
           : `Test ${formatPlatformAccount(single.platform, single.handle)}`}
       </h2>
-      <p>
-        <strong>A real post will appear publicly</strong> on{' '}
-        {single === undefined ? 'each account you tick' : 'this account'} for a short time.
-        Followers may see it, or be notified. The app then deletes it and checks that it is gone.
-      </p>
+      {(chosenOther.length > 0 || chosenTiktok.length === 0) && (
+        <p>
+          <strong>A real post will appear publicly</strong> on{' '}
+          {single === undefined ? 'each account you tick' : 'this account'} for a short time.
+          Followers may see it, or be notified. The app then deletes it and checks that it is gone.
+        </p>
+      )}
+      {chosenTiktok.length > 0 && (
+        <p>
+          <strong>A test video will be posted to TikTok as &ldquo;Only me&rdquo;</strong>, so only
+          the TikTok account itself can see it. The app cannot delete TikTok posts: you delete the
+          test video in TikTok afterwards.
+        </p>
+      )}
       <p>
         It counts toward {limits}&apos;s posting limits like any other post.
         {single === undefined &&
           ' The accounts are tested one after another, not at the same time.'}
       </p>
       <form onSubmit={submit}>
-        <figure className="test-preview">
-          <img
-            src={ACCOUNT_TEST_IMAGE_URL}
-            alt="The test image: the words Connection test on a plain background"
-            width={216}
-            height={216}
-          />
-          <figcaption>The image that will be posted.</figcaption>
-        </figure>
+        {hasOther && (
+          <figure className="test-preview">
+            <img
+              src={ACCOUNT_TEST_IMAGE_URL}
+              alt="The test image: the words Connection test on a plain background"
+              width={216}
+              height={216}
+            />
+            <figcaption>The image that will be posted.</figcaption>
+          </figure>
+        )}
+        {hasTiktok && (
+          <figure className="test-preview">
+            <video
+              controls
+              preload="metadata"
+              src={ACCOUNT_TEST_VIDEO_URL}
+              width={162}
+              aria-label="The test video: the words Connection test, Social Publisher and This post will be deleted on a plain background"
+            >
+              <track kind="captions" />
+            </video>
+            <figcaption>
+              The video that will be posted to TikTok (4 seconds, no picture added).
+            </figcaption>
+          </figure>
+        )}
         <div className="field">
           <label htmlFor={captionId}>Caption of the test post</label>
           <textarea
@@ -201,7 +351,16 @@ export function TestConfirmation({
                   {formatPlatformAccount(account.platform, account.handle)}
                   {single === undefined && ` (${account.workspaceName})`}
                 </label>
-                <p className="meta">{deletionSentence(account)}</p>
+                <p className="meta">{deletionSentence(account, ticked.has(account.id))}</p>
+                {account.platform === 'tiktok' && (
+                  <TiktokTestRow
+                    account={account}
+                    ticked={ticked.has(account.id)}
+                    consent={consented.has(account.id)}
+                    onConsent={(value) => flag(setConsented, account.id, value)}
+                    onUsable={(value) => flag(setUsable, account.id, value)}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -213,8 +372,15 @@ export function TestConfirmation({
           </p>
         )}
         <div className="actions">
-          <button type="submit" disabled={busy || ticked.size === 0 || caption.trim() === ''}>
-            {busy ? 'Starting.' : 'Post a test and delete it'}
+          <button
+            type="submit"
+            disabled={busy || ticked.size === 0 || caption.trim() === '' || !ready}
+          >
+            {busy
+              ? 'Starting.'
+              : hasTiktok && !hasOther
+                ? 'Post a private test video'
+                : 'Post a test and delete it'}
           </button>
           <button type="button" disabled={busy} onClick={onCancel}>
             Cancel
@@ -233,6 +399,7 @@ const STEP_STATUS_WORDS: Readonly<Record<AccountTestStepStatus, string>> = {
   done: 'Done',
   failed: 'Failed',
   skipped: 'Skipped',
+  not_possible: 'Not possible',
 };
 
 const STEP_CHIP_CLASS: Readonly<Record<AccountTestStepStatus, string>> = {
@@ -241,18 +408,24 @@ const STEP_CHIP_CLASS: Readonly<Record<AccountTestStepStatus, string>> = {
   done: 'status-published',
   failed: 'status-failed',
   skipped: 'status-draft',
+  not_possible: 'status-draft',
 };
 
 function stepLabel(step: AccountTestStepDto, test: AccountTestDto): string {
-  return step.step === 'on_platform'
-    ? `On ${PLATFORM_RULES[test.platform].label}`
-    : ACCOUNT_TEST_STEP_LABELS[step.step];
+  if (step.step === 'on_platform') return `On ${PLATFORM_RULES[test.platform].label}`;
+  if (step.step === 'processing') return `Processing at ${PLATFORM_RULES[test.platform].label}`;
+  return ACCOUNT_TEST_STEP_LABELS[step.step];
 }
 
 function resultLine(test: AccountTestDto): string {
   if (test.status === 'queued') return 'Waiting for the test before it to finish.';
   if (test.status === 'running') return 'Testing now.';
   const took = test.durationMs === null ? '' : ` Took ${formatDuration(test.durationMs)}.`;
+  if (test.status === 'passed' && test.platform === 'tiktok') {
+    return test.leftForYou
+      ? `Passed. ${test.message ?? ''}${took}`.trim()
+      : `Passed. The test video was posted to TikTok as private. You said you deleted it.${took}`;
+  }
   if (test.status === 'passed') {
     return `Passed. The test post was posted, found, deleted and confirmed gone.${took}`;
   }
@@ -311,8 +484,13 @@ export function TestRun({
               <span className="status-dot" aria-hidden="true" />
               {STEP_STATUS_WORDS[step.status]}
             </span>
-            {step.durationMs !== null && step.status !== 'skipped' && (
-              <span className="meta">{formatDuration(step.durationMs)}</span>
+            {step.durationMs !== null &&
+              step.status !== 'skipped' &&
+              step.status !== 'not_possible' && (
+                <span className="meta">{formatDuration(step.durationMs)}</span>
+              )}
+            {step.status === 'not_possible' && step.message !== null && (
+              <span className="meta">{step.message}</span>
             )}
           </li>
         ))}
@@ -320,10 +498,10 @@ export function TestRun({
       <p role="status" className={test.status === 'failed' ? 'test-failed' : undefined}>
         {resultLine(test)}
       </p>
-      {test.status === 'failed' && test.address !== null && (
+      {(test.status === 'failed' || test.leftForYou) && test.address !== null && (
         <p>
           <a href={test.address} target="_blank" rel="noreferrer">
-            Open the test post on {label}
+            Open the test {test.platform === 'tiktok' ? 'video' : 'post'} on {label}
           </a>
         </p>
       )}
@@ -332,6 +510,18 @@ export function TestRun({
           <span className="error-prefix">Error: </span>
           {error}
         </p>
+      )}
+      {canManage && test.leftForYou && (
+        <div className="actions">
+          <button
+            type="button"
+            ref={markButton}
+            disabled={busy}
+            onClick={() => act(() => resolveAccountTest(test.id))}
+          >
+            {busy ? 'Saving.' : 'I have deleted it'}
+          </button>
+        </div>
       )}
       {canManage && test.unresolved && !confirming && (
         <div className="actions">
@@ -473,19 +663,25 @@ export function AccountTests({
         test.status === 'queued' ||
         test.status === 'running' ||
         test.unresolved ||
+        test.leftForYou ||
         shown.has(test.id),
     )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
   const replace = (next: AccountTestDto): void => {
     setTests((current) => current.map((test) => (test.id === next.id ? next : test)));
+    // What the person just dealt with stays on the page, now saying so.
+    setShown((current) => new Set([...current, next.id]));
     polls.current = 0;
     setTick((value) => value + 1);
     onChanged();
   };
 
   const finishedShown = visible.filter(
-    (test) => (test.status === 'passed' || test.status === 'failed') && !test.unresolved,
+    (test) =>
+      (test.status === 'passed' || test.status === 'failed') &&
+      !test.unresolved &&
+      !test.leftForYou,
   );
 
   return (

@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PLATFORM_RULES, TIKTOK_NO_TEST_MESSAGE, variantRemoval } from '@sp/contracts';
+import { PLATFORM_RULES, variantRemoval } from '@sp/contracts';
 import type { PostDto, SocialAccountDto, TiktokPostSettings } from '@sp/contracts';
 import {
   variantIsAutomatic,
@@ -626,13 +626,19 @@ describe('posts to a TikTok account', () => {
     expect(del.body.error.message).toContain('TikTok');
   });
 
-  it('is not tested: "Test this account" says why, in words', async () => {
+  it('is tested by a post-only test: without the person agreeing to delete it by hand and to TikTok’s consent line, it is refused in words', async () => {
     const accountId = await newAccount();
     await connect(alice, accountId);
-    const response = await alice.post('/api/v1/account-tests', { accountIds: [accountId] });
-    expect(response.status).toBe(201);
-    expect(response.body.tests).toEqual([]);
-    expect(response.body.refused).toEqual([{ accountId, message: TIKTOK_NO_TEST_MESSAGE }]);
+    const bare = await alice.post('/api/v1/account-tests', { accountIds: [accountId] });
+    expect(bare.status).toBe(201);
+    expect(bare.body.tests).toEqual([]);
+    expect(bare.body.refused).toHaveLength(1);
+    expect(bare.body.refused[0].message).toContain('TikTok does not let the app delete posts');
+    const noConsent = await alice.post('/api/v1/account-tests', {
+      accountIds: [accountId],
+      confirmManualDeletion: [accountId],
+    });
+    expect(noConsent.body.refused[0].message).toContain('Music Usage Confirmation');
     expect((await accountOf(accountId)).appDeletion).toBe('by_hand');
   });
 });

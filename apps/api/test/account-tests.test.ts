@@ -200,9 +200,9 @@ describe('a test that works', () => {
     expect(test.failure).toBeNull();
     for (const step of ['posting', 'on_platform', 'deleting', 'gone'] as const) {
       const stored = test.steps[step];
-      expect(stored.status).toBe('done');
-      expect(stored.startedAt).not.toBeNull();
-      expect(stored.finishedAt).not.toBeNull();
+      expect(stored?.status).toBe('done');
+      expect(stored?.startedAt).not.toBeNull();
+      expect(stored?.finishedAt).not.toBeNull();
     }
     expect(test.externalPostId).toMatch(/^mock_/);
     expect(test.caption).toBe(DEFAULT_TEST_CAPTION);
@@ -251,8 +251,8 @@ describe('a test that fails', () => {
     expect(test.status).toBe('failed');
     expect(test.failure).toBe('not_posted');
     expect(test.postState).toBe('not_posted');
-    expect(test.steps.posting.status).toBe('failed');
-    expect(test.steps.on_platform.status).toBe('skipped');
+    expect(test.steps.posting?.status).toBe('failed');
+    expect(test.steps.on_platform?.status).toBe('skipped');
     expect(test.message).toContain('nothing was posted to Instagram');
     expect(test.message).toContain('The mock platform rejected this post.');
     expect(await hiddenRows()).toEqual({ posts: 0, variants: 0, media: 0 });
@@ -286,10 +286,10 @@ describe('a test that fails', () => {
     expect(test.status).toBe('failed');
     expect(test.failure).toBe('delete_failed');
     expect(test.postState).toBe('live');
-    expect(test.steps.posting.status).toBe('done');
-    expect(test.steps.on_platform.status).toBe('done');
-    expect(test.steps.deleting.status).toBe('failed');
-    expect(test.steps.gone.status).toBe('skipped');
+    expect(test.steps.posting?.status).toBe('done');
+    expect(test.steps.on_platform?.status).toBe('done');
+    expect(test.steps.deleting?.status).toBe('failed');
+    expect(test.steps.gone?.status).toBe('skipped');
     expect(test.message).toBe(
       'The test post was published but could not be deleted. It is still on Instagram. Delete it there. The mock platform refused to delete the post.',
     );
@@ -326,16 +326,16 @@ describe('a test that fails', () => {
     const test = await runOne('discord', 'Connection test [delete-ignored]');
     expect(test.failure).toBe('still_there');
     expect(test.postState).toBe('live');
-    expect(test.steps.deleting.status).toBe('done');
-    expect(test.steps.gone.status).toBe('failed');
+    expect(test.steps.deleting?.status).toBe('done');
+    expect(test.steps.gone?.status).toBe('failed');
     expect(test.message).toContain('still shows it');
   });
 
   it('still deletes the post when it could not be checked, and does not pass', async () => {
     const test = await runOne('instagram', 'Connection test [exists-unknown]');
     // Asking after deleting also cannot be answered, so the result is "not confirmed".
-    expect(test.steps.on_platform.status).toBe('failed');
-    expect(test.steps.deleting.status).toBe('done');
+    expect(test.steps.on_platform?.status).toBe('failed');
+    expect(test.steps.deleting?.status).toBe('done');
     expect(test.status).toBe('failed');
     expect(test.postState).toBe('unknown');
     expect(test.failure).toBe('not_confirmed');
@@ -355,8 +355,8 @@ describe('a test that fails', () => {
     expect(after.status).toBe('passed');
     expect(after.postState).toBe('deleted');
     expect(after.failure).toBeNull();
-    expect(after.steps.deleting.status).toBe('done');
-    expect(after.steps.gone.status).toBe('done');
+    expect(after.steps.deleting?.status).toBe('done');
+    expect(after.steps.gone?.status).toBe('done');
   });
 
   it('marking it as deleted is refused while it is still there, and accepted once it is gone', async () => {
@@ -425,7 +425,7 @@ describe('restarts and long processing', () => {
     });
     const waiting = await read(id);
     expect(waiting.status).toBe('running');
-    expect(waiting.steps.posting.status).toBe('running');
+    expect(waiting.steps.posting?.status).toBe('running');
     expect(await mockPosts(variantId)).toBe(0);
     // The wait is over: the engine asks again, the post goes out once, and the test finishes.
     await withDb((db) => {

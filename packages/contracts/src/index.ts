@@ -10,6 +10,8 @@ import type { PostDraftDto } from './drafts.js';
 import { MAX_PLANNED_WEEK } from './schedule.js';
 import { isCalendarDate } from './time.js';
 import type { AccountLastTestDto, AppDeletion, InstagramDeleteState } from './accountTests.js';
+import { tiktokPostSettingsSchema } from './tiktok.js';
+import type { TiktokAccountDto, TiktokPostSettings } from './tiktok.js';
 
 export {
   InvalidLocalTimeError,
@@ -39,6 +41,7 @@ export * from './imports.js';
 export * from './drafts.js';
 export * from './video.js';
 export * from './accountTests.js';
+export * from './tiktok.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -256,9 +259,11 @@ export type AccountNameKind = 'handle' | 'display_name';
  *
  * - `meta_login`: it is assigned to an account of the organisation's Meta login.
  * - `webhook`: an incoming webhook address is stored for it (Discord).
+ * - `tiktok_login`: the account has been connected to TikTok with its own login (one login, one
+ *   TikTok account, so there is no organisation-wide login as there is for Meta).
  * - null: the platform is never linked; it is posted by hand.
  */
-export type LinkVia = 'meta_login' | 'webhook' | null;
+export type LinkVia = 'meta_login' | 'webhook' | 'tiktok_login' | null;
 
 export interface PlatformRules {
   readonly label: string;
@@ -293,6 +298,11 @@ export interface PlatformRules {
    * hand on every platform where this is false.
    */
   readonly videoPublishing: boolean;
+  /**
+   * True when this app's provider sends only videos here (TikTok). A post with no stored video,
+   * whatever its format, is posted by hand on such a platform.
+   */
+  readonly videoOnly: boolean;
   readonly nameKind: AccountNameKind;
   /** What the account name field is called in forms: "Handle", "Page name", "Server name". */
   readonly nameLabel: string;
@@ -334,6 +344,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxImages: 20,
     multiImagePublishing: true,
     videoPublishing: true,
+    videoOnly: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._]{1,30}$/,
@@ -357,6 +368,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxImages: 4,
     multiImagePublishing: false,
     videoPublishing: false,
+    videoOnly: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9_]{1,15}$/,
@@ -380,6 +392,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxImages: 10,
     multiImagePublishing: true,
     videoPublishing: true,
+    videoOnly: false,
     nameKind: 'display_name',
     nameLabel: 'Page name',
     namePattern: DISPLAY_NAME_PATTERN,
@@ -401,6 +414,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxImages: 20,
     multiImagePublishing: false,
     videoPublishing: false,
+    videoOnly: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9-]{3,100}$/,
@@ -412,8 +426,10 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   },
   tiktok: {
     label: 'TikTok',
-    publishMode: 'manual',
-    linkVia: null,
+    // A TikTok account connected with its own TikTok login publishes automatically (videos only);
+    // any other TikTok account is posted by hand.
+    publishMode: 'either',
+    linkVia: 'tiktok_login',
     captionMaxLength: 2200,
     maxHashtags: null,
     imageRequired: false,
@@ -421,7 +437,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxAspectRatio: null,
     maxImages: 35,
     multiImagePublishing: false,
-    videoPublishing: false,
+    videoPublishing: true,
+    videoOnly: true,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._]{2,24}$/,
@@ -443,6 +460,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxImages: null,
     multiImagePublishing: false,
     videoPublishing: false,
+    videoOnly: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
     namePattern: /^[A-Za-z0-9._-]{3,30}$/,
@@ -466,6 +484,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
     maxImages: 10,
     multiImagePublishing: true,
     videoPublishing: true,
+    videoOnly: false,
     nameKind: 'display_name',
     nameLabel: 'Server name',
     namePattern: DISPLAY_NAME_PATTERN,
@@ -737,6 +756,11 @@ export interface SocialAccountDto {
    */
   readonly discordWebhook: DiscordWebhookDto | null;
   /**
+   * TikTok only: how the account's own TikTok login stands. Null when the account has none (it is
+   * posted by hand), and for every other platform. No token is ever in it.
+   */
+  readonly tiktok: TiktokAccountDto | null;
+  /**
    * Whether the app can delete a post on this account itself, as far as it knows. Instagram is
    * `unknown` until a delete has been tried, then `app` or `by_hand` (refused).
    */
@@ -938,12 +962,20 @@ export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = [
  */
 export type VariantRemoval = 'api' | 'check_only' | 'by_hand';
 
+/**
+ * Platforms whose API has no way to delete a post or to ask whether one is still there. TikTok's
+ * Content Posting API has neither (UNVERIFIED beyond the pages read: no endpoint is documented
+ * and the app does not ask for `video.list`), so the person deletes the post in TikTok.
+ */
+export const NO_API_REMOVAL_PLATFORMS: readonly Platform[] = ['tiktok'];
+
 export function variantRemoval(
   platform: Platform,
   publishMode: AccountPublishMode,
   externalPostId: string | null,
 ): VariantRemoval {
   if (publishMode !== 'automatic' || externalPostId === null) return 'by_hand';
+  if (NO_API_REMOVAL_PLATFORMS.includes(platform)) return 'by_hand';
   return REMOVABLE_VIA_API_PLATFORMS.includes(platform) ? 'api' : 'check_only';
 }
 
@@ -1010,6 +1042,7 @@ export function formatIsByHand(format: PostFormat | null, imageCount: number): b
  *
  * - a post with a stored video is by hand unless the platform's provider can send a video
  *   (`videoPublishing`: Instagram, Facebook, Discord; the account must also be automatic);
+ * - a post with no stored video is by hand on a platform that is sent videos only (TikTok);
  * - a video format with no video stored is by hand (there is nothing to send);
  * - a post with two or more images is by hand unless the platform's provider can send several
  *   images (`multiImagePublishing`);
@@ -1028,6 +1061,8 @@ export function variantPublishMode(
   hasVideo = false,
 ): AccountPublishMode {
   if (hasVideo) return PLATFORM_RULES[platform].videoPublishing ? accountMode : 'manual';
+  // TikTok is sent videos only: anything else is posted by hand there.
+  if (PLATFORM_RULES[platform].videoOnly) return 'manual';
   if (formatIsByHand(format, imageCount)) return 'manual';
   if (imageCount >= CAROUSEL_MIN_IMAGES && !PLATFORM_RULES[platform].multiImagePublishing) {
     return 'manual';
@@ -1086,6 +1121,12 @@ const variantInputSchema = z.object({
   caption: z.string().max(CAPTION_MAX_LENGTH),
   /** UTC instant in ISO 8601 form. Null keeps the variant a draft. */
   scheduledAt: z.iso.datetime().nullable(),
+  /**
+   * TikTok only: who can view the post, the interaction switches, the commercial content
+   * disclosure and the consent. Leaving it out keeps what the variant has; null clears it. Any
+   * other platform ignores it.
+   */
+  tiktok: tiktokPostSettingsSchema.nullable().optional(),
 });
 export type VariantInput = z.infer<typeof variantInputSchema>;
 
@@ -1362,6 +1403,8 @@ export interface VariantDto {
   readonly removal: VariantRemoval;
   readonly failureReason: string | null;
   readonly failureKind: FailureKind | null;
+  /** TikTok variants only: what was chosen for the post. Null for every other variant. */
+  readonly tiktok: TiktokPostSettings | null;
 }
 
 /** Whether a published post is still on its platform, as the platform answered when asked. */

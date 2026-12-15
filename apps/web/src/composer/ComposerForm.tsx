@@ -22,6 +22,12 @@ import {
   variantPublishMode,
   zonedInputToUtc,
   LOCKED_VARIANT_STATUSES,
+  TIKTOK_VIDEO_ONLY_MESSAGE,
+  draftFromSettings,
+  settingsFromDraft,
+  TIKTOK_SETTINGS_MISSING_MESSAGE,
+  EMPTY_TIKTOK_DRAFT,
+  tiktokScheduleProblems,
 } from '@sp/contracts';
 import type {
   AccountPublishMode,
@@ -33,6 +39,7 @@ import type {
   PublishPostNowAccountDto,
   SavePostRequest,
   SocialAccountDto,
+  TiktokCreatorFacts,
   VariantDto,
   VideoAssetDto,
 } from '@sp/contracts';
@@ -102,6 +109,7 @@ import { SharedCaption } from './SharedCaption.js';
 import { SharedTime } from './SharedTime.js';
 import type { TimeMode } from './SharedTime.js';
 import { StatusSection } from './StatusSection.js';
+import { TiktokSection } from './TiktokSection.js';
 import { summarisePost } from './summary.js';
 import { useImageSlots } from './useImageSlots.js';
 
@@ -162,6 +170,7 @@ function valuesFromPost(
       ...(fixed ? { ownCaption: null, ownSchedule: null } : overridesFor(saved, shared)),
       locked: isLocked(variant) ? variant : undefined,
       deleted: variant.status === 'deleted' ? variant : undefined,
+      ...(variant.platform === 'tiktok' ? { tiktok: draftFromSettings(variant.tiktok) } : {}),
     })),
   };
 }
@@ -186,6 +195,7 @@ function snapshotOf(
       accountId: account.accountId,
       caption: captionOf(account, sharedCaption),
       schedule: scheduleOf(account, sharedSchedule),
+      ...(account.platform === 'tiktok' ? { tiktok: JSON.stringify(account.tiktok ?? null) } : {}),
     })),
   };
 }
@@ -333,6 +343,22 @@ export function ComposerForm({
     detailsFromPost(post),
   );
   const [accounts, setAccounts] = useState<readonly AccountForm[]>(initial.accounts);
+  // What TikTok last said about each TikTok account shown in the form, to check the post against.
+  const [tiktokCreators, setTiktokCreators] = useState<
+    Readonly<Record<string, TiktokCreatorFacts>>
+  >({});
+  const reportTiktokCreator = useCallback(
+    (accountId: string, creator: TiktokCreatorFacts | undefined) => {
+      setTiktokCreators((current) => {
+        if (creator === undefined) {
+          if (!(accountId in current)) return current;
+          return Object.fromEntries(Object.entries(current).filter(([key]) => key !== accountId));
+        }
+        return current[accountId] === creator ? current : { ...current, [accountId]: creator };
+      });
+    },
+    [],
+  );
   const [sharedCaption, setSharedCaption] = useState(initial.sharedCaption);
   const [timeMode, setTimeMode] = useState<TimeMode>(
     initial.sharedSchedule === '' ? 'none' : 'set',
@@ -692,6 +718,7 @@ export function ComposerForm({
               ownSchedule: null,
               locked: undefined,
               deleted: undefined,
+              ...(account.platform === 'tiktok' ? { tiktok: EMPTY_TIKTOK_DRAFT } : {}),
             },
           ]
         : current.filter((item) => item.accountId !== account.id),
@@ -712,6 +739,7 @@ export function ComposerForm({
           ownSchedule: null,
           locked: undefined,
           deleted: undefined,
+          ...(account.platform === 'tiktok' ? { tiktok: EMPTY_TIKTOK_DRAFT } : {}),
         })),
     ]);
   }
@@ -742,11 +770,32 @@ export function ComposerForm({
         timeZone,
         now,
         planning: details.hold,
+        hasVideo: video !== null,
         toUtc: zonedInputToUtc,
         isInvalidTime: (error: unknown): error is Error => error instanceof InvalidLocalTimeError,
       },
     );
     Object.assign(errors, built.errors);
+    // What TikTok's guidelines make the person choose has to be there before a time is set.
+    if (video !== null && !details.hold) {
+      built.inputs.forEach((input, index) => {
+        const account = accounts[index];
+        if (
+          account === undefined ||
+          input.scheduledAt === null ||
+          !('tiktok' in input) ||
+          account.platform !== 'tiktok'
+        ) {
+          return;
+        }
+        const problems = tiktokScheduleProblems({
+          settings: input.tiktok ?? null,
+          creator: tiktokCreators[account.accountId] ?? null,
+          durationMs: video.durationMs,
+        });
+        if (problems.length > 0) errors[`variants.${index}`] = problems.join('\n');
+      });
+    }
     const known = knownKeys(accounts.length);
     const parsed = savePostRequestSchema.safeParse({
       brandId,
@@ -1289,18 +1338,24 @@ export function ComposerForm({
                             .map(({ account }) => videoByHandNotice(account.platform)),
                         ),
                       ]
-                    : media.length >= CAROUSEL_MIN_IMAGES && !formatIsByHand(format, media.length)
-                      ? [
-                          ...new Set(
-                            editable
-                              .filter(
-                                ({ account }) =>
-                                  !PLATFORM_RULES[account.platform].multiImagePublishing,
-                              )
-                              .map(({ account }) => multiImageByHandNotice(account.platform)),
-                          ),
-                        ]
-                      : []
+                    : !hasVideo &&
+                        editable.some(
+                          ({ account }) =>
+                            account.platform === 'tiktok' && account.publishMode === 'automatic',
+                        )
+                      ? [TIKTOK_VIDEO_ONLY_MESSAGE]
+                      : media.length >= CAROUSEL_MIN_IMAGES && !formatIsByHand(format, media.length)
+                        ? [
+                            ...new Set(
+                              editable
+                                .filter(
+                                  ({ account }) =>
+                                    !PLATFORM_RULES[account.platform].multiImagePublishing,
+                                )
+                                .map(({ account }) => multiImageByHandNotice(account.platform)),
+                            ),
+                          ]
+                        : []
                 }
               >
                 <RecommendedSlots
@@ -1352,6 +1407,29 @@ export function ComposerForm({
                 }
                 onActivate={setActiveAccountId}
               />
+              {video !== null &&
+                editable
+                  .filter(
+                    ({ account }) =>
+                      account.platform === 'tiktok' && account.publishMode === 'automatic',
+                  )
+                  .map(({ account, index }) => (
+                    <TiktokSection
+                      key={account.accountId}
+                      accountId={account.accountId}
+                      handle={account.handle}
+                      video={video}
+                      settings={account.tiktok ?? EMPTY_TIKTOK_DRAFT}
+                      error={
+                        errors[`variants.${index}`] !== undefined &&
+                        settingsFromDraft(account.tiktok ?? EMPTY_TIKTOK_DRAFT) === null
+                          ? TIKTOK_SETTINGS_MISSING_MESSAGE
+                          : undefined
+                      }
+                      onChange={(next) => patchAccount(account.accountId, { tiktok: next })}
+                      onCreator={reportTiktokCreator}
+                    />
+                  ))}
             </>
           )}
 

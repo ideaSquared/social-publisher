@@ -485,7 +485,7 @@ function applyRow(
 
   // A post that needs no approval is scheduled as saving it with this time would.
   const content = loadPostContent(tx, [variant.postId]).get(variant.postId) ?? emptyContent;
-  const problems = variantProblems({ platform, ...link }, variant, content, format);
+  const problems = variantProblems(tx, { platform, ...link }, variant, content, format);
   if (problems.length > 0) return refuse(problems.join(' '));
   tx.update(publicationVariants)
     .set({

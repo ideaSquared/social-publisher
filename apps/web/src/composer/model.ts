@@ -1,5 +1,12 @@
 import { PLATFORM_RULES, addDays, countHashtags, utcToZonedInput } from '@sp/contracts';
-import type { AccountPublishMode, Platform, VariantDto } from '@sp/contracts';
+import { EMPTY_TIKTOK_DRAFT, settingsFromDraft } from '@sp/contracts';
+import type {
+  AccountPublishMode,
+  Platform,
+  TiktokDraftSettings,
+  TiktokPostSettings,
+  VariantDto,
+} from '@sp/contracts';
 
 /*
  * The composer's shared caption and shared time. A save request is still one caption and one
@@ -21,6 +28,8 @@ export interface AccountForm {
   readonly locked: VariantDto | undefined;
   /** Set for an account whose post was deleted from its platform. A record, sent back unchanged. */
   readonly deleted: VariantDto | undefined;
+  /** TikTok accounts only: what is being chosen for the post. */
+  readonly tiktok?: TiktokDraftSettings | undefined;
 }
 
 /** What the server holds for an account the form cannot change. */
@@ -211,6 +220,8 @@ export interface VariantInputBuild {
     readonly socialAccountId: string;
     readonly caption: string;
     readonly scheduledAt: string | null;
+    /** TikTok accounts the app posts a video to: the settings, or null while they are incomplete. */
+    readonly tiktok?: TiktokPostSettings | null;
   }>;
   /** Messages keyed `variants.<index>.scheduledAt`. */
   readonly errors: Readonly<Record<string, string>>;
@@ -229,6 +240,8 @@ export function buildVariantInputs(
     readonly timeZone: string;
     readonly now: number;
     readonly planning: boolean;
+    /** True when the post has a stored video: only then does the app post to TikTok. */
+    readonly hasVideo?: boolean;
     readonly toUtc: (input: string, timeZone: string) => Date;
     readonly isInvalidTime: (error: unknown) => error is Error;
   },
@@ -257,10 +270,15 @@ export function buildVariantInputs(
         errors[key] = error.message;
       }
     }
+    const sendsToTiktok =
+      account.platform === 'tiktok' &&
+      account.publishMode === 'automatic' &&
+      options.hasVideo === true;
     return {
       socialAccountId: account.accountId,
       caption: captionOf(account, shared.caption),
       scheduledAt,
+      ...(sendsToTiktok ? { tiktok: settingsFromDraft(account.tiktok ?? EMPTY_TIKTOK_DRAFT) } : {}),
     };
   });
   return { inputs, errors };

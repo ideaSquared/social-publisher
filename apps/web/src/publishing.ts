@@ -79,6 +79,8 @@ export interface FormSnapshot {
     readonly accountId: string;
     readonly caption: string;
     readonly schedule: string;
+    /** TikTok accounts: what is chosen for the post, as one string. */
+    readonly tiktok?: string;
   }>;
 }
 
@@ -105,7 +107,8 @@ export function isDirty(current: FormSnapshot, saved: FormSnapshot): boolean {
       other === undefined ||
       variant.accountId !== other.accountId ||
       variant.caption !== other.caption ||
-      variant.schedule !== other.schedule
+      variant.schedule !== other.schedule ||
+      (variant.tiktok ?? '') !== (other.tiktok ?? '')
     );
   });
 }

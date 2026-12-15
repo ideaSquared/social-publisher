@@ -25,6 +25,7 @@ import type {
   PublishPostNowAccountDto,
   ReadyToPostItemDto,
   SavePostRequest,
+  TiktokPostSettings,
   VariantDto,
 } from '@sp/contracts';
 import { linkSelection, variantIsManual, variantModeOf } from '../accounts/publish-mode.js';
@@ -204,6 +205,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       removal: variantRemoval(platform, mode, variant.externalPostId),
       failureReason: variant.failureReason,
       failureKind: variant.failureKind,
+      tiktok: variant.tiktokSettings ?? null,
     });
     variants.set(variant.postId, list);
   }
@@ -633,12 +635,22 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
      * the way forward is "Try again" with its confirmation.
      */
     readonly keepUncertain: boolean;
+    /** TikTok accounts only: what was chosen for the post. Null for every other account. */
+    readonly tiktokSettings: TiktokPostSettings | null;
   }> = [];
 
   body.variants.forEach((variant, index) => {
     const account = accounts.get(variant.socialAccountId);
     if (account === undefined) return;
     const previous = currentByAccount.get(variant.socialAccountId);
+    // TikTok's settings are only ever kept for a TikTok account. Leaving them out of the request
+    // keeps what the variant has, and null clears them.
+    const tiktokSettings =
+      account.platform !== 'tiktok'
+        ? null
+        : variant.tiktok === undefined
+          ? (previous?.tiktokSettings ?? null)
+          : variant.tiktok;
     const scheduledAt = variant.scheduledAt === null ? null : new Date(variant.scheduledAt);
     const sameTime =
       (previous?.scheduledAt?.getTime() ?? null) === (scheduledAt?.getTime() ?? null);
@@ -671,6 +683,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
         currentId: previous.id,
         keepReady: false,
         keepUncertain: true,
+        tiktokSettings,
       });
       return;
     }
@@ -691,6 +704,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
         currentId: previous?.id,
         keepReady: false,
         keepUncertain: false,
+        tiktokSettings,
       });
       return;
     }
@@ -704,8 +718,9 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
         problems.push({ path: `variants.${index}`, message: 'The time is in the past.' });
       }
       for (const message of variantProblems(
+        tx,
         account,
-        variant,
+        { caption: variant.caption, socialAccountId: account.id, tiktokSettings },
         { images: media, video: video === null ? null : { video, cover } },
         details.format,
       )) {
@@ -721,6 +736,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
       currentId: previous?.id,
       keepReady: previous?.status === 'ready_to_post' && sameTime && scheduledAt !== null,
       keepUncertain: false,
+      tiktokSettings,
     });
   });
   if (problems.length > 0) {
@@ -796,6 +812,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
     const values = {
       caption: write.caption,
       scheduledAt: write.scheduledAt,
+      tiktokSettings: write.tiktokSettings,
       plannedAt: write.plannedAt,
       plannedAtSource: write.plannedAtSource,
       status: write.keepReady
@@ -912,6 +929,7 @@ export function publishNow(
     }
     const content = loadPostContent(tx, [variant.postId]).get(variant.postId);
     const problems = variantProblems(
+      tx,
       row,
       variant,
       content ?? { images: [], video: null },
@@ -1014,7 +1032,7 @@ export function publishPostNow(
         ) {
           return skip('This is already due and is being handled.');
         }
-        const problems = variantProblems({ platform, ...link }, variant, content, format);
+        const problems = variantProblems(tx, { platform, ...link }, variant, content, format);
         if (problems.length > 0) return skip(...problems);
 
         const manual =

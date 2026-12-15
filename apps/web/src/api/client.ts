@@ -36,6 +36,8 @@ import type {
   ScheduleSettingsRequest,
   UpdateCampaignRequest,
   SetDiscordWebhookRequest,
+  TiktokCreatorInfoDto,
+  TiktokStatusDto,
   AssignMetaAccountRequest,
   BulkAccountsRequest,
   BulkAccountsResponse,
@@ -403,6 +405,35 @@ export async function removeDiscordWebhook(accountId: string): Promise<SocialAcc
 }
 
 // ---------- Meta connection (Instagram and Facebook) ----------
+
+/** What the server can say about TikTok before any account is asked: whether it can be connected. */
+export async function getTiktokStatus(signal?: AbortSignal): Promise<TiktokStatusDto> {
+  return (await request('GET', '/tiktok', { signal })) as TiktokStatusDto;
+}
+
+/**
+ * Where the browser goes to connect one TikTok account. A page load, not a request from the app,
+ * because the login leaves the app and comes back to it.
+ */
+export function tiktokStartUrl(accountId: string): string {
+  return `${API_BASE}/oauth/tiktok/start?accountId=${id(accountId)}`;
+}
+
+/** Forgets the account's TikTok login. The account goes back to being posted by hand. */
+export async function disconnectTiktok(accountId: string): Promise<SocialAccountDto> {
+  return pick(await request('DELETE', `/accounts/${id(accountId)}/tiktok`), 'account');
+}
+
+/** What TikTok says about the account now: who it is, who can see a post, its limits. */
+export async function getTiktokCreatorInfo(
+  accountId: string,
+  signal?: AbortSignal,
+): Promise<TiktokCreatorInfoDto> {
+  return pick(
+    await request('GET', `/accounts/${id(accountId)}/tiktok/creator-info`, { signal }),
+    'creator',
+  );
+}
 
 /**
  * Where the browser goes to start the organisation's Meta login. It is a page load, not a

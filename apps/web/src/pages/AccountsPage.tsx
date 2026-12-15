@@ -11,6 +11,7 @@ import {
   PostedByHandChip,
 } from '../components/AccountControls.js';
 import { AccountTests, isTestable, lastTestedText } from '../components/AccountTests.js';
+import { TiktokResultNotice } from '../components/TiktokControls.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import type { Resource } from '../hooks.js';
@@ -26,6 +27,7 @@ export function AccountsPage() {
   return (
     <>
       <h1>Accounts</h1>
+      <TiktokResultNotice />
       <VentureNote />
       <AccountsBody key={venture?.id ?? ''} />
     </>

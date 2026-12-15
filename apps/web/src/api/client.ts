@@ -36,6 +36,12 @@ import type {
   CheckPresenceResponse,
   CreateBrandRequest,
   CreateWorkspaceRequest,
+  DraftDto,
+  DraftListDto,
+  DraftState,
+  RejectDraftRequest,
+  UpdateDraftRequest,
+  UpdateDraftResponse,
   CreateSocialAccountRequest,
   DeleteFromAccountsResponse,
   DeleteFromPlatformResponse,
@@ -714,6 +720,44 @@ export async function reopenPost(postId: string): Promise<PostDto> {
 
 export async function approveMany(body: ApproveManyRequest): Promise<ApproveManyResponse> {
   return (await request('POST', '/approvals/approve-many', { body })) as ApproveManyResponse;
+}
+
+// ---------- Drafts ----------
+
+/** Drafts in every workspace the user can see, newest change first. */
+export async function listDrafts(
+  query: { readonly state?: DraftState; readonly brandId?: string } = {},
+  signal?: AbortSignal,
+): Promise<DraftListDto> {
+  const params = new URLSearchParams();
+  if (query.state !== undefined) params.set('state', query.state);
+  if (query.brandId !== undefined) params.set('brandId', query.brandId);
+  const text = params.toString();
+  const result = await request('GET', `/drafts${text === '' ? '' : `?${text}`}`, { signal });
+  return { drafts: pick(result, 'drafts') };
+}
+
+export async function updateDraft(
+  draftId: string,
+  body: UpdateDraftRequest,
+): Promise<UpdateDraftResponse> {
+  return (await request('PATCH', `/drafts/${id(draftId)}`, { body })) as UpdateDraftResponse;
+}
+
+export async function rejectDraft(draftId: string, body: RejectDraftRequest): Promise<DraftDto> {
+  return pick(await request('POST', `/drafts/${id(draftId)}/reject`, { body }), 'draft');
+}
+
+export async function reopenDraft(draftId: string): Promise<DraftDto> {
+  return pick(await request('POST', `/drafts/${id(draftId)}/reopen`, { body: {} }), 'draft');
+}
+
+export async function requeueDraft(draftId: string): Promise<DraftDto> {
+  return pick(await request('POST', `/drafts/${id(draftId)}/requeue`, { body: {} }), 'draft');
+}
+
+export async function deleteDraft(draftId: string): Promise<void> {
+  await request('DELETE', `/drafts/${id(draftId)}`);
 }
 
 // ---------- Across workspaces: attention, search, lists ----------

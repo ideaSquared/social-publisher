@@ -5,7 +5,7 @@ import { useReadyCount } from '../attention.js';
 import { Icon } from './Icons.js';
 import type { IconName } from './Icons.js';
 
-type CountKey = 'approval' | 'ready' | 'reconnect';
+type CountKey = 'approval' | 'ready' | 'reconnect' | 'drafts';
 
 interface Section {
   readonly to: string;
@@ -15,11 +15,12 @@ interface Section {
   readonly count?: CountKey;
 }
 
-/** The eight sections, in the order they are listed everywhere. */
+/** The nine sections, in the order they are listed everywhere. */
 export const SECTIONS: readonly Section[] = [
   { to: '/', label: 'This week', icon: 'home', end: true },
   { to: '/calendar', label: 'Calendar', icon: 'calendar' },
   { to: '/posts', label: 'Posts', icon: 'posts' },
+  { to: '/drafts', label: 'Drafts', icon: 'drafts', count: 'drafts' },
   { to: '/needs-approval', label: 'Needs approval', icon: 'approval', count: 'approval' },
   { to: '/ready-to-post', label: 'Ready to post', icon: 'ready', count: 'ready' },
   { to: '/campaigns', label: 'Campaigns', icon: 'campaigns' },
@@ -31,11 +32,12 @@ const COUNT_WORDS: Readonly<Record<CountKey, string>> = {
   approval: 'waiting',
   ready: 'waiting',
   reconnect: 'need reconnection',
+  drafts: 'waiting or failed',
 };
 
 function useCounts(): Readonly<Record<CountKey, number>> {
-  const { count, approvalCount, reconnectCount } = useReadyCount();
-  return { approval: approvalCount, ready: count, reconnect: reconnectCount };
+  const { count, approvalCount, reconnectCount, draftCount } = useReadyCount();
+  return { approval: approvalCount, ready: count, reconnect: reconnectCount, drafts: draftCount };
 }
 
 function CountBadge({ count, word }: { readonly count: number; readonly word: string }) {
@@ -99,7 +101,7 @@ export function TabBar() {
   const counts = useCounts();
   const sheet = useRef<HTMLDialogElement | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
-  const moreCount = counts.approval + counts.reconnect;
+  const moreCount = counts.approval + counts.reconnect + counts.drafts;
 
   function open() {
     sheet.current?.showModal();

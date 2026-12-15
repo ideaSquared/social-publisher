@@ -409,20 +409,26 @@ describe('Facebook accounts follow their own publish mode', () => {
     mockApi(routes([linked, reconnect, unlinked]));
     renderApp('/accounts');
     await user.click(await screen.findByRole('button', { name: 'Manage Facebook Linked Page' }));
-    expect(screen.getByText('Connection expires on 12 Feb 2027.')).toBeInTheDocument();
+    let panel = screen.getByRole('dialog', { name: 'Facebook Linked Page' });
+    expect(within(panel).getByText('Connection expires on 12 Feb 2027.')).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Close' }));
     await user.click(screen.getByRole('button', { name: 'Manage Facebook Broken Page' }));
-    expect(screen.getByText(/Facebook no longer accepts this connection/)).toHaveTextContent(
-      'Reconnect Meta on the Instagram and Facebook connection page',
-    );
+    panel = screen.getByRole('dialog', { name: 'Facebook Broken Page' });
+    expect(within(panel).getByText('Needs reconnection')).toBeInTheDocument();
     expect(
-      screen.getByRole('link', { name: 'Open the Instagram and Facebook connection page' }),
+      within(panel).getByRole('link', { name: 'Reconnect Meta for Facebook Broken Page' }),
     ).toHaveAttribute('href', '/accounts/meta');
-    await user.click(screen.getByRole('button', { name: 'Manage Facebook Hand Page' }));
-    const panel = screen.getByRole('region', { name: 'Facebook Hand Page' });
     expect(
-      within(panel).getByText(/Posts for this account are not sent by the app/),
-    ).toBeInTheDocument();
+      within(panel).getByRole('link', { name: 'Open the Instagram and Facebook connection page' }),
+    ).toHaveAttribute('href', '/accounts/meta');
+    await user.click(within(panel).getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'Manage Facebook Hand Page' }));
+    panel = screen.getByRole('dialog', { name: 'Facebook Hand Page' });
+    expect(within(panel).getByText(/You post it yourself from/)).toBeInTheDocument();
     expect(within(panel).getByText('Posted by hand')).toBeInTheDocument();
+    expect(
+      within(panel).getByRole('link', { name: 'Link a Page for Facebook Hand Page' }),
+    ).toHaveAttribute('href', '/accounts/meta');
   });
 
   it('says in the add form that Facebook is by hand until it is linked', async () => {

@@ -80,8 +80,7 @@
   border-bottom: 1px solid var(--line);
 }
 
-.accounts-table tbody tr:last-child > *,
-.accounts-table tbody tr.account-row:has(+ .account-panel-row:last-child) > * {
+.accounts-table tbody tr:last-child > * {
   border-bottom: 0;
 }
 
@@ -148,16 +147,6 @@
 
 .accounts-table tr.needs-you > .account-cell {
   box-shadow: inset 4px 0 0 var(--danger);
-}
-
-.accounts-table .account-panel-row > td {
-  padding: var(--sp-3);
-  background: var(--bg);
-}
-
-.account-panel-row .account-panel {
-  width: auto;
-  margin: 0;
 }
 
 @container accounts (max-width: 40rem) {
@@ -237,9 +226,168 @@
   .accounts-table tr.needs-you > .account-cell {
     box-shadow: none;
   }
+}
 
-  .accounts-table .account-panel-row > td {
-    padding: 0 0 var(--sp-3);
-    background: none;
+/* ---------- One account, opened with Manage ----------
+   A side panel over the right of the page on wide screens, the whole screen on phones. It is a
+   modal dialog, so the table behind it does not move. */
+
+.account-drawer {
+  position: fixed;
+  /* The browser's modal dialog style centres it: pin it to the right edge instead. */
+  inset: 0 0 0 auto;
+  width: min(34rem, 100vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--fg-body);
+  background: var(--bg-raised);
+  border: 0;
+  border-left: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-lg);
+}
+
+.account-drawer::backdrop {
+  background: color-mix(in srgb, var(--scrim) 45%, transparent);
+}
+
+.account-drawer-body {
+  min-height: 100%;
+  overflow-wrap: anywhere;
+}
+
+.account-drawer-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-6) var(--sp-4);
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--line);
+}
+
+.account-drawer-head h2 {
+  margin: 0;
+  font-size: var(--fs-h3);
+}
+
+.account-drawer-body > .meta {
+  margin: var(--sp-3) var(--sp-6) 0;
+}
+
+.drawer-section {
+  padding: var(--sp-4) var(--sp-6);
+}
+
+.drawer-section + .drawer-section {
+  border-top: 1px solid var(--line);
+}
+
+.drawer-section h3 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-small);
+  font-weight: 650;
+  color: var(--fg-muted);
+}
+
+.drawer-section p {
+  margin: 0 0 var(--sp-2);
+}
+
+.drawer-section .actions {
+  margin: var(--sp-3) 0 0;
+}
+
+.drawer-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.drawer-section form {
+  max-width: none;
+  margin-top: var(--sp-3);
+}
+
+.drawer-details {
+  margin: 0;
+}
+
+.drawer-details .text {
+  min-height: 0;
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-small);
+  text-decoration: underline;
+}
+
+.drawer-test-slot:empty {
+  display: none;
+}
+
+.drawer-test-slot > .panel {
+  margin: var(--sp-3) 0 0;
+  background: var(--bg);
+}
+
+.how-it-works {
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-small);
+}
+
+.how-it-works > summary {
+  width: fit-content;
+  color: var(--link);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.how-it-works > p {
+  margin: var(--sp-2) 0 0;
+}
+
+.drawer-delete {
+  padding: var(--sp-4) var(--sp-6) var(--sp-8);
+  border-top: 1px solid var(--line);
+}
+
+button.text.danger-text {
+  padding-inline: 0;
+  color: var(--danger);
+  text-decoration: underline;
+}
+
+button.text.danger-text:hover {
+  color: var(--danger);
+}
+
+@media (max-width: 40rem) {
+  .account-drawer {
+    width: 100vw;
+    border-left: 0;
+  }
+
+  .account-drawer-head {
+    padding: calc(var(--sp-4) + env(safe-area-inset-top)) var(--sp-4) var(--sp-3);
+  }
+
+  .drawer-section,
+  .drawer-delete {
+    padding-inline: var(--sp-4);
+  }
+
+  .drawer-delete {
+    padding-bottom: calc(var(--sp-8) + env(safe-area-inset-bottom));
+  }
+
+  .account-drawer-body > .meta {
+    margin-inline: var(--sp-4);
   }
 }

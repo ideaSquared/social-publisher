@@ -86,10 +86,13 @@ describe('the TikTok connection on the Accounts page', () => {
   it('offers Connect TikTok for an account that is not connected, and says it is posted by hand', async () => {
     mockApi(accountRoutes(unlinked));
     renderApp(`/accounts?account=${TT}`);
-    expect(await screen.findByText(/TikTok: not connected\./)).toHaveTextContent(
-      'This TikTok account is not connected, so its posts are made by hand.',
-    );
-    const panel = screen.getByRole('region', { name: 'TikTok @creatrgrid' });
+    const panel = await screen.findByRole('dialog', { name: 'TikTok @creatrgrid' });
+    // Status says it is posted by hand, why, and where the posts go.
+    expect(within(panel).getByText('Posted by hand')).toBeInTheDocument();
+    // Said once, under Status: not repeated under Connection.
+    expect(within(panel).getAllByText(/not connected/i)).toHaveLength(1);
+    expect(within(panel).getByText('Not connected to TikTok.')).toBeInTheDocument();
+    expect(within(panel).getByText(/You post it yourself from/)).toBeInTheDocument();
     const connect = within(panel).getByRole('link', {
       name: 'Connect TikTok for TikTok @creatrgrid',
     });
@@ -143,14 +146,18 @@ describe('the TikTok connection on the Accounts page', () => {
       }),
     );
     renderApp(`/accounts?account=${TT}`);
+    const panel = await screen.findByRole('dialog', { name: 'TikTok @creatrgrid' });
     expect(
-      await screen.findByText(
+      await within(panel).findByText(
         'TikTok no longer accepts this connection. Connect this account to TikTok again to post to it.',
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: 'Reconnect TikTok for TikTok @creatrgrid' }),
-    ).toBeVisible();
+    // Reconnect is the panel's one main action, under Status.
+    const reconnect = within(panel).getAllByRole('link', {
+      name: 'Reconnect TikTok for TikTok @creatrgrid',
+    });
+    expect(reconnect).toHaveLength(1);
+    expect(reconnect[0]).toHaveClass('secondary');
   });
 
   it('says literally that TikTok is not set up when the client secret is missing, and offers no Connect', async () => {
@@ -162,11 +169,14 @@ describe('the TikTok connection on the Accounts page', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/TikTok posts stay by hand/)).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('region', { name: 'TikTok @creatrgrid' })).queryByRole('link', {
-        name: /Connect TikTok/,
-      }),
-    ).not.toBeInTheDocument();
+    // Connect is not offered, not even as the panel's main action.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('dialog', { name: 'TikTok @creatrgrid' })).queryByRole('link', {
+          name: /Connect TikTok/,
+        }),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it('says that a stand-in TikTok is in use', async () => {
@@ -193,7 +203,7 @@ describe('the TikTok connection on the Accounts page', () => {
     await user.click(within(confirm).getByRole('button', { name: 'Confirm disconnect' }));
     expect(await screen.findByText(/is disconnected from TikTok/)).toBeInTheDocument();
     expect(
-      within(screen.getByRole('region', { name: 'TikTok @creatrgrid' })).getByRole('link', {
+      within(screen.getByRole('dialog', { name: 'TikTok @creatrgrid' })).getByRole('link', {
         name: /Connect TikTok for/,
       }),
     ).toBeVisible();
@@ -235,7 +245,7 @@ describe('the TikTok connection on the Accounts page', () => {
   it('shows nothing for a result word it does not know', async () => {
     mockApi(accountRoutes(unlinked));
     renderApp(`/accounts?account=${TT}&tiktok=%3Cb%3Eoops`);
-    await screen.findByText(/TikTok: not connected\./);
+    await screen.findByText('Not connected to TikTok.');
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { accountDto, accountListItemDto, brandDto, mockApi, sessionDto } from './test/mockApi.js';
@@ -203,7 +203,7 @@ describe('the Accounts page', () => {
     expect(link).toHaveAttribute('target', '_blank');
   });
 
-  it('opens an account under its row with Manage, and Close returns focus to the button', async () => {
+  it('opens an account in a dialog with Manage, focus on its title, and Close returns focus to the button', async () => {
     const user = userEvent.setup();
     mockApi(routes());
     renderApp('/accounts');
@@ -211,8 +211,11 @@ describe('the Accounts page', () => {
     expect(button).toHaveAttribute('aria-expanded', 'false');
     await user.click(button);
     expect(currentAddress()).toBe('/accounts?account=a1');
-    const panel = await screen.findByRole('region', { name: 'Instagram @ideasquared' });
-    expect(panel).toHaveFocus();
+    const panel = await screen.findByRole('dialog', { name: 'Instagram @ideasquared' });
+    expect(panel).toHaveAttribute('aria-modal', 'true');
+    expect(
+      within(panel).getByRole('heading', { level: 2, name: 'Instagram @ideasquared' }),
+    ).toHaveFocus();
     expect(button).toHaveAttribute('aria-expanded', 'true');
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(currentAddress()).toBe('/accounts');
@@ -223,9 +226,9 @@ describe('the Accounts page', () => {
     const user = userEvent.setup();
     mockApi(routes());
     renderApp('/accounts?account=a3');
-    await screen.findByRole('region', { name: 'Facebook Adopt Dont Shop' });
+    await screen.findByRole('dialog', { name: 'Facebook Adopt Dont Shop' });
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('region', { name: 'Facebook Adopt Dont Shop' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Facebook Adopt Dont Shop' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Manage Facebook Adopt Dont Shop' })).toHaveFocus();
   });
 
@@ -241,7 +244,7 @@ describe('the Accounts page', () => {
     });
     renderApp(`/accounts?account=a3&venture=${ISQ}`);
     expect(
-      await screen.findByRole('region', { name: 'Facebook Adopt Dont Shop' }),
+      await screen.findByRole('dialog', { name: 'Facebook Adopt Dont Shop' }),
     ).toHaveTextContent('This account is in AdoptDontShop, not in ideaSquared');
     expect(calls.some((call) => call.path === `/accounts?workspaceId=${ISQ}`)).toBe(true);
   });
@@ -250,7 +253,7 @@ describe('the Accounts page', () => {
     mockApi(routes());
     renderApp('/accounts?status=needs_attention&account=a1');
     expect(
-      await screen.findByRole('region', { name: 'Instagram @ideasquared' }),
+      await screen.findByRole('dialog', { name: 'Instagram @ideasquared' }),
     ).toBeInTheDocument();
     expect(within(screen.getByRole('table')).getAllByRole('row').slice(1)).toHaveLength(1);
   });
@@ -267,7 +270,7 @@ describe('the Accounts page', () => {
     mockApi(routes());
     renderApp(`/ventures/${ISQ}#account-a1`);
     expect(
-      await screen.findByRole('region', { name: 'Instagram @ideasquared' }),
+      await screen.findByRole('dialog', { name: 'Instagram @ideasquared' }),
     ).toBeInTheDocument();
     expect(currentAddress()).toBe('/accounts?account=a1');
   });
@@ -559,5 +562,150 @@ describe('adding one account on the Accounts page', () => {
     const form = await screen.findByRole('form', { name: 'Add an account' });
     expect(within(form).getByLabelText('Venture')).toHaveValue(ADS);
     expect(await screen.findByText(/AdoptDontShop has no brands yet/)).toBeInTheDocument();
+  });
+});
+
+describe('the account panel', () => {
+  const x = accountListItemDto({
+    id: 'a4',
+    workspaceId: ISQ,
+    workspaceName: 'ideaSquared',
+    brandName: 'Founder notes',
+    platform: 'x',
+    handle: 'ideasquaredhq',
+    publishMode: 'manual',
+    connectionStatus: 'not_connected',
+  });
+  const discord = accountListItemDto({
+    id: 'a5',
+    workspaceId: ADS,
+    workspaceName: 'AdoptDontShop',
+    brandName: 'AdoptDontShop',
+    platform: 'discord',
+    handle: 'Adopt Dont Shop Volunteers',
+    publishMode: 'manual',
+    connectionStatus: 'not_connected',
+  });
+  const all = [...accounts, x, discord];
+  const headings = (panel: HTMLElement): string[] =>
+    within(panel)
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent ?? '');
+  const filled = (panel: HTMLElement): HTMLElement[] =>
+    Array.from(panel.querySelectorAll<HTMLElement>('.secondary, .primary'));
+
+  it('opens over the page without adding a row to the table', async () => {
+    const user = userEvent.setup();
+    mockApi(routes(all));
+    renderApp('/accounts');
+    const table = (await screen.findAllByRole('table'))[0] as HTMLElement;
+    const rows = within(table).getAllByRole('row').length;
+    await user.click(screen.getByRole('button', { name: 'Manage Instagram @ideasquared' }));
+    const panel = await screen.findByRole('dialog', { name: 'Instagram @ideasquared' });
+    expect(within(table).getAllByRole('row')).toHaveLength(rows);
+    expect(table.contains(panel)).toBe(false);
+  });
+
+  it('has Status, Connection, Test and Details in that order for an account the app posts to', async () => {
+    mockApi(routes(all));
+    renderApp('/accounts?account=a1');
+    const panel = await screen.findByRole('dialog', { name: 'Instagram @ideasquared' });
+    expect(headings(panel)).toEqual(['Status', 'Connection', 'Test', 'Details']);
+    // Connected, so there is nothing to do: no main action, and the test is a plain button.
+    expect(within(panel).getByText('Connected')).toBeInTheDocument();
+    expect(filled(panel)).toHaveLength(0);
+    expect(within(panel).getByRole('button', { name: 'Test this account' })).not.toHaveClass(
+      'secondary',
+    );
+    expect(
+      within(panel).getByRole('link', { name: 'Open the Instagram and Facebook connection page' }),
+    ).toHaveAttribute('href', '/accounts/meta');
+  });
+
+  it('shows only Status and Details for a platform with no connection and nothing to test', async () => {
+    mockApi(routes(all));
+    renderApp('/accounts?account=a4');
+    const panel = await screen.findByRole('dialog', { name: 'X @ideasquaredhq' });
+    expect(headings(panel)).toEqual(['Status', 'Details']);
+    expect(within(panel).getByText('Posted by hand')).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'Ready to post' })).toHaveAttribute(
+      'href',
+      '/ready-to-post',
+    );
+    expect(within(panel).queryByRole('button', { name: 'Test this account' })).toBeNull();
+  });
+
+  it('shows the Discord webhook under Connection, with Add webhook as the one main action', async () => {
+    mockApi(routes(all));
+    renderApp('/accounts?account=a5');
+    const panel = await screen.findByRole('dialog', { name: 'Discord Adopt Dont Shop Volunteers' });
+    expect(headings(panel)).toEqual(['Status', 'Connection', 'Details']);
+    expect(filled(panel).map((element) => element.textContent)).toEqual(['Add webhook']);
+  });
+
+  it('gives a connection that needs redoing one main action, the same step as its row', async () => {
+    mockApi(routes(all));
+    renderApp('/accounts?account=a3');
+    const panel = await screen.findByRole('dialog', { name: 'Facebook Adopt Dont Shop' });
+    expect(within(panel).getByText('Needs reconnection')).toBeInTheDocument();
+    const main = filled(panel);
+    expect(main).toHaveLength(1);
+    expect(main[0]).toHaveAccessibleName('Reconnect Meta for Facebook Adopt Dont Shop');
+    expect(main[0]).toHaveAttribute('href', '/accounts/meta');
+  });
+
+  it('closes on a click outside it, and gives focus back to Manage', async () => {
+    const user = userEvent.setup();
+    mockApi(routes(all));
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Manage Instagram @ideasquared' }));
+    const panel = await screen.findByRole('dialog', { name: 'Instagram @ideasquared' });
+    // Inside the panel nothing closes it.
+    fireEvent.click(within(panel).getByRole('heading', { level: 3, name: 'Details' }));
+    expect(screen.getByRole('dialog', { name: 'Instagram @ideasquared' })).toBeInTheDocument();
+    // The dialog element itself is hit only on its backdrop.
+    fireEvent.click(panel);
+    expect(screen.queryByRole('dialog', { name: 'Instagram @ideasquared' })).toBeNull();
+    expect(currentAddress()).toBe('/accounts');
+    expect(screen.getByRole('button', { name: 'Manage Instagram @ideasquared' })).toHaveFocus();
+  });
+
+  it('asks for the connection test inside the panel', async () => {
+    const user = userEvent.setup();
+    mockApi(routes(all));
+    renderApp('/accounts?account=a1');
+    const panel = await screen.findByRole('dialog', { name: 'Instagram @ideasquared' });
+    const test = within(panel).getByRole('button', { name: 'Test this account' });
+    expect(test).toHaveAttribute('aria-expanded', 'false');
+    await user.click(test);
+    expect(test).toHaveAttribute('aria-expanded', 'true');
+    const confirmation = within(panel).getByRole('region', { name: 'Test Instagram @ideasquared' });
+    expect(confirmation).toHaveFocus();
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    expect(within(panel).queryByRole('region', { name: 'Test Instagram @ideasquared' })).toBeNull();
+    expect(test).toHaveFocus();
+  });
+
+  it('deletes an account only after confirmation', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...routes(all),
+      'DELETE /accounts/a1': { status: 204, body: null },
+    });
+    renderApp('/accounts?account=a1');
+    const panel = await screen.findByRole('dialog', { name: 'Instagram @ideasquared' });
+    await user.click(within(panel).getByRole('button', { name: 'Delete account' }));
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(0);
+    const group = within(panel).getByRole('group', {
+      name: 'Confirm deleting Instagram @ideasquared',
+    });
+    expect(within(group).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(within(group).getByRole('button', { name: 'Confirm delete' }));
+    expect(await screen.findByText('Account Instagram @ideasquared deleted.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Instagram @ideasquared' })).toBeNull(),
+    );
+    expect(currentAddress()).toBe('/accounts');
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1);
   });
 });

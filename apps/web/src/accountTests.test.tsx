@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import {
@@ -220,13 +220,14 @@ describe('the confirmation before a test', () => {
     renderApp('/accounts');
     await screen.findAllByRole('table');
     expect(screen.queryByRole('button', { name: /Test LinkedIn/ })).toBeNull();
-    // The row says it briefly. The panel says why.
+    // The row says it briefly. The panel has no Test part, and says it is posted by hand.
     const row = screen.getByRole('button', { name: /Manage LinkedIn/ }).closest('tr');
     expect(within(row as HTMLElement).getByText('Nothing to test')).toBeVisible();
     await userEvent.setup().click(screen.getByRole('button', { name: /Manage LinkedIn/ }));
-    expect(
-      screen.getByText('The app does not post here, so there is nothing to test.'),
-    ).toBeVisible();
+    const panel = screen.getByRole('dialog', { name: /LinkedIn/ });
+    expect(within(panel).getByText('Posted by hand')).toBeVisible();
+    expect(within(panel).queryByRole('heading', { name: 'Test' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Test this account' })).toBeNull();
   });
 
   it('offers no test to someone who cannot manage the venture', async () => {
@@ -539,15 +540,18 @@ describe('a test that did not finish cleanly', () => {
     expect(
       within(row as HTMLElement).getByText('The test post may still be on Instagram'),
     ).toBeVisible();
-    // The full detail is in the row's panel.
+    // The full detail is in the row's panel: the test in one line, what to do under Status.
     await userEvent
       .setup()
       .click(within(row as HTMLElement).getByRole('button', { name: /^Manage/ }));
+    const panel = await screen.findByRole('dialog', { name: /^Instagram/ });
     expect(
-      await screen.findByText(
-        'Last tested: failed, 14 Dec 2026, 12:00 UTC (9 seconds). The test post may still be on the platform.',
-      ),
+      within(panel).getByText('Last tested: failed, 14 Dec 2026, 12:00 UTC (9 seconds).'),
     ).toBeVisible();
+    expect(within(panel).getByText('The test post may still be on Instagram.')).toBeVisible();
+    expect(within(panel).getByRole('button', { name: /^Delete test post for/ })).toHaveClass(
+      'secondary',
+    );
   });
 
   it('is on This week under "Needs you" until it is dealt with', async () => {
@@ -903,5 +907,36 @@ describe('a TikTok test in progress and after it', () => {
     expect(calls.some((call) => call.path === '/account-tests/t9/resolve')).toBe(true);
     expect(await within(run).findByText(/You said you deleted it\./)).toBeVisible();
     expect(within(run).queryByRole('button', { name: 'I have deleted it' })).toBeNull();
+  });
+
+  it("sends the panel's Delete test post to the test results, and closes the panel", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...tiktokRoutes([
+        {
+          ...tiktok,
+          lastTest: {
+            id: 't9',
+            status: 'passed',
+            finishedAt: '2026-12-14T12:00:09.000Z',
+            durationMs: 9000,
+            unresolved: false,
+            leftForYou: true,
+            message: leftForYou.message,
+          },
+        },
+      ]),
+      'GET /account-tests': { status: 200, body: { tests: [leftForYou] } },
+    });
+    renderApp(`/accounts?account=${tiktok.id}`);
+    const panel = await screen.findByRole('dialog', { name: 'TikTok @ideasquared_tt' });
+    await screen.findByRole('region', { name: 'TikTok @ideasquared_tt' });
+    const main = within(panel).getByRole('button', { name: /^Delete test post/ });
+    expect(main).toHaveClass('secondary');
+    await user.click(main);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'TikTok @ideasquared_tt' })).toBeNull(),
+    );
+    expect(screen.getByRole('heading', { name: 'Connection tests' })).toHaveFocus();
   });
 });

@@ -394,7 +394,7 @@ describe('X in the rest of the app', () => {
       await screen.findByRole('heading', { level: 2, name: 'X @alpha_x' }),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole('region', { name: 'X @alpha_x' })).getByText('Posted by hand'),
+      within(screen.getByRole('dialog', { name: 'X @alpha_x' })).getByText('Posted by hand'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Disconnect/ })).not.toBeInTheDocument();

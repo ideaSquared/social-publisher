@@ -207,7 +207,7 @@
   font-size: var(--fs-small);
 }
 
-/* One account's controls, opened under its row on the Accounts page. */
+/* The "Add an account" form on the Accounts page. */
 .account-panel {
   max-width: 44rem;
   margin: var(--sp-2) 0 var(--sp-4);

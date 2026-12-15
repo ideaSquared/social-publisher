@@ -86,8 +86,249 @@ fieldset.window-days {
 }
 
 /* Long button labels wrap instead of pushing the page sideways. */
-.posting-times button {
+.posting-times button,
+.plan-review button,
+.recommended-account button,
+.recommended-section button,
+.recommended-slots button {
   max-width: 100%;
   white-space: normal;
   text-align: center;
+}
+
+/* Each platform group of the posting times is a details element, closed until opened. */
+.posting-group-details {
+  margin: 0 0 var(--sp-3);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.posting-group-details > summary {
+  padding: var(--sp-3) var(--sp-4);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.posting-group-details > fieldset.posting-group {
+  margin: 0;
+  border-width: 1px 0 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+/* Plans: proposed times to accept, adjust or discard. */
+.plan-review,
+.recommended-section,
+.recommended-slots,
+.campaign-timeline,
+.settings-plan {
+  margin: var(--sp-4) 0;
+}
+
+.plan-review {
+  padding: var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.plan-review h3:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.plan-result:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* A problem is written out and has a left bar, so it is not shown by colour alone. */
+.plan-problem {
+  margin: var(--sp-1) 0;
+  padding-left: var(--sp-2);
+  border-left: 4px solid var(--danger);
+}
+
+.plan-warning {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--st-approval-bg);
+  color: var(--st-approval-fg);
+  border: 1px solid var(--st-approval-fg);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.plan-warning a {
+  color: inherit;
+}
+
+.plan-changed {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-small);
+  font-weight: 700;
+}
+
+.plan-others {
+  margin: var(--sp-2) 0 0;
+}
+
+.plan-others ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-row {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.plan-row p {
+  margin: var(--sp-1) 0;
+}
+
+.plan-row-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+.plan-row-title {
+  min-width: 0;
+}
+
+.plan-row-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--sp-3);
+  margin: var(--sp-2) 0;
+}
+
+.plan-label {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  color: var(--fg-muted);
+}
+
+.plan-row input[type='datetime-local'] {
+  max-width: 100%;
+}
+
+.plan-unchanged {
+  margin: var(--sp-3) 0;
+}
+
+.plan-unchanged > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.recommended-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recommended-account {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.recommended-account p {
+  margin: var(--sp-1) 0;
+}
+
+/* The timeline: a row for each week. It scrolls inside its own box on narrow screens. */
+.timeline-scroll:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.timeline-table {
+  width: 100%;
+  min-width: 48rem;
+  table-layout: fixed;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-collapse: collapse;
+}
+
+.timeline-table caption {
+  padding: var(--sp-2) 0;
+  text-align: left;
+  font-weight: 700;
+}
+
+.timeline-table th,
+.timeline-table td {
+  padding: var(--sp-2);
+  vertical-align: top;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.timeline-table thead th {
+  font-size: var(--fs-small);
+  color: var(--fg-muted);
+}
+
+.timeline-table tbody th {
+  width: 7rem;
+  font-size: var(--fs-small);
+  font-weight: 700;
+}
+
+.timeline-day.timeline-outside {
+  background: var(--bg-sunken);
+  color: var(--fg-muted);
+}
+
+.timeline-day.timeline-today {
+  outline: 2px solid var(--accent-line);
+  outline-offset: -2px;
+}
+
+.timeline-date {
+  display: block;
+  font-size: var(--fs-caption);
+  color: var(--fg-muted);
+}
+
+.timeline-flag {
+  display: block;
+  font-size: var(--fs-caption);
+  font-weight: 700;
+}
+
+.timeline-posts {
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.timeline-posts li {
+  margin: 0 0 var(--sp-1);
+}
+
+.timeline-untimed {
+  margin: var(--sp-3) 0 0;
 }

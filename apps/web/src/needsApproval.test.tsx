@@ -453,3 +453,58 @@ describe('rejected posts', () => {
     expect(calls.some((call) => call.path === '/posts/r/reopen')).toBe(true);
   });
 });
+
+describe('recommended times on the approval page', () => {
+  const recommended = {
+    'POST /workspaces/w1/recommended-times': {
+      status: 200,
+      body: {
+        accounts: [
+          {
+            socialAccountId: '9a1d2c3e-1111-4222-8333-444455556611',
+            platform: 'linkedin',
+            slots: [
+              {
+                at: '2099-03-03T12:00:00.000Z',
+                reason: 'Tuesday 3 March 12:00: recommended window for LinkedIn',
+                inWindow: true,
+                warnings: [],
+              },
+            ],
+            noFit: null,
+          },
+        ],
+        period: { startDate: '2099-03-01', endDate: '2099-03-21' },
+      },
+    },
+  };
+
+  it('flags a planned day outside the campaign period and offers a time inside it', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([
+        item('a', {
+          campaignId: 'c1',
+          plannedOn: '2099-04-07',
+          variants: [linkedin({ id: 'a-li' })],
+        }),
+      ]),
+      ...recommended,
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    expect(
+      await within(card).findByText(/Problem: The planned day, Tuesday 7 April 2099, is outside/),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        'Recommended, inside the campaign period: Tue 3 Mar 2099, 12:00 (Europe/London)',
+      ),
+    ).toBeInTheDocument();
+    // Using the time fills that account's time for approval only.
+    await user.click(within(card).getByRole('button', { name: 'Use this time' }));
+    expect(within(card).getByLabelText('Time (Europe/London)')).toHaveValue('2099-03-03T12:00');
+  });
+});

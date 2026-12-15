@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   DEFAULT_POSTING_TIMES,
   MAX_WINDOWS_PER_GROUP,
@@ -88,6 +88,18 @@ export const POSTING_TIMES_FIELDS: readonly string[] = SLOT_GROUPS.flatMap((grou
   ).flat(),
 ]);
 
+/** "LinkedIn: 4 windows; at most 2 posts a day and 6 a week on one account; at least 240 minutes apart". */
+export function summaryOf(label: string, values: GroupValues): string {
+  const windows = `${values.windows.length} ${values.windows.length === 1 ? 'window' : 'windows'}`;
+  const numbers = [values.maxPerDay, values.maxPerWeek, values.minGapMinutes];
+  if (numbers.some((text) => text.trim() === '' || !Number.isFinite(Number(text)))) {
+    return `${label}: ${windows}; limits need checking`;
+  }
+  const day = Number(values.maxPerDay);
+  const gap = Number(values.minGapMinutes);
+  return `${label}: ${windows}; at most ${day} ${day === 1 ? 'post' : 'posts'} a day and ${Number(values.maxPerWeek)} a week on one account; at least ${gap} ${gap === 1 ? 'minute' : 'minutes'} apart`;
+}
+
 // ---------- The editor ----------
 
 const PREFERENCES = [
@@ -140,6 +152,9 @@ function GroupFieldset({
   const full = values.windows.length >= MAX_WINDOWS_PER_GROUP;
   const noteId = `${id}-full`;
   const focusAddAfterRender = useRef(false);
+  // Closed until the person opens it, and open whenever one of its fields has an error.
+  const [userOpen, setUserOpen] = useState(false);
+  const hasError = Object.keys(errors).some((key) => key.startsWith(`${prefix}.`));
 
   // The button may be disabled until the removal has rendered, so focus it after that.
   useEffect(() => {
@@ -187,82 +202,90 @@ function GroupFieldset({
   }
 
   return (
-    <fieldset className="posting-group">
-      <legend>{label}</legend>
-      <h4 className="posting-heading">Recommended windows</h4>
-      {values.windows.length === 0 ? (
-        <p className="empty">No recommended windows for {label}.</p>
-      ) : (
-        <ul className="plain-list window-list">
-          {values.windows.map((window, index) => (
-            <li key={window.key}>
-              <WindowFieldset
-                label={label}
-                number={index + 1}
-                window={window}
-                prefix={`${prefix}.windows.${index}`}
-                errors={errors}
-                onChange={(change) => setWindow(window.key, change)}
-                onRemove={() => removeWindow(window.key)}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {errors[`${prefix}.windows`] !== undefined && (
-        <p className="field-error" role="alert">
-          <span className="error-prefix">Error: </span>
-          {errors[`${prefix}.windows`]}
-        </p>
-      )}
-      <button
-        type="button"
-        ref={addButton}
-        disabled={full}
-        aria-describedby={full ? noteId : undefined}
-        onClick={addWindow}
-      >
-        Add a window
-      </button>
-      {full && (
-        <p className="hint" id={noteId}>
-          {label} has {MAX_WINDOWS_PER_GROUP} windows, which is the most. Remove one to add another.
-        </p>
-      )}
+    <details
+      className="posting-group-details"
+      open={userOpen || hasError}
+      onToggle={(event) => setUserOpen(event.currentTarget.open)}
+    >
+      <summary>{summaryOf(label, values)}</summary>
+      <fieldset className="posting-group">
+        <legend>{label}</legend>
+        <h4 className="posting-heading">Recommended windows</h4>
+        {values.windows.length === 0 ? (
+          <p className="empty">No recommended windows for {label}.</p>
+        ) : (
+          <ul className="plain-list window-list">
+            {values.windows.map((window, index) => (
+              <li key={window.key}>
+                <WindowFieldset
+                  label={label}
+                  number={index + 1}
+                  window={window}
+                  prefix={`${prefix}.windows.${index}`}
+                  errors={errors}
+                  onChange={(change) => setWindow(window.key, change)}
+                  onRemove={() => removeWindow(window.key)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {errors[`${prefix}.windows`] !== undefined && (
+          <p className="field-error" role="alert">
+            <span className="error-prefix">Error: </span>
+            {errors[`${prefix}.windows`]}
+          </p>
+        )}
+        <button
+          type="button"
+          ref={addButton}
+          disabled={full}
+          aria-describedby={full ? noteId : undefined}
+          onClick={addWindow}
+        >
+          Add a window
+        </button>
+        {full && (
+          <p className="hint" id={noteId}>
+            {label} has {MAX_WINDOWS_PER_GROUP} windows, which is the most. Remove one to add
+            another.
+          </p>
+        )}
 
-      <h4 className="posting-heading">Limits</h4>
-      <div className="posting-limits">
-        <TextField
-          label="Most posts a day on one account"
-          type="number"
-          value={values.maxPerDay}
-          onChange={(maxPerDay) => onChange((current) => ({ ...current, maxPerDay }))}
-          error={errors[`${prefix}.maxPerDay`]}
-        />
-        <TextField
-          label="Most posts a week on one account (Monday to Sunday)"
-          type="number"
-          value={values.maxPerWeek}
-          onChange={(maxPerWeek) => onChange((current) => ({ ...current, maxPerWeek }))}
-          error={errors[`${prefix}.maxPerWeek`]}
-        />
-        <TextField
-          label="Shortest gap between two posts on one account, in minutes"
-          type="number"
-          value={values.minGapMinutes}
-          onChange={(minGapMinutes) => onChange((current) => ({ ...current, minGapMinutes }))}
-          error={errors[`${prefix}.minGapMinutes`]}
-        />
-      </div>
+        <h4 className="posting-heading">Limits</h4>
+        <div className="posting-limits">
+          <TextField
+            label="Most posts a day on one account"
+            type="number"
+            value={values.maxPerDay}
+            onChange={(maxPerDay) => onChange((current) => ({ ...current, maxPerDay }))}
+            error={errors[`${prefix}.maxPerDay`]}
+          />
+          <TextField
+            label="Most posts a week on one account (Monday to Sunday)"
+            type="number"
+            value={values.maxPerWeek}
+            onChange={(maxPerWeek) => onChange((current) => ({ ...current, maxPerWeek }))}
+            error={errors[`${prefix}.maxPerWeek`]}
+          />
+          <TextField
+            label="Shortest gap between two posts on one account, in minutes"
+            type="number"
+            value={values.minGapMinutes}
+            onChange={(minGapMinutes) => onChange((current) => ({ ...current, minGapMinutes }))}
+            error={errors[`${prefix}.minGapMinutes`]}
+          />
+        </div>
 
-      <button
-        type="button"
-        onClick={() => onChange(() => groupValuesOf(DEFAULT_POSTING_TIMES[group]))}
-      >
-        Use the researched defaults for {label}
-      </button>
-      <p className="hint">This changes the form only. Nothing is saved until you choose Save.</p>
-    </fieldset>
+        <button
+          type="button"
+          onClick={() => onChange(() => groupValuesOf(DEFAULT_POSTING_TIMES[group]))}
+        >
+          Use the researched defaults for {label}
+        </button>
+        <p className="hint">This changes the form only. Nothing is saved until you choose Save.</p>
+      </fieldset>
+    </details>
   );
 }
 

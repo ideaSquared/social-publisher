@@ -597,7 +597,13 @@ export function recommendedTimes(
   if (request.plannedWeek != null && request.plannedDate === undefined) {
     slot = { ...slot, plannedDate: null };
   }
-  const plannedDate = plannedDayOf(slot, facts.calendar);
+  const plannedDay = plannedDayOf(slot, facts.calendar);
+  // A planned day outside the campaign's period is flagged by the page. The time offered for it is
+  // one inside the period, so the post is placed by the campaign's pacing as if it had no day.
+  const period = campaign === undefined ? null : periodOf(campaign);
+  const dayIsOutside =
+    plannedDay !== null && period !== null && outsidePeriodMessage(plannedDay, period) !== null;
+  const plannedDate = dayIsOutside ? null : plannedDay;
 
   const own: PlanPost = {
     post: saved ?? {
@@ -627,36 +633,80 @@ export function recommendedTimes(
     }),
   };
 
-  let group: Group;
-  let excluded: string[] = [];
-  if (campaign === undefined) {
-    group = { campaign: null, period: null, pacing: 'even', posts: [own] };
-  } else {
-    const loaded = loadPlanPosts(facts, { campaignId: campaign.id }, false);
-    const others = loaded.posts.filter((item) => item.post.id !== saved?.id);
-    excluded = others.flatMap((item) => item.offered.map((variant) => variant.id));
-    // An unsaved post goes last; a saved one takes its place by creation time.
-    let at = others.length;
-    if (saved !== undefined) {
-      const index = others.findIndex(
-        (item) =>
-          item.post.createdAt.getTime() > saved.createdAt.getTime() ||
-          (item.post.createdAt.getTime() === saved.createdAt.getTime() && item.post.id > saved.id),
-      );
-      at = index === -1 ? others.length : index;
-    }
-    group = {
-      campaign,
-      period: periodOf(campaign),
-      pacing: campaign.pacing,
-      posts: [...others.slice(0, at), own, ...others.slice(at)],
-    };
-  }
-
   const key = own.post.id;
-  const taken = loadTakenTimes(db, workspaceId, saved === undefined ? [] : [saved.id], excluded);
   const noDay = campaign === undefined && plannedDate === null;
-  const planned = noDay ? undefined : runGroups(facts, [group], taken).get(key);
+
+  /**
+   * This post's times when its campaign is laid out. With `recalculate` the times the app
+   * calculated earlier for the campaign's other posts are laid out again too; without it they are
+   * fixed, like every other time, and only posts with no time are placed around them.
+   */
+  const layOut = (recalculate: boolean): PlannedPost | undefined => {
+    if (noDay) return undefined;
+    let group: Group;
+    let excluded: string[] = [];
+    if (campaign === undefined) {
+      group = { campaign: null, period: null, pacing: 'even', posts: [own] };
+    } else {
+      const loaded = loadPlanPosts(facts, { campaignId: campaign.id }, recalculate);
+      const others = loaded.posts.filter((item) => item.post.id !== saved?.id);
+      excluded = others.flatMap((item) => item.offered.map((variant) => variant.id));
+      // An unsaved post goes last; a saved one takes its place by creation time.
+      let at = others.length;
+      if (saved !== undefined) {
+        const index = others.findIndex(
+          (item) =>
+            item.post.createdAt.getTime() > saved.createdAt.getTime() ||
+            (item.post.createdAt.getTime() === saved.createdAt.getTime() &&
+              item.post.id > saved.id),
+        );
+        at = index === -1 ? others.length : index;
+      }
+      group = {
+        campaign,
+        period: periodOf(campaign),
+        pacing: campaign.pacing,
+        posts: [...others.slice(0, at), own, ...others.slice(at)],
+      };
+    }
+    const taken = loadTakenTimes(db, workspaceId, saved === undefined ? [] : [saved.id], excluded);
+    return runGroups(facts, [group], taken).get(key);
+  };
+
+  // A saved post that took its times from an accepted plan must be told the same times again, so
+  // the whole campaign is first laid out afresh. If that gives exactly the times the post has, that
+  // is the answer. Otherwise every time another post already has is kept fixed, so the time offered
+  // never ignores one of them.
+  let planned: PlannedPost | undefined;
+  const storedTimes =
+    saved === undefined || campaign === undefined
+      ? []
+      : db
+          .select({
+            accountId: publicationVariants.socialAccountId,
+            plannedAt: publicationVariants.plannedAt,
+            scheduledAt: publicationVariants.scheduledAt,
+          })
+          .from(publicationVariants)
+          .where(eq(publicationVariants.postId, saved.id))
+          .all()
+          .flatMap((row) => {
+            const at = row.scheduledAt ?? row.plannedAt;
+            return at !== null && accountIds.includes(row.accountId)
+              ? [{ accountId: row.accountId, at: at.getTime() }]
+              : [];
+          });
+  if (storedTimes.length > 0) {
+    const afresh = layOut(true);
+    const agrees = storedTimes.every(
+      (stored) =>
+        afresh?.accounts
+          .find((entry) => entry.accountId === stored.accountId)
+          ?.slots[0]?.at.getTime() === stored.at,
+    );
+    if (agrees) planned = afresh;
+  }
+  planned ??= layOut(false);
   return {
     accounts: accountIds.flatMap((id) => {
       const account = accountRows.find((row) => row.id === id);

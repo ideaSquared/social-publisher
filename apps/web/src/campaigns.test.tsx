@@ -220,7 +220,7 @@ describe('a campaign page', () => {
     expect(await screen.findByRole('heading', { name: 'Spring launch' })).toBeInTheDocument();
     expect(screen.getByText('Get sign-ups', { selector: 'dd' })).toBeInTheDocument();
     expect(screen.getByText('Join the list', { selector: 'dd' })).toBeInTheDocument();
-    const links = screen
+    const links = within(screen.getByRole('region', { name: 'Posts' }))
       .getAllByRole('link')
       .filter((link) => link.getAttribute('href')?.includes('/posts/p'))
       .map((link) => link.textContent);

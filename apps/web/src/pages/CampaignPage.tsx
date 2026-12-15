@@ -22,10 +22,13 @@ import {
 import { ApprovalChip } from '../components/ApprovalChip.js';
 import { CampaignForm } from '../components/CampaignForm.js';
 import { CampaignPeriod } from '../components/CampaignPeriod.js';
+import { CampaignRecommendations } from '../components/CampaignRecommendations.js';
+import { CampaignTimeline } from '../components/CampaignTimeline.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { StatusChip } from '../components/StatusChip.js';
 import { WorkspaceProvider, useWorkspace } from '../components/WorkspaceData.js';
+import { outsidePeriodNotice } from '../campaignPeriodNotice.js';
 import { UNTITLED_POST, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { toApiError } from '../api/client.js';
@@ -94,6 +97,7 @@ function CampaignBody({
   readonly onChanged: () => void;
 }) {
   const { workspace, brands } = useWorkspace();
+  const [datesNotice, setDatesNotice] = useState<string | undefined>(undefined);
   const base = '/campaigns';
   useDocumentTitle(`${campaign.name} - ${workspace.name}`);
   return (
@@ -117,6 +121,12 @@ function CampaignBody({
 
       <CampaignSummary campaign={campaign} />
 
+      <CampaignTimeline
+        campaign={campaign}
+        workspaceId={workspace.id}
+        timeZone={workspace.timezone}
+      />
+
       <section aria-labelledby="campaign-posts-heading">
         <h2 id="campaign-posts-heading">Posts</h2>
         {campaign.posts.length === 0 ? (
@@ -130,6 +140,13 @@ function CampaignBody({
         )}
       </section>
 
+      <CampaignRecommendations
+        campaign={campaign}
+        workspaceId={workspace.id}
+        canManage={workspace.canManage}
+        onChanged={onChanged}
+      />
+
       {workspace.canManage && (
         <section className="panel" aria-labelledby="edit-campaign-heading">
           <h2 id="edit-campaign-heading">Change campaign</h2>
@@ -140,6 +157,7 @@ function CampaignBody({
             label="Change campaign"
             submitLabel="Save campaign"
             send={async (body) => {
+              setDatesNotice(undefined);
               await updateCampaign(campaign.id, {
                 name: body.name,
                 stage: body.stage ?? null,
@@ -154,8 +172,12 @@ function CampaignBody({
                 watchFor: body.watchFor ?? '',
               });
               onChanged();
+              if (body.startDate !== campaign.startDate || body.endDate !== campaign.endDate) {
+                setDatesNotice(await outsidePeriodNotice(campaign.id, workspace.timezone));
+              }
             }}
           />
+          {datesNotice !== undefined && <p role="status">{datesNotice}</p>}
         </section>
       )}
 

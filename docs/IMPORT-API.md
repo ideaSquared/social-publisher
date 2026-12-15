@@ -239,7 +239,7 @@ the response says so in `warnings`. The caption and the planned time are the own
   "outcome": "created",
   "key": "EXA-V00",
   "postId": "6f1c0b6e-0000-4000-8000-000000000020",
-  "webPath": "/workspaces/6f1c0b6e-0000-4000-8000-000000000001/posts/6f1c0b6e-0000-4000-8000-000000000020",
+  "webPath": "/posts/6f1c0b6e-0000-4000-8000-000000000020",
   "approvalState": "awaiting_approval",
   "newContentSinceRejection": false,
   "message": "Created. The post is waiting for approval.",
@@ -296,7 +296,7 @@ The current state of an imported post.
 {
   "key": "EXA-V00",
   "postId": "6f1c0b6e-0000-4000-8000-000000000020",
-  "webPath": "/workspaces/6f1c0b6e-0000-4000-8000-000000000001/posts/6f1c0b6e-0000-4000-8000-000000000020",
+  "webPath": "/posts/6f1c0b6e-0000-4000-8000-000000000020",
   "approvalState": "approved",
   "lastImportedAt": "2027-01-12T09:30:00.000Z",
   "newContentSinceRejection": false,

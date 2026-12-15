@@ -860,3 +860,51 @@ describe('post composer', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 });
+
+describe('recommended times in the composer', () => {
+  it('offers a time without replacing a typed one, and uses it only when asked', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/campaigns': { status: 200, body: { campaigns: [] } },
+      'GET /posts/p1': {
+        status: 200,
+        body: { post: savedPost({ campaignId: 'c1', variants: [] }) },
+      },
+      'POST /workspaces/w1/recommended-times': {
+        status: 200,
+        body: {
+          accounts: [
+            {
+              socialAccountId: ALPHA_ACCOUNT,
+              platform: 'instagram',
+              slots: [
+                {
+                  at: '2099-03-03T12:00:00.000Z',
+                  reason: 'Tuesday 3 March 12:00: recommended window for Facebook and Instagram',
+                  inWindow: true,
+                  warnings: [],
+                },
+              ],
+              noFit: null,
+            },
+          ],
+          period: { startDate: '2099-03-01', endDate: '2099-03-21' },
+        },
+      },
+    });
+    renderApp('/workspaces/w1/posts/p1');
+    await user.click(await screen.findByLabelText(/@alpha_ig/));
+    const field = screen.getByLabelText('Schedule for (Europe/London time)');
+    fireEvent.change(field, { target: { value: FUTURE_LOCAL } });
+    expect(
+      await screen.findByText('Recommended: Tue 3 Mar 2099, 12:00 (Europe/London)'),
+    ).toBeInTheDocument();
+    // The recommendation arrived and the typed time is still there.
+    expect(field).toHaveValue(FUTURE_LOCAL);
+    await user.click(screen.getByRole('button', { name: 'Use this time' }));
+    expect(screen.getByLabelText('Schedule for (Europe/London time)')).toHaveValue(
+      '2099-03-03T12:00',
+    );
+  });
+});

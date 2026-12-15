@@ -11,9 +11,12 @@ import type {
   CampaignDto,
   ScheduleSettingsDto,
   MediaAssetDto,
+  PlanDto,
+  PlanRowDto,
   PostDto,
   PostListItemDto,
   ReadyToPostItemDto,
+  RecommendedTimesDto,
   SearchResultsDto,
   SessionDto,
   SocialAccountDto,
@@ -394,4 +397,62 @@ export function accountListItemDto(
   overrides: Partial<AccountListItemDto> = {},
 ): AccountListItemDto {
   return { ...accountDto(), workspaceName: 'Main workspace', ...overrides };
+}
+
+/** One row of a plan: a held post's LinkedIn account with a proposed time. */
+export function planRowDto(overrides: Partial<PlanRowDto> = {}): PlanRowDto {
+  return {
+    postId: 'p1',
+    postTitle: 'Launch post',
+    postCode: null,
+    variantId: 'v1',
+    socialAccountId: '9a1d2c3e-1111-4222-8333-444455556601',
+    platform: 'linkedin',
+    accountLabel: 'alpha-li',
+    approvalState: 'awaiting_approval',
+    onAccept: 'set_planned_time',
+    currentAt: null,
+    currentSource: null,
+    proposedAt: '2099-03-03T12:00:00.000Z',
+    reason: 'Tuesday 3 March 12:00: recommended window for LinkedIn',
+    alternatives: [],
+    inWindow: true,
+    phase: null,
+    conflicts: [],
+    changed: true,
+    ...overrides,
+  };
+}
+
+export function planDto(overrides: Partial<PlanDto> = {}): PlanDto {
+  return {
+    rows: [planRowDto()],
+    timeZone: 'Europe/London',
+    leftAlone: { manual: 0, scheduled: 0, published: 0 },
+    ...overrides,
+  };
+}
+
+export function recommendedTimesDto(
+  overrides: Partial<RecommendedTimesDto> = {},
+): RecommendedTimesDto {
+  return {
+    accounts: [
+      {
+        socialAccountId: '9a1d2c3e-1111-4222-8333-444455556601',
+        platform: 'instagram',
+        slots: [
+          {
+            at: '2099-03-03T12:00:00.000Z',
+            reason: 'Tuesday 3 March 12:00: recommended window for Facebook and Instagram',
+            inWindow: true,
+            warnings: [],
+          },
+        ],
+        noFit: null,
+      },
+    ],
+    period: { startDate: '2099-03-01', endDate: '2099-03-21' },
+    ...overrides,
+  };
 }

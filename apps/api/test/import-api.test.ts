@@ -490,7 +490,7 @@ describe('creating a post', () => {
       approvalState: 'awaiting_approval',
       newContentSinceRejection: false,
     });
-    expect(response.body.webPath).toBe(`/workspaces/${ids.studio}/posts/${response.body.postId}`);
+    expect(response.body.webPath).toBe(`/posts/${response.body.postId}`);
     expect(response.body.variants).toEqual([
       expect.objectContaining({
         platform: 'linkedin',

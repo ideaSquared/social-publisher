@@ -20,6 +20,7 @@ import { ReadyToPostPage } from './pages/ReadyToPostPage.js';
 import { ScheduleSettingsPage } from './pages/ScheduleSettingsPage.js';
 import { SystemPage } from './pages/SystemPage.js';
 import { ThisWeekPage } from './pages/ThisWeekPage.js';
+import { TrendsPage } from './pages/TrendsPage.js';
 import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage.js';
 import { WorkspacesPage } from './pages/WorkspacesPage.js';
 import { OldAccountAddress, RedirectTo, RedirectWithParams } from './redirects.js';
@@ -79,6 +80,7 @@ export function App() {
             <Route path="drafts" element={<DraftsPage />} />
             <Route path="needs-approval" element={<NeedsApprovalPage />} />
             <Route path="ready-to-post" element={<ReadyToPostPage />} />
+            <Route path="trends" element={<TrendsPage />} />
             <Route path="campaigns" element={<CampaignsPage />} />
             <Route path="campaigns/:campaignId" element={<CampaignPage />} />
             <Route path="accounts" element={<AccountsPage />} />

@@ -12,6 +12,7 @@ const SECTIONS: ReadonlyArray<readonly [string, string]> = [
   ['Drafts', '/drafts'],
   ['Needs approval', '/needs-approval'],
   ['Ready to post', '/ready-to-post'],
+  ['Trends', '/trends'],
   ['Campaigns', '/campaigns'],
   ['Accounts', '/accounts'],
   ['Ventures', '/ventures'],
@@ -38,7 +39,7 @@ describe('the shell on a wide screen', () => {
     expect(links[0]).toHaveAttribute('href', '#main');
   });
 
-  it('lists the nine sections with their addresses and marks the current one', async () => {
+  it('lists the ten sections with their addresses and marks the current one', async () => {
     mockApi(quietRoutes());
     renderApp('/posts');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
@@ -251,7 +252,7 @@ describe('the shell on a narrow screen', () => {
     const labels = within(sheet)
       .getAllByRole('link')
       .map((link) => link.textContent);
-    expect(labels.slice(0, 9)).toEqual(
+    expect(labels.slice(0, 10)).toEqual(
       SECTIONS.map(([label]) => label).map((label) => expect.stringContaining(label)),
     );
     expect(within(sheet).getByRole('link', { name: 'System' })).toHaveAttribute('href', '/system');

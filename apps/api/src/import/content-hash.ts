@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { PostFormat } from '@sp/contracts';
+import type { PostFormat, PostKind } from '@sp/contracts';
 
 /** Everything an import says about a post, after names have been matched to records. */
 export interface HashedContent {
@@ -35,6 +35,26 @@ export interface HashedContent {
    * that has none, so every hash made before this field existed stays the same.
    */
   readonly handledOutside?: ReadonlyArray<readonly [string, string, number]>;
+  /**
+   * What the push said about trends: the kind sent, the sound and the use-by date, each undefined
+   * when left out. Hashed only when one of them is set (a kind of `trend`, or a sound or date), so
+   * every post pushed before trends existed, and every standard post, keeps its hash.
+   */
+  readonly trend?: {
+    readonly kind: PostKind | undefined;
+    readonly sound: string | null | undefined;
+    readonly useBy: string | null | undefined;
+  };
+}
+
+/** True when a push says anything about trends that is not the default. */
+function trendIsSet(trend: HashedContent['trend']): boolean {
+  return (
+    trend !== undefined &&
+    (trend.kind === 'trend' ||
+      (trend.sound !== undefined && trend.sound !== null) ||
+      (trend.useBy !== undefined && trend.useBy !== null))
+  );
 }
 
 /** Bump when the shape above changes meaning, so old hashes never match by accident. */
@@ -77,6 +97,15 @@ export function contentHashOf(content: HashedContent): string {
             JSON.stringify(a).localeCompare(JSON.stringify(b)),
           ),
         ]),
+    ...(trendIsSet(content.trend)
+      ? [
+          {
+            kind: content.trend?.kind ?? null,
+            sound: content.trend?.sound ?? null,
+            useBy: content.trend?.useBy ?? null,
+          },
+        ]
+      : []),
   ]);
   return createHash('sha256').update(canonical).digest('hex');
 }

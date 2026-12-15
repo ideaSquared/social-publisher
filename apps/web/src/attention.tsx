@@ -138,6 +138,8 @@ export function useReadyCount(): {
   readonly reconnectCount: number;
   /** Drafts that could not be built plus drafts waiting to be built. */
   readonly draftCount: number;
+  /** Trend posts not yet posted on every account. */
+  readonly trendCount: number;
   readonly refresh: () => void;
 } {
   const { attention, drafts, refresh } = useAttention();
@@ -146,6 +148,7 @@ export function useReadyCount(): {
     approvalCount: attention?.counts.awaitingApproval ?? 0,
     reconnectCount: attention?.counts.accountsNeedingReconnection ?? 0,
     draftCount: drafts.failed + drafts.waiting,
+    trendCount: attention?.counts.openTrends ?? 0,
     refresh,
   };
 }

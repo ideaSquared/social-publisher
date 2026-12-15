@@ -18,6 +18,8 @@ interface Props {
   readonly sharedSchedule: string;
   readonly timeZone: string;
   readonly held: boolean;
+  /** True for a trend post: it has no times, so only the captions can be changed here. */
+  readonly noTimes?: boolean;
   readonly media: readonly MediaAssetDto[];
   /** The post's stored video, if it has one. Then `media` is empty. */
   readonly video: VideoFacts | null;
@@ -40,6 +42,7 @@ export function AccountOverrides({
   sharedSchedule,
   timeZone,
   held,
+  noTimes = false,
   media,
   video,
   format,
@@ -79,7 +82,9 @@ export function AccountOverrides({
       onToggle={(event) => setUserOpen(event.currentTarget.open)}
     >
       <summary>
-        Change the caption or time for one account
+        {noTimes
+          ? 'Change the caption for one account'
+          : 'Change the caption or time for one account'}
         {attention.length > 0 && ` (${attention.join(', ')}: caption over the limit)`}
       </summary>
       <div ref={box} className="overrides-body">
@@ -93,6 +98,7 @@ export function AccountOverrides({
               sharedSchedule={sharedSchedule}
               timeZone={timeZone}
               held={held}
+              noTimes={noTimes}
               media={media}
               video={video}
               format={format}
@@ -121,6 +127,7 @@ function OverrideRow({
   sharedSchedule,
   timeZone,
   held,
+  noTimes,
   media,
   video,
   format,
@@ -163,7 +170,8 @@ function OverrideRow({
         onFocus={onActivate}
       >
         <legend>
-          {formatPlatformAccount(account.platform, account.handle)}: own caption and time
+          {formatPlatformAccount(account.platform, account.handle)}:{' '}
+          {noTimes ? 'own caption' : 'own caption and time'}
           {account.ownCaption !== null && <span className="own-mark">Own caption</span>}
           {account.ownSchedule !== null && <span className="own-mark">Own time</span>}
         </legend>
@@ -217,7 +225,7 @@ function OverrideRow({
             </p>
           </>
         )}
-        {account.ownSchedule === null ? (
+        {noTimes ? null : account.ownSchedule === null ? (
           <p>
             <button
               type="button"
@@ -246,7 +254,7 @@ function OverrideRow({
             </p>
           </>
         )}
-        {problems.length > 0 && (
+        {!noTimes && problems.length > 0 && (
           <div id={problemsId} className={scheduling && !held ? 'field-error' : 'meta'}>
             <p>
               {scheduling && !held ? (

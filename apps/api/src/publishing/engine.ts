@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, lte, not, or, sql } from 'drizzle-orm';
 import type { Logger } from '../logger.js';
 import type { FailureKind } from '@sp/contracts';
 import { variantIsAutomatic, variantIsManual } from '../accounts/publish-mode.js';
@@ -13,7 +13,7 @@ import type {
   RecoveryOutcome,
 } from './provider.js';
 
-const { publicationVariants, socialAccounts } = schema;
+const { publicationVariants, socialAccounts, posts } = schema;
 
 /**
  * The publishing engine. The database is the source of truth: a variant's status row decides
@@ -33,6 +33,11 @@ const { publicationVariants, socialAccounts } = schema;
  *   scheduled --due--> ready_to_post --marked posted--> published
  *
  * It is never retried, never fails and never counts as missed, however late it is.
+ *
+ * Trend posts never reach a provider either: every variant of one is by hand in
+ * `variantIsAutomatic`, so it is never due, never claimed and never missed. The app never gives
+ * one a time; should one have a time anyway, `releaseTrendVariants` puts it back to a draft
+ * before anything else runs, so it does not show as ready to post.
  */
 
 /** Total attempts before giving up on temporary errors. */
@@ -141,6 +146,41 @@ export function failMissedVariants(deps: EngineDeps): number {
   return missed.length;
 }
 
+/** Variants of trend posts. Written with `inArray` on a sub-select: no list of ids is bound. */
+function ofTrendPosts(db: Database) {
+  return inArray(
+    publicationVariants.postId,
+    db.select({ id: posts.id }).from(posts).where(eq(posts.kind, 'trend')),
+  );
+}
+
+/**
+ * Trend posts are never scheduled: they are posted by hand from the Trends page. Should a variant
+ * of one ever hold a time (nothing in the app gives it one), it is put back to a draft with no
+ * time, so it is neither published nor listed as ready to post. Nothing is sent anywhere.
+ */
+export function releaseTrendVariants(deps: EngineDeps): number {
+  const now = clock(deps);
+  const released = deps.db
+    .update(publicationVariants)
+    .set({ status: 'draft', scheduledAt: null, nextAttemptAt: null, updatedAt: now })
+    .where(
+      and(
+        or(
+          eq(publicationVariants.status, 'scheduled'),
+          eq(publicationVariants.status, 'ready_to_post'),
+        ),
+        ofTrendPosts(deps.db),
+      ),
+    )
+    .returning({ id: publicationVariants.id })
+    .all();
+  for (const { id } of released) {
+    deps.logger.warn('A trend post had a time; it was put back to a draft', { variantId: id });
+  }
+  return released.length;
+}
+
 /**
  * Moves due variants of accounts posted by hand from "scheduled" to "ready to post". Nothing is
  * sent anywhere. One guarded update, so a repeated run finds nothing left to change.
@@ -161,6 +201,8 @@ export function markManualVariantsReady(deps: EngineDeps): number {
         eq(publicationVariants.status, 'scheduled'),
         lte(publicationVariants.scheduledAt, now),
         forManualVariants(deps.db),
+        // A trend is posted from the Trends page, never from Ready to post.
+        not(ofTrendPosts(deps.db)),
       ),
     )
     .returning({ id: publicationVariants.id })
@@ -536,6 +578,7 @@ export interface TickResult {
  */
 export async function runTick(deps: EngineDeps): Promise<TickResult> {
   const recovered = await recoverInterruptedVariants(deps);
+  releaseTrendVariants(deps);
   const missed = failMissedVariants(deps);
   const ready = markManualVariantsReady(deps);
   const results: PublishResult[] = [];

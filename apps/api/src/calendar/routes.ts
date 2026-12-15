@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import { inList } from '../db/in-list.js';
 import { Hono } from 'hono';
 import { calendarQuerySchema, effectivePostFormat } from '@sp/contracts';
@@ -79,6 +79,8 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
           gte(at, new Date(query.from).getTime()),
           lt(at, new Date(query.to).getTime()),
           query.brandId === undefined ? undefined : eq(posts.brandId, query.brandId),
+          // Trend posts are posted by hand from Trends, on no schedule, so they are not shown.
+          ne(posts.kind, 'trend'),
         ),
       )
       .orderBy(asc(at), asc(publicationVariants.id))

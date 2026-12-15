@@ -33,6 +33,9 @@ describe('post details in the composer', () => {
       weekday: '2',
       date: '',
       hold: true,
+      trend: false,
+      trendSound: '',
+      trendUseBy: '',
     });
     const dated = detailsFromPost(postDto({ plannedDate: '2099-12-25' }));
     expect(dated).toMatchObject({ plan: 'date', date: '2099-12-25', hold: false });

@@ -1628,6 +1628,69 @@ opened, the check notes and the link. An overdue row says "Overdue by N days" or
 lists everything marked in the visit with Undo (`POST /variants/:id/undo-posted`), the counts
 refresh, and focus moves to the next row's first button (or to the banner when none is left).
 
+### Trends
+
+A trend post (TikTok or Reels trend, such as "I'm only staying for one drink") needs the platform's
+own trending sound, which only the TikTok or Instagram app can add: no API attaches one. So a trend
+is never approved, scheduled or published by the app. Someone downloads it from `/trends`
+(`pages/TrendsPage.tsx`), adds the sound in the app, uploads it there and marks each account as
+posted.
+
+- **Model.** `posts.kind` (`standard` or `trend`, default `standard`), `posts.trend_sound` (text, a
+  name or a link) and `posts.trend_use_by` (`YYYY-MM-DD`), migration `0022_add_trend_posts`
+  (additive; no data is changed, the owner switches posts himself).
+- **Kept away from the engine.** `variantModeOf` (new last argument `trend`) and its SQL twin
+  `postIsByHandForVariant` say `manual` for every variant of a trend post, so `variantIsAutomatic`
+  never includes one: it is never due (`findDueVariantIds`), never claimed (`publishVariant`) and
+  never missed (`failMissedVariants`). The app never gives one a time: `savePostIn` ignores the times
+  sent for a trend and writes its accounts as drafts with no scheduled or planned time. Should a row
+  get a time anyway, `markManualVariantsReady` leaves trend posts out (so it never reaches Ready to
+  post) and `releaseTrendVariants`, the first step of `runTick` after recovery, puts any scheduled
+  or ready variant of a trend back to a draft with no time. `publishNow` refuses a trend
+  (`TREND_NOT_PUBLISHED`) and `publishPostNow` skips every account of one. `trends.test.ts` proves
+  it with corrupted rows, as `import-handled.test.ts` does for handled accounts.
+- **Approval.** A trend is always `not_needed`: `savePostIn` ignores `holdForApproval` for one,
+  `approvePost` refuses anything not awaiting approval, and `listApprovals` also leaves trends out.
+- **Posted.** The by-hand "marked as posted" record: `POST /variants/:id/mark-posted` accepts a
+  trend's `draft` variant (it has no time, so it is never `ready_to_post`), with the optional
+  address checked as for Ready to post, and sets `published` with no `external_post_id`.
+  `undo-posted` returns it to a `draft` with no time (also for an account recorded as handled
+  outside the app); the post stays a trend that needs no approval.
+- **Where it shows.** Only on Trends, plus the Posts list (with a "Trend" tag) and search. Ready to
+  post (`listReadyToPost`), the Calendar and Needs approval leave trends out. "Needs you" and the
+  attention counts are unchanged; `AttentionCountsDto.openTrends` (trend posts not posted on every
+  account, `countOpenTrends`) is only the number beside Trends in the navigation.
+- **The list.** `GET /trends?workspaceId=` (`trends/service.ts`) answers every trend post in scope
+  (at most 300, ids read with `inList`) with its video and cover or images (the same download
+  addresses as Ready to post, `loadDownloads`), each account's own caption and whether it is
+  posted. `pastUseBy` is worked out in each venture's own zone. The order (`sortTrends` in the
+  contracts) is open trends newest first, then open ones past their use-by date, then done ones.
+  A post is done when it has accounts and every one is posted (or marked deleted).
+- **The page.** One card per trend: title (a link to the post), venture and brand, the player and
+  Download video and cover (or the images, and Download all as a zip for several), the sound shown
+  large (a link when it is an address, `trendSoundLink`), "Use by <date>" or "Past its use-by date
+  (<date>)", check notes, and one box per account with its caption, Copy caption, Open <platform>,
+  the optional post address and Mark as posted (or, once posted, the time, a link to the post and
+  Undo). "Show" chooses To post (with a collapsed Done section under it) or Done. The venture is the
+  top-bar switcher. No button on the page is signal-coloured.
+- **Switching.** The composer has a Trend switch (`composer/TrendSection.tsx`) with the sound and
+  use-by fields. On a saved post it asks first (`MAKE_TREND_CONFIRMATION`: "This post leaves the
+  approval queue and the schedule. Someone posts it by hand from Trends.") and saves at once. For a
+  trend the composer hides the shared time, the own times, the approval box and "Save and post
+  now", and the main button is "Save trend". `savePostIn` applies the rules: becoming a trend is
+  refused while any variant was published by the app (it holds a platform id, also once deleted),
+  is publishing or processing, or failed `uncertain` (`trendSwitchProblem`, shared with the web,
+  which disables the switch with the reason). Accounts posted by hand, or handled outside the app,
+  stay posted. Every other account becomes a draft with no time and the post `not_needed`. Going
+  back to a normal post sets it to `awaiting_approval` (planned times are worked out again as for
+  any held post), and is refused while an account is marked as posted.
+- **Import.** `PUT /import/posts/:key` takes `kind`, `trendSound` and `trendUseBy`; left out, each
+  keeps what the post has, so the owner's switch is not undone by the next push. They are in the
+  content hash only when a push sets one (`kind: "trend"`, a sound or a date), so no standard
+  post's hash changes. Drafts carry no post kind, so the drafts API is unchanged.
+- **Not done.** The Posts list has no selection, so there is no bulk "Make trend"; the owner switches
+  posts one at a time.
+
 ### Needs approval
 
 `pages/NeedsApprovalPage.tsx` chooses the view: `?view=list` or `?state=rejected` show the list

@@ -27,6 +27,12 @@ platform. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
 on it that can be posted now: Instagram accounts are published at once and accounts on the other
 platforms become ready to post by hand. See "Save and post now" in [Architecture](docs/ARCHITECTURE.md).
 
+Trend posts (a TikTok or Reels trend that needs the platform's own trending sound, which only the
+TikTok or Instagram app can add) are kept out of approval and scheduling. Switch on "Trend" on a
+post (or send `"kind": "trend"` to the import API) and it appears under "Trends": download the video,
+add the sound in the app, upload it there, then mark each account as posted. The app never schedules
+or publishes a trend. See "Trends" in [Architecture](docs/ARCHITECTURE.md).
+
 A published post can be deleted from the app. On Facebook Pages and Discord the app deletes it. On
 Instagram the app tries, which Meta allows only once the permission `instagram_manage_contents` has
 been added to the login configuration (see [Meta app setup](docs/setup/meta-app.md)); if Instagram

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   DRAFT_CONTENT_MAX_LENGTH,
+  SHOTS_NEED_LOCAL_MESSAGE,
+  claimDraftsRequestSchema,
+  draftShotsOf,
   importDraftRequestSchema,
+  parseShot,
   parseDraftContent,
   slideBody,
   updateDraftRequestSchema,
@@ -365,5 +369,80 @@ describe('trend drafts', () => {
     expect(updateDraftRequestSchema.parse({ kind: 'trend' })).toEqual({ kind: 'trend' });
     expect(updateDraftRequestSchema.parse({ trendSound: null })).toEqual({ trendSound: null });
     expect(updateDraftRequestSchema.safeParse({ trendUseBy: 'soon' }).success).toBe(false);
+  });
+});
+
+describe('shots (a video that needs game footage)', () => {
+  const SHOTS = `${VIDEO.replace('Caption:', 'Shots:\n- 0–3 s: paddocks — the pig runs from the farmer\n- 3-4.5 s: yard - the farmer\n  falls in the mud\nCaption:')}`;
+  const input = (overrides: Partial<DraftContentInput> = {}): DraftContentInput => ({
+    format: 'video',
+    content: SHOTS,
+    platforms: ['tiktok'],
+    buildOn: 'local',
+    ...overrides,
+  });
+
+  it('reads each shot, with any dash, and keeps them apart from the beats', () => {
+    expect(draftShotsOf(SHOTS)).toEqual([
+      { start: 0, end: 3, name: 'paddocks', description: 'the pig runs from the farmer' },
+      { start: 3, end: 4.5, name: 'yard', description: 'the farmer falls in the mud' },
+    ]);
+    expect(parseDraftContent(SHOTS).sections.find((s) => s.name === 'beats')?.items).toHaveLength(
+      3,
+    );
+    expect(parseShot('0 s — 2 s: shop–a pass')).toEqual({
+      start: 0,
+      end: 2,
+      name: 'shop',
+      description: 'a pass',
+    });
+    // Any name the game might know: the list lives in the game.
+    expect(parseShot('1-2.5 s: barn_2')).toEqual({
+      start: 1,
+      end: 2.5,
+      name: 'barn_2',
+      description: '',
+    });
+    for (const bad of [
+      'the pig runs',
+      '3-3 s: yard',
+      '5-2 s: yard',
+      '0-61 s: yard',
+      '0-2 s:',
+      '0-2 s: the pig runs',
+      '0-2 s: yard: the pig',
+    ]) {
+      expect(parseShot(bad)).toBeNull();
+    }
+  });
+
+  it('is fine on a local video, and every problem is named otherwise', () => {
+    expect(rules(input())).toEqual([]);
+    expect(rules(input({ buildOn: undefined }))).toEqual(['shots_need_local']);
+    expect(rules(input({ buildOn: 'any' }))).toEqual(['shots_need_local']);
+    expect(validateDraftContent(input({ buildOn: 'any' }))[0]?.message).toBe(
+      SHOTS_NEED_LOCAL_MESSAGE,
+    );
+    expect(rules(input({ content: SHOTS.replace('- 0–3 s:', '- around 3 s:') }))).toEqual([
+      'shot_invalid',
+    ]);
+    expect(rules(input({ content: SHOTS.replace('paddocks —', 'the pig pen —') }))).toEqual([
+      'shot_invalid',
+    ]);
+    expect(rules(input({ content: `${VIDEO}\nShots:\nnone yet` }))).toEqual(['shots_missing']);
+    expect(
+      rules(input({ format: 'card', content: 'Text.\nShots:\n- 0-2 s: x\nCaption: c' })),
+    ).toEqual(['shots_not_video']);
+    // A video with no shots needs nothing of the kind, wherever it is built.
+    expect(rules(input({ content: VIDEO, buildOn: 'any' }))).toEqual([]);
+    expect(rules(input({ content: VIDEO, buildOn: 'local' }))).toEqual([]);
+  });
+
+  it('buildOn is any or local on a draft, and a claim asks for any unless it says local', () => {
+    expect(updateDraftRequestSchema.parse({ buildOn: 'local' })).toEqual({ buildOn: 'local' });
+    expect(updateDraftRequestSchema.safeParse({ buildOn: 'pc' }).success).toBe(false);
+    expect(claimDraftsRequestSchema.parse({})).toEqual({ limit: 10, buildOn: 'any' });
+    expect(claimDraftsRequestSchema.parse({ buildOn: 'local' }).buildOn).toBe('local');
+    expect(claimDraftsRequestSchema.safeParse({ buildOn: 'cloud' }).success).toBe(false);
   });
 });

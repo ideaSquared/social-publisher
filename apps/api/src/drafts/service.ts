@@ -11,6 +11,7 @@ import {
 } from '@sp/contracts';
 import type {
   ApprovalState,
+  DraftBuildOn,
   DraftDto,
   DraftOutcome,
   DraftState,
@@ -65,6 +66,7 @@ function contentHashOf(content: {
   kind: PostKind;
   trendSound: string | null;
   trendUseBy: string | null;
+  buildOn: DraftBuildOn;
 }): string {
   return createHash('sha256')
     .update(
@@ -90,6 +92,8 @@ function contentHashOf(content: {
         ...(draftTrendIsSet(content)
           ? [['trend', content.kind, content.trendSound, content.trendUseBy]]
           : []),
+        // The same for a draft that needs the owner's PC: `any` adds nothing.
+        ...(content.buildOn === 'any' ? [] : [['buildOn', content.buildOn]]),
       ]),
     )
     .digest('hex');
@@ -275,17 +279,22 @@ export function saveDraft(
   const main: Platform = request.platform;
   const alsoPostTo = [...new Set(request.alsoPostTo ?? [])].filter((platform) => platform !== main);
   const platforms: Platform[] = [main, ...alsoPostTo];
+  const buildOn: DraftBuildOn = request.buildOn ?? 'any';
   const problems = validateDraftContent({
     format: request.format,
     content: request.content,
     platforms,
+    buildOn,
   });
   if (problems.length > 0) {
     throw new HttpError(
       422,
       'invalid_content',
       'The content does not fit its format.',
-      problems.map((problem) => ({ path: 'content', message: problem.message })),
+      problems.map((problem) => ({
+        path: problem.rule === 'shots_need_local' ? 'buildOn' : 'content',
+        message: problem.message,
+      })),
     );
   }
 
@@ -331,6 +340,7 @@ export function saveDraft(
     kind,
     trendSound: request.trendSound ?? null,
     trendUseBy: request.trendUseBy ?? null,
+    buildOn,
   };
   const hash = contentHashOf(fields);
 
@@ -559,6 +569,7 @@ export function toImportDraftDto({
     kind: draft.kind,
     trendSound: draft.trendSound,
     trendUseBy: draft.trendUseBy,
+    buildOn: draft.buildOn,
     resultMessages: draft.resultMessages,
     rejectedNote: draft.rejectedNote,
     post:
@@ -601,6 +612,7 @@ function toDraftDto(row: DraftRow, canManage: boolean): DraftDto {
     kind: draft.kind,
     trendSound: draft.trendSound,
     trendUseBy: draft.trendUseBy,
+    buildOn: draft.buildOn,
     resultMessages: draft.resultMessages,
     rejectedNote: draft.rejectedNote,
     postId: draft.postId,
@@ -773,5 +785,6 @@ export function requestFromPatch(
     kind: patch.kind ?? draft.kind,
     trendSound: patch.trendSound !== undefined ? patch.trendSound : draft.trendSound,
     trendUseBy: patch.trendUseBy !== undefined ? patch.trendUseBy : draft.trendUseBy,
+    buildOn: patch.buildOn ?? draft.buildOn,
   };
 }

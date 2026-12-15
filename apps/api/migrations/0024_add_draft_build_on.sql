@@ -1,0 +1,1 @@
+ALTER TABLE `drafts` ADD `build_on` text DEFAULT 'any' NOT NULL;

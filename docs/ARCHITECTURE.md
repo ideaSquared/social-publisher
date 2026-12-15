@@ -1938,6 +1938,25 @@ the web app uses.
   a "Trend" tag beside the title, "Sound to use" (a link when it is an address) and "Use by", says
   a planned day is "not used for a trend", and points a built trend to Trends; the edit form has a
   Trend switch with the two fields (a standard draft is sent with neither).
+- **Drafts that need game footage.** `drafts.build_on` (`any` or `local`, default `any`), migration
+  `0024_add_draft_build_on` (additive). `local` means only the owner's PC can build it: Wellyboot
+  Games trends acted out with footage from Muck In, which the home-server builder (every 30 minutes,
+  no game, no GPU) cannot make. `claimDrafts` adds `eq(drafts.buildOn, request.buildOn ?? 'any')`
+  to the claimable filter, and `claimDraftsRequestSchema` defaults `buildOn` to `any`, so a builder
+  that sends nothing (the home server's `pull.py`) never takes a `local` draft, even by key; the PC's
+  `trend_build.py` claims with `buildOn: "local"`. The shots are a `Shots:` section of the content
+  script, one item per shot, `start–end s: shot name — what happens` (`parseShot`, `draftShotsOf`
+  in `packages/contracts/src/drafts.ts`). `validateDraftContent` takes `buildOn` and refuses
+  `Shots:` on a format other than video, an empty or unreadable list, and a list on a draft that is
+  not `local` (`SHOTS_NEED_LOCAL_MESSAGE`, field path `buildOn`). The shot name is checked only as
+  letters, digits, `-` and `_`: the list of named camera shots lives in the game
+  (`KNOWN_GAME_SHOTS` holds today's six, for documentation). `buildOn` enters `contentHashOf` only
+  when it is `local`, so no existing draft changes hash or revision. It is in `ImportDraftDto`
+  (`GET /import/drafts/:key`, the builder list, the claim), `DraftDto`, `PATCH /drafts/:id`
+  (kept by `requestFromPatch` when left out) and the context's `recent` items (`any` for posts and
+  external posts). The Drafts page shows a "Needs game footage" tag beside the title (with "Trend"
+  in one `.draft-tags` group) and the shots to record. A `local` draft whose footage is missing is
+  not failed: the PC's builder leaves it waiting (unclaimed, or its claim runs out).
 
 ### The owner's API
 

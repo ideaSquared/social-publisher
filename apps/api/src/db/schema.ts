@@ -20,6 +20,7 @@ import {
   ACCOUNT_TEST_STATUSES,
   CONNECTION_STATUSES,
   CAMPAIGN_SUGGESTION_STATES,
+  DRAFT_BUILD_ON,
   DRAFT_FORMATS,
   EXTERNAL_POST_FORMATS,
   DRAFT_STATES,
@@ -1098,6 +1099,8 @@ export const drafts = sqliteTable(
     trendSound: text('trend_sound'),
     /** Trend drafts: the last day the trend is worth posting, "YYYY-MM-DD". */
     trendUseBy: text('trend_use_by'),
+    /** `local`: only the owner's PC can build it (it needs game footage); claimed only by a builder that asks for `local`. */
+    buildOn: text('build_on', { enum: DRAFT_BUILD_ON }).notNull().default('any'),
     state: text('state', { enum: DRAFT_STATES }).notNull().default('queued'),
     /** Starts at 1 and goes up by one each time the content changes. */
     revision: integer('revision').notNull().default(1),

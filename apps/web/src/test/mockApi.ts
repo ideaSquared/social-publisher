@@ -514,6 +514,7 @@ export function draftDto(overrides: Partial<DraftDto> = {}): DraftDto {
     kind: 'standard',
     trendSound: null,
     trendUseBy: null,
+    buildOn: 'any',
     resultMessages: [],
     rejectedNote: null,
     postId: null,

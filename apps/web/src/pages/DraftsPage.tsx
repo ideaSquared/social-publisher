@@ -5,6 +5,7 @@ import {
   PLATFORM_RULES,
   POST_FORMAT_LABELS,
   describePlannedSlot,
+  draftShotsOf,
   plannedSlotOf,
   trendSoundLink,
 } from '@sp/contracts';
@@ -222,6 +223,41 @@ function TrendFacts({ draft }: { readonly draft: DraftDto }) {
   );
 }
 
+/** A number of seconds as the shot list writes it: "3", "2.5". */
+function seconds(value: number): string {
+  return String(Number(value.toFixed(3)));
+}
+
+/**
+ * The shots of a draft that needs game footage: what to record on the owner's PC, where
+ * trend_build.py builds it (the home server's builder never takes it).
+ */
+function ShotList({ draft }: { readonly draft: DraftDto }) {
+  const shots = draftShotsOf(draft.content);
+  return (
+    <div className="draft-shots" role="group" aria-label={`Shots to record for ${draft.title}`}>
+      <h4>Shots to record</h4>
+      <p className="draft-status">
+        Built on the owner&apos;s PC from Muck In footage, with trend_build.py. The home server
+        never builds it.
+      </p>
+      {shots.length === 0 ? (
+        <p className="draft-status">No shots are listed in the content script.</p>
+      ) : (
+        <ol>
+          {shots.map((shot, index) => (
+            <li key={`${index}-${shot.start}`}>
+              {seconds(shot.start)}–{seconds(shot.end)} s ({seconds(shot.end - shot.start)} s):{' '}
+              <strong>{shot.name}</strong>
+              {shot.description !== '' && <> — {shot.description}</>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 type Mode = 'view' | 'edit' | 'reject' | 'delete';
 
 function DraftCard({
@@ -284,7 +320,12 @@ function DraftCard({
     <article className="approval-card draft-card" id={draft.id} aria-labelledby={headingId}>
       <div className="draft-head">
         <h3 id={headingId}>{draft.title}</h3>
-        {draft.kind === 'trend' && <span className="post-kind-tag">Trend</span>}
+        {(draft.kind === 'trend' || draft.buildOn === 'local') && (
+          <span className="draft-tags">
+            {draft.kind === 'trend' && <span className="post-kind-tag">Trend</span>}
+            {draft.buildOn === 'local' && <span className="post-kind-tag">Needs game footage</span>}
+          </span>
+        )}
         <span className={`status-chip ${chip.cls}`}>
           <span className="status-dot" aria-hidden="true" />
           {chip.label}
@@ -335,6 +376,8 @@ function DraftCard({
           </>
         )}
       </dl>
+
+      {draft.buildOn === 'local' && <ShotList draft={draft} />}
 
       {state === 'building' && (
         <p className="draft-status" role="note">

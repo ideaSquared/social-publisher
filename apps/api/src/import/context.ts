@@ -162,6 +162,7 @@ export function readImportContext(
         postKind: post.kind,
         trendSound: post.trendSound,
         trendUseBy: post.trendUseBy,
+        buildOn: 'any',
       });
     }
     for (const draft of brandDrafts) {
@@ -180,6 +181,7 @@ export function readImportContext(
         postKind: draft.kind,
         trendSound: draft.trendSound,
         trendUseBy: draft.trendUseBy,
+        buildOn: draft.buildOn,
       });
     }
     for (const external of brandExternal) {
@@ -200,6 +202,7 @@ export function readImportContext(
         postKind: 'standard',
         trendSound: null,
         trendUseBy: null,
+        buildOn: 'any',
       });
     }
     // Planned later first would hide what was done lately: order by date, undated last.

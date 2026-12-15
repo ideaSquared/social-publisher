@@ -379,6 +379,7 @@ describe('the context', () => {
       postKind: 'standard',
       trendSound: null,
       trendUseBy: null,
+      buildOn: 'any',
     });
     expect(recent.find((item) => item.code === 'EXT-CTX2')).toBeDefined();
     // Out of the window, so not recent, but its code is still taken.

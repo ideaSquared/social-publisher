@@ -4,6 +4,7 @@ import { and, asc, eq, gt, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { DRAFT_LEASE_MS, DRAFT_LIST_MAX } from '@sp/contracts';
 import type {
   ClaimedDraftDto,
+  DraftBuildOn,
   DraftResultRequest,
   DraftResultResponse,
   DraftState,
@@ -56,14 +57,21 @@ export function listDraftsForBuilder(
 
 /**
  * Takes up to `limit` drafts for the builder, oldest first: each becomes `building`, with a lease
- * of 30 minutes and a new random token, of which only the hash is kept. It runs without waiting
+ * of 30 minutes and a new random token, of which only the hash is kept. Only drafts whose
+ * `buildOn` is the one asked for (`any` when left out), so a builder that cannot make game
+ * footage never takes a draft that needs it. It runs without waiting
  * for anything, inside the Durable Object that holds the database, so two claims never see the
  * same draft as free.
  */
 export function claimDrafts(
   db: Database,
   organisationId: string,
-  request: { limit: number; builder?: string | undefined; keys?: readonly string[] | undefined },
+  request: {
+    limit: number;
+    builder?: string | undefined;
+    keys?: readonly string[] | undefined;
+    buildOn?: DraftBuildOn | undefined;
+  },
   now: Date,
 ): ClaimedDraftDto[] {
   const wanted = request.keys?.map((key) => key.toLowerCase());
@@ -74,6 +82,7 @@ export function claimDrafts(
       and(
         eq(drafts.organisationId, organisationId),
         claimable(now),
+        eq(drafts.buildOn, request.buildOn ?? 'any'),
         wanted === undefined ? undefined : inList(sql`lower(${drafts.key})`, wanted),
       ),
     )

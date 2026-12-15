@@ -342,10 +342,6 @@ export const TIKTOK_BY_HAND_MESSAGE =
 export const TIKTOK_DELETE_BY_HAND_MESSAGE =
   'TikTok does not let apps delete posts. Open the post in the TikTok app, choose Delete, then confirm here that it is deleted.';
 
-/** Said when "Test this account" is asked for a TikTok account. */
-export const TIKTOK_NO_TEST_MESSAGE =
-  'The app does not run a test post on TikTok. A TikTok post needs a video, and TikTok does not let apps delete posts, so a test would leave a post for you to delete. Check the account by posting a private video from the composer.';
-
 /** TikTok photo posts are not sent by the app. */
 export const TIKTOK_VIDEO_ONLY_MESSAGE =
   'The app posts only videos to TikTok. Photo and text posts are posted by hand.';

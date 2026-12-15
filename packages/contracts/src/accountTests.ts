@@ -5,12 +5,45 @@
 import { z } from 'zod';
 import type { Platform } from './index.js';
 
-export const ACCOUNT_TEST_STEPS = ['posting', 'on_platform', 'deleting', 'gone'] as const;
+/**
+ * Every step a test can have, in order. A test has the steps of its platform (`accountTestStepsFor`):
+ * Posting, On the platform, Deleting, Gone; for TikTok, which cannot delete or look up a post,
+ * Posting, Processing, Published, Deleting, Gone, the last two marked `not_possible`.
+ */
+export const ACCOUNT_TEST_STEPS = [
+  'posting',
+  'processing',
+  'published',
+  'on_platform',
+  'deleting',
+  'gone',
+] as const;
 export type AccountTestStep = (typeof ACCOUNT_TEST_STEPS)[number];
+
+const TIKTOK_TEST_STEPS: readonly AccountTestStep[] = [
+  'posting',
+  'processing',
+  'published',
+  'deleting',
+  'gone',
+];
+const DEFAULT_TEST_STEPS: readonly AccountTestStep[] = [
+  'posting',
+  'on_platform',
+  'deleting',
+  'gone',
+];
+
+/** The steps a test of this platform has, in order. */
+export function accountTestStepsFor(platform: Platform): readonly AccountTestStep[] {
+  return platform === 'tiktok' ? TIKTOK_TEST_STEPS : DEFAULT_TEST_STEPS;
+}
 
 /** The words shown for each step. "On the platform" is shown with the platform's own name. */
 export const ACCOUNT_TEST_STEP_LABELS: Readonly<Record<AccountTestStep, string>> = {
   posting: 'Posting',
+  processing: 'Processing',
+  published: 'Published',
   on_platform: 'On the platform',
   deleting: 'Deleting',
   gone: 'Gone',
@@ -22,6 +55,8 @@ export const ACCOUNT_TEST_STEP_STATUSES = [
   'done',
   'failed',
   'skipped',
+  /** The platform gives the app no way to do this step (TikTok cannot delete or look up a post). */
+  'not_possible',
 ] as const;
 export type AccountTestStepStatus = (typeof ACCOUNT_TEST_STEP_STATUSES)[number];
 
@@ -36,8 +71,16 @@ export type AccountTestStatus = (typeof ACCOUNT_TEST_STATUSES)[number];
  * - `live`: the test post is on the platform and was not deleted.
  * - `unknown`: it is not known whether the test post is on the platform.
  * - `deleted`: it was posted and is gone.
+ * - `left_for_you`: a TikTok test passed, the video is on the account as "Only me", and the app
+ *   cannot delete it. It is not an alarm: it stays as a reminder until the person says it is deleted.
  */
-export const ACCOUNT_TEST_POST_STATES = ['not_posted', 'live', 'unknown', 'deleted'] as const;
+export const ACCOUNT_TEST_POST_STATES = [
+  'not_posted',
+  'live',
+  'unknown',
+  'deleted',
+  'left_for_you',
+] as const;
 export type AccountTestPostState = (typeof ACCOUNT_TEST_POST_STATES)[number];
 
 export const ACCOUNT_TEST_FAILURES = [
@@ -53,7 +96,26 @@ export type AccountTestFailure = (typeof ACCOUNT_TEST_FAILURES)[number];
 
 export const DEFAULT_TEST_CAPTION =
   'Connection test from Social Publisher. This post will be deleted in a moment.';
+/** The default caption of a TikTok test: the video is private, and it is deleted by hand. */
+export const DEFAULT_TIKTOK_TEST_CAPTION =
+  'Connection test from Social Publisher. This post is private and will be deleted.';
 export const TEST_CAPTION_MAX = 300;
+
+/** The only visibility a TikTok test ever uses. */
+export const TIKTOK_TEST_PRIVACY = 'SELF_ONLY';
+
+/** Said when TikTok does not offer "Only me" for the account: a test is never posted any other way. */
+export const TIKTOK_TEST_NO_PRIVATE_MESSAGE =
+  'TikTok does not offer "Only me" for this account now. A test video is only ever posted as "Only me", so nothing was posted.';
+
+/** Said on a TikTok test that passed, until the person says they deleted the video. */
+export function tiktokLeftForYouMessage(address: string | null): string {
+  return `The test video was posted to TikTok as private (only this account can see it). The app cannot delete TikTok posts. Delete it in TikTok.${address === null ? '' : ` It is at ${address}.`}`;
+}
+
+/** Why the Deleting and Gone steps of a TikTok test are not possible. */
+export const TIKTOK_TEST_NO_DELETE_MESSAGE = 'TikTok does not let apps delete posts.';
+export const TIKTOK_TEST_NO_CHECK_MESSAGE = 'TikTok does not let apps look up a post.';
 
 /** A test is a real post and counts toward platform limits, so tests are limited. */
 export const ACCOUNT_TEST_HOURLY_LIMIT = 3;
@@ -99,7 +161,10 @@ export interface AccountTestDto {
   /** The test post's address on the platform, once known. */
   readonly address: string | null;
   readonly failure: AccountTestFailure | null;
-  /** What happened, and what state the platform is in. Null while it has not failed. */
+  /**
+   * What happened, and what state the platform is in. Null while it has not failed, except on a
+   * TikTok test that passed, where it is the reminder to delete the video.
+   */
   readonly message: string | null;
   readonly createdAt: string;
   readonly startedAt: string | null;
@@ -107,6 +172,11 @@ export interface AccountTestDto {
   readonly durationMs: number | null;
   /** The test post may still be on the platform and nobody has dealt with it. */
   readonly unresolved: boolean;
+  /**
+   * A TikTok test passed and its private video is still on the account until the person deletes
+   * it and says so ("I have deleted it"). A reminder, not an alarm: it is not `unresolved`.
+   */
+  readonly leftForYou: boolean;
   /** "Try deleting again" is possible. */
   readonly canRetryDelete: boolean;
 }
@@ -118,6 +188,7 @@ export interface AccountLastTestDto {
   readonly finishedAt: string | null;
   readonly durationMs: number | null;
   readonly unresolved: boolean;
+  readonly leftForYou: boolean;
   readonly message: string | null;
 }
 
@@ -141,6 +212,11 @@ export const startAccountTestsRequestSchema = z
      * known to be refused. A test of such an account is refused unless it is listed here.
      */
     confirmManualDeletion: z.array(z.uuid()).max(50).optional(),
+    /**
+     * TikTok accounts the person ticked "By posting, you agree to TikTok's Music Usage
+     * Confirmation" for. A TikTok test is refused unless the account is listed here.
+     */
+    tiktokConsent: z.array(z.uuid()).max(50).optional(),
   })
   .strict();
 export type StartAccountTestsRequest = z.infer<typeof startAccountTestsRequestSchema>;

@@ -1,7 +1,13 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TEST_CAPTION, INSTAGRAM_DELETE_PERMISSION_MESSAGE } from '@sp/contracts';
+import {
+  DEFAULT_TEST_CAPTION,
+  DEFAULT_TIKTOK_TEST_CAPTION,
+  INSTAGRAM_DELETE_PERMISSION_MESSAGE,
+  TIKTOK_TEST_NO_PRIVATE_MESSAGE,
+  tiktokLeftForYouMessage,
+} from '@sp/contracts';
 import type { AccountTestDto, AccountTestStepDto, AccountTestStepStatus } from '@sp/contracts';
 import {
   accountListItemDto,
@@ -92,6 +98,7 @@ function testDto(overrides: Partial<AccountTestDto> = {}): AccountTestDto {
     finishedAt: null,
     durationMs: 2000,
     unresolved: false,
+    leftForYou: false,
     canRetryDelete: false,
     ...overrides,
   };
@@ -174,6 +181,7 @@ describe('the confirmation before a test', () => {
       accountIds: ['a1', 'a2'],
       caption: DEFAULT_TEST_CAPTION,
       confirmManualDeletion: [],
+      tiktokConsent: [],
     });
   });
 
@@ -203,6 +211,7 @@ describe('the confirmation before a test', () => {
       accountIds: ['a3'],
       caption: 'Hello from a test',
       confirmManualDeletion: ['a3'],
+      tiktokConsent: [],
     });
   });
 
@@ -461,6 +470,7 @@ describe('a test that did not finish cleanly', () => {
             finishedAt: '2026-12-14T12:00:09.000Z',
             durationMs: 9000,
             unresolved: true,
+            leftForYou: false,
             message: stuck.message,
           },
         },
@@ -516,5 +526,313 @@ describe('a test that did not finish cleanly', () => {
       'href',
       '/accounts?account=a1',
     );
+  });
+});
+
+// ---------- TikTok: a post-only test ----------
+
+const tiktok = accountListItemDto({
+  id: 'a5',
+  workspaceId: ISQ,
+  workspaceName: 'ideaSquared',
+  brandName: 'Founder notes',
+  platform: 'tiktok',
+  handle: 'ideasquared_tt',
+  publishMode: 'automatic',
+  connectionStatus: 'connected',
+  appDeletion: 'by_hand',
+});
+
+const creator = {
+  nickname: 'Idea Squared',
+  username: 'ideasquared_tt',
+  privacyOptions: ['SELF_ONLY'],
+  commentDisabled: false,
+  duetDisabled: true,
+  stitchDisabled: true,
+  maxVideoDurationSec: 600,
+  privateOnly: true,
+};
+
+const TIKTOK_STEPS = ['posting', 'processing', 'published', 'deleting', 'gone'] as const;
+
+function tiktokSteps(states: readonly AccountTestStepStatus[]): AccountTestStepDto[] {
+  return TIKTOK_STEPS.map((step, index) => {
+    const status = states[index] ?? 'pending';
+    return {
+      step,
+      status,
+      startedAt: status === 'pending' ? null : '2026-12-14T12:00:00.000Z',
+      finishedAt: status === 'pending' || status === 'running' ? null : '2026-12-14T12:00:02.000Z',
+      durationMs: status === 'pending' || status === 'skipped' ? null : 2000,
+      message:
+        step === 'deleting' && status === 'not_possible'
+          ? 'TikTok does not let apps delete posts.'
+          : step === 'gone' && status === 'not_possible'
+            ? 'TikTok does not let apps look up a post.'
+            : null,
+    };
+  });
+}
+
+const leftForYou = testDto({
+  id: 't9',
+  socialAccountId: 'a5',
+  platform: 'tiktok',
+  handle: 'ideasquared_tt',
+  caption: DEFAULT_TIKTOK_TEST_CAPTION,
+  status: 'passed',
+  steps: tiktokSteps(['done', 'done', 'done', 'not_possible', 'not_possible']),
+  postState: 'left_for_you',
+  message: tiktokLeftForYouMessage(null),
+  finishedAt: '2026-12-14T12:00:09.000Z',
+  durationMs: 9000,
+  leftForYou: true,
+});
+
+function tiktokRoutes(accounts = [instagram, tiktok], creatorReply: unknown = { creator }) {
+  return {
+    ...routes(accounts),
+    'GET /accounts/a5/tiktok/creator-info':
+      creatorReply === 'error'
+        ? errorReply(409, 'conflict', 'TikTok no longer accepts this connection.')
+        : { status: 200, body: creatorReply },
+  };
+}
+
+describe('the confirmation before a TikTok test', () => {
+  it('shows the creator name, the video, "Only me" and the consent line, and needs the consent ticked', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...tiktokRoutes([tiktok]),
+      'POST /account-tests': {
+        status: 201,
+        body: { tests: [testDto({ socialAccountId: 'a5', platform: 'tiktok' })], refused: [] },
+      },
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test TikTok @ideasquared_tt' }));
+    const section = screen.getByRole('region', { name: 'Test TikTok @ideasquared_tt' });
+    expect(await within(section).findByText('Idea Squared')).toBeVisible();
+    expect(within(section).getByText(/Who can view it:/)).toHaveTextContent('Only me');
+    expect(within(section).getByText(/Comments, Duet and Stitch are off/)).toBeVisible();
+    expect(within(section).getByText(/Posting as/)).toHaveTextContent('Idea Squared');
+    // Nothing about TikTok is promised until the account is ticked.
+    const account = within(section).getByRole('checkbox', { name: /@ideasquared_tt/ });
+    await user.click(account);
+    expect(within(section).getByText(/The app cannot delete TikTok posts/)).toBeVisible();
+    expect(within(section).queryByText(/A real post will appear publicly/)).toBeNull();
+    await user.click(account);
+    expect(within(section).getByLabelText(/The test video:/)).toHaveAttribute(
+      'src',
+      '/api/v1/account-tests/video',
+    );
+    expect(within(section).getByRole('textbox', { name: 'Caption of the test post' })).toHaveValue(
+      DEFAULT_TIKTOK_TEST_CAPTION,
+    );
+    expect(within(section).getByRole('link', { name: 'Music Usage Confirmation' })).toBeVisible();
+
+    // The account is not ticked by default, so nothing can be sent.
+    const consent = within(section).getByRole('checkbox', {
+      name: /By posting, you agree to TikTok.s Music Usage Confirmation/,
+    });
+    const submit = within(section).getByRole('button', { name: 'Post a private test video' });
+    expect(account).not.toBeChecked();
+    expect(consent).toBeDisabled();
+    expect(submit).toBeDisabled();
+    await user.click(account);
+    expect(consent).toBeEnabled();
+    expect(consent).not.toBeChecked();
+    expect(submit).toBeDisabled();
+    await user.click(consent);
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      accountIds: ['a5'],
+      caption: DEFAULT_TIKTOK_TEST_CAPTION,
+      confirmManualDeletion: ['a5'],
+      tiktokConsent: ['a5'],
+    });
+  });
+
+  it('cannot be tested when TikTok does not offer "Only me"', async () => {
+    const user = userEvent.setup();
+    mockApi(
+      tiktokRoutes([tiktok], {
+        creator: { ...creator, privacyOptions: ['PUBLIC_TO_EVERYONE'], privateOnly: false },
+      }),
+    );
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test TikTok @ideasquared_tt' }));
+    const section = screen.getByRole('region', { name: 'Test TikTok @ideasquared_tt' });
+    expect(await within(section).findByText(TIKTOK_TEST_NO_PRIVATE_MESSAGE)).toBeVisible();
+    await user.click(within(section).getByRole('checkbox', { name: /@ideasquared_tt/ }));
+    expect(within(section).queryByRole('checkbox', { name: /Music Usage/ })).toBeNull();
+    expect(
+      within(section).getByRole('button', { name: 'Post a private test video' }),
+    ).toBeDisabled();
+  });
+
+  it('says when TikTok cannot be asked, and does not allow the test', async () => {
+    const user = userEvent.setup();
+    mockApi(tiktokRoutes([tiktok], 'error'));
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test TikTok @ideasquared_tt' }));
+    const section = screen.getByRole('region', { name: 'Test TikTok @ideasquared_tt' });
+    expect(
+      await within(section).findByText(/TikTok no longer accepts this connection/),
+    ).toBeVisible();
+    await user.click(within(section).getByRole('checkbox', { name: /@ideasquared_tt/ }));
+    expect(
+      within(section).getByRole('button', { name: 'Post a private test video' }),
+    ).toBeDisabled();
+  });
+
+  it('skips TikTok by default in "Test all connected accounts" unless it is ticked', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...tiktokRoutes(),
+      'POST /account-tests': {
+        status: 201,
+        body: { tests: [testDto({ status: 'queued', steps: steps([]) })], refused: [] },
+      },
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test all connected accounts' }));
+    const section = screen.getByRole('region', { name: 'Test all connected accounts' });
+    expect(within(section).getByRole('checkbox', { name: /@ideasquared_tt/ })).not.toBeChecked();
+    expect(within(section).getByRole('checkbox', { name: /@ideasquared \(/ })).toBeChecked();
+    expect(
+      within(section).getByText(/This account is not ticked\./, { selector: 'p' }),
+    ).toBeVisible();
+    // The public-post warning stays, for Instagram. No TikTok warning while it is not ticked.
+    expect(within(section).getByText(/A real post will appear publicly/)).toBeVisible();
+    expect(within(section).queryByText(/posted to TikTok as/)).toBeNull();
+    await user.click(within(section).getByRole('button', { name: 'Post a test and delete it' }));
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      accountIds: ['a1'],
+      caption: DEFAULT_TEST_CAPTION,
+      confirmManualDeletion: [],
+      tiktokConsent: [],
+    });
+  });
+});
+
+describe('a TikTok test in progress and after it', () => {
+  it('shows Posting, Processing at TikTok and Published, then Not possible for the rest, and a reminder', async () => {
+    const user = userEvent.setup();
+    // Nothing is listed until the test has been started; then it runs and ends.
+    let started = false;
+    const later = sequence<AccountTestDto[]>([
+      [
+        testDto({
+          ...leftForYou,
+          status: 'running',
+          steps: tiktokSteps(['done', 'running']),
+          postState: 'not_posted',
+          message: null,
+          leftForYou: false,
+        }),
+      ],
+      [leftForYou],
+    ]);
+    const poll = (): AccountTestDto[] => (started ? later() : []);
+    mockApi({
+      ...tiktokRoutes([tiktok]),
+      'POST /account-tests': () => {
+        started = true;
+        return {
+          status: 201,
+          body: {
+            tests: [
+              testDto({
+                socialAccountId: 'a5',
+                platform: 'tiktok',
+                handle: 'ideasquared_tt',
+                status: 'queued',
+                steps: tiktokSteps([]),
+              }),
+            ],
+            refused: [],
+          },
+        };
+      },
+      'GET /account-tests': () => ({ status: 200, body: { tests: poll() } }),
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Test TikTok @ideasquared_tt' }));
+    const section = screen.getByRole('region', { name: 'Test TikTok @ideasquared_tt' });
+    await user.click(await within(section).findByRole('checkbox', { name: /@ideasquared_tt/ }));
+    await user.click(within(section).getByRole('checkbox', { name: /Music Usage/ }));
+    await user.click(within(section).getByRole('button', { name: 'Post a private test video' }));
+
+    // The run is shown again as it changes, so it is looked up again each time.
+    const runNow = () => screen.getByRole('region', { name: 'TikTok @ideasquared_tt' });
+    await screen.findByRole('region', { name: 'TikTok @ideasquared_tt' });
+    const list = within(runNow()).getByRole('list', {
+      name: 'Steps of the test of TikTok @ideasquared_tt',
+    });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.firstChild?.textContent),
+    ).toEqual(['Posting', 'Processing at TikTok', 'Published', 'Deleting', 'Gone']);
+    expect(await screen.findByText('In progress', {}, { timeout: 4000 })).toBeVisible();
+    // The end: passed, with one thing left for the person.
+    expect(
+      await screen.findByText(
+        /^Passed\. The test video was posted to TikTok as private/,
+        {},
+        {
+          timeout: 4000,
+        },
+      ),
+    ).toHaveTextContent('The app cannot delete TikTok posts. Delete it in TikTok.');
+    expect(within(runNow()).getAllByText('Not possible')).toHaveLength(2);
+    expect(within(runNow()).getByText('TikTok does not let apps delete posts.')).toBeVisible();
+    expect(within(runNow()).getByRole('button', { name: 'I have deleted it' })).toBeVisible();
+    expect(within(runNow()).queryByRole('button', { name: 'Try deleting again' })).toBeNull();
+    // It is not an alarm: no "may still be live" wording.
+    expect(within(runNow()).queryByText(/may still be/)).toBeNull();
+  });
+
+  it('keeps the reminder after a reload and in "Last tested" until the person says it is deleted', async () => {
+    const user = userEvent.setup();
+    let acknowledged = false;
+    const { calls } = mockApi({
+      ...tiktokRoutes([
+        {
+          ...tiktok,
+          lastTest: {
+            id: 't9',
+            status: 'passed',
+            finishedAt: '2026-12-14T12:00:09.000Z',
+            durationMs: 9000,
+            unresolved: false,
+            leftForYou: true,
+            message: leftForYou.message,
+          },
+        },
+      ]),
+      'GET /account-tests': () => ({
+        status: 200,
+        body: { tests: [acknowledged ? { ...leftForYou, leftForYou: false } : leftForYou] },
+      }),
+      'POST /account-tests/t9/resolve': () => {
+        acknowledged = true;
+        return { status: 200, body: { test: { ...leftForYou, leftForYou: false } } };
+      },
+    });
+    renderApp('/accounts');
+    expect(
+      await screen.findByText(
+        'Last tested: passed, 14 Dec 2026, 12:00 UTC (9 seconds). The test video is still on TikTok as private. Delete it in TikTok, then say so here.',
+      ),
+    ).toBeVisible();
+    const run = await screen.findByRole('region', { name: 'TikTok @ideasquared_tt' });
+    await user.click(within(run).getByRole('button', { name: 'I have deleted it' }));
+    expect(calls.some((call) => call.path === '/account-tests/t9/resolve')).toBe(true);
+    expect(await within(run).findByText(/You said you deleted it\./)).toBeVisible();
+    expect(within(run).queryByRole('button', { name: 'I have deleted it' })).toBeNull();
   });
 });

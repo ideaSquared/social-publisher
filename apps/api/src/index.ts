@@ -18,11 +18,13 @@ import { MEDIA_ROUTE, createR2Storage } from './media/storage.js';
 import { createGraphClient } from './meta/graph.js';
 import type { FetchLike } from './meta/graph.js';
 import { advanceAccountTests, nextAccountTestWake } from './account-tests/service.js';
+import type { AccountTestDeps } from './account-tests/service.js';
 import { createDiscordClient } from './discord/client.js';
 import { webhookSecret } from './discord/webhook-crypto.js';
 import { createDiscordProvider } from './publishing/discord-provider.js';
 import { createTiktokAccess } from './tiktok/access.js';
 import { createTiktokClient } from './tiktok/client.js';
+import { createCreatorLookup } from './tiktok/creator-lookup.js';
 import { MOCK_TIKTOK_CLIENT_SECRET, configuredTiktok } from './tiktok/config.js';
 import { createMockTiktok } from './tiktok/mock-tiktok.js';
 import type { MockTiktok } from './tiktok/mock-tiktok.js';
@@ -106,6 +108,8 @@ export class AppObject extends DurableObject<Env> {
   discordFetch: FetchLike = (input, init) => fetch(input, init);
   /** What calls TikTok. Public so tests can put a fake TikTok in its place. */
   tiktokFetch: FetchLike = (input, init) => fetch(input, init);
+  /** What "Test this account" runs with. Public so tests can drive a test step by step. */
+  readonly accountTestDeps: AccountTestDeps;
   /** The stand-in TikTok, when MOCK_PUBLISHING is on. Public so tests can inspect it. */
   readonly mockTiktok: MockTiktok | undefined;
 
@@ -194,7 +198,18 @@ export class AppObject extends DurableObject<Env> {
         }),
       );
     }
-    const testDeps = { db: this.db, storage, providers, logger };
+    const testDeps: AccountTestDeps = {
+      db: this.db,
+      storage,
+      providers,
+      logger,
+      tiktokCreator: createCreatorLookup({
+        db: this.db,
+        client: tiktokClient,
+        access: tiktokAccess,
+      }),
+    };
+    this.accountTestDeps = testDeps;
     this.scheduler = createScheduler({
       logger,
       accountTests: {

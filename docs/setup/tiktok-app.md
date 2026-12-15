@@ -127,6 +127,19 @@ sandbox. Show, in order:
    confirm. The post page says the video is being processed, then **Published**.
 6. Open the TikTok app on the phone: the video is there, private.
 
+### The quickest check of the sandbox: "Test this account"
+
+Before the demo, **Accounts**, the TikTok account, **Test** posts a 4 second private video ("Connection
+test") through the same path as a real post, with **Only me**, comments, Duet and Stitch off and no
+commercial content. The confirmation shows your TikTok name (read from TikTok), the video and the line
+"By posting, you agree to TikTok's Music Usage Confirmation", which you must tick. The steps are
+Posting, Processing at TikTok, Published. **The app cannot delete TikTok posts**, so the test ends
+"passed" with a reminder: open the TikTok app, delete the test video, then press **I have deleted
+it**. Until you do, the account cannot be tested again, and it is not ticked by default in **Test all
+connected accounts**. A test counts toward TikTok's daily cap on API posts. UNVERIFIED against the
+real API: that the sandbox accepts the upload, and that a 4 second video is long enough (TikTok
+documents no minimum).
+
 ## 8. Submit for review and the audit
 
 1. App review: on the app page open **App review**, explain how each product and scope is used,

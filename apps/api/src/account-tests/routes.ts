@@ -10,6 +10,7 @@ import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
 import type { ContentDeps } from '../content-routes.js';
 import { testImageBytes } from './test-image.js';
+import { testVideoBytes } from './test-video.js';
 import { forbidden, notFound, parse, parseBody, uuidParam } from '../http/errors.js';
 import { resolveScope } from '../overview/scope.js';
 import { getWorkspaceAccess } from '../workspaces/access.js';
@@ -45,6 +46,38 @@ export function accountTestRoutes(deps: ContentDeps): Hono<AppEnv> {
     return new Response(testImageBytes(), {
       headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' },
     });
+  });
+
+  /**
+   * The video a TikTok test posts, so the confirmation can show exactly what will appear. Answers
+   * a single byte range too, because some browsers will not play a video without that.
+   */
+  router.get('/account-tests/video', (c) => {
+    const bytes = testVideoBytes();
+    const headers = {
+      'Content-Type': 'video/mp4',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'private, max-age=86400',
+    };
+    const range = /^bytes=(\d*)-(\d*)$/.exec(c.req.header('Range') ?? '');
+    if (range !== null && (range[1] !== '' || range[2] !== '')) {
+      const size = bytes.length;
+      const first = range[1] === '' ? Math.max(size - Number(range[2]), 0) : Number(range[1]);
+      const last =
+        range[1] === '' || range[2] === '' ? size - 1 : Math.min(Number(range[2]), size - 1);
+      if (first > last || first >= size) {
+        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+      }
+      return new Response(bytes.slice(first, last + 1), {
+        status: 206,
+        headers: {
+          ...headers,
+          'Content-Range': `bytes ${first}-${last}/${size}`,
+          'Content-Length': String(last - first + 1),
+        },
+      });
+    }
+    return new Response(bytes, { headers: { ...headers, 'Content-Length': String(bytes.length) } });
   });
 
   router.get('/account-tests', (c) => {

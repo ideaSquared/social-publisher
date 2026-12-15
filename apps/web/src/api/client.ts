@@ -946,6 +946,7 @@ export async function revokeImportKey(keyId: string): Promise<ImportKeyDto> {
 
 /** The address of the picture a test posts, for the preview in the confirmation. */
 export const ACCOUNT_TEST_IMAGE_URL = `${API_BASE}/account-tests/image`;
+export const ACCOUNT_TEST_VIDEO_URL = `${API_BASE}/account-tests/video`;
 
 /** Tests that are queued or running, that need dealing with, or that started in the last day. */
 export async function listAccountTests(

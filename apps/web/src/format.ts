@@ -26,6 +26,12 @@ export function formatInZone(instant: string, timeZone: string): string {
   return `${Number(day)} ${monthName} ${year}, ${time} (${timeZone})`;
 }
 
+/** "Wed 16 Dec 2026, 09:00": a UTC instant as wall-clock time in the zone, without naming the zone. */
+export function formatWhen(instant: string, timeZone: string): string {
+  const [date = '', time = ''] = utcToZonedInput(instant, timeZone).split('T');
+  return `${formatDay(date)}, ${time}`;
+}
+
 /** "15 Jan 2027": a UTC instant as a calendar date in UTC. Used where no workspace time zone applies. */
 export function formatUtcDate(instant: string): string {
   const date = new Date(instant);

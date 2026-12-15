@@ -30,15 +30,20 @@ type CheckState =
   | { readonly phase: 'done'; readonly result: PublicAccessResult };
 
 /**
- * The uploaded image, with its size, a way to remove it, and a way to check that its
- * public address works without signing in. If the image will not load, it says so.
+ * The uploaded image: a thumbnail, its size, and "Replace image" and "Remove image". The public
+ * address and the check that it works without signing in are tools for checking, so they sit in
+ * a closed disclosure. If the image will not load, the page says so.
  */
 export function MediaPreview({
   media,
   onRemove,
+  onReplace,
+  busy = false,
 }: {
   readonly media: MediaAssetDto;
   readonly onRemove: () => void;
+  readonly onReplace: () => void;
+  readonly busy?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   const [check, setCheck] = useState<CheckState>({ phase: 'idle' });
@@ -61,41 +66,57 @@ export function MediaPreview({
 
   return (
     <div className="preview">
-      {failed ? (
-        <ImageLoadFailure announce />
-      ) : (
-        <img
-          key={media.url}
-          src={media.url}
-          alt={`Preview of ${media.filename}`}
-          onError={() => setFailed(true)}
-        />
-      )}
-      <p className="meta">
-        {media.width} x {media.height} pixels
-      </p>
-      <p>
-        Public address: <span className="media-address">{address}</span>
-      </p>
-      <div className="actions">
-        <button type="button" onClick={onRemove}>
-          Remove image
-        </button>
-        <button type="button" disabled={check.phase === 'checking'} onClick={() => void runCheck()}>
-          Check public access
-        </button>
-        <button type="button" onClick={() => void copyAddress()}>
-          Copy address
-        </button>
+      <div className="preview-row">
+        {failed ? (
+          <ImageLoadFailure announce />
+        ) : (
+          <img
+            key={media.url}
+            src={media.url}
+            alt={`Preview of ${media.filename}`}
+            onError={() => setFailed(true)}
+          />
+        )}
+        <div>
+          <p className="meta">
+            {media.width} x {media.height} pixels
+          </p>
+          <div className="actions">
+            <button type="button" disabled={busy} onClick={onReplace}>
+              Replace image
+            </button>
+            <button type="button" onClick={onRemove}>
+              Remove image
+            </button>
+          </div>
+        </div>
       </div>
-      <p aria-live="polite">
-        {check.phase === 'checking'
-          ? 'Checking.'
-          : check.phase === 'done'
-            ? check.result.message
-            : ''}
-      </p>
-      <p aria-live="polite">{copy}</p>
+      <details className="image-tools">
+        <summary>Image address and public access</summary>
+        <p>
+          Public address: <span className="media-address">{address}</span>
+        </p>
+        <div className="actions">
+          <button
+            type="button"
+            disabled={check.phase === 'checking'}
+            onClick={() => void runCheck()}
+          >
+            Check public access
+          </button>
+          <button type="button" onClick={() => void copyAddress()}>
+            Copy address
+          </button>
+        </div>
+        <p aria-live="polite">
+          {check.phase === 'checking'
+            ? 'Checking.'
+            : check.phase === 'done'
+              ? check.result.message
+              : ''}
+        </p>
+        <p aria-live="polite">{copy}</p>
+      </details>
     </div>
   );
 }

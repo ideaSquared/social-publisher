@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { PublishPostNowAccountDto } from '@sp/contracts';
@@ -77,6 +77,12 @@ const results: PublishPostNowAccountDto[] = [
   },
 ];
 
+/** The result banner of a save and post now. */
+async function banner(): Promise<HTMLElement> {
+  const title = await screen.findByText('Post saved and posted now.');
+  return title.closest('.result-banner') as HTMLElement;
+}
+
 describe('Save and post now', () => {
   it('asks first, then saves and posts in one request, and shows the result', async () => {
     const user = userEvent.setup();
@@ -104,11 +110,14 @@ describe('Save and post now', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
 
     await user.click(within(group).getByRole('button', { name: 'Save and post now' }));
-    const result = await screen.findByRole('region', { name: 'Result of save and post now' });
-    expect(result).toHaveTextContent('Publishing now: @alpha_ig');
-    expect(result).toHaveTextContent('Ready to post by hand: @alpha_x');
+    const result = await banner();
+    expect(within(result).getByRole('row', { name: /@alpha_ig.*Publishing now/ })).toBeVisible();
+    expect(
+      within(result).getByRole('row', { name: /@alpha_x.*Ready to post by hand/ }),
+    ).toBeVisible();
     expect(screen.queryByRole('group', { name: 'Confirm save and post now' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save and post now' })).toHaveFocus();
+    // The result banner takes focus, so the person is told what happened.
+    expect(result).toHaveFocus();
 
     const order = calls
       .filter((call) => call.method !== 'GET')
@@ -149,9 +158,9 @@ describe('Save and post now', () => {
         name: 'Save and post now',
       }),
     );
-    expect(await screen.findByText(/The caption has 31 hashtags/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/The caption has 31 hashtags/)).length).toBeGreaterThan(0);
     expect(calls.some((call) => call.path.endsWith('/publish-now'))).toBe(false);
-    expect(screen.queryByRole('region', { name: 'Result of save and post now' })).toBeNull();
+    expect(screen.queryByText('Post saved and posted now.')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Confirm save and post now' })).toBeNull();
   });
 
@@ -210,9 +219,12 @@ describe('Save and post now', () => {
         name: 'Save and post now',
       }),
     );
-    const result = await screen.findByRole('region', { name: 'Result of save and post now' });
-    expect(result).toHaveTextContent('Not posted:');
-    expect(result).toHaveTextContent('@alpha_x: The last attempt may have been published.');
+    const result = await banner();
+    expect(
+      within(result).getByRole('row', {
+        name: /@alpha_x.*Not posted\. The last attempt may have been published\./,
+      }),
+    ).toBeVisible();
     expect(calls.find((call) => call.path.endsWith('publish-now'))?.body).toEqual({
       uncertainAccountIds: [X],
     });
@@ -265,7 +277,7 @@ describe('Save and post now', () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_x/));
-    await user.type(screen.getByLabelText('Caption'), 'Hello X');
+    await user.type(screen.getByLabelText('Caption (all accounts)'), 'Hello X');
     await user.click(screen.getByRole('button', { name: 'Save and post now' }));
     expect(screen.getByRole('group', { name: 'Confirm save and post now' })).toHaveTextContent(
       'Save this post, then make @alpha_x ready to post by hand?',
@@ -275,12 +287,11 @@ describe('Save and post now', () => {
         name: 'Save and post now',
       }),
     );
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Edit post' })).toBeInTheDocument(),
-    );
+    const result = await banner();
     expect(
-      await screen.findByRole('region', { name: 'Result of save and post now' }),
-    ).toHaveTextContent('Ready to post by hand: @alpha_x');
+      within(result).getByRole('row', { name: /@alpha_x.*Ready to post by hand/ }),
+    ).toBeVisible();
+    expect(result).toHaveFocus();
     expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
       '/workspaces/w1/posts',
       '/posts/p1/publish-now',

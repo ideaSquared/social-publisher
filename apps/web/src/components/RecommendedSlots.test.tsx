@@ -165,9 +165,9 @@ describe('the recommended times for a post', () => {
       screen.queryByRole('button', { name: 'Use Fri 6 Mar 2099, 09:00 (Europe/London)' }),
     ).not.toBeInTheDocument();
     await user.click(second);
-    expect(onUse).toHaveBeenCalledWith(ACCOUNT_ID, '2099-03-04T09:00:00.000Z');
+    expect(onUse).toHaveBeenCalledWith(ACCOUNT_ID, '2099-03-04T09:00:00.000Z', true);
     await user.click(screen.getByRole('button', { name: 'Use this time' }));
-    expect(onUse).toHaveBeenLastCalledWith(ACCOUNT_ID, SLOT);
+    expect(onUse).toHaveBeenLastCalledWith(ACCOUNT_ID, SLOT, true);
   });
 
   it('changes nothing until a button is pressed', async () => {
@@ -270,7 +270,7 @@ describe('the recommended times for a post', () => {
       ),
     ).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Use this time' }));
-    expect(onUse).toHaveBeenCalledWith(ACCOUNT_ID, SLOT);
+    expect(onUse).toHaveBeenCalledWith(ACCOUNT_ID, SLOT, true);
   });
 
   it('uses the plain label and no planned-day sentence when the planned day is inside the period', async () => {
@@ -335,7 +335,7 @@ describe('the recommended times for a post', () => {
     await user.click(
       within(items[1] as HTMLElement).getByRole('button', { name: 'Use this time' }),
     );
-    expect(onUse).toHaveBeenCalledWith(SECOND_ID, '2099-03-03T10:00:00.000Z');
+    expect(onUse).toHaveBeenCalledWith(SECOND_ID, '2099-03-03T10:00:00.000Z', false);
   });
 
   it('waits before asking, and asks once for several quick changes', async () => {

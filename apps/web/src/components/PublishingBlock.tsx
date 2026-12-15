@@ -1,21 +1,17 @@
+import { restoreFocus } from './focus.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { PLATFORM_RULES, PUBLISHABLE_NOW_STATUSES, formatAccountName } from '@sp/contracts';
+import {
+  PLATFORM_RULES,
+  PUBLISHABLE_NOW_STATUSES,
+  formatAccountName,
+  formatPlatformAccount,
+} from '@sp/contracts';
 import type { PublishNowRequest, VariantDto } from '@sp/contracts';
-import { formatInZone } from '../format.js';
+import { formatWhen } from '../format.js';
 import { failureExplanation } from '../publishing.js';
 import { ConfirmAction } from './ConfirmAction.js';
 import { StatusChip } from './StatusChip.js';
-
-/** What the last publish or cancel request for a variant came to. */
-export interface PublishOutcome {
-  readonly variantId: string;
-  readonly kind: 'notice' | 'error';
-  /** A notice has one message. An error has a message, or one reason per list item. */
-  readonly messages: readonly string[];
-  /** Introduces a list of reasons. */
-  readonly lead?: string;
-}
 
 interface PublishingBlockProps {
   readonly variant: VariantDto;
@@ -27,7 +23,6 @@ interface PublishingBlockProps {
   readonly held?: boolean;
   /** A request for this variant is in flight. */
   readonly busy: boolean;
-  readonly outcome: PublishOutcome | undefined;
   /** Resolves when the request has finished, whether or not it worked. */
   readonly onPublish: (body: PublishNowRequest) => Promise<void>;
   readonly onCancel: () => Promise<void>;
@@ -41,7 +36,11 @@ interface PublishingBlockProps {
   readonly onMarkDeleted: () => Promise<void>;
 }
 
-/** The saved status of a variant, why it failed if it did, and the controls to publish or cancel. */
+/**
+ * One account's row in the post's status area: its status, time, why it failed if it did, the
+ * link to the published post, and the controls to publish, cancel, check and delete. What
+ * happened after a control was used is told by the page's result banner, not here.
+ */
 export function PublishingBlock({
   variant,
   timeZone,
@@ -49,7 +48,6 @@ export function PublishingBlock({
   dirty,
   held = false,
   busy,
-  outcome,
   onPublish,
   onCancel,
   onUndoPosted,
@@ -72,130 +70,128 @@ export function PublishingBlock({
   const failed = variant.status === 'failed';
 
   return (
-    <div className="publishing" role="group" aria-labelledby={headingId}>
-      <h2 id={headingId}>Publishing</h2>
-      <dl className="details">
-        <dt>Status</dt>
-        <dd>
+    <li className="status-row">
+      <div className="publishing" role="group" aria-labelledby={headingId}>
+        <div className="status-row-head">
+          <h3 id={headingId}>{formatPlatformAccount(variant.platform, variant.handle)}</h3>
           <StatusChip status={variant.status} />
-        </dd>
-        {held && variant.plannedAt !== null && (
-          <>
-            <dt>Planned for</dt>
-            <dd>{formatInZone(variant.plannedAt, timeZone)}</dd>
-          </>
-        )}
-        {variant.scheduledAt !== null && (
-          <>
-            <dt>Scheduled for</dt>
-            <dd>{formatInZone(variant.scheduledAt, timeZone)}</dd>
-          </>
-        )}
-        {variant.publishedAt !== null && (
-          <>
-            <dt>{byHand ? 'Posted by hand at' : 'Published at'}</dt>
-            <dd>{formatInZone(variant.publishedAt, timeZone)}</dd>
-          </>
-        )}
-        {variant.deletedAt !== null && (
-          <>
-            <dt>Deleted at</dt>
-            <dd>{formatInZone(variant.deletedAt, timeZone)}</dd>
-          </>
-        )}
-      </dl>
-      {held && variant.status === 'draft' && (
-        <p>
-          This post needs approval, so nothing is scheduled. Approve it on the{' '}
-          <Link to="/needs-approval">Needs approval</Link> page.
-        </p>
-      )}
-      {variant.status === 'deleted' && (
-        <p>
-          This post was deleted from {label}. It stays here as a record. To post to this account
-          again, remove it from this post, save, then add it again.
-        </p>
-      )}
-      {variant.status === 'published' && variant.externalPostId !== null && (
-        <p>Platform post ID: {variant.externalPostId}</p>
-      )}
-      {variant.status === 'published' && variant.externalUrl !== null && (
-        <p>
-          <a href={variant.externalUrl} target="_blank" rel="noreferrer">
-            View the post on {label}
-          </a>
-        </p>
-      )}
-      {variant.status === 'ready_to_post' && (
-        <p>
-          This is due. Post it on {label} by hand, then mark it as posted on the{' '}
-          <Link to="/ready-to-post">Ready to post</Link> page.
-        </p>
-      )}
-      {variant.status === 'scheduled' && byHand && (
-        <p>
-          At the scheduled time this becomes ready to post. The app does not post it to {label} for
-          you.
-        </p>
-      )}
-      {variant.status === 'scheduled' && variant.failureReason !== null && (
-        <p>Waiting to try again. Last error: {variant.failureReason}</p>
-      )}
-      {failed && (
-        <div className="failure">
-          <h3>Publishing failed</h3>
-          {variant.failureReason !== null && <p>{variant.failureReason}</p>}
-          {variant.failureKind !== null && (
-            <FailureText summary={failureExplanation(variant.failureKind)} />
-          )}
+          <span className="meta">{byHand ? 'Posted by hand' : 'The app posts'}</span>
         </div>
-      )}
-      {outcome?.kind === 'error' && (
-        <div className="field-error" role="alert">
+        <dl className="details">
+          {held && variant.plannedAt !== null && (
+            <>
+              <dt>Planned for</dt>
+              <dd>{formatWhen(variant.plannedAt, timeZone)}</dd>
+            </>
+          )}
+          {variant.scheduledAt !== null && (
+            <>
+              <dt>Scheduled for</dt>
+              <dd>{formatWhen(variant.scheduledAt, timeZone)}</dd>
+            </>
+          )}
+          {variant.publishedAt !== null && (
+            <>
+              <dt>{byHand ? 'Posted by hand at' : 'Published at'}</dt>
+              <dd>{formatWhen(variant.publishedAt, timeZone)}</dd>
+            </>
+          )}
+          {variant.deletedAt !== null && (
+            <>
+              <dt>Deleted at</dt>
+              <dd>{formatWhen(variant.deletedAt, timeZone)}</dd>
+            </>
+          )}
+        </dl>
+        {(variant.status === 'publishing' ||
+          variant.status === 'published' ||
+          variant.status === 'deleted') && (
+          <dl className="details">
+            <dt>Caption</dt>
+            <dd className="caption-text">
+              {variant.caption === '' ? 'No caption.' : variant.caption}
+            </dd>
+          </dl>
+        )}
+        {held && variant.status === 'draft' && (
           <p>
-            <span className="error-prefix">Error: </span>
-            {outcome.lead ?? outcome.messages[0]}
+            This post needs approval, so nothing is scheduled. Approve it on the{' '}
+            <Link to="/needs-approval">Needs approval</Link> page.
           </p>
-          {outcome.lead !== undefined && (
-            <ul>
-              {outcome.messages.map((message) => (
-                <li key={message}>{message}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      {outcome?.kind === 'notice' && <p role="status">{outcome.messages[0]}</p>}
-      {(canPublish || canCancel || canUndo || canCheck || canDelete || canMarkDeleted) &&
-        (dirty ? (
-          <p>Save your changes before publishing.</p>
-        ) : (
-          <div className="actions">
-            {canPublish && <PublishControl variant={variant} busy={busy} onPublish={onPublish} />}
-            {canCancel && (
-              <button type="button" disabled={busy} onClick={() => void onCancel()}>
-                {variant.status === 'ready_to_post' ? 'Cancel this post' : 'Cancel scheduled post'}
-              </button>
-            )}
-            {canUndo && (
-              <button type="button" disabled={busy} onClick={() => void onUndoPosted()}>
-                Mark as not posted
-              </button>
-            )}
-            {canCheck && (
-              <button type="button" disabled={busy} onClick={() => void onCheck()}>
-                Check if still on {label}
-              </button>
-            )}
-            {canDelete && (
-              <DeleteControl variant={variant} busy={busy} onConfirm={onDeleteFromPlatform} />
-            )}
-            {canMarkDeleted && (
-              <MarkDeletedControl variant={variant} busy={busy} onConfirm={onMarkDeleted} />
+        )}
+        {variant.status === 'deleted' && (
+          <p>
+            This post was deleted from {label}. It stays here as a record. To post to this account
+            again, remove it from this post, save, then add it again.
+          </p>
+        )}
+        {variant.status === 'published' && variant.externalPostId !== null && (
+          <p>Platform post ID: {variant.externalPostId}</p>
+        )}
+        {variant.status === 'published' && variant.externalUrl !== null && (
+          <p>
+            <a href={variant.externalUrl} target="_blank" rel="noreferrer">
+              View the post on {label}
+            </a>
+          </p>
+        )}
+        {variant.status === 'ready_to_post' && (
+          <p>
+            This is due. Post it on {label} by hand, then mark it as posted on the{' '}
+            <Link to="/ready-to-post">Ready to post</Link> page.
+          </p>
+        )}
+        {variant.status === 'scheduled' && byHand && (
+          <p>
+            At the scheduled time this becomes ready to post. The app does not post it to {label}{' '}
+            for you.
+          </p>
+        )}
+        {variant.status === 'scheduled' && variant.failureReason !== null && (
+          <p>Waiting to try again. Last error: {variant.failureReason}</p>
+        )}
+        {failed && (
+          <div className="failure">
+            <h4>Publishing failed</h4>
+            {variant.failureReason !== null && <p>{variant.failureReason}</p>}
+            {variant.failureKind !== null && (
+              <FailureText summary={failureExplanation(variant.failureKind)} />
             )}
           </div>
-        ))}
-    </div>
+        )}
+        {(canPublish || canCancel || canUndo || canCheck || canDelete || canMarkDeleted) &&
+          (dirty ? (
+            <p>Save your changes before publishing.</p>
+          ) : (
+            <div className="actions">
+              {canPublish && <PublishControl variant={variant} busy={busy} onPublish={onPublish} />}
+              {canCancel && (
+                <button type="button" disabled={busy} onClick={() => void onCancel()}>
+                  {variant.status === 'ready_to_post'
+                    ? 'Cancel this post'
+                    : 'Cancel scheduled post'}
+                </button>
+              )}
+              {canUndo && (
+                <button type="button" disabled={busy} onClick={() => void onUndoPosted()}>
+                  Mark as not posted
+                </button>
+              )}
+              {canCheck && (
+                <button type="button" disabled={busy} onClick={() => void onCheck()}>
+                  Check if still on {label}
+                </button>
+              )}
+              {canDelete && (
+                <DeleteControl variant={variant} busy={busy} onConfirm={onDeleteFromPlatform} />
+              )}
+              {canMarkDeleted && (
+                <MarkDeletedControl variant={variant} busy={busy} onConfirm={onMarkDeleted} />
+              )}
+            </div>
+          ))}
+      </div>
+    </li>
   );
 }
 
@@ -207,7 +203,7 @@ function useConfirmFocus(confirming: boolean) {
   useEffect(() => {
     if (previous.current !== confirming) {
       if (confirming) cancel.current?.focus();
-      else trigger.current?.focus();
+      else restoreFocus(trigger.current);
       previous.current = confirming;
     }
   }, [confirming]);
@@ -327,7 +323,7 @@ function PublishControl({
   useEffect(() => {
     if (previous.current !== confirming) {
       if (confirming) cancel.current?.focus();
-      else trigger.current?.focus();
+      else restoreFocus(trigger.current);
       previous.current = confirming;
     }
   }, [confirming]);

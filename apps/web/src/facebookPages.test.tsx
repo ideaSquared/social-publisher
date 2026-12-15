@@ -434,16 +434,16 @@ describe('Facebook accounts follow their own publish mode', () => {
     const user = userEvent.setup();
     mockApi(routes([linked, unlinked]));
     renderApp('/posts/new');
-    await user.click(await screen.findByLabelText('Linked Page (Facebook)'));
-    await user.click(screen.getByLabelText('Hand Page (Facebook)'));
-    const linkedGroup = screen.getByRole('group', { name: 'Facebook Linked Page' });
-    const handGroup = screen.getByRole('group', { name: 'Facebook Hand Page' });
+    await user.click(await screen.findByLabelText(/^Linked Page \(Facebook\)/));
+    await user.click(screen.getByLabelText(/^Hand Page \(Facebook\)/));
     expect(
-      within(linkedGroup).getByText('Leave empty to keep this as a draft.'),
+      screen.getByText(
+        /Hand Page \(Facebook\) is posted by hand\. At its time the post becomes ready to post/,
+      ),
     ).toBeInTheDocument();
     expect(
-      within(handGroup).getByText(/At this time the post becomes ready to post/),
-    ).toBeInTheDocument();
+      screen.queryByText(/Linked Page \(Facebook\) is posted by hand/),
+    ).not.toBeInTheDocument();
   });
 
   it('offers Publish now for a linked Page and explains a ready post for an unlinked one', async () => {

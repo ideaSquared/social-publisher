@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -17,6 +17,7 @@ import {
   variantDto,
   workspaceDto,
 } from './test/mockApi.js';
+import { setSharedTime, sharedCaption } from './test/composer.js';
 
 const ALPHA = '7c1d2c3e-1111-4222-8333-444455556601';
 const ALPHA_ACCOUNT = '9a1d2c3e-1111-4222-8333-444455556601';
@@ -102,7 +103,7 @@ describe('the composer Details section', () => {
     );
     await user.type(screen.getByLabelText('Week number'), '3');
     await user.selectOptions(screen.getByLabelText('Weekday'), 'Tuesday');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Post saved.')).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       brandId: ALPHA,
@@ -135,7 +136,7 @@ describe('the composer Details section', () => {
     renderApp('/posts/new');
     await user.click(await screen.findByText('Details'));
     await user.type(screen.getByLabelText('Post code (optional)'), 'ISQ-V00');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
     const error = await screen.findByText('Another post already uses that code.');
     expect(screen.getByLabelText('Post code (optional)')).toHaveAccessibleDescription(
       /Another post already uses that code/,
@@ -164,7 +165,7 @@ describe('the composer Details section', () => {
     expect(code).toHaveValue('ISQ-V00');
     expect(screen.getByLabelText('Campaign (optional)')).toHaveValue(CAMPAIGN);
     expect(screen.getByLabelText('Format')).toHaveValue('video');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await screen.findByText('Post saved.');
     expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
       brandId: ALPHA,
@@ -208,7 +209,7 @@ describe('a carousel or video in the composer', () => {
     mockApi(workspaceRoutes());
     renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
-    const group = screen.getByRole('group', { name: 'Instagram @alpha_ig' });
+    const group = screen.getByRole('group', { name: /Instagram @alpha_ig/ });
     expect(within(group).getByText(/Instagram posts need an image/)).toBeInTheDocument();
     expect(within(group).queryByText(/cannot store carousels or videos/)).not.toBeInTheDocument();
 
@@ -218,9 +219,6 @@ describe('a carousel or video in the composer', () => {
     const notices = screen.getAllByText(/The app cannot store carousels or videos yet/);
     expect(notices).toHaveLength(2);
     expect(notices[0]).toHaveTextContent(/uploaded on the platform yourself/);
-    expect(
-      within(group).getByLabelText('Schedule for (Europe/London time)'),
-    ).toHaveAccessibleDescription(/At this time the post becomes ready to post/);
   });
 });
 
@@ -236,15 +234,16 @@ describe('holding a post for approval', () => {
     renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
     await user.click(screen.getByLabelText(/@alpha_x/));
-    const group = screen.getByRole('group', { name: 'X @alpha_x' });
-    await user.type(within(group).getByLabelText('Caption'), 'Hello');
-    fireEvent.change(within(group).getByLabelText('Schedule for (Europe/London time)'), {
-      target: { value: '2020-01-01T09:30' },
-    });
+    await user.type(sharedCaption(), 'Hello');
+    setSharedTime('2020-01-01T09:30');
     await user.click(screen.getByText('Details'));
     await user.click(screen.getByLabelText('Needs approval before it is scheduled'));
-    expect(within(group).getByLabelText('Planned time (Europe/London time)')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByLabelText('Planned date and time')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Schedule for/ })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Nothing is scheduled until the post is approved.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save for approval' }));
     await screen.findByText('Post saved.');
     const body = calls.find((call) => call.method === 'POST')?.body as Record<string, unknown>;
     expect(body['holdForApproval']).toBe(true);
@@ -260,11 +259,8 @@ describe('holding a post for approval', () => {
     const { calls } = mockApi(workspaceRoutes());
     renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_x/));
-    const group = screen.getByRole('group', { name: 'X @alpha_x' });
-    fireEvent.change(within(group).getByLabelText('Schedule for (Europe/London time)'), {
-      target: { value: '2020-01-01T09:30' },
-    });
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    setSharedTime('2020-01-01T09:30');
+    await user.click(screen.getByRole('button', { name: 'Schedule for 1 account' }));
     expect(await screen.findByText('Choose a time in the future.')).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
   });
@@ -288,10 +284,7 @@ describe('holding a post for approval', () => {
     });
     mockApi({ ...workspaceRoutes(), 'GET /posts/p5': { status: 200, body: { post } } });
     renderApp('/posts/p5');
-    const group = await screen.findByRole('group', { name: 'X @alpha_x' });
-    expect(within(group).getByLabelText('Planned time (Europe/London time)')).toHaveValue(
-      '2099-07-01T09:30',
-    );
+    expect(await screen.findByLabelText('Planned date and time')).toHaveValue('2099-07-01T09:30');
     expect(screen.getByLabelText('Needs approval before it is scheduled')).toBeChecked();
     expect(
       screen.getByText(
@@ -316,8 +309,7 @@ describe('holding a post for approval', () => {
     });
     mockApi({ ...workspaceRoutes(), 'GET /posts/p6': { status: 200, body: { post } } });
     renderApp('/posts/p6');
-    const group = await screen.findByRole('group', { name: 'X @alpha_x' });
-    const publishing = within(group).getByRole('group', { name: 'Publishing' });
+    const publishing = await screen.findByRole('group', { name: 'X @alpha_x' });
     expect(within(publishing).getByText('Planned for')).toBeInTheDocument();
     expect(
       within(publishing).getByText(/This post needs approval, so nothing is scheduled/),
@@ -334,7 +326,7 @@ describe('holding a post for approval', () => {
     const { calls } = mockApi(workspaceRoutes());
     renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_x/));
-    await user.type(screen.getByLabelText('Caption'), 'Hello');
+    await user.type(sharedCaption(), 'Hello');
     await user.click(screen.getByText('Details'));
     await user.click(screen.getByLabelText('Needs approval before it is scheduled'));
     await user.click(screen.getByRole('button', { name: 'Save and post now' }));

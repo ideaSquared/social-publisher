@@ -201,3 +201,220 @@ fieldset.variant input[type='datetime-local'] {
     top: var(--sp-6);
   }
 }
+
+/* ---------- The shared caption and time, the account picker and the overrides ---------- */
+
+.composer-main form > fieldset,
+.composer-main form > details {
+  max-width: 40rem;
+}
+
+.picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+
+.picker-head .meta,
+.picker-head .actions {
+  margin: 0;
+}
+
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--sp-2);
+}
+
+.account-grid label.check {
+  margin: 0;
+  max-width: none;
+}
+
+.chip-note {
+  display: block;
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+}
+
+.shared-step {
+  max-width: 40rem;
+}
+
+.caption-counts {
+  margin: 0 0 var(--sp-2);
+}
+
+.caption-counts .over-limit,
+.limit-problem {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.limit-problem {
+  margin: 0 0 var(--sp-2);
+}
+
+fieldset.shared-time .hint {
+  margin: 0 0 var(--sp-3);
+}
+
+details.overrides {
+  margin: 0 0 var(--sp-4);
+}
+
+details.overrides > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.overrides-body {
+  margin-top: var(--sp-3);
+}
+
+fieldset.override {
+  margin-bottom: var(--sp-3);
+}
+
+.own-mark {
+  margin-left: var(--sp-2);
+  padding: 2px var(--sp-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+}
+
+.composer-actions {
+  max-width: 40rem;
+  margin-top: var(--sp-4);
+}
+
+.composer-actions .actions {
+  margin-bottom: var(--sp-2);
+}
+
+.composer-actions p {
+  margin: var(--sp-1) 0;
+}
+
+.error-summary ul {
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-5);
+}
+
+.error-summary-title {
+  margin: 0;
+}
+
+/* The uploaded image: thumbnail and actions side by side. */
+.preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-3) var(--sp-4);
+}
+
+.preview-row > img {
+  max-width: 10rem;
+  max-height: 8rem;
+  margin: 0;
+}
+
+.preview-row .image-failure {
+  flex: 1 1 14rem;
+}
+
+.image-tools {
+  margin-top: var(--sp-3);
+}
+
+.image-tools > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* ---------- The post page: result banner, status rows, delete ---------- */
+
+.result-banner {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  border-left-width: 6px;
+  border-radius: var(--radius-md);
+}
+
+.result-banner.result-success {
+  border-left-color: var(--st-published-fg);
+}
+
+.result-banner.result-error {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+.result-banner p {
+  margin: 0 0 var(--sp-2);
+}
+
+.result-title {
+  font-weight: 700;
+}
+
+.result-table {
+  margin-bottom: var(--sp-2);
+}
+
+.status-section,
+.delete-section {
+  margin: 0 0 var(--sp-6);
+}
+
+.status-summary {
+  font-weight: 600;
+}
+
+.status-rows {
+  margin: 0;
+  padding: 0;
+}
+
+.status-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-2);
+}
+
+.status-row-head h3 {
+  margin: 0;
+  font-size: var(--fs-h4);
+}
+
+.delete-levels > li {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.delete-levels h3 {
+  margin: 0 0 var(--sp-2);
+}
+
+.delete-levels .danger-zone {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.composer-main > h2 {
+  margin-top: var(--sp-6);
+}

@@ -306,9 +306,11 @@ describe('Ready to post for platforms posted by hand', () => {
     await user.selectOptions(filter, 'tiktok');
     const shown = screen.getByRole('list', { name: 'Posts waiting to be posted' }).children;
     expect(shown).toHaveLength(2);
-    expect(within(shown[0] as HTMLElement).getByText('11 of 2,200 characters')).toBeInTheDocument();
+    expect(
+      within(shown[0] as HTMLElement).getByText(/^11 of 2,200 characters\./),
+    ).toBeInTheDocument();
     await user.selectOptions(filter, 'linkedin');
-    expect(screen.getByText('11 of 3,000 characters')).toBeInTheDocument();
+    expect(screen.getByText(/^11 of 3,000 characters\./)).toBeInTheDocument();
   });
 
   it('checks the post address against the platform and names the allowed sites', async () => {
@@ -377,18 +379,17 @@ describe('telling same-named accounts apart', () => {
     const user = userEvent.setup();
     mockApi(routes);
     renderApp('/posts/new');
-    expect(await screen.findByLabelText('@wellybootgames (TikTok)')).toBeInTheDocument();
-    expect(screen.getByLabelText('@wellybootgames (LinkedIn)')).toBeInTheDocument();
-    expect(screen.getByLabelText('Adopt Dont Shop (Facebook)')).toBeInTheDocument();
-    await user.click(screen.getByLabelText('@wellybootgames (LinkedIn)'));
-    const group = screen.getByRole('group', { name: 'LinkedIn @wellybootgames' });
-    expect(within(group).getByText('0 of 3,000 characters')).toBeInTheDocument();
-    await user.type(within(group).getByLabelText('Caption'), 'Hello');
-    expect(within(group).getByText('5 of 3,000 characters')).toBeInTheDocument();
-    await user.click(screen.getByLabelText('Adopt Dont Shop (Facebook)'));
-    const facebookGroup = screen.getByRole('group', { name: 'Facebook Adopt Dont Shop' });
-    expect(within(facebookGroup).getByText('0 of 63,206 characters')).toBeInTheDocument();
-    expect(within(facebookGroup).queryByText(/hashtags/)).not.toBeInTheDocument();
+    expect(await screen.findByLabelText(/^@wellybootgames \(TikTok\)/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^@wellybootgames \(LinkedIn\)/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Adopt Dont Shop \(Facebook\)/)).toBeInTheDocument();
+    await user.click(screen.getByLabelText(/^@wellybootgames \(LinkedIn\)/));
+    const caption = screen.getByLabelText('Caption (all accounts)');
+    expect(caption).toHaveAccessibleDescription(/LinkedIn 0 of 3,000/);
+    await user.type(caption, 'Hello');
+    expect(caption).toHaveAccessibleDescription(/LinkedIn 5 of 3,000/);
+    await user.click(screen.getByLabelText(/^Adopt Dont Shop \(Facebook\)/));
+    expect(caption).toHaveAccessibleDescription(/Facebook 5 of 63,206/);
+    expect(caption).not.toHaveAccessibleDescription(/hashtags/);
   });
 
   it('shows the platform on calendar entries and in the posts list', async () => {

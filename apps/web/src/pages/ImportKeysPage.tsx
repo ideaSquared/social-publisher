@@ -99,7 +99,7 @@ function ImportKeys({ organisationId }: { readonly organisationId: string }) {
           <p>There are no import keys yet.</p>
         ) : (
           <div className="table-scroll" role="region" aria-label="Import keys table" tabIndex={0}>
-            <table className="data-table">
+            <table className="data-table keys-table">
               <thead>
                 <tr>
                   <th scope="col">Name</th>

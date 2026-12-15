@@ -48,8 +48,22 @@
 }
 
 .venture-switcher {
+  position: relative;
   flex: 0 1 15rem;
   min-width: 0;
+}
+
+/* The chosen venture's colour sits inside the select, before its name. */
+.venture-switcher .venture-swatch {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.venture-switcher.has-swatch select {
+  padding-left: 36px;
 }
 
 .venture-switcher select {
@@ -366,8 +380,20 @@ main {
   padding: var(--sp-8) var(--sp-8) var(--sp-12);
 }
 
+/*
+ * The calendar uses the whole content area: no maximum width, and the page is at least as tall
+ * as the window below the top bar, so the month grid can stretch to the bottom.
+ */
 main:has(.calendar) {
-  max-width: 82rem;
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  min-height: calc(100dvh - var(--bar-height));
+  padding: var(--sp-5) var(--sp-6) var(--sp-5);
+}
+
+main:has(.calendar) > h1 {
+  margin-bottom: var(--sp-3);
 }
 
 main:has(.accounts-table) {

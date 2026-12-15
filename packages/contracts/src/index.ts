@@ -12,6 +12,7 @@ import { isCalendarDate } from './time.js';
 import type { AccountLastTestDto, AppDeletion, InstagramDeleteState } from './accountTests.js';
 import { tiktokPostSettingsSchema } from './tiktok.js';
 import type { TiktokAccountDto, TiktokPostSettings } from './tiktok.js';
+import { ventureColourSchema } from './ventureColours.js';
 import { youtubePostSettingsSchema } from './youtube.js';
 import type { YoutubeAccountDto, YoutubePostSettings } from './youtube.js';
 import type { LinkedinAccountDto } from './linkedin.js';
@@ -48,6 +49,7 @@ export * from './accountTests.js';
 export * from './tiktok.js';
 export * from './youtube.js';
 export * from './linkedin.js';
+export * from './ventureColours.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -142,6 +144,8 @@ export const updateWorkspaceRequestSchema = z
     description: descriptionSchema,
     timezone: timeZoneSchema,
     status: z.enum(WORKSPACE_STATUSES),
+    /** `#rrggbb`. Only an organisation owner or admin may change it. */
+    colour: ventureColourSchema,
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'Send at least one field to change.');
@@ -155,6 +159,11 @@ export interface WorkspaceDto {
   readonly description: string;
   readonly timezone: string;
   readonly status: WorkspaceStatus;
+  /**
+   * The venture's colour, `#rrggbb`, or null when none is stored. Draw `ventureColourOf(...)`,
+   * which falls back to a palette colour.
+   */
+  readonly colour: string | null;
   /** Whether the signed-in user may change this workspace and its brands. */
   readonly canManage: boolean;
 }

@@ -190,26 +190,22 @@
   padding: 0;
 }
 
-/* One post on one day. The left stripe is the venture's colour and is decoration: the venture's
-   name is written in the box when it is not already chosen. */
-
-.venture-1 {
-  --venture: var(--venture-1);
-}
-
-.venture-2 {
-  --venture: var(--venture-2);
-}
-
-.venture-3 {
-  --venture: var(--venture-3);
-}
-
-.venture-4 {
-  --venture: var(--venture-4);
-}
+/* One post on one day. The left stripe and the tint come from the venture's colour, --venture,
+   set on the box. The stripe is the colour darkened on light and lightened on dark so it keeps
+   3:1 against the box; the tint is a pale wash that keeps text above 4.5:1 (measured in
+   docs/ARCHITECTURE.md, "Venture colours"). Colour is never the only cue: the venture's name is
+   in every box's name, and written in it when more than one venture is shown. */
 
 .post-box {
+  --venture-line: light-dark(
+    color-mix(in srgb, var(--venture, var(--fg-muted)) 75%, black),
+    color-mix(in srgb, var(--venture, var(--fg-muted)) 70%, white)
+  );
+  --venture-tint: light-dark(
+    color-mix(in srgb, var(--venture, var(--fg-muted)) 12%, white),
+    color-mix(in srgb, var(--venture, var(--fg-muted)) 18%, var(--i2-navy-800))
+  );
+
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -219,15 +215,16 @@
   font-size: var(--fs-small);
   line-height: 1.35;
   text-decoration: none;
-  background: var(--bg-raised);
+  background: var(--venture-tint);
   border: 1px solid var(--line-strong);
-  border-left: 4px solid var(--venture, var(--venture-1));
+  border-left: 4px solid var(--venture-line);
   border-radius: var(--radius-sm);
 }
 
 .post-box:hover {
   color: var(--fg);
   background: var(--bg-sunken);
+  text-decoration: underline;
 }
 
 .post-box:focus-visible {
@@ -240,7 +237,6 @@
 
 /* History recorded from the sheet: quieter than posts the app will do something about. */
 .post-box-outside {
-  background: var(--bg-sunken);
   border-left-style: dotted;
 }
 
@@ -266,6 +262,56 @@
   overflow-wrap: anywhere;
 }
 
+/* The month grid's one-line box: time, the venture's letters, a flag for a failed post or one
+   to approve, and the title cut short. The rest is in the link's name for screen readers. */
+
+.post-box-compact {
+  display: block;
+  height: 1.5rem;
+  padding: 0 var(--sp-1) 0 6px;
+  overflow: hidden;
+  font-size: var(--fs-caption);
+  line-height: calc(1.5rem - 2px);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.post-box-compact .post-box-title {
+  overflow-wrap: normal;
+}
+
+.post-box-compact .post-box-meta,
+.post-box-compact .post-box-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.post-box-initials {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.post-box-flag {
+  padding: 0 4px;
+  font-weight: 700;
+  color: var(--st-ready-fg);
+  background: var(--bg-raised);
+  border: 1px dashed currentColor;
+  border-radius: var(--radius-xs);
+}
+
+.post-box-flag.is-failed {
+  color: var(--st-failed-fg);
+  border-style: solid;
+}
+
 .post-box-images {
   font-weight: 600;
 }
@@ -286,8 +332,9 @@
 }
 
 .post-box-status .status-chip {
-  padding-left: 0;
-  background: transparent;
+  padding: 0 6px;
+  /* On the raised surface, not the venture tint, so the status colour keeps 4.5:1. */
+  background: var(--bg-raised);
   border-color: transparent;
 }
 
@@ -305,6 +352,114 @@
 .more-entries a {
   display: inline-block;
   min-height: 1.5rem;
+}
+
+/* The month grid fills the page down to the bottom of the window. The rows share its height
+   (set from Calendar.tsx), and each day shows as many posts as fit, then "N more". The heights
+   below are the ones Calendar.tsx counts with: change both together. */
+
+.calendar-fill {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.calendar-fill .calendar-bar {
+  margin-bottom: var(--sp-3);
+}
+
+.calendar-fill .calendar-scroll {
+  flex: 1 1 0;
+  min-height: 26rem;
+}
+
+.calendar-fill .calendar-month {
+  height: 100%;
+}
+
+.calendar-fill .calendar-month td {
+  height: auto;
+  padding: 0.1875rem 0.25rem;
+  overflow: hidden;
+}
+
+.calendar-fill .day-label {
+  height: 1.375rem;
+  min-height: 0;
+  margin: 0 0 0.125rem;
+  font-size: var(--fs-small);
+}
+
+.calendar-fill .today-mark {
+  line-height: 1.25;
+}
+
+.calendar-fill .entry-list {
+  gap: 0.125rem;
+}
+
+.calendar-fill .more-entries {
+  height: 1.25rem;
+  margin: 0.125rem 0 0;
+  font-size: var(--fs-caption);
+  line-height: 1.25rem;
+}
+
+.calendar-fill .more-entries a {
+  min-height: 0;
+}
+
+/* Venture chips: which ventures the calendar shows. Pressed is navy with a tick, so the state
+   does not rest on colour. */
+
+.venture-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+
+.venture-chips-label {
+  margin-right: var(--sp-1);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.venture-chip {
+  min-height: 2.25rem;
+  padding: 6px 14px;
+  background: var(--bg-raised);
+}
+
+.venture-chip .icon {
+  width: 16px;
+  height: 16px;
+  margin-left: -4px;
+}
+
+.venture-chip[aria-pressed='true'] {
+  color: var(--btn-secondary-fg);
+  background: var(--btn-secondary-bg);
+  border-color: var(--btn-secondary-bg);
+}
+
+.venture-chip[aria-pressed='true']:hover {
+  color: var(--btn-secondary-fg);
+  background: var(--btn-secondary-bg-hover);
+  border-color: var(--btn-secondary-bg-hover);
+}
+
+/* A square of the venture's own colour, with an edge that shows on any background. */
+.venture-swatch {
+  display: inline-block;
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  background: var(--venture, var(--fg-muted));
+  border: 1px solid currentColor;
+  border-radius: 3px;
 }
 
 /* Week view: seven columns when there is room, otherwise they stack. */
@@ -397,6 +552,14 @@
   .post-box {
     border: 1px solid CanvasText;
     border-left-width: 4px;
+  }
+
+  .venture-chip[aria-pressed='true'] {
+    border: 3px solid Highlight;
+  }
+
+  .venture-swatch {
+    forced-color-adjust: none;
   }
 
   .calendar-month td.is-today,

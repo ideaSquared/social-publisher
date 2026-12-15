@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import {
   createBrandRequestSchema,
   createWorkspaceRequestSchema,
+  knownVentureColour,
   slugify,
   updateBrandRequestSchema,
   updateWorkspaceRequestSchema,
@@ -79,6 +80,8 @@ export function workspaceRoutes(db: Database): Hono<AppEnv> {
           organisationId,
           name: body.name,
           slug: resolveSlug(body.name, body.slug),
+          // A venture named like one of the four starts with its brand colour.
+          colour: knownVentureColour(body.name),
           ...defined({
             description: body.description,
             timezone: body.timezone,
@@ -107,6 +110,12 @@ export function workspaceRoutes(db: Database): Hono<AppEnv> {
     if (access === undefined) throw notFound('Workspace not found.');
     if (!access.canManage) throw forbidden('You cannot change this workspace.');
     const body = await parseBody(updateWorkspaceRequestSchema, c);
+    if (
+      body.colour !== undefined &&
+      !canManageOrganisation(db, currentUser(c).id, access.workspace.organisationId)
+    ) {
+      throw forbidden("Only an organisation owner or admin can change a venture's colour.");
+    }
     const workspace = db
       .update(workspaces)
       .set({ ...defined(body), updatedAt: new Date() })

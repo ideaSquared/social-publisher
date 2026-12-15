@@ -124,6 +124,7 @@ export function workspaceDto(overrides: Partial<WorkspaceDto> = {}): WorkspaceDt
     description: 'Everything for the main site.',
     timezone: 'Europe/London',
     status: 'active',
+    colour: null,
     canManage: true,
     ...overrides,
   };

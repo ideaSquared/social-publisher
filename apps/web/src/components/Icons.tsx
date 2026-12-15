@@ -97,6 +97,11 @@ const PATHS = {
       <path d="M6 6l12 12M18 6 6 18" />
     </>
   ),
+  check: (
+    <>
+      <path d="M5 12.5 10 17.5 19 7" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

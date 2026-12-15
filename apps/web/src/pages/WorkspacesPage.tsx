@@ -3,6 +3,8 @@ import { Link } from 'react-router';
 import { createWorkspace } from '../api/client.js';
 import { SelectField } from '../components/fields.js';
 import { MetaResultNotice } from '../components/MetaResultNotice.js';
+import { VentureColourForm } from '../components/VentureColourForm.js';
+import { VentureSwatch } from '../components/VentureSwatch.js';
 import {
   DEFAULT_TIME_ZONE,
   STATUS_LABELS,
@@ -95,11 +97,24 @@ export function WorkspacesPage() {
           <ul className="item-list workspace-list">
             {ventures.map((workspace) => (
               <li key={workspace.id}>
-                <Link to={`/ventures/${encodeURIComponent(workspace.id)}`}>{workspace.name}</Link>
+                <Link
+                  className="venture-name-link"
+                  to={`/ventures/${encodeURIComponent(workspace.id)}`}
+                >
+                  <VentureSwatch venture={workspace} />
+                  {workspace.name}
+                </Link>
                 <p className="meta">
                   Status: {STATUS_LABELS[workspace.status]}. Time zone: {workspace.timezone}.
                 </p>
                 {workspace.description !== '' && <p>{workspace.description}</p>}
+                <VentureColourForm
+                  workspace={workspace}
+                  canChange={manageable.some(
+                    (organisation) => organisation.id === workspace.organisationId,
+                  )}
+                  onSaved={refresh}
+                />
               </li>
             ))}
           </ul>

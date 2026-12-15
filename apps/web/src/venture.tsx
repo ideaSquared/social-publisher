@@ -18,6 +18,9 @@ export const VENTURE_STORAGE_KEY = 'sp-venture';
 /** The value of `?venture=` that clears the choice. */
 export const ALL_VENTURES_PARAM = 'all';
 
+/** The calendar's own choice of ventures (see `CalendarPage`). A top-bar choice replaces it. */
+export const CALENDAR_VENTURES_PARAM = 'ventures';
+
 export interface VentureValue {
   /** `loading` until the list of ventures has been read. `error` when it could not be read. */
   readonly status: 'loading' | 'ready' | 'error';
@@ -26,8 +29,16 @@ export interface VentureValue {
   readonly ventures: readonly WorkspaceDto[];
   /** The chosen venture. Undefined means "All ventures". */
   readonly venture: WorkspaceDto | undefined;
-  /** Chooses a venture by id. An empty string chooses "All ventures". */
+  /**
+   * Chooses a venture by id, as the person did in the top bar. An empty string chooses "All
+   * ventures". It also drops the calendar's `?ventures=` choice, which it replaces.
+   */
   readonly setVentureId: (id: string) => void;
+  /**
+   * Makes the top bar agree with a page's own venture filter (the calendar's chips), without
+   * touching the address.
+   */
+  readonly followVentureId: (id: string) => void;
   /** Reads the list of ventures again, after one was created or renamed. */
   readonly refresh: () => void;
 }
@@ -123,7 +134,26 @@ export function VentureProvider({ children }: { readonly children: ReactNode }) 
     }
   }, [settled, effectiveId, storedId, param, location, navigate]);
 
-  const setVentureId = useCallback((id: string) => storeId(id), []);
+  const setVentureId = useCallback(
+    (id: string) => {
+      const next = new URLSearchParams(location.search);
+      if (next.has(CALENDAR_VENTURES_PARAM)) {
+        next.delete(CALENDAR_VENTURES_PARAM);
+        const search = next.toString();
+        void navigate(
+          {
+            pathname: location.pathname,
+            search: search === '' ? '' : `?${search}`,
+            hash: location.hash,
+          },
+          { replace: true, state: location.state },
+        );
+      }
+      storeId(id);
+    },
+    [location, navigate],
+  );
+  const followVentureId = useCallback((id: string) => storeId(id), []);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
 
   const value = useMemo<VentureValue>(
@@ -133,9 +163,10 @@ export function VentureProvider({ children }: { readonly children: ReactNode }) 
       ventures,
       venture,
       setVentureId,
+      followVentureId,
       refresh,
     }),
-    [loaded, ventures, venture, setVentureId, refresh],
+    [loaded, ventures, venture, setVentureId, followVentureId, refresh],
   );
   return <VentureContext.Provider value={value}>{children}</VentureContext.Provider>;
 }

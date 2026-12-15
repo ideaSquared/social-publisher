@@ -140,6 +140,11 @@ export const workspaces = sqliteTable(
     timezone: text('timezone').notNull().default('Europe/London'),
     status: text('status', { enum: WORKSPACE_STATUSES }).notNull().default('active'),
     /**
+     * The venture's colour, `#rrggbb` in lower case, or null for a palette colour chosen from
+     * the id. See `ventureColours.ts` in contracts.
+     */
+    colour: text('colour'),
+    /**
      * True for the hidden workspace that holds connection-test posts while they are being
      * published. Nobody is a member and no list shows it. See account-tests/service.ts.
      */

@@ -856,6 +856,11 @@ export async function reopenPost(postId: string): Promise<PostDto> {
   return pick(await request('POST', `/posts/${id(postId)}/reopen`, { body: {} }), 'post');
 }
 
+/** Takes back an approval: the post waits for approval again. Refused once anything has gone out. */
+export async function unapprovePost(postId: string): Promise<PostDto> {
+  return pick(await request('POST', `/posts/${id(postId)}/unapprove`, { body: {} }), 'post');
+}
+
 export async function approveMany(body: ApproveManyRequest): Promise<ApproveManyResponse> {
   return (await request('POST', '/approvals/approve-many', { body })) as ApproveManyResponse;
 }

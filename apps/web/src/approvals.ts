@@ -109,3 +109,49 @@ export function accountProblems(
   );
   return problems;
 }
+
+/**
+ * The post to show after `id` leaves the queue or is skipped: the next one, or the first when `id`
+ * is the last. Undefined when no other post is left.
+ */
+export function nextInQueue(ids: readonly string[], id: string): string | undefined {
+  const others = ids.filter((candidate) => candidate !== id);
+  if (others.length === 0) return undefined;
+  const index = ids.indexOf(id);
+  if (index === -1) return others[0];
+  return ids[index + 1] ?? others[0];
+}
+
+/** The post before `id` in the queue, or undefined at the start. */
+export function previousInQueue(ids: readonly string[], id: string): string | undefined {
+  const index = ids.indexOf(id);
+  return index <= 0 ? undefined : ids[index - 1];
+}
+
+/** One short problem line per account for the one-at-a-time view, and whether a time fixes it. */
+export interface QueueProblem {
+  readonly text: string;
+  /** True when choosing a time fixes it; false when the post itself must be edited. */
+  readonly time: boolean;
+}
+
+/** `accountProblems`, in the short words of the one-at-a-time view. */
+export function queueProblems(
+  post: PostDto,
+  variant: VariantDto,
+  input: string,
+  timeZone: string,
+  now: Date,
+): QueueProblem[] {
+  const time = readTime(input, timeZone);
+  const problems: QueueProblem[] = [];
+  if ('problem' in time) {
+    problems.push({ text: input.trim() === '' ? 'Choose a time.' : time.problem, time: true });
+  } else if (time.at.getTime() <= now.getTime()) {
+    problems.push({ text: 'This time has passed. Choose a new time.', time: true });
+  }
+  const content = accountProblems(post, variant, input, timeZone, now).filter(
+    (text) => text !== 'This time has passed.' && !('problem' in time && text === time.problem),
+  );
+  return [...problems, ...content.map((text) => ({ text, time: false }))];
+}

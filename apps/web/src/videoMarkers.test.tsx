@@ -118,7 +118,7 @@ describe('the video marker', () => {
         },
       },
     });
-    renderAt('/needs-approval');
+    renderAt('/needs-approval?view=list');
     const card = await screen.findByRole('article', { name: 'Post a' });
     expect(within(card).getByText(/Format: Video/)).toBeInTheDocument();
     expect(within(card).getByText('Video, 0:41')).toBeInTheDocument();
@@ -149,7 +149,7 @@ describe('the video marker', () => {
         },
       },
     });
-    renderAt('/needs-approval');
+    renderAt('/needs-approval?view=list');
     const card = await screen.findByRole('article', { name: 'Post a' });
     expect(await within(card).findAllByText(/-movflags \+faststart/)).not.toHaveLength(0);
   });

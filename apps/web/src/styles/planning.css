@@ -397,3 +397,382 @@
     margin-bottom: var(--sp-2);
   }
 }
+
+/* Three links in the view switch of the approval list. */
+.calendar-views a + a:not(:last-child) {
+  margin-left: -1px;
+  border-radius: 0;
+}
+
+/* "Posted by": App, You, or how it was handled outside the app. A word, never colour alone. */
+.who-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+/* Needs approval, one post at a time. */
+.queue {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.queue-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 var(--sp-4);
+}
+
+.queue-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+  align-items: baseline;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-progress strong {
+  font-size: var(--fs-h4);
+}
+
+.queue-progress span {
+  color: var(--fg-muted);
+}
+
+.queue-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.queue-keys {
+  position: relative;
+  font-size: var(--fs-small);
+}
+
+.queue-keys summary {
+  padding: var(--sp-1) var(--sp-2);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.queue-keys dl {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  min-width: 12rem;
+  margin: var(--sp-1) 0 0;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+
+.queue-keys dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 2px 0;
+}
+
+.queue-keys dt,
+.queue-keys dd {
+  margin: 0;
+}
+
+.queue-keys kbd {
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+}
+
+.queue-post {
+  padding: var(--sp-5) var(--sp-6);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.queue-head {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.queue-head h2 {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-h3);
+}
+
+.queue-head h2:focus {
+  outline: none;
+}
+
+.queue-head h2:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.queue-media {
+  margin: 0 0 var(--sp-4);
+}
+
+.queue-image,
+.queue-video {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  background: var(--bg-sunken);
+  border-radius: var(--radius-md);
+}
+
+.queue-image img,
+.queue-video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  max-height: min(40vh, 22rem);
+  object-fit: contain;
+  border-radius: var(--radius-md);
+}
+
+.queue-image {
+  touch-action: pan-y;
+}
+
+.queue-image-nav {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  justify-content: space-between;
+  margin: var(--sp-2) 0;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queue-thumbs button {
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--radius-sm);
+}
+
+.queue-thumbs button[aria-current='true'] {
+  border-color: var(--fg);
+}
+
+.queue-thumbs img {
+  display: block;
+  width: 3.5rem;
+  height: 3.5rem;
+  object-fit: cover;
+}
+
+.queue-caption {
+  margin: 0 0 var(--sp-4);
+}
+
+.queue-caption-for {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+}
+
+.queue-caption-for button[aria-pressed='true'] {
+  color: var(--btn-secondary-fg);
+  background: var(--btn-secondary-bg);
+  border-color: var(--btn-secondary-bg);
+}
+
+.queue-caption .caption-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.queue-post .approval-notes > h3 {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-body);
+}
+
+.queue-accounts {
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.queue-account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.queue-account-name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.queue-when {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.queue-when input {
+  min-height: 2.5rem;
+  padding: 4px var(--sp-2);
+  font-size: var(--fs-small);
+}
+
+.queue-when input[aria-invalid='true'] {
+  border-color: var(--danger);
+  border-width: 2px;
+}
+
+.queue-problems {
+  grid-column: 1 / -1;
+}
+
+.queue-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.queue-problem::before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: var(--sp-2);
+  background: var(--danger);
+  transform: rotate(45deg);
+}
+
+.queue-handled {
+  margin: var(--sp-3) 0 0;
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+}
+
+/* The decision bar stays at the bottom of the screen, above the phone tab bar. */
+.queue-bar {
+  position: sticky;
+  z-index: 10;
+  bottom: 0;
+  margin: var(--sp-4) calc(-1 * var(--sp-3)) 0;
+  padding: var(--sp-3);
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 16px rgba(8, 24, 42, 0.06);
+}
+
+.app-body:not(.with-sidebar) .queue-bar {
+  bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
+}
+
+.queue-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-small);
+}
+
+.queue-status.field-error::before {
+  display: none;
+}
+
+.queue-buttons {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: var(--sp-2);
+}
+
+.queue-buttons button {
+  min-height: 3rem;
+  font-size: var(--fs-body);
+}
+
+.queue-reject {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.queue-reject .queue-buttons {
+  grid-template-columns: 1fr 1fr;
+}
+
+.queue-reason {
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.queue-empty a {
+  margin-left: var(--sp-2);
+}
+
+@media (max-width: 40rem) {
+  /* Phones have no keyboard to use the keys with. */
+  .queue-keys {
+    display: none;
+  }
+
+  .queue-post {
+    padding: var(--sp-4);
+  }
+
+  .queue-account {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .queue-when {
+    grid-column: 1 / -1;
+  }
+
+  .queue-when input {
+    flex: 1;
+  }
+}
+
+.queue-caption-label {
+  margin-right: var(--sp-1);
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+  align-self: center;
+}

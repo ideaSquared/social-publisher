@@ -7,11 +7,12 @@ import type { AppEnv } from '../auth/middleware.js';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { notFound, parse } from '../http/errors.js';
+import { coverImages } from '../media/post-media.js';
 import type { MediaStorage } from '../media/storage.js';
 import { captionPreview } from '../text.js';
 import { listAccessibleWorkspaces } from '../workspaces/access.js';
 
-const { publicationVariants, posts, socialAccounts, brands, mediaAssets, campaigns } = schema;
+const { publicationVariants, posts, socialAccounts, brands, campaigns } = schema;
 
 /** Far above what one month of real use produces; a guard, not a page size. */
 const MAX_ENTRIES = 2000;
@@ -59,7 +60,6 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
         publishedAt: publicationVariants.publishedAt,
         scheduledAt: publicationVariants.scheduledAt,
         plannedAt: publicationVariants.plannedAt,
-        storageKey: mediaAssets.storageKey,
         campaignName: campaigns.name,
         postCode: posts.postCode,
         format: posts.format,
@@ -69,7 +69,6 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
       .innerJoin(posts, eq(posts.id, publicationVariants.postId))
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
       .innerJoin(brands, eq(brands.id, posts.brandId))
-      .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
       .leftJoin(campaigns, eq(campaigns.id, posts.campaignId))
       .where(
         and(
@@ -84,11 +83,13 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
       .limit(MAX_ENTRIES)
       .all();
 
+    const covers = coverImages(db, [...new Set(rows.map((row) => row.postId))]);
     const entries: CalendarEntryDto[] = [];
     for (const row of rows) {
       const planned = row.approvalState === 'awaiting_approval' ? row.plannedAt : null;
       const instant = row.publishedAt ?? row.scheduledAt ?? planned;
       if (instant === null) continue;
+      const cover = covers.get(row.postId);
       entries.push({
         variantId: row.variantId,
         postId: row.postId,
@@ -102,10 +103,11 @@ export function calendarRoutes(db: Database, storage: MediaStorage): Hono<AppEnv
         captionPreview: captionPreview(row.caption),
         status: row.status,
         at: instant.toISOString(),
-        imageUrl: row.storageKey === null ? null : storage.publicUrl(row.storageKey),
+        imageUrl: cover === undefined ? null : storage.publicUrl(cover.storageKey),
+        imageCount: cover?.count ?? 0,
         campaignName: row.campaignName,
         postCode: row.postCode,
-        format: effectivePostFormat(row.format, row.storageKey !== null),
+        format: effectivePostFormat(row.format, cover?.count ?? 0),
         approvalState: row.approvalState,
       });
     }

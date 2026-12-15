@@ -13,7 +13,7 @@ interface Props {
   readonly sharedSchedule: string;
   readonly timeZone: string;
   readonly held: boolean;
-  readonly media: MediaAssetDto | null;
+  readonly media: readonly MediaAssetDto[];
   readonly format: PostFormat | null;
   readonly errors: FieldErrors;
   /** Names of the accounts the disclosure must show, because their caption is too long or refused. */

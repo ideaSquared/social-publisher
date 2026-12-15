@@ -473,6 +473,7 @@ function PostRowItem({
               {PLATFORM_RULES[platform].label}
             </li>
           ))}
+          {row.imageCount >= 2 && <li className="platform-chip">{row.imageCount} images</li>}
         </ul>
       </div>
       <p className="week-status">

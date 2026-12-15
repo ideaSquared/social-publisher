@@ -260,6 +260,10 @@
   overflow-wrap: anywhere;
 }
 
+.post-box-images {
+  font-weight: 600;
+}
+
 .post-box-platforms {
   display: flex;
   flex-wrap: wrap;

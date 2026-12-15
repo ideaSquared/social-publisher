@@ -4,13 +4,16 @@ import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
   InvalidLocalTimeError,
+  CAROUSEL_MIN_IMAGES,
   PLATFORM_RULES,
-  effectivePostFormat,
+  byHandFormatNotice,
+  carouselShapeNote,
   formatAccountName,
   formatAccountWithPlatform,
   formatIsByHand,
   formatPlatformAccount,
   isHeldForApproval,
+  multiImageByHandNotice,
   savePostRequestSchema,
   utcToZonedInput,
   variantPublishMode,
@@ -29,8 +32,8 @@ import type {
   SocialAccountDto,
   VariantDto,
 } from '@sp/contracts';
+import type { ApiError } from '../api/client.js';
 import {
-  ApiError,
   cancelVariant,
   checkVariantPresence,
   createPost,
@@ -44,7 +47,6 @@ import {
   toApiError,
   undoVariantPosted,
   updatePost,
-  uploadMedia,
 } from '../api/client.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { SelectField, TextField } from '../components/fields.js';
@@ -58,7 +60,6 @@ import { UNTITLED_POST } from '../format.js';
 import { FORM_KEY, describeIssue, useFormState } from '../forms.js';
 import type { FieldErrors } from '../forms.js';
 import { useDocumentTitle } from '../hooks.js';
-import { ImageConversionError, toJpeg } from '../media/toJpeg.js';
 import { detailsFromPost, detailsKey, detailsToRequest } from '../postDetails.js';
 import type { PostDetailsState } from '../postDetails.js';
 import {
@@ -77,7 +78,9 @@ import { AccountPicker } from './AccountPicker.js';
 import { DeleteSection } from './DeleteSection.js';
 import { ErrorSummary } from './ErrorSummary.js';
 import type { SummaryItem } from './ErrorSummary.js';
-import { ImageStep } from './ImageStep.js';
+import { ImageDownloads } from '../components/ImageDownloads.js';
+import { LINKEDIN_PDF_LINE } from '../pages/ReadyToPostPage.js';
+import { ImageList } from './ImageList.js';
 import {
   buildVariantInputs,
   captionCounts,
@@ -94,41 +97,13 @@ import { SharedTime } from './SharedTime.js';
 import type { TimeMode } from './SharedTime.js';
 import { StatusSection } from './StatusSection.js';
 import { summarisePost } from './summary.js';
+import { useImageSlots } from './useImageSlots.js';
+
+export { UPLOAD_NOT_REACHED_MESSAGE } from './useImageSlots.js';
 
 /** While the worker should be acting on a variant, ask for the post this often, up to this many times. */
 const POLL_INTERVAL_MS = 3000;
 const POLL_LIMIT = 20;
-
-/** Shown when the upload never reached the app, which is what an expired Cloudflare Access sign-in looks like. */
-export const UPLOAD_NOT_REACHED_MESSAGE =
-  'The upload did not reach the app. Your Cloudflare Access sign-in may have expired. Reload the page and try again.';
-
-function describeMediaError(error: unknown): string {
-  if (error instanceof ImageConversionError) return error.message;
-  if (error instanceof ApiError) {
-    if (error.kind === 'redirect' || error.kind === 'unreadable') return UPLOAD_NOT_REACHED_MESSAGE;
-    if (error.kind === 'network') {
-      return 'The upload could not reach the server. Check your connection and try again. If your connection is fine, your Cloudflare Access sign-in may have expired: reload the page.';
-    }
-    if (error.code === 'payload_too_large' || error.status === 413) {
-      return 'The server says this image is too large. Choose a smaller image.';
-    }
-    if (error.code === 'unsupported_media' || error.status === 415) {
-      return 'The server does not accept this type of image. Choose a JPEG, PNG, WebP or GIF file.';
-    }
-    if (error.code === 'forbidden' || error.status === 403) {
-      return 'You do not have permission to upload images to this venture.';
-    }
-    if (error.code === 'not_found' || error.status === 404) {
-      return 'The venture was not found, so the image could not be uploaded. Reload the page and try again.';
-    }
-    if (error.code === 'unauthenticated' || error.status === 401) {
-      return 'You are signed out, so the image could not be uploaded. Sign in and try again.';
-    }
-    return error.message;
-  }
-  return 'The image could not be added. Try again.';
-}
 
 function isLocked(variant: VariantDto): boolean {
   return LOCKED_VARIANT_STATUSES.includes(variant.status);
@@ -188,7 +163,7 @@ function valuesFromPost(
 function snapshotOf(
   brandId: string,
   title: string,
-  media: MediaAssetDto | null,
+  media: readonly MediaAssetDto[],
   accounts: readonly AccountForm[],
   sharedCaption: string,
   sharedSchedule: string,
@@ -197,7 +172,7 @@ function snapshotOf(
   return {
     brandId,
     title,
-    mediaId: media?.id ?? null,
+    mediaIds: media.map((item) => item.id),
     details: detailsKey(details),
     variants: accounts.map((account) => ({
       accountId: account.accountId,
@@ -208,7 +183,7 @@ function snapshotOf(
 }
 
 function knownKeys(count: number): string[] {
-  const keys = ['title', 'brandId', 'mediaAssetId', ...DETAILS_ERROR_KEYS];
+  const keys = ['title', 'brandId', 'mediaAssetId', 'mediaAssetIds', ...DETAILS_ERROR_KEYS];
   for (let index = 0; index < count; index += 1) {
     keys.push(`variants.${index}.caption`, `variants.${index}.scheduledAt`);
   }
@@ -330,7 +305,9 @@ export function ComposerForm({
   const [initial] = useState(() => valuesFromPost(post, timeZone, modeOfVariant));
   const [brandId, setBrandId] = useState(post?.brandId ?? onlyBrandId);
   const [title, setTitle] = useState(post?.title ?? '');
-  const [media, setMedia] = useState<MediaAssetDto | null>(post?.media ?? null);
+  const images = useImageSlots(workspace.id, post?.media ?? []);
+  const media = images.media;
+  const addInput = useRef<HTMLInputElement | null>(null);
   const [details, setDetails] = useState<PostDetailsState>(() => detailsFromPost(post));
   const [initialDetails, setInitialDetails] = useState<PostDetailsState>(() =>
     detailsFromPost(post),
@@ -346,7 +323,7 @@ export function ComposerForm({
     snapshotOf(
       post?.brandId ?? onlyBrandId,
       post?.title ?? '',
-      post?.media ?? null,
+      post?.media ?? [],
       initial.accounts,
       initial.sharedCaption,
       initial.sharedSchedule,
@@ -382,9 +359,6 @@ export function ComposerForm({
   const postNowCancel = useRef<HTMLButtonElement | null>(null);
   const postNowWasOpen = useRef(false);
   const [activeAccountId, setActiveAccountId] = useState<string | undefined>(undefined);
-  const [mediaBusy, setMediaBusy] = useState<string | undefined>(undefined);
-  const [mediaError, setMediaError] = useState<string | undefined>(undefined);
-  const fileInput = useRef<HTMLInputElement | null>(null);
   const h1 = useRef<HTMLHeadingElement | null>(null);
 
   const form = useFormState(knownKeys(accounts.length));
@@ -393,7 +367,6 @@ export function ComposerForm({
   const held = details.hold;
   const sharedSchedule = timeMode === 'set' ? sharedTime : '';
   const format: PostFormat | null = details.format === '' ? null : details.format;
-  const effectiveFormat: PostFormat = effectivePostFormat(format, media !== null);
   const brandAccounts = workspaceAccounts.filter((account) => account.brandId === brandId);
   const editable = accounts
     .map((account, index) => ({ account, index }))
@@ -405,7 +378,7 @@ export function ComposerForm({
     const nextDetails = detailsFromPost(updated);
     setBrandId(updated.brandId);
     setTitle(updated.title);
-    setMedia(updated.media);
+    images.reset(updated.media);
     setAccounts(next.accounts);
     setSharedCaption(next.sharedCaption);
     setSharedTime(next.sharedSchedule);
@@ -673,20 +646,6 @@ export function ComposerForm({
 
   // ---------- Editing ----------
 
-  async function chooseImage(file: File) {
-    setMediaError(undefined);
-    setMediaBusy('Preparing image');
-    try {
-      const jpeg = await toJpeg(file);
-      setMediaBusy('Uploading image');
-      setMedia(await uploadMedia(workspace.id, jpeg.blob, file.name));
-    } catch (error) {
-      setMediaError(describeMediaError(error));
-    } finally {
-      setMediaBusy(undefined);
-    }
-  }
-
   function patchAccount(accountId: string, patch: Partial<AccountForm>) {
     setAccounts((current) =>
       current.map((account) =>
@@ -768,7 +727,7 @@ export function ComposerForm({
     const parsed = savePostRequestSchema.safeParse({
       brandId,
       title,
-      mediaAssetId: media?.id ?? null,
+      mediaAssetIds: media.map((item) => item.id),
       variants: built.inputs,
       ...detailsToRequest(details, initialDetails),
     });
@@ -831,7 +790,12 @@ export function ComposerForm({
         accountId: account.accountId,
         platform: account.platform,
         handle: account.handle,
-        publishMode: variantPublishMode(account.publishMode, effectiveFormat),
+        publishMode: variantPublishMode(
+          account.publishMode,
+          format,
+          account.platform,
+          media.length,
+        ),
         caption: captionOf(account, sharedCaption),
         schedule: scheduleOf(account, sharedSchedule),
         locked: account.locked !== undefined,
@@ -938,8 +902,9 @@ export function ComposerForm({
     if (key === FORM_KEY) addItem({ target: undefined, label: '', message });
     else if (key === 'brandId') addItem({ target: 'brandId', label: 'Brand', message });
     else if (key === 'title') addItem({ target: 'title', label: 'Internal title', message });
-    else if (key === 'mediaAssetId') addItem({ target: 'mediaAssetId', label: 'Image', message });
-    else if (key === 'shared-time') addItem({ target: 'shared-time', label: 'When', message });
+    else if (key === 'mediaAssetId' || key.startsWith('mediaAssetIds')) {
+      addItem({ target: 'mediaAssetId', label: 'Images', message });
+    } else if (key === 'shared-time') addItem({ target: 'shared-time', label: 'When', message });
     else if (key in DETAIL_LABELS) {
       addItem({ target: key, label: DETAIL_LABELS[key] ?? key, message });
     } else {
@@ -1010,13 +975,32 @@ export function ComposerForm({
     );
   }
 
+  const sendsSeveral = (account: AccountForm): AccountPublishMode =>
+    variantPublishMode(account.publishMode, format, account.platform, Math.max(media.length, 2));
+  const whoPosts = {
+    automatic: accounts
+      .filter((account) => sendsSeveral(account) === 'automatic')
+      .map((account) => formatAccountWithPlatform(account.platform, account.handle)),
+    byHand: accounts
+      .filter((account) => sendsSeveral(account) === 'manual')
+      .map((account) => formatAccountWithPlatform(account.platform, account.handle)),
+  };
+  const shapeNotes = [
+    ...new Set(
+      accounts.flatMap((account) => {
+        const note = carouselShapeNote(account.platform, media);
+        return note === null ? [] : [note];
+      }),
+    ),
+  ];
+
   const checking = awaiting
     ? gaveUp
       ? 'Still waiting. Reload the page to check again.'
       : 'Checking for the result'
     : undefined;
   const brandName = serverPost?.brandName ?? '';
-  const formBusy = form.pending || postingNow || mediaBusy !== undefined;
+  const formBusy = form.pending || postingNow || images.busy;
 
   return (
     <div className="composer">
@@ -1116,6 +1100,7 @@ export function ComposerForm({
             brandAccounts={brandAccounts}
             accounts={accounts}
             format={format}
+            imageCount={media.length}
             workspaceId={workspace.id}
             workspaceName={workspace.name}
             onToggle={toggleAccount}
@@ -1123,18 +1108,32 @@ export function ComposerForm({
             onSelectNone={selectNone}
           />
 
-          <ImageStep
-            media={media}
-            busyText={mediaBusy}
-            error={mediaError}
-            fieldError={errors['mediaAssetId']}
-            fileInput={fileInput}
-            onChoose={(file) => void chooseImage(file)}
-            onRemove={() => {
-              setMedia(null);
-              window.setTimeout(() => fileInput.current?.focus(), 0);
-            }}
+          <ImageList
+            slots={images.slots}
+            notice={images.notice}
+            fieldError={errors['mediaAssetId'] ?? errors['mediaAssetIds']}
+            addInput={addInput}
+            onAdd={images.add}
+            onReplace={images.replace}
+            onRemove={images.remove}
+            onMove={images.move}
+            onRetry={images.retry}
+            automaticNames={whoPosts.automatic}
+            byHandNames={whoPosts.byHand}
+            shapeNotes={shapeNotes}
           />
+
+          {serverPost !== undefined && serverPost.media.length >= CAROUSEL_MIN_IMAGES && (
+            <>
+              <ImageDownloads
+                images={serverPost.media}
+                title={serverPost.title === '' ? (serverPost.postCode ?? '') : serverPost.title}
+              />
+              {serverPost.variants.some((variant) => variant.platform === 'linkedin') && (
+                <p className="hint">{LINKEDIN_PDF_LINE}</p>
+              )}
+            </>
+          )}
 
           {everyFixed ? (
             <p className="notice" role="note">
@@ -1160,13 +1159,38 @@ export function ComposerForm({
                 byHandNames={editable
                   .filter(
                     ({ account }) =>
-                      variantPublishMode(account.publishMode, effectiveFormat) === 'manual' &&
-                      !formatIsByHand(format),
+                      variantPublishMode(
+                        account.publishMode,
+                        format,
+                        account.platform,
+                        media.length,
+                      ) === 'manual' &&
+                      !formatIsByHand(format, media.length) &&
+                      !(
+                        media.length >= CAROUSEL_MIN_IMAGES &&
+                        !PLATFORM_RULES[account.platform].multiImagePublishing
+                      ),
                   )
                   .map(({ account }) =>
                     formatAccountWithPlatform(account.platform, account.handle),
                   )}
-                formatNotice={formatIsByHand(format)}
+                formatNotice={
+                  formatIsByHand(format, media.length) ? byHandFormatNotice(format) : null
+                }
+                imageNotes={
+                  media.length >= CAROUSEL_MIN_IMAGES && !formatIsByHand(format, media.length)
+                    ? [
+                        ...new Set(
+                          editable
+                            .filter(
+                              ({ account }) =>
+                                !PLATFORM_RULES[account.platform].multiImagePublishing,
+                            )
+                            .map(({ account }) => multiImageByHandNotice(account.platform)),
+                        ),
+                      ]
+                    : []
+                }
               >
                 <RecommendedSlots
                   workspaceId={workspace.id}
@@ -1221,6 +1245,7 @@ export function ComposerForm({
 
           <PostDetailsSection
             details={details}
+            imageCount={media.length}
             onChange={(patch) => {
               setDetails((current) => ({
                 ...current,

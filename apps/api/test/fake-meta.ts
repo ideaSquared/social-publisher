@@ -48,6 +48,58 @@ export class FakeMeta {
     });
   }
 
+  /**
+   * Answers an Instagram carousel publish: each child container is `child-1`, `child-2` ...,
+   * the parent (`media_type=CAROUSEL`) is `parent-1`, and publishing gives `media-1`. Every
+   * container reads as FINISHED unless `statusOf` says otherwise for it.
+   */
+  onCarouselPublishing(
+    igId: string,
+    options: { readonly statusOf?: (containerId: string) => FakeReply } = {},
+  ): this {
+    let children = 0;
+    this.on('GET', `${igId}/content_publishing_limit`, {
+      body: { data: [{ quota_usage: 1, config: { quota_total: 50 } }] },
+    })
+      .on('POST', `${igId}/media`, (call) => {
+        if (call.params.get('media_type') === 'CAROUSEL') return { body: { id: 'parent-1' } };
+        children += 1;
+        return { body: { id: `child-${children}` } };
+      })
+      .on('POST', `${igId}/media_publish`, { body: { id: 'media-1' } })
+      .on('GET', 'media-1', { body: { permalink: 'https://www.instagram.com/p/carousel/' } });
+    for (const id of ['child-1', 'child-2', 'child-3', 'child-4', 'parent-1']) {
+      this.on('GET', id, () => options.statusOf?.(id) ?? { body: { status_code: 'FINISHED' } });
+    }
+    return this;
+  }
+
+  /**
+   * Answers a Facebook multi-photo post: the Page's own token, unpublished photos `photo-1`,
+   * `photo-2` ... (`photoReply` may answer one of them differently, by its number), one feed
+   * post `<page>_900`, and every photo readable.
+   */
+  onMultiPhotoPost(
+    pageId: string,
+    pageToken: string,
+    photoReply?: (photoNumber: number) => FakeReply | undefined,
+  ): this {
+    let photos = 0;
+    this.on('GET', pageId, { body: { access_token: pageToken, id: pageId } })
+      .on('POST', `${pageId}/photos`, () => {
+        photos += 1;
+        return photoReply?.(photos) ?? { body: { id: `photo-${photos}` } };
+      })
+      .on('POST', `${pageId}/feed`, { body: { id: `${pageId}_900` } })
+      .on('GET', `${pageId}_900`, {
+        body: { permalink_url: 'https://www.facebook.com/somepage/posts/900' },
+      });
+    for (const id of ['photo-1', 'photo-2', 'photo-3', 'photo-4']) {
+      this.on('GET', id, { body: { id } });
+    }
+    return this;
+  }
+
   callsTo(method: string, path: string): FakeCall[] {
     return this.calls.filter((call) => call.method === method && call.path === path);
   }

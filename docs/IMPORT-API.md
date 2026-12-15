@@ -64,9 +64,11 @@ so there is nothing for another website to borrow.
 1. **`GET /whoami`** once per run. Check that every Brand in the sheet matches exactly one brand,
    and that every platform you will send has an account (or accept that it will be skipped).
    Note which brands have more than one account on a platform: you must name one for those.
-2. For each post that has an image: **`POST /media?brand=<name>`**, with the image file. Keep the
-   `mediaAssetId`. Sending the same image again returns the same id, so retrying is safe.
-3. **`PUT /posts/<post code>`** with the whole post, including the `mediaAssetId`. Read the
+2. For each image of each post (every slide of a carousel): **`POST /media?brand=<name>`**, with the
+   image file, one call for each image. Keep the `mediaAssetId`s in the order the slides are shown.
+   Sending the same image again returns the same id, so retrying is safe.
+3. **`PUT /posts/<post code>`** with the whole post, including `mediaAssetIds`, the ids in slide
+   order (or `mediaAssetId` for one image). Read the
    `outcome`, the per-variant results and the warnings, and write them to your own records.
 4. Later, **`GET /posts/<post code>`** to learn whether the owner approved it and, once it is
    published, where.
@@ -171,8 +173,13 @@ X-Filename: ISQ-V00.png        (optional, shown in the app)
 
 `201` for a new image, `200` for a reused one.
 
-This app stores one image per post. A carousel's or video's files are not sent: see the formats in
-section 5.
+`POST /media` still takes **one image per call**. A post with several images (a carousel) is made
+by calling it once for each slide and sending the ids together in `mediaAssetIds`: see section 5.
+Each image is checked and converted on its own: a PNG is converted to JPEG, an interlaced PNG or
+one over 2160 x 2700 is refused with 415, and a file over 8 MB is refused with 413, exactly as for
+a single image. Nothing about the order is stored by this call; the order is the order of
+`mediaAssetIds` in the `PUT`. Two identical slides give the same id, which may then appear twice in
+the list.
 
 ## 5. `PUT /api/v1/import/posts/:key`
 
@@ -188,13 +195,13 @@ The body describes the **whole** post. A field left out is empty, not "unchanged
   "brand": "Example Brand",
   "campaign": "Spring launch",
   "title": "Three tips for planning a week of posts",
-  "format": "card",
+  "format": "carousel",
   "pillar": "Education",
   "checkNotes": "Check the link opens. Tag the partner on LinkedIn.",
   "link": "https://example.com/tips",
   "plannedWeek": 3,
   "plannedWeekday": 2,
-  "mediaAssetId": "6f1c0b6e-0000-4000-8000-000000000010",
+  "mediaAssetIds": ["6f1c0b6e-0000-4000-8000-000000000010", "6f1c0b6e-0000-4000-8000-000000000011"],
   "variants": [
     { "platform": "Instagram", "caption": "Plan the week, not the day. #planning" },
     { "platform": "LinkedIn", "caption": "A longer version for LinkedIn." },
@@ -203,19 +210,20 @@ The body describes the **whole** post. A field left out is empty, not "unchanged
 }
 ```
 
-| Field                           | Required     | Notes                                                                                                               |
-| ------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `brand` or `brandId`            | one of them  | A name (matched as in section 9) or an exact id from `whoami`.                                                      |
-| `campaign`                      | no           | Up to 100 characters. Matched ignoring case within the brand, and created in the brand if there is none.            |
-| `title`                         | yes          | 1 to 120 characters. The post's internal name. Never published.                                                     |
-| `format`                        | no           | `text`, `card`, `carousel` or `video`. Left out: text without an image, card with one.                              |
-| `pillar`                        | no           | Up to 100 characters.                                                                                               |
-| `checkNotes`                    | no           | "Check before posting". Up to 5,000 characters. Shown to the owner when approving.                                  |
-| `link`                          | no           | An `https` address, up to 500 characters.                                                                           |
-| `plannedWeek`, `plannedWeekday` | both or none | Week 1 to 520, and weekday 1 (Monday) to 7 (Sunday).                                                                |
-| `plannedDate`                   | no           | `YYYY-MM-DD`. Instead of a week and weekday, never with them. A fixed date is never moved by the workspace's break. |
-| `mediaAssetId`                  | no           | From `POST /media`, for a post in the same workspace.                                                               |
-| `variants`                      | yes          | 1 to 20 items, each `{ "platform", "caption", "account"? }`. Unknown fields are refused anywhere in the body.       |
+| Field                           | Required     | Notes                                                                                                                                                                                                                                                           |
+| ------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `brand` or `brandId`            | one of them  | A name (matched as in section 9) or an exact id from `whoami`.                                                                                                                                                                                                  |
+| `campaign`                      | no           | Up to 100 characters. Matched ignoring case within the brand, and created in the brand if there is none.                                                                                                                                                        |
+| `title`                         | yes          | 1 to 120 characters. The post's internal name. Never published.                                                                                                                                                                                                 |
+| `format`                        | no           | `text`, `card`, `carousel` or `video`. Left out: text without an image, card with one.                                                                                                                                                                          |
+| `pillar`                        | no           | Up to 100 characters.                                                                                                                                                                                                                                           |
+| `checkNotes`                    | no           | "Check before posting". Up to 5,000 characters. Shown to the owner when approving.                                                                                                                                                                              |
+| `link`                          | no           | An `https` address, up to 500 characters.                                                                                                                                                                                                                       |
+| `plannedWeek`, `plannedWeekday` | both or none | Week 1 to 520, and weekday 1 (Monday) to 7 (Sunday).                                                                                                                                                                                                            |
+| `plannedDate`                   | no           | `YYYY-MM-DD`. Instead of a week and weekday, never with them. A fixed date is never moved by the workspace's break.                                                                                                                                             |
+| `mediaAssetIds`                 | no           | The images in slide order, from `POST /media`, all for the same workspace as the post. 0 to 10 ids; the first is the cover. The same id may appear twice. Each must exist in the post's workspace or the answer is `400` with the path `mediaAssetIds.<index>`. |
+| `mediaAssetId`                  | no           | One image, as before. Send this or `mediaAssetIds`, not both (`400`). A list of one is the same post.                                                                                                                                                           |
+| `variants`                      | yes          | 1 to 20 items, each `{ "platform", "caption", "account"? }`. Unknown fields are refused anywhere in the body.                                                                                                                                                   |
 
 Variant: `platform` is a name as the sheet writes it (`Instagram`, `Facebook`, `TikTok`,
 `LinkedIn`, `X`, also `Twitter`, `IG`, `FB`, `YouTube`, `Discord`). `caption` is 1 to 63,206
@@ -226,9 +234,25 @@ has more than one account on the platform.
 Times: each variant's planned time is worked out by the app from the workspace's schedule settings
 and the post's week and weekday (or date). You do not send times.
 
-Formats `carousel` and `video`: the app does not store those files. Send the cover or leave
-`mediaAssetId` out. Every account of such a post is posted by hand, whatever the account's mode, and
-the response says so in `warnings`. The caption and the planned time are the owner's reminder.
+Images and formats:
+
+- **Two or more images make a carousel** whatever `format` says (except `video`). The app posts it
+  itself to Instagram, to a Facebook Page that is linked and to a Discord channel that has a
+  webhook, with the images in the order sent. Every other account (X, LinkedIn, TikTok, YouTube,
+  an unlinked Facebook or Discord account) is posted by hand, and its variant `warnings` say so:
+  "The app does not post several images to X. This post is posted by hand there ...". The post
+  `warnings` no longer say that the post is by hand when images are supplied.
+- Limits: at most 10 images in a post (Discord holds 10, and the app keeps one limit). Per platform,
+  X accepts 4 and the variant gets a warning when there are more. Instagram needs every image
+  between 4:5 and 1.91:1: each image outside it gives a warning that names it ("Image 2 is ..."),
+  and Instagram crops every slide to the shape of the first. These are warnings, not refusals; the
+  owner sees them when approving, and they stop scheduling until fixed.
+- `format: "carousel"` with no images, or with one image, is posted by hand on every account.
+  `format: "video"` is always posted by hand: video files are not stored yet. For both, the post
+  `warnings` say so, and the caption and the planned time are the owner's reminder.
+- The images are part of the fingerprint, in order. Sending one image hashes as before, so a post
+  already pushed with one image stays `unchanged`. Reordering the slides, or adding or removing
+  one, is a change.
 
 ### Response
 
@@ -339,7 +363,7 @@ be used again to create a new post.
 
 `PUT` is an idempotent upsert. The app keeps a **fingerprint** (SHA-256) of everything you sent for
 the post: the brand it resolved to, campaign (ignoring case), title, format, pillar, notes, link,
-planned slot, the picture's bytes, and for each variant its platform, the account it resolved to,
+planned slot, the images' bytes in order, and for each variant its platform, the account it resolved to,
 and its caption. The order of variants does not matter. It is a fingerprint of what was sent, not of
 what the post holds now.
 
@@ -416,6 +440,7 @@ sent twice is stored once.
 | Image upload, and the JPEG it becomes | 8 MB                                                                  |
 | PNG size                              | 2160 x 2700 pixels (5,832,000 pixels)                                 |
 | Variants in one post                  | 20                                                                    |
+| Images in one post                    | 10                                                                    |
 | Title, campaign, pillar               | 120, 100 and 100 characters                                           |
 | Check notes                           | 5,000 characters                                                      |
 | Link                                  | 500 characters, `https`                                               |

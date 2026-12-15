@@ -126,7 +126,7 @@ describe('the approval list', () => {
           plannedWeekday: 2,
           link: 'https://example.com/report',
           checkNotes: 'Check the figures against the report.',
-          media: mediaDto({ url: '/media/pic.jpg' }),
+          media: [mediaDto({ url: '/media/pic.jpg' })],
           variants: [linkedin({ caption: 'x'.repeat(10) }), xAccount({ caption: 'y'.repeat(300) })],
         }),
       ]),

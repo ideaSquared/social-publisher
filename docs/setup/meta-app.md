@@ -359,6 +359,63 @@ From Meta's content publishing page:
 - **Checking an upload.** Meta recommends checking a container's status once a minute, for no more
   than five minutes.
 
+## Carousels and multi-photo posts
+
+Researched on 15 December 2026 from Meta's and Discord's own pages. No new Meta permission is
+needed: the app still asks for `instagram_basic`, `instagram_content_publish` and the Page
+permissions it already has. Anything marked UNVERIFIED has not been tried on a real account, and
+the app does the most defensible thing.
+
+**Instagram carousel** (https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media
+and https://developers.facebook.com/docs/instagram-platform/content-publishing):
+
+- Steps: one container for each image (`POST /<ig-user>/media` with `image_url` and
+  `is_carousel_item=true`), then one parent container (`media_type=CAROUSEL`, `children=<id>,<id>`,
+  `caption`), then `POST /<ig-user>/media_publish` with the parent as `creation_id`.
+- Limit: up to 20 items. The page does not mention the older limit of 10, so the app allows 20 for
+  Instagram. A post in this app holds at most 10 images, because a Discord message holds 10.
+- Items take no `caption` of their own, so the caption goes on the parent only.
+- Shape: each image must be between 4:5 and 1.91:1, as for one image. Meta says all images are
+  cropped to the shape of the first, which defaults to 1:1. The composer says so when the shapes
+  differ. UNVERIFIED: what exactly happens to an image that is outside the range when the first is
+  inside it. The app refuses any image outside the range when scheduling.
+- Status: `GET /<container>?fields=status_code` gives `FINISHED`, `IN_PROGRESS`, `ERROR`, `EXPIRED`
+  or `PUBLISHED`. Meta recommends checking once a minute for at most five minutes. A container
+  that is not published within 24 hours expires, which is how long a saved container stays
+  reusable.
+- Publishing limit: a carousel counts as one post. The page says both 100 and 50 posts in 24 hours;
+  the app plans for 50 and reads `content_publishing_limit` as before.
+- Errors: Meta lists no carousel-specific errors, so every error goes through the same mapping as a
+  single image (invalid token, missing permission, rate limit, temporary error, rejected content).
+
+**Facebook Page multi-photo post** (https://developers.facebook.com/docs/graph-api/reference/page/photos/):
+
+- Each photo is uploaded unpublished: `POST /<page>/photos` with `url` and `published=false`. The
+  answer holds the photo `id`. Meta says unpublished photos are kept for about 24 hours.
+- One post then attaches them: `POST /<page>/feed` with `message` and
+  `attached_media[0]={"media_fbid":"<id>"}`, `attached_media[1]=...`. It answers with the post ID.
+- Limit: Meta's reference states none. A third-party guide says 4 photos, which is not Meta's
+  statement. UNVERIFIED. The app sends at most 10.
+- Deleting: `DELETE /<post-id>` deletes the post. UNVERIFIED whether the photos then stay in the
+  Page's photo library. The app therefore deletes the recorded photo IDs after the post, one at a
+  time, and ignores a photo that cannot be deleted. If Facebook refuses those deletes, the photos
+  may remain on the Page, without the post.
+- Checking after an unclear publish: `GET /<page>/published_posts` matched on the message and the
+  time, as for a text or one-photo post. A post made of photos may read back with the caption in a
+  different place (UNVERIFIED), in which case the check says "cannot tell" rather than guessing,
+  and the result is "uncertain", never a second post.
+
+**Discord** (https://docs.discord.com/developers/resources/webhook and
+https://docs.discord.com/developers/resources/message):
+
+- A message holds up to 10 embeds, and each embed can have an `image`. The app sends one embed for
+  each image, with no `url` on the embeds. They show one under another.
+- Discord's page says embeds are de-duplicated by URL and only the first is shown when several
+  share one. A community habit of giving the embeds the same `url` to make a gallery is therefore
+  not used. UNVERIFIED either way. Attachments would need the file bytes to be sent, which the app
+  does not do.
+- `allowed_mentions` stays `{ "parse": [] }`.
+
 ## Sources
 
 - https://developers.facebook.com/docs/instagram-platform/overview
@@ -373,6 +430,10 @@ From Meta's content publishing page:
 - https://developers.facebook.com/docs/graph-api/reference/page-post/
 - https://developers.facebook.com/docs/graph-api/reference/photo/
 - https://developers.facebook.com/docs/permissions/
+- https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media
+- https://developers.facebook.com/docs/graph-api/reference/page/photos/
+- https://docs.discord.com/developers/resources/webhook
+- https://docs.discord.com/developers/resources/message
 - https://developers.facebook.com/docs/graph-api/guides/error-handling/
 
 The Facebook Page details (endpoints, fields, permissions and error codes) were supplied from Meta's

@@ -1,9 +1,11 @@
-import { and, inArray, isNotNull, not, notInArray, or, sql } from 'drizzle-orm';
+import { and, inArray, isNotNull, not, or, sql } from 'drizzle-orm';
 import {
   ALWAYS_AUTOMATIC_PLATFORMS,
   ALWAYS_MANUAL_PLATFORMS,
-  BY_HAND_FORMATS,
+  CAROUSEL_MIN_IMAGES,
   EITHER_PLATFORMS,
+  PLATFORMS,
+  PLATFORM_RULES,
   accountPublishMode,
   variantPublishMode,
 } from '@sp/contracts';
@@ -11,7 +13,7 @@ import type { AccountPublishMode, PostFormat } from '@sp/contracts';
 import { schema } from '../db/index.js';
 import type { Database, SocialAccount } from '../db/index.js';
 
-const { socialAccounts, publicationVariants, posts } = schema;
+const { socialAccounts, publicationVariants, posts, postMedia } = schema;
 
 /** The columns that say whether an account is linked. Select these to resolve its mode. */
 export interface LinkColumns {
@@ -67,31 +69,53 @@ export function accountIsManual() {
   );
 }
 
-// ---------- Per variant: the account's mode and the post's format together ----------
+// ---------- Per variant: the account's mode, the post's format and its images together ----------
 //
-// A carousel or video cannot be stored by the app, so its variants are posted by hand whatever
-// the account's own mode. These are the only functions that combine the two. The engine's
-// queries, "Save and post now", the ready list and the post DTOs all go through them.
+// A video, a carousel with fewer than two images, and a post with several images sent to a
+// platform whose provider cannot send them, are posted by hand whatever the account's own mode.
+// These are the only functions that combine the account and the post. The engine's queries,
+// "Save and post now", the ready list and the post DTOs all go through them.
 
-/** How one variant goes out: the account's mode, overridden by the post's format. */
+/**
+ * How one variant goes out: the account's mode, overridden by the post's format and images.
+ *
+ * A variant the app itself published (it holds the platform's ID for it) follows the account
+ * alone: it was sent, so what it can be asked or told afterwards must not change when its
+ * images are cleaned up 30 days later.
+ */
 export function variantModeOf(
   account: Pick<SocialAccount, 'platform'> & LinkColumns,
   format: PostFormat | null,
+  imageCount: number,
+  externalPostId: string | null = null,
 ): AccountPublishMode {
-  return variantPublishMode(publishModeOf(account), format);
+  if (externalPostId !== null) return publishModeOf(account);
+  return variantPublishMode(publishModeOf(account), format, account.platform, imageCount);
 }
 
-/** The posts whose format is a carousel or video. */
-function byHandPosts(db: Database) {
-  return db
-    .select({ id: posts.id })
-    .from(posts)
-    .where(inArray(posts.format, [...BY_HAND_FORMATS]));
+/**
+ * The same rule as `variantPublishMode`'s override, as a database condition on
+ * `publication_variants`: the post's format or images mean the app has nothing it can send to
+ * this variant's platform. Written as correlated sub-selects, so it can be used in any query
+ * on `publication_variants`, including an `update`.
+ */
+function postIsByHandForVariant() {
+  const imageCount = sql`(select count(*) from ${postMedia} where ${postMedia.postId} = ${publicationVariants.postId})`;
+  const format = sql`coalesce((select ${posts.format} from ${posts} where ${posts.id} = ${publicationVariants.postId}), '')`;
+  const platform = sql`(select ${socialAccounts.platform} from ${socialAccounts} where ${socialAccounts.id} = ${publicationVariants.socialAccountId})`;
+  const multiPlatforms = PLATFORMS.filter((name) => PLATFORM_RULES[name].multiImagePublishing);
+  const multi = sql.join(
+    multiPlatforms.map((name) => sql`${name}`),
+    sql`, `,
+  );
+  return sql`(${format} = 'video'
+    or (${format} = 'carousel' and ${imageCount} < ${CAROUSEL_MIN_IMAGES})
+    or (${imageCount} >= ${CAROUSEL_MIN_IMAGES} and ${platform} not in (${multi})))`;
 }
 
 /**
  * The same rule as `variantModeOf`, as a database condition on `publication_variants`: the
- * account is published to by the app, and the post's format is one the app can send.
+ * account is published to by the app, and the post is one the app can send there.
  */
 export function variantIsAutomatic(db: Database) {
   return and(
@@ -99,22 +123,17 @@ export function variantIsAutomatic(db: Database) {
       publicationVariants.socialAccountId,
       db.select({ id: socialAccounts.id }).from(socialAccounts).where(accountIsAutomatic()),
     ),
-    notInArray(publicationVariants.postId, byHandPosts(db)),
+    not(postIsByHandForVariant()),
   );
 }
 
-/** The post's format is a carousel or video, as a condition on `publication_variants`. */
-export function variantHasByHandFormat(db: Database) {
-  return inArray(publicationVariants.postId, byHandPosts(db));
-}
-
-/** The opposite condition: the account is posted by hand, or the post's format is by hand. */
+/** The opposite condition: the account is posted by hand, or the post is by hand on this platform. */
 export function variantIsManual(db: Database) {
   return or(
     inArray(
       publicationVariants.socialAccountId,
       db.select({ id: socialAccounts.id }).from(socialAccounts).where(accountIsManual()),
     ),
-    inArray(publicationVariants.postId, byHandPosts(db)),
+    postIsByHandForVariant(),
   );
 }

@@ -16,11 +16,12 @@ import type {
 import type { Database, Post } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, notFound } from '../http/errors.js';
+import { loadPostMedia } from '../media/post-media.js';
 import type { MediaStorage } from '../media/storage.js';
 import { loadPostingTimes, loadTakenTimes } from '../schedule/service.js';
 import { FRESH_ATTEMPT, toPostDtos } from './service.js';
 
-const { posts, publicationVariants, socialAccounts, mediaAssets, workspaces } = schema;
+const { posts, publicationVariants, socialAccounts, workspaces } = schema;
 
 type FieldList = Array<NonNullable<ErrorBody['error']['fields']>[number]>;
 
@@ -78,15 +79,14 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       .select({
         variant: publicationVariants,
         platform: socialAccounts.platform,
-        media: mediaAssets,
       })
       .from(publicationVariants)
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
       .innerJoin(posts, eq(posts.id, publicationVariants.postId))
-      .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
       .where(eq(publicationVariants.postId, post.id))
       .all();
     const timeZone = workspace?.timezone ?? 'Europe/London';
+    const media = loadPostMedia(tx, [post.id]).get(post.id) ?? [];
 
     const eligible = rows.filter((row) => row.variant.status === 'draft');
     let ticked = eligible;
@@ -185,7 +185,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
           continue;
         }
       }
-      for (const message of schedulingProblems(row.platform, row.variant, row.media, post.format)) {
+      for (const message of schedulingProblems(row.platform, row.variant, media, post.format)) {
         problems.push({ path, message });
       }
       chosen.push({ id: row.variant.id, at, moved, typed: typedTime !== undefined });

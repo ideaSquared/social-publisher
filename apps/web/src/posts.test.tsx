@@ -178,7 +178,7 @@ describe('posts list', () => {
             savedPost({
               id: 'p1',
               title: 'Summer sale',
-              media: mediaDto(),
+              media: [mediaDto()],
               variants: [
                 variantDto({
                   status: 'scheduled',
@@ -224,7 +224,7 @@ describe('posts list', () => {
       ...workspaceRoutes(),
       'GET /posts': {
         status: 200,
-        body: { posts: [savedPost({ title: 'Pic', media: mediaDto() })].map(listItem) },
+        body: { posts: [savedPost({ title: 'Pic', media: [mediaDto()] })].map(listItem) },
       },
     });
     renderApp('/posts');
@@ -389,7 +389,7 @@ describe('post composer', () => {
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       brandId: ALPHA,
       title: 'Idea',
-      mediaAssetId: null,
+      mediaAssetIds: [],
       variants: [],
     });
   });
@@ -435,7 +435,7 @@ describe('post composer', () => {
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       brandId: ALPHA,
       title: 'Draft one',
-      mediaAssetId: null,
+      mediaAssetIds: [],
       variants: [{ socialAccountId: ALPHA_ACCOUNT, caption: 'Hello', scheduledAt: null }],
     });
   });
@@ -564,7 +564,7 @@ describe('post composer', () => {
       },
     });
     await renderNewPostForAlpha();
-    const input = await screen.findByLabelText('Image');
+    const input = await screen.findByLabelText('Add images');
     const file = new File(['png-bytes'], 'my photo.png', { type: 'image/png' });
     await user.upload(input, file);
 
@@ -580,7 +580,7 @@ describe('post composer', () => {
     expect(upload?.headers['X-Filename']).toBe('my%20photo.png');
     expect(upload?.blob).toBe(blob);
 
-    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    await user.click(screen.getByRole('button', { name: 'Remove image 1' }));
     expect(screen.queryByAltText('Preview of my photo.png')).not.toBeInTheDocument();
     expect(input).toHaveFocus();
   });
@@ -599,7 +599,7 @@ describe('post composer', () => {
     await renderNewPostForAlpha();
     await user.type(await screen.findByLabelText('Internal title (optional)'), 'Keep me');
     await user.upload(
-      screen.getByLabelText('Image'),
+      screen.getByLabelText('Add images'),
       new File(['x'], 'a.png', { type: 'image/png' }),
     );
     expect(await screen.findByText(/image is too large/)).toBeInTheDocument();
@@ -614,7 +614,7 @@ describe('post composer', () => {
     mockApi(workspaceRoutes());
     await renderNewPostForAlpha();
     await user.upload(
-      await screen.findByLabelText('Image'),
+      await screen.findByLabelText('Add images'),
       new File(['x'], 'a.png', { type: 'image/png' }),
     );
     expect(await screen.findByText('This file could not be read.')).toBeInTheDocument();
@@ -631,15 +631,18 @@ describe('post composer', () => {
       mockApi({ ...workspaceRoutes(), 'POST /workspaces/w1/media': reply });
       await renderNewPostForAlpha();
       await user.upload(
-        await screen.findByLabelText('Image'),
+        await screen.findByLabelText('Add images'),
         new File(['x'], 'a.png', { type: 'image/png' }),
       );
       const alert = await screen.findByRole('alert');
-      // The progress message is gone and nothing was attached.
+      // The progress message is gone. The file stays in the list as a failed row, which can be
+      // tried again or removed, and nothing was attached to the post.
       expect(screen.queryByText(/^Uploading image/)).not.toBeInTheDocument();
       expect(screen.queryByText(/^Preparing image/)).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Remove image' })).not.toBeInTheDocument();
-      expect(screen.getByLabelText('Image')).toBeEnabled();
+      expect(screen.queryByAltText(/^Preview of/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Try image 1 again' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Remove image 1' })).toBeEnabled();
+      expect(screen.getByLabelText('Add images')).toBeEnabled();
       return alert;
     }
 
@@ -651,7 +654,7 @@ describe('post composer', () => {
       mockApi(workspaceRoutes());
       await renderNewPostForAlpha();
       await user.upload(
-        await screen.findByLabelText('Image'),
+        await screen.findByLabelText('Add images'),
         new File(['x'], 'a.png', { type: 'image/png' }),
       );
       expect(await screen.findByRole('alert')).toHaveTextContent('This file could not be read.');
@@ -664,7 +667,7 @@ describe('post composer', () => {
       mockApi(workspaceRoutes());
       await renderNewPostForAlpha();
       await user.upload(
-        await screen.findByLabelText('Image'),
+        await screen.findByLabelText('Add images'),
         new File(['x'], 'a.png', { type: 'image/png' }),
       );
       expect(await screen.findByRole('alert')).toHaveTextContent('The image could not be added.');
@@ -723,7 +726,7 @@ describe('post composer', () => {
       );
     });
 
-    it('clears the message when the next upload starts', async () => {
+    it('clears the message and shows the image when the file is tried again', async () => {
       const user = userEvent.setup();
       vi.mocked(toJpeg).mockResolvedValue({
         blob: new Blob(['x'], { type: 'image/jpeg' }),
@@ -741,10 +744,10 @@ describe('post composer', () => {
         },
       });
       await renderNewPostForAlpha();
-      const input = await screen.findByLabelText('Image');
+      const input = await screen.findByLabelText('Add images');
       await user.upload(input, new File(['x'], 'a.png', { type: 'image/png' }));
       await screen.findByRole('alert');
-      await user.upload(input, new File(['x'], 'a.png', { type: 'image/png' }));
+      await user.click(screen.getByRole('button', { name: 'Try image 1 again' }));
       expect(await screen.findByAltText('Preview of photo.png')).toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
@@ -752,7 +755,7 @@ describe('post composer', () => {
 
   describe('the uploaded image', () => {
     const withImage = () =>
-      savedPost({ title: 'Pic', media: mediaDto({ url: '/media/w1/pic.jpg' }), variants: [] });
+      savedPost({ title: 'Pic', media: [mediaDto({ url: '/media/w1/pic.jpg' })], variants: [] });
     const address = () => `${window.location.origin}/media/w1/pic.jpg`;
 
     function openPost(extra: Parameters<typeof mockApi>[0] = {}) {
@@ -774,7 +777,7 @@ describe('post composer', () => {
       );
       expect(screen.queryByAltText('Preview of photo.png')).not.toBeInTheDocument();
       expect(screen.getByText('1080 x 1350 pixels')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Remove image' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Remove image 1' })).toBeInTheDocument();
     });
 
     it('still saves the post with its image after the image failed to load', async () => {
@@ -787,7 +790,7 @@ describe('post composer', () => {
       await user.click(screen.getByRole('button', { name: 'Save draft' }));
       await screen.findByText('Post saved.');
       expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
-        mediaAssetId: mediaDto().id,
+        mediaAssetIds: [mediaDto().id],
       });
     });
 
@@ -899,7 +902,7 @@ describe('post composer', () => {
     expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
       brandId: ALPHA,
       title: 'Live now',
-      mediaAssetId: null,
+      mediaAssetIds: [],
       variants: [
         {
           socialAccountId: ALPHA_ACCOUNT,

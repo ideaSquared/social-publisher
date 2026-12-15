@@ -355,18 +355,19 @@ function PostItem({
   const timeZone = post.workspaceTimezone;
   const title = post.title === '' ? UNTITLED_POST : post.title;
   const [imageFailed, setImageFailed] = useState(false);
+  const cover = post.media[0];
   return (
     <li className="post-item">
-      {post.media !== null &&
+      {cover !== undefined &&
         (imageFailed ? (
           <ImageLoadFailure announce={false} />
         ) : (
           <img
             className="thumbnail"
-            src={post.media.url}
+            src={cover.url}
             alt={`Image for ${title}`}
-            width={post.media.width}
-            height={post.media.height}
+            width={cover.width}
+            height={cover.height}
             onError={() => setImageFailed(true)}
           />
         ))}
@@ -383,6 +384,7 @@ function PostItem({
           <p className="meta">
             {post.postCode !== null && <>Code: {post.postCode} · </>}
             Format: {POST_FORMAT_LABELS[post.effectiveFormat]}
+            {post.media.length >= 2 && <> · {post.media.length} images</>}
           </p>
         )}
         {post.approvalState !== 'not_needed' && (

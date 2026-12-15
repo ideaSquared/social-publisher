@@ -3,11 +3,11 @@ import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { MediaStorage } from './storage.js';
 
-const { mediaAssets, posts, publicationVariants } = schema;
+const { mediaAssets, posts, postMedia, publicationVariants } = schema;
 
 /** An upload never attached to a saved post is removed after this long. */
 export const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
-/** A post's image is removed this long after the last account it was going to has published. */
+/** A post's images are removed this long after the last account it was going to has published. */
 export const PUBLISHED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** At most this many files are removed in one run, so a run stays short. */
 const BATCH = 50;
@@ -22,10 +22,11 @@ export interface CleanupResult {
  * last month. A platform keeps its own copy of what it published, so the original is not
  * needed after that.
  *
- * - Abandoned: uploaded more than a day ago and not used by any post.
+ * - Abandoned: uploaded more than a day ago and not used by any post (as any of its images).
  * - Published: every variant of the post is published, cancelled or deleted, at least one is
  *   published or deleted (a deleted post was published first), and the last one went out more
- *   than 30 days ago. A deleted variant keeps its publish time.
+ *   than 30 days ago. A deleted variant keeps its publish time. Every image of the post goes
+ *   together, unless another post that is not finished still uses it.
  *
  * The file is deleted from storage before its record, so a failed delete is tried again on
  * the next run instead of leaving a file that nothing points to.
@@ -38,10 +39,10 @@ export async function cleanUpMedia(
   const abandoned = db
     .select({ id: mediaAssets.id, storageKey: mediaAssets.storageKey })
     .from(mediaAssets)
-    .leftJoin(posts, eq(posts.mediaAssetId, mediaAssets.id))
+    .leftJoin(postMedia, eq(postMedia.mediaAssetId, mediaAssets.id))
     .where(
       and(
-        isNull(posts.id),
+        isNull(postMedia.postId),
         lt(mediaAssets.createdAt, new Date(now.getTime() - ABANDONED_AFTER_MS)),
       ),
     )
@@ -50,11 +51,10 @@ export async function cleanUpMedia(
 
   // Posts whose publishing is entirely finished, and finished long enough ago.
   const finished = db
-    .select({ postId: posts.id, assetId: mediaAssets.id, storageKey: mediaAssets.storageKey })
+    .select({ postId: posts.id })
     .from(posts)
-    .innerJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
     .innerJoin(publicationVariants, eq(publicationVariants.postId, posts.id))
-    .groupBy(posts.id, mediaAssets.id, mediaAssets.storageKey)
+    .groupBy(posts.id)
     .having(
       and(
         sql`sum(case when ${publicationVariants.status} not in ('published', 'cancelled', 'deleted') then 1 else 0 end) = 0`,
@@ -65,12 +65,18 @@ export async function cleanUpMedia(
     .limit(BATCH)
     .all();
 
-  // One image can belong to several posts. It goes only when every post using it is finished.
-  const finishedAssets = new Map<string, { storageKey: string; postIds: string[] }>();
-  for (const row of finished) {
-    const entry = finishedAssets.get(row.assetId) ?? { storageKey: row.storageKey, postIds: [] };
-    entry.postIds.push(row.postId);
-    finishedAssets.set(row.assetId, entry);
+  // One image can belong to several posts, or to one post twice. It goes only when every post
+  // using it is finished.
+  const finishedIds = new Set(finished.map((row) => row.postId));
+  const finishedAssets = new Map<string, string>();
+  if (finishedIds.size > 0) {
+    const used = db
+      .select({ assetId: mediaAssets.id, storageKey: mediaAssets.storageKey })
+      .from(postMedia)
+      .innerJoin(mediaAssets, eq(mediaAssets.id, postMedia.mediaAssetId))
+      .where(inArray(postMedia.postId, [...finishedIds]))
+      .all();
+    for (const row of used) finishedAssets.set(row.assetId, row.storageKey);
   }
 
   let abandonedCount = 0;
@@ -81,17 +87,17 @@ export async function cleanUpMedia(
   }
 
   let publishedCount = 0;
-  for (const [assetId, { storageKey, postIds }] of finishedAssets) {
+  for (const [assetId, storageKey] of finishedAssets) {
     const users = db
-      .select({ id: posts.id })
-      .from(posts)
-      .where(eq(posts.mediaAssetId, assetId))
+      .select({ id: postMedia.postId })
+      .from(postMedia)
+      .where(eq(postMedia.mediaAssetId, assetId))
       .all()
-      .map((post) => post.id);
-    if (users.some((postId) => !postIds.includes(postId))) continue;
+      .map((row) => row.id);
+    if (users.some((postId) => !finishedIds.has(postId))) continue;
     await storage.delete(storageKey);
     db.transaction((tx) => {
-      tx.update(posts).set({ mediaAssetId: null }).where(inArray(posts.id, users)).run();
+      tx.delete(postMedia).where(eq(postMedia.mediaAssetId, assetId)).run();
       tx.delete(mediaAssets).where(eq(mediaAssets.id, assetId)).run();
     });
     publishedCount += 1;

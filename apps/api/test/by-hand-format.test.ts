@@ -18,8 +18,8 @@ import { ContentClient } from './content-helpers.js';
 import { createBrand, createOrganisation, createUser, createWorkspace, withDb } from './helpers.js';
 
 /**
- * A carousel or video cannot be stored by the app, so every account of such a post is posted by
- * hand, even Instagram, which the app otherwise publishes to.
+ * A video, or a carousel with no images stored, cannot be sent by the app, so every account of
+ * such a post is posted by hand, even Instagram, which the app otherwise publishes to.
  */
 const NOW = new Date('2026-12-14T12:00:00.000Z');
 const HOUR = 60 * 60_000;
@@ -109,24 +109,25 @@ beforeEach(async () => {
 });
 
 describe('the one predicate', () => {
-  it('turns an automatic account into a manual one for a carousel or video only', () => {
-    expect(variantPublishMode('automatic', 'carousel')).toBe('manual');
-    expect(variantPublishMode('automatic', 'video')).toBe('manual');
-    expect(variantPublishMode('automatic', 'card')).toBe('automatic');
-    expect(variantPublishMode('automatic', 'text')).toBe('automatic');
-    expect(variantPublishMode('automatic', null)).toBe('automatic');
-    expect(variantPublishMode('manual', 'text')).toBe('manual');
+  it('turns an automatic account into a manual one for a video, or a carousel with nothing to send', () => {
+    expect(variantPublishMode('automatic', 'carousel', 'instagram', 0)).toBe('manual');
+    expect(variantPublishMode('automatic', 'carousel', 'instagram', 1)).toBe('manual');
+    expect(variantPublishMode('automatic', 'video', 'instagram', 0)).toBe('manual');
+    expect(variantPublishMode('automatic', 'card', 'instagram', 1)).toBe('automatic');
+    expect(variantPublishMode('automatic', 'text', 'instagram', 0)).toBe('automatic');
+    expect(variantPublishMode('automatic', null, 'instagram', 0)).toBe('automatic');
+    expect(variantPublishMode('manual', 'text', 'instagram', 0)).toBe('manual');
   });
 
   it('does not ask for an image or its shape when the post is by hand', () => {
-    expect(schedulingProblems('instagram', { caption: 'x' }, null)).toEqual([
+    expect(schedulingProblems('instagram', { caption: 'x' }, [])).toEqual([
       `${PLATFORM_RULES.instagram.label} posts need an image.`,
     ]);
-    expect(schedulingProblems('instagram', { caption: 'x' }, null, 'card')).toHaveLength(1);
-    expect(schedulingProblems('instagram', { caption: 'x' }, null, 'carousel')).toEqual([]);
-    expect(schedulingProblems('instagram', { caption: 'x' }, null, 'video')).toEqual([]);
+    expect(schedulingProblems('instagram', { caption: 'x' }, [], 'card')).toHaveLength(1);
+    expect(schedulingProblems('instagram', { caption: 'x' }, [], 'carousel')).toEqual([]);
+    expect(schedulingProblems('instagram', { caption: 'x' }, [], 'video')).toEqual([]);
     expect(
-      schedulingProblems('instagram', { caption: 'x'.repeat(2300) }, null, 'video'),
+      schedulingProblems('instagram', { caption: 'x'.repeat(2300) }, [], 'video'),
     ).toHaveLength(1);
   });
 });

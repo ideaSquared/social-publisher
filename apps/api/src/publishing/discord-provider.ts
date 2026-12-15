@@ -29,6 +29,8 @@ export interface DiscordProviderOptions {
 }
 
 const CONTENT_MAX = 2000;
+/** A message holds at most 10 embeds. https://docs.discord.com/developers/resources/message */
+const EMBEDS_MAX = 10;
 const REPLACE_HINT = 'Set a new webhook for this account in the workspace accounts section.';
 
 /** Discord's own words for "the webhook is gone" or "this token is wrong". */
@@ -177,7 +179,11 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
     const caption = request.caption.trim();
     return {
       ...(caption === '' ? {} : { content: request.caption }),
-      ...(request.image === null ? {} : { embeds: [{ image: { url: request.image.url } }] }),
+      // One embed for each image: Discord shows them one under another, up to 10 in a message.
+      // Embeds that share a `url` are not combined into a gallery here (UNVERIFIED either way).
+      ...(request.images.length === 0
+        ? {}
+        : { embeds: request.images.map((image) => ({ image: { url: image.url } })) }),
       allowed_mentions: { parse: [] },
     };
   }
@@ -255,7 +261,7 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
     async publish(request: PublishRequest): Promise<PublishOutcome> {
       const target = await targetFor(request);
       if (isFailure(target)) return target;
-      if (request.image === null && request.caption.trim() === '') {
+      if (request.images.length === 0 && request.caption.trim() === '') {
         return { kind: 'rejected', message: 'This post has no text and no image.' };
       }
       if (request.caption.length > CONTENT_MAX) {
@@ -264,7 +270,13 @@ export function createDiscordProvider(options: DiscordProviderOptions): SocialPr
           message: `The caption is longer than Discord's limit of ${CONTENT_MAX} characters.`,
         };
       }
-      if (request.image !== null && !request.image.publiclyReachable) {
+      if (request.images.length > EMBEDS_MAX) {
+        return {
+          kind: 'rejected',
+          message: `This post has ${request.images.length} images. A Discord message holds ${EMBEDS_MAX}.`,
+        };
+      }
+      if (request.images.some((image) => !image.publiclyReachable)) {
         return {
           kind: 'rejected',
           message:

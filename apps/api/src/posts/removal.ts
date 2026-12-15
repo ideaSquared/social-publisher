@@ -10,6 +10,7 @@ import type {
 } from '@sp/contracts';
 import { linkSelection, variantModeOf } from '../accounts/publish-mode.js';
 import type { Database, Post, PublicationVariant } from '../db/index.js';
+import { loadPostMedia } from '../media/post-media.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, notFound } from '../http/errors.js';
 import type { Logger } from '../logger.js';
@@ -55,7 +56,7 @@ const clock = (deps: RemovalDeps): Date => deps.now?.() ?? new Date();
 const labelOf = (platform: Platform): string => PLATFORM_RULES[platform].label;
 
 function loadRows(db: Database, where: ReturnType<typeof eq>): Row[] {
-  return db
+  const found = db
     .select({
       variant: publicationVariants,
       platform: socialAccounts.platform,
@@ -69,21 +70,27 @@ function loadRows(db: Database, where: ReturnType<typeof eq>): Row[] {
     .innerJoin(posts, eq(posts.id, publicationVariants.postId))
     .where(where)
     .orderBy(socialAccounts.platform, socialAccounts.handle)
-    .all()
-    .map(({ variant, platform, handle, connectionStatus, format, ...link }) => ({
-      variant,
+    .all();
+  const mediaByPost = loadPostMedia(db, [...new Set(found.map((row) => row.variant.postId))]);
+  return found.map(({ variant, platform, handle, connectionStatus, format, ...link }) => ({
+    variant,
+    platform,
+    handle,
+    connectionStatus,
+    // The same per-variant rule as publishing: a linked account (a Meta account assigned, or a
+    // Discord webhook stored) publishes automatically, so the app can see and act on its posts.
+    // A carousel or video is by hand whatever the account.
+    removal: variantRemoval(
       platform,
-      handle,
-      connectionStatus,
-      // The same per-variant rule as publishing: a linked account (a Meta account assigned, or a
-      // Discord webhook stored) publishes automatically, so the app can see and act on its posts.
-      // A carousel or video is by hand whatever the account.
-      removal: variantRemoval(
-        platform,
-        variantModeOf({ platform, ...link }, format),
+      variantModeOf(
+        { platform, ...link },
+        format,
+        mediaByPost.get(variant.postId)?.length ?? 0,
         variant.externalPostId,
       ),
-    }));
+      variant.externalPostId,
+    ),
+  }));
 }
 
 function loadRow(db: Database, variantId: string): Row {
@@ -103,6 +110,7 @@ function referenceOf(row: Row): PostReference | undefined {
       connectionStatus: row.connectionStatus,
     },
     externalPostId: row.variant.externalPostId,
+    checkpoint: row.variant.providerCheckpoint,
   };
 }
 

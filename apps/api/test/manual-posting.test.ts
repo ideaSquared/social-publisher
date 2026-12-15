@@ -25,10 +25,11 @@ import type { MockProvider } from '../src/publishing/mock-provider.js';
 import { ContentClient, scheduleSpy } from './content-helpers.js';
 import {
   addWorkspaceMember,
+  anonymous,
+  attachMedia,
   createBrand,
   createOrganisation,
   createUser,
-  anonymous,
   createWorkspace,
   withDb,
 } from './helpers.js';
@@ -516,9 +517,10 @@ describe('save and post now: one call for every account of a post', () => {
               .get().id;
       const postId = db
         .insert(schema.posts)
-        .values({ workspaceId, brandId, title: `Now ${counter}`, mediaAssetId })
+        .values({ workspaceId, brandId, title: `Now ${counter}` })
         .returning({ id: schema.posts.id })
         .get().id;
+      if (mediaAssetId !== null) attachMedia(db, postId, [mediaAssetId]);
       const variantIds: string[] = [];
       const accountIds: string[] = [];
       accounts.forEach((account, index) => {

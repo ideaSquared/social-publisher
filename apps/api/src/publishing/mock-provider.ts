@@ -35,6 +35,8 @@ export interface MockProvider extends SocialProvider {
   readonly published: ReadonlyArray<{
     readonly variantId: string;
     readonly externalPostId: string;
+    /** The addresses of the images sent, in order. One entry for each image of the post. */
+    readonly imageUrls: readonly string[];
   }>;
   /** How many times publish was called for a variant. */
   callCount(variantId: string): number;
@@ -48,7 +50,11 @@ export interface MockProvider extends SocialProvider {
  * [uncertain] gets that outcome instead of being published.
  */
 export function createMockProvider(platform: Platform = 'instagram'): MockProvider {
-  const published: Array<{ variantId: string; externalPostId: string }> = [];
+  const published: Array<{
+    variantId: string;
+    externalPostId: string;
+    imageUrls: readonly string[];
+  }> = [];
   const scripts = new Map<string, MockStep[]>();
   const calls = new Map<string, number>();
   const removeScripts = new Map<string, RemoveOutcome[]>();
@@ -59,10 +65,10 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
   const gone = new Set<string>();
   let counter = 0;
 
-  const doPublish = (variantId: string): string => {
+  const doPublish = (variantId: string, imageUrls: readonly string[]): string => {
     counter += 1;
     const externalPostId = `mock_${counter}_${variantId.slice(0, 8)}`;
-    published.push({ variantId, externalPostId });
+    published.push({ variantId, externalPostId, imageUrls });
     return externalPostId;
   };
 
@@ -125,7 +131,10 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
       }
       if (step?.kind === 'crash_after_publishing') {
         await request.saveCheckpoint({ stage: 'sending' });
-        doPublish(request.variantId);
+        doPublish(
+          request.variantId,
+          request.images.map((image) => image.url),
+        );
         throw new Error('Mock crash after publishing');
       }
       const outcome = step ?? fromCaption(request.caption);
@@ -133,7 +142,13 @@ export function createMockProvider(platform: Platform = 'instagram'): MockProvid
       await request.saveCheckpoint({ stage: 'sending' });
       // A scripted success is reported as given, such as one that carries a post address.
       if (outcome !== undefined) return outcome;
-      return { kind: 'published', externalPostId: doPublish(request.variantId) };
+      return {
+        kind: 'published',
+        externalPostId: doPublish(
+          request.variantId,
+          request.images.map((image) => image.url),
+        ),
+      };
     },
 
     async recover(request): Promise<RecoveryOutcome> {

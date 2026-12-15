@@ -35,7 +35,7 @@ optional break and each platform's first time of day and gap, and the app works 
 account from them, in the workspace's time zone. A post can be put into **approval**: nothing is
 scheduled or published until it is approved on the "Needs approval" page, where each post can be
 approved (with the accounts you tick), edited, or rejected, and a whole week can be approved at once.
-A carousel or video cannot be stored by the app, so its accounts are always posted by hand. A campaign
+A post can have up to 10 images, in the order you set. With two or more it is a carousel: the app posts it to Instagram, to linked Facebook Pages and to linked Discord channels, and every other account is posted by hand, with the images to download in order or as one zip. A video cannot be stored by the app, so its accounts are always posted by hand. A campaign
 can be deleted with its posts (the name must be typed) or without them. See "Campaigns", "Post
 details and formats", "Schedule settings" and "Approval" in [Architecture](docs/ARCHITECTURE.md).
 
@@ -50,16 +50,16 @@ fake Meta, not a real account: see
 [Set up the Meta app](docs/setup/meta-app.md). The stand-in platform can be turned on with
 `MOCK_PUBLISHING` to try the app without real accounts.
 
-| #   | Milestone                                                                        | State                                  |
-| --- | -------------------------------------------------------------------------------- | -------------------------------------- |
-| 0   | Foundation                                                                       | Built                                  |
-| 1   | Sign-in, organisation, workspaces and brands                                     | Built                                  |
-| 2   | Composer: posts, one shared caption and time with per-account changes, one image | Built                                  |
-| 3   | Calendar: month and week views                                                   | Built                                  |
-| 4   | Publishing engine against a mock platform                                        | Built                                  |
-| 5   | Move to Cloudflare                                                               | Built                                  |
-| 6   | Instagram adapter (Meta Unified login)                                           | Built, untested against a real account |
-| 7   | Deploy and start the four-week trial                                             | Planned                                |
+| #   | Milestone                                                                              | State                                  |
+| --- | -------------------------------------------------------------------------------------- | -------------------------------------- |
+| 0   | Foundation                                                                             | Built                                  |
+| 1   | Sign-in, organisation, workspaces and brands                                           | Built                                  |
+| 2   | Composer: posts, one shared caption and time with per-account changes, up to 10 images | Built                                  |
+| 3   | Calendar: month and week views                                                         | Built                                  |
+| 4   | Publishing engine against a mock platform                                              | Built                                  |
+| 5   | Move to Cloudflare                                                                     | Built                                  |
+| 6   | Instagram adapter (Meta Unified login)                                                 | Built, untested against a real account |
+| 7   | Deploy and start the four-week trial                                                   | Planned                                |
 
 ## Run it on your machine
 

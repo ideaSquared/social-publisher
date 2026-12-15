@@ -1,15 +1,19 @@
 import { and, eq, sql } from 'drizzle-orm';
 import {
-  BY_HAND_FORMAT_NOTICE,
+  CAROUSEL_MIN_IMAGES,
+  PLATFORM_RULES,
+  byHandFormatNotice,
   formatAccountName,
   formatIsByHand,
   isHeldForApproval,
+  multiImageByHandNotice,
   schedulingProblems,
 } from '@sp/contracts';
 import type { ApprovalState, Platform, SavePostRequest } from '@sp/contracts';
 import type { Database, MediaAsset, Post, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, isUniqueViolation, notFound } from '../http/errors.js';
+import { findWorkspaceAssets } from '../media/post-media.js';
 import { savePostIn } from '../posts/service.js';
 import { loadSlotSettings } from '../schedule/service.js';
 import { contentHashOf } from './content-hash.js';
@@ -17,7 +21,7 @@ import { findOrCreateCampaign, matchVariants, resolveBrand } from './matching.js
 import type { VariantMatch } from './matching.js';
 import type { ImportPostRequest } from './schema.js';
 
-const { posts, publicationVariants, socialAccounts, mediaAssets } = schema;
+const { posts, publicationVariants, socialAccounts } = schema;
 
 export type ImportOutcome = 'created' | 'updated' | 'unchanged' | 'reopened_for_approval';
 
@@ -136,25 +140,26 @@ export function importPost(
     );
   }
 
-  let media: MediaAsset | null = null;
-  if (request.mediaAssetId != null) {
-    media =
-      db
-        .select()
-        .from(mediaAssets)
-        .where(
-          and(eq(mediaAssets.id, request.mediaAssetId), eq(mediaAssets.workspaceId, workspace.id)),
-        )
-        .get() ?? null;
-    if (media === null) {
+  const requestedIds =
+    request.mediaAssetIds !== undefined
+      ? request.mediaAssetIds
+      : request.mediaAssetId == null
+        ? []
+        : [request.mediaAssetId];
+  const found = findWorkspaceAssets(db, workspace.id, requestedIds);
+  const media: MediaAsset[] = [];
+  requestedIds.forEach((assetId, index) => {
+    const asset = found.get(assetId);
+    if (asset === undefined) {
       throw invalid([
         {
-          path: 'mediaAssetId',
+          path: request.mediaAssetIds === undefined ? 'mediaAssetId' : `mediaAssetIds.${index}`,
           message: `That image is not in the ${workspace.name} workspace. Upload it with this brand.`,
         },
       ]);
     }
-  }
+    media.push(asset);
+  });
 
   const format = request.format ?? null;
   const hash = contentHashOf({
@@ -168,7 +173,7 @@ export function importPost(
     plannedWeek: request.plannedWeek ?? null,
     plannedWeekday: request.plannedWeekday ?? null,
     plannedDate: request.plannedDate ?? null,
-    image: media === null ? null : (media.sha256 ?? `id:${media.id}`),
+    images: media.map((asset) => asset.sha256 ?? `id:${asset.id}`),
     variants: matches.map((match) => ({
       platform: match.platform,
       accountId: match.account?.id ?? null,
@@ -243,7 +248,7 @@ export function importPost(
     const saveBody: SavePostRequest = {
       brandId: brand.id,
       title: request.title,
-      mediaAssetId: media?.id ?? null,
+      mediaAssetIds: media.map((asset) => asset.id),
       variants: chosen.flatMap((match) =>
         match.account === undefined
           ? []
@@ -323,7 +328,13 @@ export function importPost(
       status: 'imported',
       skipReason: null,
       plannedAt: plannedBy.get(account.id)?.plannedAt?.toISOString() ?? null,
-      warnings: schedulingProblems(match.platform, { caption: match.caption }, media, format),
+      warnings: [
+        ...schedulingProblems(match.platform, { caption: match.caption }, media, format),
+        ...(media.length >= CAROUSEL_MIN_IMAGES &&
+        !PLATFORM_RULES[match.platform].multiImagePublishing
+          ? [multiImageByHandNotice(match.platform)]
+          : []),
+      ],
     };
   });
 
@@ -341,9 +352,9 @@ export function importPost(
       'No planned slot (week and weekday, or date) was sent, so no times were worked out.',
     );
   }
-  if (formatIsByHand(format)) {
+  if (formatIsByHand(format, media.length)) {
     warnings.push(
-      `The format is ${format}. ${BY_HAND_FORMAT_NOTICE} The caption and time are only a reminder.`,
+      `The format is ${format}. ${byHandFormatNotice(format)} The caption and time are only a reminder.`,
     );
   }
 

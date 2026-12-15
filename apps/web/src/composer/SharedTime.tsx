@@ -1,5 +1,4 @@
 import { useId } from 'react';
-import { BY_HAND_FORMAT_NOTICE } from '@sp/contracts';
 import { TextField } from '../components/fields.js';
 
 export type TimeMode = 'none' | 'set';
@@ -18,6 +17,7 @@ export function SharedTime({
   onChange,
   byHandNames,
   formatNotice,
+  imageNotes = [],
   children,
 }: {
   readonly mode: TimeMode;
@@ -30,8 +30,10 @@ export function SharedTime({
   readonly onChange: (value: string) => void;
   /** Accounts a person posts to by hand, by name, so the time can say what it does for them. */
   readonly byHandNames: readonly string[];
-  /** The post's format is posted by hand whatever the account. */
-  readonly formatNotice: boolean;
+  /** Said when the post's format is posted by hand whatever the account. Null when it is not. */
+  readonly formatNotice: string | null;
+  /** Said for accounts the app does not send several images to, so they are posted by hand. */
+  readonly imageNotes?: readonly string[];
   /** The recommended times, shown with the field they fill. */
   readonly children?: React.ReactNode;
 }) {
@@ -65,11 +67,16 @@ export function SharedTime({
           />
         </>
       )}
-      {formatNotice && (
+      {formatNotice !== null && (
         <p className="notice" role="note">
-          {BY_HAND_FORMAT_NOTICE}
+          {formatNotice}
         </p>
       )}
+      {imageNotes.map((note) => (
+        <p key={note} className="meta">
+          {note}
+        </p>
+      ))}
       {byHandNames.map((name) => (
         <p key={name} className="meta">
           {name} is posted by hand. At its time the post becomes ready to post. The app does not

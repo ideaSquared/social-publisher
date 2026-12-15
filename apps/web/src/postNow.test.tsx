@@ -56,7 +56,7 @@ const xDraft = variantDto({
   caption: 'Hello X',
 });
 const withMedia = (variants = [igDraft, xDraft]) =>
-  postDto({ brandId: ALPHA, media: mediaDto(), variants });
+  postDto({ brandId: ALPHA, media: [mediaDto()], variants });
 
 const results: PublishPostNowAccountDto[] = [
   {
@@ -330,7 +330,7 @@ describe('post now helpers', () => {
     const plan = planPostNow(
       [candidate('a', 'instagram'), candidate('b', 'instagram'), candidate('c', 'x')],
       [],
-      mediaDto(),
+      [mediaDto()],
       new Date(),
     );
     expect(postNowQuestion(plan)).toBe(

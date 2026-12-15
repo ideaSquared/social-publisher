@@ -79,6 +79,12 @@ export function PostBox({
             <span className="post-box-venture">{row.workspaceName}</span>
           </>
         )}
+        {row.imageCount >= 2 && (
+          <>
+            <span className="visually-hidden">{', '}</span>
+            <span className="post-box-images">{row.imageCount} images</span>
+          </>
+        )}
         <span className="visually-hidden">{', '}</span>
         <span className="post-box-platforms">
           {row.platforms.map((platform, index) => (

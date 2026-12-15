@@ -6,7 +6,14 @@ import { schema } from '../src/db/index.js';
 import { ABANDONED_AFTER_MS, PUBLISHED_RETENTION_MS, cleanUpMedia } from '../src/media/cleanup.js';
 import { createR2Storage } from '../src/media/storage.js';
 import type { MediaStorage } from '../src/media/storage.js';
-import { createBrand, createOrganisation, createWorkspace, withDb } from './helpers.js';
+import {
+  attachMedia,
+  createBrand,
+  createOrganisation,
+  createWorkspace,
+  mediaIdsOf,
+  withDb,
+} from './helpers.js';
 
 /** Removing images that are no longer needed, against the real database and R2. */
 const NOW = new Date('2030-06-01T12:00:00.000Z');
@@ -42,15 +49,16 @@ async function image(createdAt: Date): Promise<{ id: string; key: string }> {
 
 /** A post using the image, with one variant per given status. */
 function post(
-  mediaAssetId: string,
+  mediaAssetIds: string | readonly string[],
   variants: ReadonlyArray<{ status: VariantStatus; publishedAt?: Date }>,
 ): Promise<string> {
   return withDb((db) => {
     const postId = db
       .insert(schema.posts)
-      .values({ workspaceId, brandId, mediaAssetId })
+      .values({ workspaceId, brandId })
       .returning({ id: schema.posts.id })
       .get().id;
+    attachMedia(db, postId, typeof mediaAssetIds === 'string' ? [mediaAssetIds] : mediaAssetIds);
     for (const variant of variants) {
       counter += 1;
       const socialAccountId = db
@@ -80,10 +88,7 @@ const recorded = (id: string) =>
     (db) =>
       db.select().from(schema.mediaAssets).where(eq(schema.mediaAssets.id, id)).get() !== undefined,
   );
-const mediaOf = (postId: string) =>
-  withDb(
-    (db) => db.select().from(schema.posts).where(eq(schema.posts.id, postId)).get()?.mediaAssetId,
-  );
+const mediaOf = (postId: string) => withDb((db) => mediaIdsOf(db, postId));
 
 beforeAll(async () => {
   const organisationId = await createOrganisation('Cleanup');
@@ -128,7 +133,7 @@ describe('images of published posts', () => {
     expect(result.published).toBeGreaterThanOrEqual(1);
     expect(await stored(asset.key)).toBe(false);
     expect(await recorded(asset.id)).toBe(false);
-    expect(await mediaOf(postId)).toBeNull();
+    expect(await mediaOf(postId)).toEqual([]);
   });
 
   it('counts a deleted variant as finished, and keeps its publish time', async () => {
@@ -140,7 +145,7 @@ describe('images of published posts', () => {
     ]);
     await run();
     expect(await stored(asset.key)).toBe(false);
-    expect(await mediaOf(postId)).toBeNull();
+    expect(await mediaOf(postId)).toEqual([]);
 
     // A post whose every published variant has been deleted follows the same 30 days.
     const recent = await image(ago(60 * DAY));
@@ -175,7 +180,7 @@ describe('images of published posts', () => {
       ]);
       await run();
       expect(await stored(asset.key)).toBe(true);
-      expect(await mediaOf(postId)).toBe(asset.id);
+      expect(await mediaOf(postId)).toEqual([asset.id]);
     },
   );
 
@@ -199,7 +204,7 @@ describe('images of published posts', () => {
     await run();
     expect(await stored(asset.key)).toBe(true);
     expect(await recorded(asset.id)).toBe(true);
-    expect(await mediaOf(postId)).toBe(asset.id);
+    expect(await mediaOf(postId)).toEqual([asset.id]);
   });
 
   it('keeps an image shared with a post that is not finished', async () => {
@@ -208,7 +213,7 @@ describe('images of published posts', () => {
     const other = await post(asset.id, [{ status: 'scheduled' }]);
     await run();
     expect(await stored(asset.key)).toBe(true);
-    expect(await mediaOf(other)).toBe(asset.id);
+    expect(await mediaOf(other)).toEqual([asset.id]);
   });
 });
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   CAPTION_MAX_LENGTH,
+  MEDIA_MAX_PER_POST,
   MAX_PLANNED_WEEK,
   POST_CODE_MAX_LENGTH,
   POST_CODE_PATTERN,
@@ -66,8 +67,13 @@ export const importPostRequestSchema = z
       .refine((value) => isCalendarDate(value), 'Enter a date as YYYY-MM-DD.')
       .nullable()
       .optional(),
-    /** From `POST /import/media`. */
+    /** From `POST /import/media`. One image. Send this or `mediaAssetIds`, not both. */
     mediaAssetId: z.uuid().nullable().optional(),
+    /**
+     * From `POST /import/media`, one for each image, in the order they are shown. At most
+     * `MEDIA_MAX_PER_POST`. The first is the cover. The same ID may appear twice.
+     */
+    mediaAssetIds: z.array(z.uuid()).max(MEDIA_MAX_PER_POST).optional(),
     variants: z.array(variantSchema).min(1).max(IMPORT_VARIANT_LIMIT),
   })
   .strict()
@@ -77,6 +83,13 @@ export const importPostRequestSchema = z
         code: 'custom',
         path: ['brand'],
         message: 'Send either brand (a name) or brandId, not both and not neither.',
+      });
+    }
+    if (value.mediaAssetId != null && value.mediaAssetIds !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['mediaAssetIds'],
+        message: 'Send mediaAssetIds or mediaAssetId, not both.',
       });
     }
     const hasWeek = value.plannedWeek != null;

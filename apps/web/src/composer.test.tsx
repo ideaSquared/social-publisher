@@ -132,7 +132,7 @@ describe('one caption and one time, with overrides', () => {
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       brandId: ALPHA,
       title: '',
-      mediaAssetId: null,
+      mediaAssetIds: [],
       variants: [
         { socialAccountId: IG, caption: 'For everyone', scheduledAt: FUTURE_UTC },
         { socialAccountId: X1, caption: 'Only here', scheduledAt: OTHER_UTC },
@@ -205,7 +205,7 @@ describe('one caption and one time, with overrides', () => {
     expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
       brandId: ALPHA,
       title: '',
-      mediaAssetId: null,
+      mediaAssetIds: [],
       variants: [
         { socialAccountId: IG, caption: 'Same', scheduledAt: FUTURE_UTC },
         { socialAccountId: X1, caption: 'Same', scheduledAt: FUTURE_UTC },
@@ -295,15 +295,15 @@ describe('the image step', () => {
       'POST /workspaces/w1/media': { status: 201, body: { media: mediaDto() } },
     });
     renderApp('/posts/new');
-    expect(await screen.findByText(/Choose a JPEG, PNG, WebP or GIF file/)).toBeVisible();
+    expect(await screen.findByText(/Choose JPEG, PNG, WebP or GIF files/)).toBeVisible();
     await user.upload(
-      screen.getByLabelText('Image'),
+      screen.getByLabelText('Add images'),
       new File(['x'], 'a.png', { type: 'image/png' }),
     );
     expect(await screen.findByAltText('Preview of photo.png')).toBeVisible();
     expect(screen.getByText('1080 x 1350 pixels')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Replace image' })).toBeVisible();
-    expect(screen.queryByText(/Choose a JPEG, PNG, WebP or GIF file/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Replace image 1' })).toBeVisible();
+    expect(screen.queryByText(/Choose JPEG, PNG, WebP or GIF files/)).toBeNull();
     const tools = screen.getByText('Image address and public access').closest('details');
     expect(tools).not.toHaveAttribute('open');
     expect(

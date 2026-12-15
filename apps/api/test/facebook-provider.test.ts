@@ -7,8 +7,10 @@ import type { LogFields, Logger } from '../src/logger.js';
 import { createGraphClient } from '../src/meta/graph.js';
 import { encryptToken } from '../src/meta/token-crypto.js';
 import { createFacebookProvider } from '../src/publishing/facebook-provider.js';
-import type { PublishOutcome, PublishRequest, SocialProvider } from '../src/publishing/provider.js';
+import type { PublishOutcome, SocialProvider } from '../src/publishing/provider.js';
 import { FakeMeta, graphError } from './fake-meta.js';
+import { imagesOf } from './publish-request.js';
+import type { RequestOverrides } from './publish-request.js';
 import { createBrand, createOrganisation, createWorkspace, withDb } from './helpers.js';
 
 const SECRET = 'facebook-provider-secret-not-real';
@@ -128,7 +130,7 @@ interface Run {
 
 async function publish(
   account: { accountId: string; handle: string },
-  overrides: Partial<PublishRequest> = {},
+  overrides: RequestOverrides = {},
   secret: string | null = SECRET,
 ): Promise<Run> {
   const checkpoints: Array<Record<string, string>> = [];
@@ -142,13 +144,12 @@ async function publish(
         connectionStatus: 'connected',
       },
       caption: CAPTION,
-      image: IMAGE,
       checkpoint: null,
       saveCheckpoint: (checkpoint) => {
         checkpoints.push({ ...checkpoint });
         return Promise.resolve();
       },
-      ...overrides,
+      ...imagesOf(overrides, IMAGE),
     }),
   );
   return { outcome, checkpoints };
@@ -170,6 +171,7 @@ function recover(
       },
       caption: CAPTION,
       image: null,
+      images: [],
       checkpoint,
     }),
   );

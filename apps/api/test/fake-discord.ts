@@ -44,6 +44,22 @@ export class FakeDiscord {
     });
   }
 
+  /** The image addresses in the embeds of the message a call sent, in order. */
+  embedImages(call: DiscordCall | undefined): string[] {
+    const body = call?.body;
+    const embeds =
+      typeof body === 'object' && body !== null && 'embeds' in body && Array.isArray(body.embeds)
+        ? (body.embeds as unknown[])
+        : [];
+    return embeds.flatMap((embed) => {
+      const image =
+        typeof embed === 'object' && embed !== null && 'image' in embed ? embed.image : undefined;
+      const url =
+        typeof image === 'object' && image !== null && 'url' in image ? image.url : undefined;
+      return typeof url === 'string' ? [url] : [];
+    });
+  }
+
   /** The requests made to one message, by method. */
   callsToMessage(method: string, messageId: string): DiscordCall[] {
     return this.calls.filter(

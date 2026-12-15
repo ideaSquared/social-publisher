@@ -57,7 +57,7 @@ describe('reading a time field', () => {
 
 describe('what stops an account being scheduled', () => {
   const now = new Date('2099-01-01T00:00:00.000Z');
-  const post = postDto({ media: null });
+  const post = postDto({ media: [] });
 
   it('is nothing for a good time and caption', () => {
     const variant = variantDto({ platform: 'x', handle: 'a', caption: 'Hello' });
@@ -97,7 +97,7 @@ describe('what stops an account being scheduled', () => {
     ).toEqual([]);
     expect(
       accountProblems(
-        postDto({ media: mediaDto() }),
+        postDto({ media: [mediaDto()] }),
         variant,
         '2099-02-01T09:00',
         'Europe/London',

@@ -26,6 +26,7 @@ import type {
 import type { Campaign, Database, Transaction } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { invalid } from '../http/errors.js';
+import { loadPostMedia } from '../media/post-media.js';
 import { FRESH_ATTEMPT } from '../posts/service.js';
 import {
   loadPlanCalendar,
@@ -36,7 +37,7 @@ import {
 
 type Db = Database | Transaction;
 
-const { posts, publicationVariants, socialAccounts, campaigns, mediaAssets, workspaces } = schema;
+const { posts, publicationVariants, socialAccounts, campaigns, workspaces } = schema;
 
 const NO_DAY_NOT_IN_CAMPAIGN = 'This post has no planned day and is not in a campaign with dates.';
 
@@ -441,14 +442,12 @@ function applyRow(
     .select({
       variant: publicationVariants,
       platform: socialAccounts.platform,
-      media: mediaAssets,
       format: posts.format,
       approvalState: posts.approvalState,
     })
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
     .innerJoin(posts, eq(posts.id, publicationVariants.postId))
-    .leftJoin(mediaAssets, eq(mediaAssets.id, posts.mediaAssetId))
     .where(
       and(
         eq(publicationVariants.id, row.variantId),
@@ -457,7 +456,7 @@ function applyRow(
     )
     .get();
   if (found === undefined) return refuse('This account was not found in this workspace.');
-  const { variant, platform, media, format, approvalState } = found;
+  const { variant, platform, format, approvalState } = found;
   if (approvalState === 'rejected') {
     return refuse('This post was rejected, so a plan does not change it. Reopen it first.');
   }
@@ -483,6 +482,7 @@ function applyRow(
   }
 
   // A post that needs no approval is scheduled as saving it with this time would.
+  const media = loadPostMedia(tx, [variant.postId]).get(variant.postId) ?? [];
   const problems = schedulingProblems(platform, variant, media, format);
   if (problems.length > 0) return refuse(problems.join(' '));
   tx.update(publicationVariants)

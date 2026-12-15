@@ -87,7 +87,7 @@ optionally Profile URL and Account status). The web app splits the text with `pa
 
 ## Posts
 
-- A **post** belongs to one brand and holds an internal title and at most one image.
+- A **post** belongs to one brand and holds an internal title and up to 10 images, in order (see "Images of a post").
 - A **publication variant** is the version of a post for one social account: its own caption,
   time and status. A post has one variant per account it targets, and only accounts of its own brand.
   A post may have none: that is a draft not yet aimed at any account. It is never on the calendar,
@@ -238,21 +238,65 @@ field out keeps what the post has, and the web app sends only the fields that ch
 The **format** is stored only when chosen. The default is `text` for a post with no image and `card`
 for one with an image. The API returns `format` (as chosen, or null) and `effectiveFormat`.
 
+### Images of a post
+
+A post has an ordered list of images: the `post_media` table holds `(post_id, media_asset_id,
+position)`, with position 0 the cover. Migration 0010 copies every existing post's single image to
+position 0. The old `posts.media_asset_id` column is left in the table, emptied and ignored,
+because SQLite cannot drop a column with a foreign key without rebuilding `posts`, and dropping
+`posts` would cascade into its variants. Deleting a post removes its `post_media` rows.
+
+- `PostDto.media` is the list of images in order (`[]` for none). The first is the cover. The old
+  single `media` field is gone: every caller was updated.
+- `POST`/`PUT` a post accepts `mediaAssetIds` (up to 10, in order) or the older `mediaAssetId`,
+  which stands for a list of one (null for none). One of them is required. The same asset may
+  appear twice. Every asset must belong to the post's workspace.
+- "The image cannot be changed once published anywhere" holds for the whole list: once any account
+  is publishing or published, adding, removing, replacing or reordering an image is a 409.
+- Clean-up (`media/cleanup.ts`) keeps every image of a saved post. Unused uploads go after a day.
+  When every account of a post is published, cancelled or deleted and the last went out over 30
+  days ago, all its images go together, except one that another unfinished post still uses.
+- Reading code uses `media/post-media.ts` (`loadPostMedia`, `setPostMedia`, `coverImages`).
+- Several images: the web composer has a list with Move earlier, Move later, Replace and Remove
+  buttons for each image (no drag), uploads files one at a time in the order chosen, keeps a failed
+  file as a row that can be tried again, and shows who will post the carousel. The list state is
+  `composer/useImageSlots.ts`.
+- The calendar, This week, the posts list and the approval page show the first image where they
+  show one, and "n images" from two. Search results and the campaign timeline show no image.
+
+### Carousels, videos and by hand
+
+Format: with two or more images the effective format is `carousel`, whatever was chosen
+(`effectivePostFormat(format, imageCount)`), except `video`. A post with one image is a card (or
+the format chosen), exactly as before. Stored `format` is unchanged.
+
+Per platform, `PLATFORM_RULES[...]` has `maxImages` and `multiImagePublishing`. The app sends
+several images to Instagram, Facebook (linked) and Discord (linked): `multiImagePublishing` is true
+only for them. Everywhere else a post with several images is by hand, and **Ready to post** and
+the post page list each image to download and offer a zip.
+
 ### Carousels and videos are posted by hand
 
-The app stores one JPEG per post, so it cannot send a carousel or a video. Every account of a post
-whose format is `carousel` or `video` is therefore **by hand**, whatever the account's own mode: when
+This section describes the rule as it now stands. A video, and a carousel with fewer than two
+images stored, cannot be sent. Every account of such a post is therefore **by hand**, whatever the
+account's own mode, and so is every account whose platform cannot send several images: when
 it is due it becomes "Ready to post", and the files are uploaded on the platform by hand. The
 composer, the approval page and the Ready to post page say so in one sentence.
 
-There is one predicate. In contracts, `variantPublishMode(accountMode, format)` returns `manual` for
-those formats and the account's mode otherwise. The API has `variantModeOf` for code that has the
+There is one predicate. In contracts, `variantPublishMode(accountMode, format, platform, imageCount)`
+returns `manual` for a video, for a carousel with fewer than two images, and for two or more
+images on a platform without `multiImagePublishing`, and the account's mode otherwise. The SQL
+twins count `post_media` rows in a correlated sub-select. A variant the app has already published
+(it has an `externalPostId`) follows its account alone, so what the app can ask or delete does not
+change when the images are cleaned up. The API has `variantModeOf` for code that has the
 rows, and `variantIsAutomatic(db)` and `variantIsManual(db)` as database conditions (in
 `apps/api/src/accounts/publish-mode.ts`). They are used by the engine's queries, so a due carousel
 variant is made ready and never claimed, retried or counted as missed; by "Save and post now"; by
 the ready list, "Mark as posted" and "Undo", which accept Instagram only for such posts; by the post
-DTOs (`VariantDto.publishMode`, `removal`) and by the web app. `schedulingProblems` takes the format
-and then does not ask for an image or its shape, so Instagram scheduling is not blocked.
+DTOs (`VariantDto.publishMode`, `removal`) and by the web app. `schedulingProblems` takes the
+post's images and format. A video or empty carousel is not asked for an image. With several images
+each is checked for shape (the message names it) and the count against the platform's `maxImages`
+(X: 4).
 
 ## Schedule settings
 
@@ -563,6 +607,9 @@ accepted or refused by the platform differently.
 | Discord   | 2000          | Server name: 1 to 100 characters, spaces and capitals kept.         |
 
 Only Instagram has a hashtag limit (30) and image shape limit, and only Instagram needs an image.
+With several images the shape rule is applied to each image and the message names it. `maxImages`
+is 20 for Instagram and LinkedIn, 10 for Facebook and Discord, 35 for TikTok, 4 for X and unknown
+for YouTube; it is checked only for a post with two or more images. A post holds at most 10.
 A Facebook Page post with no image is a text post.
 The post model keeps one optional JPEG for every account, so TikTok and YouTube cards on the Ready
 to post page say that the app stores images only and the video is added on the platform by hand.
@@ -604,6 +651,25 @@ Before step 4 nothing is public, so every failure is safe to try again. If step 
 timeout, a network failure, a server error), the adapter asks Instagram about the container and
 never sends again blindly. `recover` does the same from the checkpoint, and answers `uncertain`
 only when Instagram cannot be asked.
+
+**A carousel (two or more images)** has the same shape with more containers. `PublishRequest` has
+`images` (all, in order, each with its asset ID) as well as `image` (the first). Steps 2 and 3
+become: for each image, checkpoint then `POST /<id>/media` with `image_url` and
+`is_carousel_item=true` (no caption), saving the list of child IDs (`children`) and the images they
+were made for (`mediaKey`) after each one; wait until every child is `FINISHED` (a child that
+fails is `rejected`, and the message says "image 2 of 5"); then `POST /<id>/media` with
+`media_type=CAROUSEL`, `children` and the caption, save its ID (`parentId`, `containerId`) and wait
+for it. Step 4 publishes the parent. Checkpoint stages are `creating`, `children`, `container` and
+`publishing`; none but `publishing` has made anything public, and `recover` answers
+`not_published` for them.
+
+A temporary failure before publishing returns `retry` with `keepCheckpoint`, which the engine
+stores instead of clearing it (`PublishOutcome` of kind `retry`). The next attempt reuses the
+recorded children in order while Instagram still has them (a status check of each; the first one
+that is `EXPIRED`, `ERROR` or missing is made again with every one after it), and the parent too
+if it was made for the same children. A checkpoint made for different images, or the same images
+in another order, is ignored. A publish that timed out and is found not to have gone out keeps the
+containers the same way. The error mapping is the table below, unchanged.
 
 | Meta's answer                                                   | Outcome                                                   |
 | --------------------------------------------------------------- | --------------------------------------------------------- |
@@ -1000,6 +1066,21 @@ configured", and publishing fails as `not_connected`. `GET /api/v1/health/ready`
 
 ## Images
 
+### Several images: what each adapter sends
+
+- **Facebook** (two or more images): each image is uploaded unpublished (`POST /<page>/photos`,
+  `url`, `published=false`), the photo IDs saved after each (`photos`, `mediaKey`, stage
+  `uploading`), then checkpoint `publishing` and one `POST /<page>/feed` with the message and
+  `attached_media[n]={"media_fbid":"<id>"}`. A retry keeps the uploaded photos (`keepCheckpoint`,
+  stage `uploaded` or `uploading`) and reuses those Facebook still has. An unclear feed call is
+  settled by `published_posts`, never by posting again. `remove` deletes the post, then each
+  recorded photo (`PostReference.checkpoint`), ignoring failures.
+- **Discord**: one message, one embed with an `image` for each image (at most 10), no `url` on the
+  embeds, `allowed_mentions` empty. An unclear result is `uncertain`, as before.
+- **The stand-in** records the image addresses it was sent (`published[].imageUrls`).
+- The test helpers `FakeMeta.onCarouselPublishing`, `FakeMeta.onMultiPhotoPost` and
+  `FakeDiscord.embedImages` script these flows.
+
 - The web app converts any chosen image to JPEG before upload. The composer's upload accepts JPEG
   only, up to 8 MB, and checks the bytes itself instead of trusting the declared type. The import
   API's upload also takes PNG and converts it on the server: see "Import API".
@@ -1296,10 +1377,10 @@ Refreshing Instagram connections automatically: when one expires, the account sh
 Showing "Imported" and the last import time on the approval page and the post page. The API already
 sends `source`, `importRef` and `lastImportedAt` with every post.
 
-Sending carousel and video files through the import API: only one image per post is stored.
+Sending video files through the import API.
 
 Learning recommended windows from the owner's own results. The app collects no engagement data yet.
 The design is in `docs/POSTING-TIMES.md`.
 
-Storing carousels and videos. Until then their posts are made by hand: see "Carousels and videos are
-posted by hand".
+Storing videos. Until then their posts are made by hand: see "Carousels and videos are posted by
+hand".

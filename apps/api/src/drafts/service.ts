@@ -16,6 +16,7 @@ import { validateDraftContent } from '@sp/contracts';
 import type { Database, Draft, Post } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, isUniqueViolation } from '../http/errors.js';
+import { assertNotExternalKey } from '../import/external-posts.js';
 import { resolveBrand } from '../import/matching.js';
 import { findImportedPost, reachedPlatform } from '../import/service.js';
 
@@ -281,6 +282,7 @@ export function saveDraft(
   const hash = contentHashOf(fields);
 
   const existing = writer.kind === 'owner' ? writer.draft : findDraftByKey(db, organisationId, key);
+  if (existing === undefined) assertNotExternalKey(db, organisationId, key);
 
   // A post that is not this draft's has the key: leave it alone.
   const clash = db

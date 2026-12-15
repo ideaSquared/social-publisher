@@ -566,7 +566,7 @@ export interface ImportContextCampaign {
 }
 
 export interface ImportContextItem {
-  /** The post code or draft key. Null for a post made by hand without a code. */
+  /** The post code, draft key or external post key. Null for a post made by hand without a code. */
   readonly code: string | null;
   readonly title: string;
   readonly pillar: string;
@@ -575,8 +575,8 @@ export interface ImportContextItem {
   readonly platforms: readonly Platform[];
   /** The date it is planned for, or null when it has no plan. */
   readonly plannedDate: string | null;
-  readonly kind: 'post' | 'draft';
-  /** A post's approval state, or a draft's state. */
+  readonly kind: 'post' | 'draft' | 'external';
+  /** A post's approval state, or a draft's state. `external` for an external post. */
   readonly state: string;
 }
 
@@ -595,7 +595,7 @@ export interface ImportContextBrand {
   readonly pillars: readonly string[];
   /** What was made or planned in the last 28 days, and anything planned later. */
   readonly recent: readonly ImportContextItem[];
-  /** Every post code and draft key in use for the brand, so the next unused one can be chosen. */
+  /** Every post code, draft key and external post key in use for the brand, so the next unused one can be chosen. */
   readonly codes: readonly string[];
 }
 

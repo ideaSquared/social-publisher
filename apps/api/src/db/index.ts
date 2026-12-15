@@ -8,6 +8,7 @@ export type {
   Campaign,
   CampaignSuggestion,
   Draft,
+  ExternalPost,
   ImportKey,
   MediaAsset,
   MetaConnection,

@@ -106,12 +106,15 @@ What to read before writing a draft, so it fits what is already there. Every sco
 - `campaignSuggestions` are the campaigns already suggested for the brand: `suggested` ones are
   waiting for the owner, and `dismissed` ones were turned down. Do not suggest those names again
   ([section 11](#11-suggesting-a-campaign)). They are not campaigns and are never in `campaigns`.
-- `pillars` is every pillar used by a post or draft of the brand.
+- `pillars` is every pillar used by a post, a draft or an external post of the brand.
 - `recent` is what was created in the last 28 days, or planned for a date in the last 28 days or
-  later. `kind` is `post` or `draft`. For a post `state` is its approval state; for a draft it is
-  the draft's state. `plannedDate` is null when the item has no plan, or when its plan is a week
+  later. `kind` is `post`, `draft` or `external`. For a post `state` is its approval state; for a
+  draft it is the draft's state; for an external post it is `external`. An external post is a post
+  that was handled outside the app (see [IMPORT-API.md](IMPORT-API.md#14-external-posts)): treat it
+  as taken, but it is not in the app's posts. It is recent when its `plannedDate` is in the window,
+  or, with no date, when it was recorded in the last 28 days. `plannedDate` is null when the item has no plan, or when its plan is a week
   and weekday and the venture has no week 1 start.
-- `codes` is every post code and draft key already used for the brand, so you can choose the next
+- `codes` is every post code, draft key and external post key already used for the brand, so you can choose the next
   number that is free.
 - `scheduleWeek1Start` is the Monday that week 1 starts on, or null when the owner has not set the
   schedule. Use it to turn a week and weekday into a date.
@@ -356,6 +359,7 @@ The shape is the one in [IMPORT-API.md](IMPORT-API.md#10-errors). These are the 
 | 404    | `not_found`         | No draft has that key (`GET`).                                                                |
 | 409    | `post_locked`       | The draft's post has gone out, so the draft cannot change.                                    |
 | 409    | `conflict`          | A post that was not built from this draft already has the key.                                |
+| 409    | `code_taken`        | An external post has the key. Nothing was saved. Choose another key.                          |
 | 422    | `validation_failed` | The brand cannot be matched.                                                                  |
 | 422    | `unknown_campaign`  | The campaign does not exist for that brand. Nothing is created.                               |
 | 422    | `invalid_content`   | The content does not fit its format. `fields` lists each problem.                             |

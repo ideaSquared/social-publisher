@@ -21,6 +21,7 @@ import {
   CONNECTION_STATUSES,
   CAMPAIGN_SUGGESTION_STATES,
   DRAFT_FORMATS,
+  EXTERNAL_POST_FORMATS,
   DRAFT_STATES,
   INSTAGRAM_DELETE_STATES,
   FACEBOOK_PAGES_STATES,
@@ -865,6 +866,41 @@ export const drafts = sqliteTable(
 );
 
 /**
+ * A post that is handled outside the app, for example scheduled by hand on the platform itself.
+ * It is only a record, so the weekly drafting task knows the key and the angle are taken. It is
+ * not a post: nothing publishes it, and no screen, calendar or count includes it.
+ */
+export const externalPosts = sqliteTable(
+  'external_posts',
+  {
+    id: id(),
+    organisationId: text('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    brandId: text('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'restrict' }),
+    /** The same pattern as a post code. Never equal to a post code or a draft key. */
+    key: text('key').notNull(),
+    title: text('title').notNull(),
+    format: text('format', { enum: EXTERNAL_POST_FORMATS }).notNull(),
+    platforms: text('platforms', { mode: 'json' }).$type<Platform[]>().notNull(),
+    campaignId: text('campaign_id').references(() => campaigns.id, { onDelete: 'set null' }),
+    pillar: text('pillar').notNull().default(''),
+    plannedDate: text('planned_date'),
+    note: text('note').notNull().default(''),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('external_posts_org_key_nocase_unique').on(
+      table.organisationId,
+      sql`lower(${table.key})`,
+    ),
+    index('external_posts_brand_id_idx').on(table.brandId),
+  ],
+);
+
+/**
  * A campaign the weekly drafting task suggests. It is not a campaign: it becomes one only when the
  * owner approves it, and then `campaignId` points at the campaign made. Dismissed ones are kept,
  * so the same name is not suggested again.
@@ -931,6 +967,7 @@ export type PostMediaRow = typeof postMedia.$inferSelect;
 export type ImportKey = typeof importKeys.$inferSelect;
 export type Campaign = typeof campaigns.$inferSelect;
 export type Draft = typeof drafts.$inferSelect;
+export type ExternalPost = typeof externalPosts.$inferSelect;
 export type CampaignSuggestion = typeof campaignSuggestions.$inferSelect;
 export type ScheduleSettingsRow = typeof scheduleSettings.$inferSelect;
 export type AccountTest = typeof accountTests.$inferSelect;

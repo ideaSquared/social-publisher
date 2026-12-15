@@ -37,6 +37,7 @@ export * from './recommend.js';
 export * from './plans.js';
 export * from './imports.js';
 export * from './drafts.js';
+export * from './externalPosts.js';
 export * from './video.js';
 export * from './accountTests.js';
 
@@ -184,6 +185,7 @@ export const ERROR_CODES = [
   'forbidden',
   'key_scope',
   'unknown_campaign',
+  'code_taken',
   'invalid_content',
   'post_locked',
   'draft_limit',

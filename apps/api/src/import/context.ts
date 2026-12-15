@@ -18,7 +18,15 @@ import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { brandsOf } from './matching.js';
 
-const { campaigns, drafts, posts, publicationVariants, socialAccounts, scheduleSettings } = schema;
+const {
+  campaigns,
+  campaignSuggestions,
+  drafts,
+  posts,
+  publicationVariants,
+  socialAccounts,
+  scheduleSettings,
+} = schema;
 
 /** The date a planned slot falls on, or null when there is no slot or no week 1 to count from. */
 function plannedOn(
@@ -95,6 +103,18 @@ export function readImportContext(
     .select()
     .from(drafts)
     .where(and(eq(drafts.organisationId, organisationId), inArray(drafts.brandId, brandIds)))
+    .all();
+
+  const suggestionRows = db
+    .select()
+    .from(campaignSuggestions)
+    .where(
+      and(
+        eq(campaignSuggestions.organisationId, organisationId),
+        inArray(campaignSuggestions.state, ['suggested', 'dismissed']),
+      ),
+    )
+    .orderBy(campaignSuggestions.name)
     .all();
 
   const since = new Date(now.getTime() - IMPORT_CONTEXT_RECENT_DAYS * 86_400_000);
@@ -194,6 +214,13 @@ export function readImportContext(
           audience: campaign.audience,
           callToAction: campaign.callToAction,
           watchFor: campaign.watchFor,
+        })),
+      campaignSuggestions: suggestionRows
+        .filter((suggestion) => suggestion.brandId === brand.id)
+        .map((suggestion) => ({
+          key: suggestion.key,
+          name: suggestion.name,
+          state: suggestion.state === 'dismissed' ? ('dismissed' as const) : ('suggested' as const),
         })),
       pillars: [...pillars].sort((a, b) => a.localeCompare(b)),
       recent: items,

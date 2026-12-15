@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
   DATED_CAMPAIGN_STATUS_MESSAGE,
@@ -28,6 +28,7 @@ import type { ProviderRegistry } from '../publishing/provider.js';
 import { getWorkspaceAccess } from '../workspaces/access.js';
 import { defined } from '../workspaces/routes.js';
 import {
+  createCampaign,
   deleteCampaignKeepingPosts,
   deleteCampaignWithPosts,
   findCampaign,
@@ -36,7 +37,7 @@ import {
   listCampaigns,
 } from './service.js';
 
-const { campaigns, brands } = schema;
+const { campaigns } = schema;
 
 export interface CampaignRouteDeps {
   readonly db: Database;
@@ -84,45 +85,8 @@ export function campaignRoutes({
     if (access === undefined) throw notFound('Workspace not found.');
     if (!access.canManage) throw forbidden('You cannot create campaigns in this workspace.');
     const body = await parseBody(createCampaignRequestSchema, c);
-    const inWorkspace =
-      db
-        .select({ id: brands.id })
-        .from(brands)
-        .where(and(eq(brands.id, body.brandId), eq(brands.workspaceId, access.workspace.id)))
-        .get() !== undefined;
-    if (!inWorkspace) {
-      throw invalid([{ path: 'brandId', message: 'That brand is not in this workspace.' }]);
-    }
-    if (body.status !== undefined && !DATED_CAMPAIGN_STATUSES.includes(body.status)) {
-      throw invalid([{ path: 'status', message: DATED_CAMPAIGN_STATUS_MESSAGE }]);
-    }
-    try {
-      const campaign = db
-        .insert(campaigns)
-        .values({
-          workspaceId: access.workspace.id,
-          brandId: body.brandId,
-          name: body.name,
-          startDate: body.startDate,
-          endDate: body.endDate,
-          ...defined({
-            stage: body.stage,
-            type: body.type,
-            status: body.status,
-            pacing: body.pacing,
-            goal: body.goal,
-            audience: body.audience,
-            callToAction: body.callToAction,
-            watchFor: body.watchFor,
-          }),
-        })
-        .returning()
-        .get();
-      return c.json({ campaign: getCampaignDto(db, campaign) }, 201);
-    } catch (error) {
-      if (isUniqueViolation(error)) throw conflict(DUPLICATE_NAME);
-      throw error;
-    }
+    const campaign = createCampaign(db, access.workspace.id, body);
+    return c.json({ campaign: getCampaignDto(db, campaign) }, 201);
   });
 
   router.get('/campaigns/:campaignId', (c) => {

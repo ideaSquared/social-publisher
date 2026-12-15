@@ -19,6 +19,7 @@ import {
   ACCOUNT_TEST_POST_STATES,
   ACCOUNT_TEST_STATUSES,
   CONNECTION_STATUSES,
+  CAMPAIGN_SUGGESTION_STATES,
   DRAFT_FORMATS,
   DRAFT_STATES,
   INSTAGRAM_DELETE_STATES,
@@ -863,6 +864,62 @@ export const drafts = sqliteTable(
   ],
 );
 
+/**
+ * A campaign the weekly drafting task suggests. It is not a campaign: it becomes one only when the
+ * owner approves it, and then `campaignId` points at the campaign made. Dismissed ones are kept,
+ * so the same name is not suggested again.
+ */
+export const campaignSuggestions = sqliteTable(
+  'campaign_suggestions',
+  {
+    id: id(),
+    organisationId: text('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    /** The task's own key for the suggestion. */
+    key: text('key').notNull(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    brandId: text('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    goal: text('goal').notNull().default(''),
+    audience: text('audience').notNull().default(''),
+    callToAction: text('call_to_action').notNull().default(''),
+    startDate: text('start_date'),
+    endDate: text('end_date'),
+    reason: text('reason').notNull(),
+    sources: text('sources', { mode: 'json' })
+      .$type<DraftSource[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    state: text('state', { enum: CAMPAIGN_SUGGESTION_STATES }).notNull().default('suggested'),
+    /** The campaign made when the owner approved it. */
+    campaignId: text('campaign_id').references(() => campaigns.id, { onDelete: 'set null' }),
+    /** SHA-256 (hex) of the content as last written, so writing it again is not a change. */
+    contentHash: text('content_hash').notNull(),
+    /** The import key that made it. Also what the create limit counts. */
+    createdByKeyId: text('created_by_key_id').references(() => importKeys.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('campaign_suggestions_org_key_nocase_unique').on(
+      table.organisationId,
+      sql`lower(${table.key})`,
+    ),
+    uniqueIndex('campaign_suggestions_brand_name_nocase_unique').on(
+      table.brandId,
+      sql`lower(${table.name})`,
+    ),
+    index('campaign_suggestions_workspace_state_idx').on(table.workspaceId, table.state),
+    index('campaign_suggestions_created_by_key_idx').on(table.createdByKeyId, table.createdAt),
+  ],
+);
+
 export type MetaConnection = typeof metaConnections.$inferSelect;
 export type MetaFacebookPage = typeof metaFacebookPages.$inferSelect;
 export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
@@ -874,6 +931,7 @@ export type PostMediaRow = typeof postMedia.$inferSelect;
 export type ImportKey = typeof importKeys.$inferSelect;
 export type Campaign = typeof campaigns.$inferSelect;
 export type Draft = typeof drafts.$inferSelect;
+export type CampaignSuggestion = typeof campaignSuggestions.$inferSelect;
 export type ScheduleSettingsRow = typeof scheduleSettings.$inferSelect;
 export type AccountTest = typeof accountTests.$inferSelect;
 export type PublicationVariant = typeof publicationVariants.$inferSelect;

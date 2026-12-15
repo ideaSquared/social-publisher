@@ -6,6 +6,7 @@ export type {
   AccountTest,
   Brand,
   Campaign,
+  CampaignSuggestion,
   Draft,
   ImportKey,
   MediaAsset,

@@ -66,8 +66,11 @@ export const DATED_CAMPAIGN_STATUS_MESSAGE =
 
 const text = (max: number) => z.string().trim().max(max);
 
+/** The rules for a campaign's name, shared by campaign suggestions. */
+export const CAMPAIGN_NAME_MAX_LENGTH = 100;
+
 const campaignFields = {
-  name: text(100).min(1, 'Enter a name.'),
+  name: text(CAMPAIGN_NAME_MAX_LENGTH).min(1, 'Enter a name.'),
   stage: z.enum(CAMPAIGN_STAGES).nullable(),
   /** Free text, such as "Always-on" or "Direct ask". */
   type: text(60),
@@ -82,7 +85,7 @@ const calendarDate = (message: string) =>
   z.string(message).refine((value) => isCalendarDate(value), message);
 
 /** The two dates of a period, when both are valid dates. */
-function periodProblems(startDate: string, endDate: string): string | null {
+export function periodProblems(startDate: string, endDate: string): string | null {
   if (!isCalendarDate(startDate) || !isCalendarDate(endDate)) return null;
   const days = daysBetween(startDate, endDate) + 1;
   if (days < 1) return 'The end date must be on or after the start date.';

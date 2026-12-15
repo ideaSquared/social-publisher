@@ -78,9 +78,23 @@ function valuesOf(campaign: CampaignDto | undefined, brandId: string): Values {
   };
 }
 
+/** What a new campaign starts with, when it comes from a suggestion. The brand cannot be changed. */
+export interface CampaignPrefill {
+  readonly brandId: string;
+  readonly brandName: string;
+  readonly name: string;
+  readonly goal: string;
+  readonly audience: string;
+  readonly callToAction: string;
+  readonly startDate: string | null;
+  readonly endDate: string | null;
+}
+
 interface Props {
   /** The campaign being edited. Undefined makes a new one. */
   readonly campaign: CampaignDto | undefined;
+  /** Starts a new campaign from these values, with the brand fixed. Ignored when editing. */
+  readonly prefill?: CampaignPrefill;
   readonly brands: readonly BrandDto[];
   /** The workspace time zone, named in the hint under the dates. */
   readonly timeZone: string;
@@ -90,11 +104,30 @@ interface Props {
 }
 
 /** The fields of a campaign, for making one and for changing one. The brand cannot change. */
-export function CampaignForm({ campaign, brands, timeZone, submitLabel, label, send }: Props) {
-  const [values, setValues] = useState<Values>(() =>
+export function CampaignForm({
+  campaign,
+  prefill,
+  brands,
+  timeZone,
+  submitLabel,
+  label,
+  send,
+}: Props) {
+  const [values, setValues] = useState<Values>(() => ({
     // A brand is chosen for the person only when the venture has exactly one.
-    valuesOf(campaign, brands.length === 1 ? (brands[0]?.id ?? '') : ''),
-  );
+    ...valuesOf(campaign, brands.length === 1 ? (brands[0]?.id ?? '') : ''),
+    ...(campaign === undefined && prefill !== undefined
+      ? {
+          brandId: prefill.brandId,
+          name: prefill.name,
+          goal: prefill.goal,
+          audience: prefill.audience,
+          callToAction: prefill.callToAction,
+          startDate: prefill.startDate ?? '',
+          endDate: prefill.endDate ?? '',
+        }
+      : {}),
+  }));
   const [saved, setSaved] = useState(false);
   const form = useFormState(KNOWN);
   const formRef = useFocusFirstError(form.errors);
@@ -163,7 +196,9 @@ export function CampaignForm({ campaign, brands, timeZone, submitLabel, label, s
     });
     if (ok) {
       setSaved(true);
-      if (campaign === undefined) setValues(valuesOf(undefined, values.brandId));
+      if (campaign === undefined && prefill === undefined) {
+        setValues(valuesOf(undefined, values.brandId));
+      }
     }
   }
 
@@ -178,7 +213,7 @@ export function CampaignForm({ campaign, brands, timeZone, submitLabel, label, s
       }}
     >
       <FormError errors={form.errors} />
-      {campaign === undefined ? (
+      {campaign === undefined && prefill === undefined ? (
         <SelectField
           label="Brand"
           value={values.brandId}
@@ -188,7 +223,7 @@ export function CampaignForm({ campaign, brands, timeZone, submitLabel, label, s
           error={form.errors['brandId']}
         />
       ) : (
-        <p>Brand: {campaign.brandName}</p>
+        <p>Brand: {campaign?.brandName ?? prefill?.brandName}</p>
       )}
       <TextField
         label="Name"

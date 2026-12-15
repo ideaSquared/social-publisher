@@ -5,6 +5,7 @@ import type { CampaignDto, WorkspaceDto } from '@sp/contracts';
 import { createCampaign, listBrands, listCampaigns } from '../api/client.js';
 import { CampaignForm } from '../components/CampaignForm.js';
 import { SelectField } from '../components/fields.js';
+import { SuggestedCampaigns } from '../components/SuggestedCampaigns.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { CampaignPeriod } from '../components/CampaignPeriod.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
@@ -33,6 +34,7 @@ export function CampaignsPage() {
   useDocumentTitle('Campaigns');
   const { venture, ventures } = useVenture();
   const [version, setVersion] = useState(0);
+  const [notice, setNotice] = useState<string | undefined>(undefined);
   const inScope = venture === undefined ? ventures : [venture];
 
   return (
@@ -43,6 +45,15 @@ export function CampaignsPage() {
         A campaign is a group of posts for one brand. Open a campaign to see its posts in the order
         they go out.
       </p>
+      {notice !== undefined && <p role="status">{notice}</p>}
+      <SuggestedCampaigns
+        key={`suggested-${version}|${inScope.map((item) => item.id).join(',')}`}
+        ventures={inScope}
+        onChanged={(message) => {
+          setNotice(message);
+          setVersion((current) => current + 1);
+        }}
+      />
       <CampaignLists
         key={`${version}|${inScope.map((item) => item.id).join(',')}`}
         ventures={inScope}

@@ -63,6 +63,7 @@ function defaultRoutes(given: Readonly<Record<string, Reply | Handler>>): Record
     'GET /attention': { status: 200, body: attentionDto() },
     'GET /drafts': { status: 200, body: { drafts: [] } },
     'GET /account-tests': { status: 200, body: { tests: [] } },
+    'GET /campaign-suggestions': { status: 200, body: { suggestions: [] } },
   };
 }
 

@@ -367,3 +367,33 @@
     margin-bottom: var(--sp-2);
   }
 }
+
+/* Suggested campaigns, above the list on the Campaigns screen. */
+.suggested-campaigns .item-list > li > h3 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-body);
+}
+
+.suggested-campaigns .details {
+  margin-bottom: var(--sp-3);
+}
+
+/* A short table of claims and sources: it wraps its text instead of forcing a wide page. */
+.sources-table {
+  min-width: 0;
+}
+
+.suggested-campaigns .panel {
+  margin-top: var(--sp-3);
+}
+
+@media (max-width: 40rem) {
+  .suggested-campaigns .details {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .suggested-campaigns .details dd {
+    margin-bottom: var(--sp-2);
+  }
+}

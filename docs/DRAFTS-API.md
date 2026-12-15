@@ -24,16 +24,17 @@ All paths are under `/api/v1/import`, and every request carries an import key, a
 8. [Errors](#8-errors)
 9. [Limits](#9-limits)
 10. [An example in shell](#10-an-example-in-shell)
+11. [Suggesting a campaign](#11-suggesting-a-campaign)
 
 ## 1. Which key to use
 
 The owner makes the key in the app: **System status > Import keys**, and chooses its scope.
 
-| Scope    | May do                                                                                  |
-| -------- | --------------------------------------------------------------------------------------- |
-| `drafts` | Read `GET /whoami`, `GET /context` and `GET /drafts/:key`, and write drafts with `PUT`. |
-| `build`  | Read those three, and build posts. It cannot write drafts.                              |
-| `full`   | Everything.                                                                             |
+| Scope    | May do                                                                                                           |
+| -------- | ---------------------------------------------------------------------------------------------------------------- |
+| `drafts` | Read `GET /whoami`, `GET /context` and `GET /drafts/:key`, and write drafts and campaign suggestions with `PUT`. |
+| `build`  | Read those three, and build posts. It cannot write drafts or campaign suggestions.                               |
+| `full`   | Everything.                                                                                                      |
 
 Use a `drafts` key for the step that writes drafts. A request the key's scope does not cover gets
 `403` and `key_scope`.
@@ -74,6 +75,10 @@ What to read before writing a draft, so it fits what is already there. Every sco
           "watchFor": "No promises about dates"
         }
       ],
+      "campaignSuggestions": [
+        { "key": "SUG-001", "name": "Autumn renewals", "state": "suggested" },
+        { "key": "SUG-002", "name": "Winter warm-up", "state": "dismissed" }
+      ],
       "pillars": ["Education", "Stories"],
       "recent": [
         {
@@ -98,6 +103,9 @@ What to read before writing a draft, so it fits what is already there. Every sco
 - `campaigns` are the ones still open. A campaign whose dates have passed is left out. `status` is
   the one its dates give today: `planned`, `active` or `paused`. A draft may name any campaign that
   exists for the brand, but only the open ones are listed here, and only those are worth using.
+- `campaignSuggestions` are the campaigns already suggested for the brand: `suggested` ones are
+  waiting for the owner, and `dismissed` ones were turned down. Do not suggest those names again
+  ([section 11](#11-suggesting-a-campaign)). They are not campaigns and are never in `campaigns`.
 - `pillars` is every pillar used by a post or draft of the brand.
 - `recent` is what was created in the last 28 days, or planned for a date in the last 28 days or
   later. `kind` is `post` or `draft`. For a post `state` is its approval state; for a draft it is
@@ -354,6 +362,7 @@ The shape is the one in [IMPORT-API.md](IMPORT-API.md#10-errors). These are the 
 | 409    | `stale_claim`       | The claim on the draft is no longer held. Nothing was changed.                                |
 | 422    | `post_missing`      | `built` was reported but no imported post has the draft's key. Send the post first.           |
 | 429    | `draft_limit`       | The key has made 20 drafts in the last 24 hours. `Retry-After` says how many seconds to wait. |
+| 429    | `suggestion_limit`  | The key has made 2 campaign suggestions in the last 24 hours. `Retry-After` says the wait.    |
 
 ## 9. Limits
 
@@ -363,6 +372,7 @@ The shape is the one in [IMPORT-API.md](IMPORT-API.md#10-errors). These are the 
 - A claim lasts 30 minutes and can be extended. A claim takes 1 to 20 drafts.
 - The key `claim` cannot be used for a draft.
 - Content up to 20,000 characters, 30 sources, 100 result messages.
+- 2 new campaign suggestions for each key in any 24 hours (section 11).
 
 ## 10. An example in shell
 
@@ -381,3 +391,63 @@ curl -s -X PUT "$BASE/drafts/EX-013" \
 # 3. Read it back later, to see whether it was built.
 curl -s -H "Authorization: Bearer $KEY" "$BASE/drafts/EX-013"
 ```
+
+## 11. Suggesting a campaign
+
+The weekly drafting task writes content **based on campaigns that already exist**. It never creates
+a campaign. If it thinks a campaign is missing, it may **suggest** one. A suggestion is only a note
+for the owner: it is shown on the Campaigns screen, and becomes a campaign only if the owner
+chooses "Review and create". A draft cannot use a suggestion; it can name only a campaign that
+exists, so a draft naming a suggested campaign still gets `422` `unknown_campaign` until the owner
+has approved it.
+
+Scopes `drafts` and `full` may write and read suggestions. A `build` key gets `403` `key_scope`.
+
+### `PUT /api/v1/import/campaign-suggestions/:key`
+
+`:key` is a key of your own choosing, with the same rules as a post code. Writing the same key again
+changes the suggestion while it is waiting.
+
+```json
+{
+  "brand": "Example Brand",
+  "name": "Autumn renewals",
+  "goal": "Get more renewals",
+  "audience": "Existing landlords",
+  "callToAction": "Renew today",
+  "startDate": "2027-09-01",
+  "endDate": "2027-09-30",
+  "reason": "Renewals dipped last autumn, and three posts could be built around the reminder.",
+  "sources": [{ "claim": "Renewals fell 12%", "source": "Internal report, October 2026" }]
+}
+```
+
+- Send `brand` (a name) or `brandId`, not both. `name` follows the rules for a campaign name (1 to
+  100 characters). `reason` is required, at most 1,000 characters. `goal`, `audience`,
+  `callToAction`, the two dates and `sources` (at most 30, each `claim` and `source` up to 500
+  characters) are optional. The dates follow the campaign rules: both or neither, the end on or
+  after the start, at most 731 days. Unknown fields are refused with `400`.
+- A campaign needs a period, so if you give no dates the owner must enter them before it can be
+  created.
+
+The answer is `{ outcome, key, state, webPath, message }`. `outcome` is one of:
+
+| `outcome`   | Status | Meaning                                                                                              |
+| ----------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| `created`   | 201    | A new suggestion, `state` `suggested`.                                                               |
+| `updated`   | 200    | The key was waiting and its content changed.                                                         |
+| `unchanged` | 200    | The key was waiting and the content is the same.                                                     |
+| `exists`    | 200    | The brand already has a campaign with that name (ignoring case). Nothing was stored. Use it instead. |
+| `dismissed` | 200    | The owner dismissed a suggestion with that name for that brand. Nothing was changed. Do not retry.   |
+| `approved`  | 200    | The owner already approved a suggestion with that name for that brand. Nothing was changed.          |
+
+A different key with the name of a suggestion that is still waiting is `409` `conflict`. At most 2
+suggestions may be `created` for each key in any rolling 24 hours: the third is `429`
+`suggestion_limit` with `Retry-After` in seconds. The count is kept in the app's database. Updating
+a waiting suggestion, and the outcomes above, are not creations.
+
+### `GET /api/v1/import/campaign-suggestions/:key`
+
+Returns the suggestion as stored, with `state` (`suggested`, `approved` or `dismissed`), the brand,
+the fields, `reason`, `sources`, and `campaign` (the name of the campaign it became, once approved).
+`404` if no suggestion has the key. Use it to see whether the owner has decided.

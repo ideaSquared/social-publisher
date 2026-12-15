@@ -58,7 +58,7 @@ function postReply(overrides: Partial<VariantDto> = {}) {
 
 /** The value shown next to "Status" in the publishing block. */
 function currentStatus(): string | null | undefined {
-  return screen.getByText('Status').nextElementSibling?.textContent;
+  return document.querySelector('.status-row .status-chip')?.textContent;
 }
 
 async function statusIs(expected: string) {
@@ -276,12 +276,12 @@ describe('publish now', () => {
     expect(await screen.findByRole('button', { name: 'Publish now' })).toBeInTheDocument();
     expect(screen.queryByText('Save your changes before publishing.')).not.toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('Caption'), 'x');
+    await user.type(screen.getByLabelText('Caption (all accounts)'), 'x');
     expect(screen.getByText('Save your changes before publishing.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Publish now' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel scheduled post' })).not.toBeInTheDocument();
 
-    await user.clear(screen.getByLabelText('Caption'));
+    await user.clear(screen.getByLabelText('Caption (all accounts)'));
     expect(screen.getByRole('button', { name: 'Publish now' })).toBeInTheDocument();
   });
 
@@ -299,16 +299,13 @@ describe('publish now', () => {
     await user.click(await screen.findByRole('button', { name: 'Publish now' }));
     await user.click(screen.getByRole('button', { name: 'Confirm publish' }));
 
-    const block = screen.getByRole('group', { name: 'Publishing' });
-    const alert = await within(block).findByRole('alert');
+    const alert = await screen.findByRole('alert');
     const items = within(alert).getAllByRole('listitem');
     expect(items.map((item) => item.textContent)).toEqual([
       'Instagram posts need an image.',
       'The caption is too long.',
     ]);
-    expect(
-      within(block).queryByRole('button', { name: 'Confirm publish' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm publish' })).not.toBeInTheDocument();
   });
 
   it('shows the server message for a conflict', async () => {
@@ -410,7 +407,7 @@ describe('published and waiting states', () => {
     await statusIs('Published');
     expect(screen.getByText('Platform post ID: ig-123')).toBeInTheDocument();
     expect(screen.getByText('Published at').nextElementSibling).toHaveTextContent(
-      '15 Jan 2027, 09:30 (Europe/London)',
+      'Fri 15 Jan 2027, 09:30',
     );
     expect(screen.queryByRole('button', { name: 'Publish now' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel scheduled post' })).not.toBeInTheDocument();
@@ -431,7 +428,7 @@ describe('published and waiting states', () => {
     mockApi(workspaceRoutes());
     renderApp('/posts/new');
     await screen.findByRole('form', { name: 'New post' });
-    expect(screen.queryByRole('group', { name: 'Publishing' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Status' })).not.toBeInTheDocument();
   });
 });
 
@@ -500,7 +497,7 @@ describe('checking for the result', () => {
       },
     });
     renderApp('/posts/p1');
-    const caption = await screen.findByLabelText('Caption');
+    const caption = await screen.findByLabelText('Caption (all accounts)');
     expect(screen.getByText('Checking for the result')).toBeInTheDocument();
     await user.type(caption, 'Typing now');
 
@@ -508,7 +505,7 @@ describe('checking for the result', () => {
     expect(
       await screen.findByText('Waiting to try again. Last error: Rate limited.'),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText('Caption')).toHaveValue('Typing now');
+    expect(screen.getByLabelText('Caption (all accounts)')).toHaveValue('Typing now');
     expect(screen.getByText('Save your changes before publishing.')).toBeInTheDocument();
   });
 

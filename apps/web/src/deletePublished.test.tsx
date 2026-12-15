@@ -96,7 +96,9 @@ describe('a published post on an account the app can delete from', () => {
       'GET /posts/p1': { status: 200, body: { post: postOf(variant) } },
     });
     renderApp('/posts/p1');
-    const block = await screen.findByRole('group', { name: 'Publishing' });
+    const block = await screen.findByRole('group', {
+      name: /^(Instagram|Facebook|Discord|X) [^:]+$/,
+    });
     expect(within(block).getByRole('button', { name: 'Check if still on Facebook' })).toBeVisible();
     expect(within(block).getByRole('button', { name: 'Delete from Facebook' })).toBeVisible();
     expect(within(block).queryByRole('button', { name: 'Mark as deleted' })).toBeNull();
@@ -126,9 +128,9 @@ describe('a published post on an account the app can delete from', () => {
 
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
     expect(await screen.findByText('Deleted from Facebook.')).toBeVisible();
-    const block = screen.getByRole('group', { name: 'Publishing' });
+    const block = screen.getByRole('group', { name: /^(Instagram|Facebook|Discord|X) [^:]+$/ });
     expect(within(block).getByText('Deleted')).toBeVisible();
-    expect(within(block).getByText('2 Jul 2027, 09:30 (Europe/London)')).toBeVisible();
+    expect(within(block).getByText('Fri 2 Jul 2027, 09:30')).toBeVisible();
     expect(within(block).queryByRole('button', { name: /Delete from/ })).toBeNull();
   });
 
@@ -181,7 +183,7 @@ describe('a published post on an account the app can delete from', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Facebook is limiting requests from this app. Try again later.',
     );
-    const block = screen.getByRole('group', { name: 'Publishing' });
+    const block = screen.getByRole('group', { name: /^(Instagram|Facebook|Discord|X) [^:]+$/ });
     expect(within(block).getAllByText('Published').length).toBeGreaterThan(0);
   });
 });
@@ -213,7 +215,9 @@ describe('checking whether a post is still there', () => {
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
     // Checking changes nothing.
     expect(
-      within(screen.getByRole('group', { name: 'Publishing' })).getAllByText('Published').length,
+      within(
+        screen.getByRole('group', { name: /^(Instagram|Facebook|Discord|X) [^:]+$/ }),
+      ).getAllByText('Published').length,
     ).toBeGreaterThan(0);
   });
 
@@ -281,7 +285,9 @@ describe('a published post the app cannot delete', () => {
       'This post is still on Instagram. Delete it there first.',
     );
     expect(
-      within(screen.getByRole('group', { name: 'Publishing' })).getAllByText('Published').length,
+      within(
+        screen.getByRole('group', { name: /^(Instagram|Facebook|Discord|X) [^:]+$/ }),
+      ).getAllByText('Published').length,
     ).toBeGreaterThan(0);
   });
 
@@ -505,13 +511,18 @@ describe('deleting the whole post', () => {
       'GET /posts/p1': { status: 200, body: { post: postOf(facebook, instagram) } },
     });
     renderApp('/posts/p1');
-    const heading = await screen.findByRole('heading', { name: 'Delete post' });
-    const zone = heading.closest('section') as HTMLElement;
-    expect(zone).toHaveClass('danger-zone');
+    const heading = await screen.findByRole('heading', { name: 'The whole post' });
+    const zone = heading.closest('.danger-zone') as HTMLElement;
     expect(within(zone).getByText('Danger area')).toBeVisible();
+    expect(zone).toHaveTextContent(/Removes: every account it was published to/);
+    expect(zone).toHaveTextContent(/Keeps: nothing/);
+    // The three ways to delete are in one section, with the whole post last.
+    const section = screen.getByRole('heading', { name: 'Delete', level: 2 }).closest('section');
     expect(
-      within(zone).getByText(/Deletes the whole post: every account it was published to/),
-    ).toBeVisible();
+      within(section as HTMLElement)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(['From one account', 'From chosen accounts', 'The whole post']);
   });
 });
 
@@ -528,15 +539,17 @@ describe('a deleted variant', () => {
       'GET /posts/p1': { status: 200, body: { post: postOf(deleted) } },
     });
     renderApp('/posts/p1');
-    const block = await screen.findByRole('group', { name: 'Publishing' });
+    const block = await screen.findByRole('group', {
+      name: /^(Instagram|Facebook|Discord|X) [^:]+$/,
+    });
     expect(within(block).getByText('Deleted')).toBeVisible();
     expect(within(block).getByText('Deleted at')).toBeVisible();
     expect(within(block).getByText(/This post was deleted from Instagram/)).toBeVisible();
     expect(screen.queryByLabelText('Caption')).toBeNull();
     expect(within(block).queryByRole('button', { name: /Delete|Check|Mark/ })).toBeNull();
     // The account can be unticked, which removes it from the post.
-    expect(screen.getByLabelText(/@alpha_ig/)).toBeEnabled();
-    expect(screen.getByLabelText(/@alpha_ig/)).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /@alpha_ig/ })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: /@alpha_ig/ })).toBeChecked();
   });
 
   it('is sent back unchanged on save, and left out once the account is unticked', async () => {
@@ -553,8 +566,8 @@ describe('a deleted variant', () => {
       variants: [{ socialAccountId: IG_ACCOUNT, scheduledAt: PUBLISHED_AT }],
     });
 
-    await user.click(screen.getByLabelText(/@alpha_ig/));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('checkbox', { name: /@alpha_ig/ }));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await screen.findByText('Post saved.');
     expect(calls.filter((call) => call.method === 'PUT').at(-1)?.body).toMatchObject({
       variants: [],
@@ -681,11 +694,14 @@ describe('delete from accounts', () => {
     await user.click(within(confirm).getByRole('checkbox', { name: /alpha_ig/ }));
     await user.click(run);
 
-    const heading = await screen.findByRole('heading', { name: 'Result' });
-    const list = heading.parentElement as HTMLElement;
+    const title = await screen.findByText('Delete from accounts finished.');
+    const list = title.closest('.result-banner') as HTMLElement;
     expect(
-      within(list).getByText('Adopt Dont Shop (Facebook): deleted from Facebook.'),
+      within(list).getByRole('row', {
+        name: /Adopt Dont Shop \(Facebook\).*deleted from Facebook\./,
+      }),
     ).toBeVisible();
+    expect(list).toHaveFocus();
     expect(within(list).getByRole('link', { name: 'Open the post on X' })).toHaveAttribute(
       'href',
       'https://x.com/alpha_x/status/1',
@@ -812,7 +828,9 @@ describe('a published post on a Discord account', () => {
       },
     });
     renderApp('/posts/p1');
-    const block = await screen.findByRole('group', { name: 'Publishing' });
+    const block = await screen.findByRole('group', {
+      name: /^(Instagram|Facebook|Discord|X) [^:]+$/,
+    });
     expect(within(block).getByRole('button', { name: 'Check if still on Discord' })).toBeVisible();
     expect(within(block).queryByRole('button', { name: 'Mark as deleted' })).toBeNull();
     await user.click(within(block).getByRole('button', { name: 'Delete from Discord' }));
@@ -829,7 +847,9 @@ describe('a published post on a Discord account', () => {
       'GET /posts/p1': { status: 200, body: { post: postOf(variant) } },
     });
     renderApp('/posts/p1');
-    const block = await screen.findByRole('group', { name: 'Publishing' });
+    const block = await screen.findByRole('group', {
+      name: /^(Instagram|Facebook|Discord|X) [^:]+$/,
+    });
     expect(within(block).queryByRole('button', { name: /Delete from Discord/ })).toBeNull();
     expect(within(block).queryByRole('button', { name: /Check if still on/ })).toBeNull();
     expect(within(block).getByRole('button', { name: 'Mark as deleted' })).toBeVisible();

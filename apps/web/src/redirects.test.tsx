@@ -70,7 +70,7 @@ describe('old addresses', () => {
     await lands(`/workspaces/${ISQ}/posts/p1`, '/posts/p1');
     // The heading is drawn while the post and its venture load, so wait for the form.
     await screen.findByLabelText('Internal title (optional)');
-    expect(screen.getByRole('heading', { level: 1, name: 'Edit post' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Untitled post' })).toBeInTheDocument();
   });
 
   it('/workspaces/:id/campaigns goes to the campaigns of that venture', async () => {

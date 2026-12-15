@@ -198,3 +198,10 @@ pre {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Focus and links that scroll a control into view keep it clear of the fixed top bar and the
+   phone tab bar. */
+html {
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 1rem);
+}

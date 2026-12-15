@@ -50,16 +50,16 @@ fake Meta, not a real account: see
 [Set up the Meta app](docs/setup/meta-app.md). The stand-in platform can be turned on with
 `MOCK_PUBLISHING` to try the app without real accounts.
 
-| #   | Milestone                                        | State                                  |
-| --- | ------------------------------------------------ | -------------------------------------- |
-| 0   | Foundation                                       | Built                                  |
-| 1   | Sign-in, organisation, workspaces and brands     | Built                                  |
-| 2   | Composer: posts, per-account captions, one image | Built                                  |
-| 3   | Calendar: month and week views                   | Built                                  |
-| 4   | Publishing engine against a mock platform        | Built                                  |
-| 5   | Move to Cloudflare                               | Built                                  |
-| 6   | Instagram adapter (Meta Unified login)           | Built, untested against a real account |
-| 7   | Deploy and start the four-week trial             | Planned                                |
+| #   | Milestone                                                                        | State                                  |
+| --- | -------------------------------------------------------------------------------- | -------------------------------------- |
+| 0   | Foundation                                                                       | Built                                  |
+| 1   | Sign-in, organisation, workspaces and brands                                     | Built                                  |
+| 2   | Composer: posts, one shared caption and time with per-account changes, one image | Built                                  |
+| 3   | Calendar: month and week views                                                   | Built                                  |
+| 4   | Publishing engine against a mock platform                                        | Built                                  |
+| 5   | Move to Cloudflare                                                               | Built                                  |
+| 6   | Instagram adapter (Meta Unified login)                                           | Built, untested against a real account |
+| 7   | Deploy and start the four-week trial                                             | Planned                                |
 
 ## Run it on your machine
 

@@ -106,10 +106,11 @@ describe('the Ready to post page', () => {
     expect(items).toHaveLength(2);
     const first = within(items[0] as HTMLElement);
     expect(first.getByText('X @alpha_x')).toBeInTheDocument();
-    expect(first.getByText(/Brand: Alpha\. Venture: Main workspace\./)).toBeInTheDocument();
-    expect(first.getByText('Due 13 Dec 2026, 08:00 (Europe/London).')).toBeInTheDocument();
+    expect(first.getByText(/^Due Sun 13 Dec 2026, 08:00/)).toBeInTheDocument();
+    expect(first.getByText(/^Overdue by \d+ days?$/)).toBeInTheDocument();
+    expect(screen.getByText('All times are Europe/London time.')).toBeInTheDocument();
     expect(first.getByText('Older caption & more')).toBeInTheDocument();
-    expect(first.getByText('20 of 280 characters')).toBeInTheDocument();
+    expect(first.getByText(/^20 of 280 characters\. Brand: Alpha\./)).toBeInTheDocument();
     expect(first.getByAltText('Image for Launch post')).toHaveAttribute('src', '/media/photo.jpg');
     expect(first.getByRole('link', { name: 'Launch post' })).toHaveAttribute(
       'href',
@@ -180,7 +181,7 @@ describe('the Ready to post page', () => {
     expect(
       await screen.findByRole('link', { name: 'Ready to post 1 waiting' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Marked as posted just now' })).toBeInTheDocument();
+    expect(screen.getByText(/^Marked as posted: X @alpha_x/)).toBeInTheDocument();
   });
 
   it('marks a post as posted with no address', async () => {
@@ -259,9 +260,112 @@ describe('the Ready to post page', () => {
     expect(
       within(listAfter.children[0] as HTMLElement).getByText('X @alpha_x'),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('heading', { name: 'Marked as posted just now' }),
-    ).not.toBeInTheDocument();
+    expect(await screen.findByText(/^Put back on the list: X @alpha_x/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Marked as posted:/)).not.toBeInTheDocument();
+  });
+});
+
+describe('the compact list', () => {
+  const third = readyItemDto({
+    variantId: 'v-third',
+    postId: 'p-third',
+    handle: 'gamma_x',
+    caption: 'Third caption',
+    scheduledAt: '2026-12-15T09:00:00.000Z',
+  });
+  const markRoutes = {
+    'POST /variants/v-old/mark-posted': { status: 200, body: { post: postDto() } },
+    'POST /variants/v-new/mark-posted': { status: 200, body: { post: postDto() } },
+    'POST /variants/v-third/mark-posted': { status: 200, body: { post: postDto() } },
+  };
+
+  it('keeps every action on the row and the caption, image and address behind Details', async () => {
+    mockApi({ ...session, ...summary(1), ...list([older]) });
+    renderApp('/ready-to-post');
+    const row = within(
+      (await screen.findByRole('list', { name: 'Posts waiting to be posted' }))
+        .children[0] as HTMLElement,
+    );
+    for (const name of ['Copy caption', 'Mark as posted']) {
+      expect(row.getByRole('button', { name })).toBeVisible();
+    }
+    expect(row.getByRole('link', { name: 'Open X' })).toBeVisible();
+    expect(row.getByRole('link', { name: 'Download image' })).toBeVisible();
+    // What Open X does is said once at the top, not on every row.
+    expect(screen.getAllByText(/Open X fills in the caption/)).toHaveLength(1);
+    expect(row.getByText('Details').closest('details')).not.toHaveAttribute('open');
+  });
+
+  it('reads the post for its notes and link only when Details is opened', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary(1),
+      ...list([older]),
+      'GET /posts/p-old': {
+        status: 200,
+        body: {
+          post: postDto({ checkNotes: 'Check the link works', link: 'https://example.com/a' }),
+        },
+      },
+    });
+    renderApp('/ready-to-post');
+    await screen.findByRole('list', { name: 'Posts waiting to be posted' });
+    expect(calls.some((call) => call.path === '/posts/p-old')).toBe(false);
+    await user.click(screen.getByText('Details'));
+    expect(await screen.findByText('Check the link works')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'https://example.com/a' })).toBeVisible();
+  });
+
+  it('moves focus to the next row after marking one as posted', async () => {
+    const user = userEvent.setup();
+    mockApi({ ...session, ...summary(3), ...list([older, newer, third]), ...markRoutes });
+    renderApp('/ready-to-post');
+    const rows = (await screen.findByRole('list', { name: 'Posts waiting to be posted' })).children;
+    await user.click(
+      within(rows[1] as HTMLElement).getByRole('button', { name: 'Mark as posted' }),
+    );
+    expect(await screen.findByText(/^Marked as posted: X @beta_x/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(
+          screen.getByRole('list', { name: 'Posts waiting to be posted' })
+            .children[1] as HTMLElement,
+        ).getByRole('button', { name: 'Copy caption' }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it('moves focus to the banner when the last row was marked, and Undo puts it back', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...session,
+      ...summary(1),
+      ...list([older]),
+      ...markRoutes,
+      'POST /variants/v-old/undo-posted': { status: 200, body: { post: postDto() } },
+    });
+    renderApp('/ready-to-post');
+    await user.click(await screen.findByRole('button', { name: 'Mark as posted' }));
+    const banner = (await screen.findByText(/^Marked as posted: X @alpha_x/)).closest(
+      '.result-banner',
+    );
+    await waitFor(() => expect(banner).toHaveFocus());
+    expect(banner).toHaveAttribute('role', 'status');
+    await user.click(within(banner as HTMLElement).getByRole('button', { name: /^Undo/ }));
+    expect(await screen.findByText(/^Put back on the list: X @alpha_x/)).toBeInTheDocument();
+    expect(screen.getByText('X @alpha_x', { selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('filters by platform', async () => {
+    const user = userEvent.setup();
+    const linkedin = readyItemDto({ variantId: 'v-li', platform: 'linkedin', handle: 'Alpha Co' });
+    mockApi({ ...session, ...summary(2), ...list([older, linkedin]) });
+    renderApp('/ready-to-post');
+    await user.selectOptions(await screen.findByLabelText('Show'), 'linkedin');
+    const rows = screen.getByRole('list', { name: 'Posts waiting to be posted' }).children;
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0] as HTMLElement).getByText(/^LinkedIn .*Alpha Co/)).toBeInTheDocument();
   });
 });
 
@@ -303,16 +407,18 @@ describe('X in the rest of the app', () => {
     mockApi(workspaceRoutes);
     renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_x/));
-    const group = screen.getByRole('group', { name: 'X @alpha_x' });
-    expect(within(group).getByText('0 of 280 characters')).toBeInTheDocument();
-    await user.type(within(group).getByLabelText('Caption'), 'Hello #one');
-    expect(within(group).getByText('10 of 280 characters')).toBeInTheDocument();
-    expect(within(group).queryByText(/hashtags/)).not.toBeInTheDocument();
+    const caption = screen.getByLabelText('Caption (all accounts)');
+    expect(caption).toHaveAccessibleDescription(/X 0 of 280\./);
+    await user.type(caption, 'Hello #one');
+    expect(caption).toHaveAccessibleDescription(/X 10 of 280\./);
+    expect(caption).not.toHaveAccessibleDescription(/hashtags/);
     // No image is needed to schedule an X post.
-    expect(within(group).queryByText(/need an image/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/need an image/)).not.toBeInTheDocument();
     expect(
-      within(group).getByLabelText('Schedule for (Europe/London time)'),
-    ).toHaveAccessibleDescription(/becomes ready to post/);
+      screen.getByText(
+        /@alpha_x \(X\) is posted by hand\. At its time the post becomes ready to post/,
+      ),
+    ).toBeInTheDocument();
   });
 
   it('explains a ready-to-post variant in the post view, and lets it be cancelled', async () => {
@@ -340,8 +446,8 @@ describe('X in the rest of the app', () => {
       },
     });
     renderApp('/posts/p1');
-    const status = await screen.findByText('Status');
-    expect(status.nextElementSibling).toHaveTextContent('Ready to post');
+    const row = await screen.findByRole('group', { name: 'X @alpha_x' });
+    expect(row.querySelector('.status-chip')).toHaveTextContent('Ready to post');
     expect(screen.getByText(/Post it on X by hand/)).toBeInTheDocument();
     expect(
       within(screen.getByRole('main')).getByRole('link', { name: 'Ready to post' }),

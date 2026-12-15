@@ -48,11 +48,13 @@ describe('the composer and the brand', () => {
     const { calls } = mockApi({ ...TWO_VENTURES, ...ventureRoutes(ISQ, [alpha, beta]) });
     renderApp(`/posts/new?venture=${ISQ}`);
     await screen.findByLabelText('Brand');
-    const save = screen.getByRole('button', { name: 'Save' });
+    const save = screen.getByRole('button', { name: 'Save draft' });
     expect(save).toBeEnabled();
     await user.click(save);
     const select = screen.getByLabelText('Brand');
     expect(select).toHaveAccessibleDescription(/Choose a brand\./);
+    // The summary at the top takes focus, and its link moves focus to the field.
+    await user.click(screen.getByRole('link', { name: 'Brand: Choose a brand.' }));
     expect(select).toHaveFocus();
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
   });

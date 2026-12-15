@@ -35,10 +35,10 @@ interface Props {
   readonly plannedDay?: string | null | undefined;
   readonly accounts: readonly RecommendedSlotsAccount[];
   /** Puts a time in the page's time field for the account. Nothing else changes a time. */
-  readonly onUse?: ((accountId: string, atIso: string) => void) | undefined;
+  readonly onUse?: ((accountId: string, atIso: string, appliesToAll: boolean) => void) | undefined;
   readonly canManage: boolean;
   /** The level of the heading, so it fits under the page's own headings. */
-  readonly headingLevel?: 3 | 4 | 5;
+  readonly headingLevel?: 2 | 3 | 4 | 5;
   readonly debounceMs?: number;
 }
 
@@ -168,7 +168,20 @@ export function RecommendedSlots({
                 plannedOutside={plannedOutside}
                 timeZone={timeZone}
                 canUse={canManage && onUse !== undefined}
-                onUse={(at) => onUse?.(account.accountId, at)}
+                onUse={(at) =>
+                  onUse?.(
+                    account.accountId,
+                    at,
+                    // The time suits every account when each of them was offered it.
+                    accounts.every((other) =>
+                      load.data.accounts
+                        .find((item) => item.socialAccountId === other.accountId)
+                        ?.slots.some(
+                          (slot) => new Date(slot.at).getTime() === new Date(at).getTime(),
+                        ),
+                    ),
+                  )
+                }
               />
             ))}
           </ul>

@@ -1129,6 +1129,59 @@ Old addresses redirect with `replace` and keep the query string and hash: `/work
 | login (dark only): eyebrow signal-400 on --bg-raised  | 1.98  | 8.10  | 4.5     |
 | login (dark only): --fg-body on --bg-raised           | 14.33 | 10.75 | 4.5     |
 
+## Web app: composer, post page and Ready to post
+
+The composer and the post page are one route (`/posts/new` and `/posts/:postId`). Its logic is in
+`apps/web/src/composer/`: `model.ts` holds the pure functions (the shared caption and time, the
+overrides, the caption counts, the label of the main button and the request for each account),
+`summary.ts` the sentence about a whole post, and the components `ComposerForm`, `AccountPicker`,
+`ImageStep`, `SharedCaption`, `SharedTime`, `AccountOverrides`, `ErrorSummary`, `StatusSection` and
+`DeleteSection`. `pages/PostComposerPage.tsx` keeps the routes.
+
+### Shared caption and time
+
+A request has one entry for each account, each with its own caption and time (`SavePostRequest`
+did not change). The form holds one caption, one time and, for an account that needs it, an
+override of either. `buildVariantInputs` copies the shared values into the accounts without an
+override and checks each time in the venture's time zone as before. An account that is publishing,
+published or deleted is sent back exactly as the server holds it. When a post is opened,
+`deriveShared` takes the value most of the changeable accounts have (a tie goes to the first
+account's) and `overridesFor` makes an override of whatever differs, so saving without a change
+sends what the post loaded with. The main button's label comes from `mainAction`: "Save draft",
+"Schedule for N accounts", "Save" with a line when some have a time and some do not, or "Save for
+approval" for a held post. A caption over a platform's limit is shown under the caption and at
+the account. Only the server refuses it, as before (`cannot_schedule`).
+
+A refused save puts each message at its field, summarises all of them at the top (the summary
+takes focus and each link moves focus to its field) and opens "Change the caption or time for one
+account" when an account has an override, a caption over its limit or an error. The recommended
+times (decisions 144 to 153) sit in the "When" step. Choosing one sets the shared time when every
+changeable account was offered it, and that account's own time otherwise.
+
+### Post page
+
+From the top: the title, one line about the venture, brand, campaign and code, the result banner,
+"Status" (one sentence, the time zone once, a row for each account with its controls,
+"Cancel all scheduled" with two or more scheduled accounts), "Edit" (the form) and "Delete". The
+result banner (`ResultBanner`) follows every action: `role="status"` or `role="alert"`, a row for
+each account where several were involved, Dismiss, and focus on it. A new post goes to its own
+page, which shows the banner. "Cancel all scheduled" asks once, then sends the existing
+`POST /variants/:id/cancel` for each scheduled account in turn and reports each.
+
+"Delete" lists up to three levels: from one account, from chosen accounts (two or more published
+accounts) and the whole post (the typed `DELETE` when `needsTypedDeleteConfirmation` says so).
+Their requests and confirmations are the ones in "Deleting published posts".
+
+### Ready to post
+
+One row for each account of a post, oldest first, with the platform filter. Each row has Copy
+caption, Open <platform>, Download image and Mark as posted, and a Details disclosure with the full
+caption, the image, the post address field and, read with `GET /posts/:id` when Details is first
+opened, the check notes and the link. An overdue row says "Overdue by N days" or hours
+(`overdueText`). After Mark as posted the row leaves the list, a banner says what was marked and
+lists everything marked in the visit with Undo (`POST /variants/:id/undo-posted`), the counts
+refresh, and focus moves to the next row's first button (or to the banner when none is left).
+
 ## Import API
 
 The post generator (a separate tool) sends posts to the app through `/api/v1/import/*`. The routes

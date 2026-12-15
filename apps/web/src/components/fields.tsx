@@ -59,6 +59,8 @@ interface TextFieldProps {
   readonly list?: string;
   /** The id of other text on the page that describes this field (a counter, say). */
   readonly describedById?: string;
+  /** Names the control for the error summary, which moves focus to `[data-field-key]`. */
+  readonly fieldKey?: string;
 }
 
 export function TextField({
@@ -71,6 +73,7 @@ export function TextField({
   autoComplete,
   list,
   describedById,
+  fieldKey,
 }: TextFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -90,6 +93,7 @@ export function TextField({
         value={value}
         autoComplete={autoComplete}
         list={list}
+        data-field-key={fieldKey}
         aria-invalid={error !== undefined ? true : undefined}
         aria-describedby={describedBy(hint, hintId, error, errorId, describedById)}
         onChange={(event) => onChange(event.target.value)}
@@ -106,6 +110,7 @@ interface TextAreaFieldProps {
   readonly hint?: string;
   readonly rows?: number;
   readonly describedById?: string;
+  readonly fieldKey?: string;
 }
 
 export function TextAreaField({
@@ -116,6 +121,7 @@ export function TextAreaField({
   hint,
   rows = 3,
   describedById,
+  fieldKey,
 }: TextAreaFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -132,6 +138,7 @@ export function TextAreaField({
       <textarea
         id={id}
         rows={rows}
+        data-field-key={fieldKey}
         value={value}
         aria-invalid={error !== undefined ? true : undefined}
         aria-describedby={describedBy(hint, hintId, error, errorId, describedById)}
@@ -150,6 +157,7 @@ interface SelectFieldProps {
   /** When set, the first option is this disabled prompt, chosen while `value` is empty. */
   readonly placeholder?: string;
   readonly hint?: string | undefined;
+  readonly fieldKey?: string;
 }
 
 export function SelectField({
@@ -160,6 +168,7 @@ export function SelectField({
   error,
   placeholder,
   hint,
+  fieldKey,
 }: SelectFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -175,6 +184,7 @@ export function SelectField({
     >
       <select
         id={id}
+        data-field-key={fieldKey}
         value={value}
         aria-invalid={error !== undefined ? true : undefined}
         aria-describedby={describedBy(hint, hintId, error, errorId)}

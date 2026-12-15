@@ -76,6 +76,7 @@ export function PostDetailsSection({
         {(campaigns.length > 0 || details.campaignId !== '') && (
           <SelectField
             label="Campaign (optional)"
+            fieldKey="campaignId"
             value={details.campaignId}
             onChange={(campaignId) => onChange({ campaignId })}
             options={[
@@ -97,6 +98,7 @@ export function PostDetailsSection({
         )}
         <TextField
           label="Post code (optional)"
+          fieldKey="postCode"
           hint="The code from the planning sheet, such as ISQ-V00. Letters, numbers, hyphens and underscores. Each code can be used once."
           value={details.postCode}
           onChange={(postCode) => onChange({ postCode })}
@@ -104,12 +106,14 @@ export function PostDetailsSection({
         />
         <TextField
           label="Pillar (optional)"
+          fieldKey="pillar"
           value={details.pillar}
           onChange={(pillar) => onChange({ pillar })}
           error={errors['pillar']}
         />
         <SelectField
           label="Format"
+          fieldKey="format"
           value={details.format}
           onChange={(format) => onChange({ format: format as PostDetailsState['format'] })}
           options={[
@@ -137,12 +141,14 @@ export function PostDetailsSection({
           <div className="field-row">
             <TextField
               label="Week number"
+              fieldKey="plannedWeek"
               value={details.week}
               onChange={(week) => onChange({ week })}
               error={errors['plannedWeek']}
             />
             <SelectField
               label="Weekday"
+              fieldKey="plannedWeekday"
               value={details.weekday === '' ? '1' : details.weekday}
               onChange={(weekday) => onChange({ weekday })}
               options={WEEK_OPTIONS}
@@ -153,6 +159,7 @@ export function PostDetailsSection({
         {details.plan === 'date' && (
           <TextField
             label="Date"
+            fieldKey="plannedDate"
             hint="Written as 2099-12-25."
             value={details.date}
             onChange={(date) => onChange({ date })}
@@ -161,6 +168,7 @@ export function PostDetailsSection({
         )}
         <TextField
           label="Link (optional)"
+          fieldKey="link"
           hint="An https address."
           value={details.link}
           onChange={(link) => onChange({ link })}
@@ -168,6 +176,7 @@ export function PostDetailsSection({
         />
         <TextAreaField
           label="Check before posting (optional)"
+          fieldKey="checkNotes"
           hint="Shown on the approval page."
           rows={3}
           value={details.checkNotes}

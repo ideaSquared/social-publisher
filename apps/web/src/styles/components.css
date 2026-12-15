@@ -483,7 +483,8 @@ td {
   border-radius: var(--radius-md);
 }
 
-.failure h3 {
+.failure h3,
+.failure h4 {
   margin: 0 0 var(--sp-1);
   font-size: var(--fs-h5);
   color: var(--danger);
@@ -519,29 +520,7 @@ td {
   }
 }
 
-/* Ready to post: one card per post waiting to be made by hand. */
-
-.ready-card .ready-image {
-  display: block;
-  width: 100%;
-  max-width: 14rem;
-  max-height: 18rem;
-  object-fit: contain;
-  background: var(--bg-sunken);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-
-.ready-card .ready-caption {
-  margin: var(--sp-2) 0;
-  white-space: pre-wrap;
-}
-
-.ready-card .ready-posted {
-  margin-top: var(--sp-3);
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--line);
-}
+/* Ready to post: one compact row per post and account. */
 
 .nav-count {
   display: inline-flex;
@@ -558,12 +537,6 @@ td {
   line-height: 1;
   background: var(--accent);
   border-radius: var(--radius-pill);
-}
-
-@media (max-width: 40rem) {
-  .ready-card .ready-image {
-    max-width: 100%;
-  }
 }
 
 /* Add accounts from a list. */

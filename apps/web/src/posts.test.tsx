@@ -16,6 +16,7 @@ import {
   variantDto,
   workspaceDto,
 } from './test/mockApi.js';
+import { setSharedTime, sharedCaption } from './test/composer.js';
 
 vi.mock('./media/toJpeg.js', async (importOriginal) => ({
   ...(await importOriginal<typeof ToJpegModule>()),
@@ -255,37 +256,100 @@ describe('post composer', () => {
     );
   });
 
-  it('reveals a caption fieldset for a ticked account and updates the counter', async () => {
+  it('shows one caption for every ticked account and counts it against each platform', async () => {
     const user = userEvent.setup();
-    mockApi(workspaceRoutes());
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/accounts': {
+        status: 200,
+        body: {
+          accounts: [
+            alphaAccount,
+            accountDto({
+              id: 'x1',
+              brandId: ALPHA,
+              platform: 'x',
+              handle: 'alpha_x',
+            }),
+          ],
+        },
+      },
+    });
     await renderNewPostForAlpha();
     await user.click(await screen.findByLabelText(/@alpha_ig/));
+    await user.click(screen.getByLabelText(/@alpha_x/));
 
-    const group = screen.getByRole('group', { name: 'Instagram @alpha_ig' });
-    expect(within(group).getByText('0 of 2,200 characters, 0 of 30 hashtags')).toBeInTheDocument();
-    await user.type(within(group).getByLabelText('Caption'), 'Hello #one #two');
-    expect(within(group).getByText('15 of 2,200 characters, 2 of 30 hashtags')).toBeInTheDocument();
-    expect(within(group).getByLabelText('Caption')).toHaveAccessibleDescription(/15 of 2,200/);
-    expect(
-      within(group).getByLabelText('Schedule for (Europe/London time)'),
-    ).toHaveAccessibleDescription(/Leave empty to keep this as a draft/);
-    expect(within(group).getByText(/Instagram posts need an image/)).toBeInTheDocument();
+    // One caption field, not one for each account.
+    expect(screen.getAllByLabelText(/^Caption/)).toHaveLength(1);
+    await user.type(sharedCaption(), 'Hello #one #two');
+    expect(sharedCaption()).toHaveAccessibleDescription(/Instagram 15 of 2,200, 2 of 30 hashtags/);
+    expect(sharedCaption()).toHaveAccessibleDescription(/X 15 of 280/);
+    expect(screen.getByText(/Instagram posts need an image/)).toBeInTheDocument();
+    expect(screen.getByText('2 of 2 selected')).toBeInTheDocument();
 
     await user.click(screen.getByLabelText(/@alpha_ig/));
-    expect(screen.queryByRole('group', { name: 'Instagram @alpha_ig' })).not.toBeInTheDocument();
+    expect(screen.getByText('1 of 2 selected')).toBeInTheDocument();
   });
 
-  it('says when a caption is over the limit', async () => {
-    mockApi(workspaceRoutes());
-    await renderNewPostForAlpha();
-    fireEvent.click(await screen.findByLabelText(/@alpha_ig/));
-    const group = screen.getByRole('group', { name: 'Instagram @alpha_ig' });
-    fireEvent.change(within(group).getByLabelText('Caption'), {
-      target: { value: 'a'.repeat(2201) },
+  it('says which platform a caption is too long for, and what to do', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/accounts': {
+        status: 200,
+        body: {
+          accounts: [
+            alphaAccount,
+            accountDto({ id: 'x1', brandId: ALPHA, platform: 'x', handle: 'alpha_x' }),
+          ],
+        },
+      },
     });
+    await renderNewPostForAlpha();
+    await user.click(await screen.findByLabelText(/@alpha_ig/));
+    await user.click(screen.getByLabelText(/@alpha_x/));
+    fireEvent.change(sharedCaption(), { target: { value: 'a'.repeat(389) } });
+    expect(screen.getByText(/X 389 of 280, over the limit\./)).toBeInTheDocument();
+    expect(screen.getByText(/Instagram 389 of 2,200, 0 of 30 hashtags\./)).toBeInTheDocument();
+    // Said once under the caption and once at the account, where it can be fixed.
     expect(
-      within(group).getByText(/2,201 of 2,200 characters \(over the limit\)/),
-    ).toBeInTheDocument();
+      screen.getAllByText(
+        'X allows 280 characters. This caption is 389. Shorten the caption, or give X its own caption below.',
+      ).length,
+    ).toBeGreaterThan(0);
+    // The section for one account opens by itself and points to the account.
+    expect(screen.getByText(/X @alpha_x: caption over the limit/)).toBeInTheDocument();
+    const group = screen.getByRole('group', { name: /X @alpha_x/ });
+    await user.click(within(group).getByRole('button', { name: 'Use its own caption' }));
+    const own = within(group).getByLabelText('Caption for X (this account only)');
+    expect(own).toHaveValue('a'.repeat(389));
+    await user.clear(own);
+    await user.type(own, 'Short');
+    expect(within(group).getByText('X 5 of 280')).toBeInTheDocument();
+    await user.click(within(group).getByRole('button', { name: 'Use the shared caption' }));
+    expect(within(group).getByRole('button', { name: 'Use its own caption' })).toHaveFocus();
+  });
+
+  it('selects all and none of a brand’s accounts', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/accounts': {
+        status: 200,
+        body: {
+          accounts: [
+            alphaAccount,
+            accountDto({ id: 'x1', brandId: ALPHA, platform: 'x', handle: 'alpha_x' }),
+          ],
+        },
+      },
+    });
+    await renderNewPostForAlpha();
+    await user.click(await screen.findByRole('button', { name: 'Select all' }));
+    expect(screen.getByText('2 of 2 selected')).toBeInTheDocument();
+    expect(screen.getByLabelText(/@alpha_x/)).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Select none' }));
+    expect(screen.getByText('0 of 2 selected')).toBeInTheDocument();
   });
 
   it('says what happens when no account is ticked, and saves a post with no variants', async () => {
@@ -306,7 +370,7 @@ describe('post composer', () => {
     expect(screen.getByText(sentence)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Internal title (optional)'), 'Idea');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Post saved.')).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       brandId: ALPHA,
@@ -327,7 +391,7 @@ describe('post composer', () => {
     });
     await renderNewPostForAlpha();
     expect(await screen.findByText(/This brand has no social accounts/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Post saved.')).toBeInTheDocument();
     expect(screen.queryByText('Select at least one account.')).not.toBeInTheDocument();
     expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({ variants: [] });
@@ -348,11 +412,11 @@ describe('post composer', () => {
     await renderNewPostForAlpha();
     await user.type(await screen.findByLabelText('Internal title (optional)'), 'Draft one');
     await user.click(screen.getByLabelText(/@alpha_ig/));
-    await user.type(screen.getByLabelText('Caption'), 'Hello');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.type(sharedCaption(), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
 
     expect(await screen.findByText('Post saved.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Edit post' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Draft one', level: 1 })).toBeInTheDocument();
     expect(screen.getByLabelText('Internal title (optional)')).toHaveValue('Draft one');
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       brandId: ALPHA,
@@ -384,10 +448,8 @@ describe('post composer', () => {
     });
     renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
-    fireEvent.change(screen.getByLabelText('Schedule for (Europe/London time)'), {
-      target: { value: FUTURE_LOCAL },
-    });
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    setSharedTime(FUTURE_LOCAL);
+    await user.click(screen.getByRole('button', { name: 'Schedule for 1 account' }));
 
     await screen.findByText('Post saved.');
     const body = calls.find((call) => call.method === 'PUT')?.body as {
@@ -395,7 +457,7 @@ describe('post composer', () => {
     };
     expect(body.variants[0]?.scheduledAt).toBe(FUTURE_UTC);
     // The saved time is shown again in the workspace zone.
-    expect(screen.getByLabelText('Schedule for (Europe/London time)')).toHaveValue(FUTURE_LOCAL);
+    expect(screen.getByLabelText('Date and time')).toHaveValue(FUTURE_LOCAL);
   });
 
   it('rejects a time in the past on the field without calling the API', async () => {
@@ -406,9 +468,9 @@ describe('post composer', () => {
     });
     renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
-    const schedule = screen.getByLabelText('Schedule for (Europe/London time)');
-    fireEvent.change(schedule, { target: { value: '2020-01-01T09:00' } });
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    setSharedTime('2020-01-01T09:00');
+    const schedule = screen.getByLabelText('Date and time');
+    await user.click(screen.getByRole('button', { name: 'Schedule for 1 account' }));
 
     expect(await screen.findByText('Choose a time in the future.')).toBeInTheDocument();
     expect(schedule).toHaveAttribute('aria-invalid', 'true');
@@ -424,11 +486,9 @@ describe('post composer', () => {
     });
     renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
-    fireEvent.change(screen.getByLabelText('Schedule for (Europe/London time)'), {
-      target: { value: '2099-03-29T01:30' },
-    });
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/clocks go forward/)).toBeInTheDocument();
+    setSharedTime('2099-03-29T01:30');
+    await user.click(screen.getByRole('button', { name: 'Schedule for 1 account' }));
+    expect((await screen.findAllByText(/clocks go forward/)).length).toBeGreaterThan(0);
     expect(calls.some((call) => call.method === 'PUT')).toBe(false);
   });
 
@@ -444,12 +504,10 @@ describe('post composer', () => {
     });
     renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
-    const group = screen.getByRole('group', { name: 'Instagram @alpha_ig' });
-    await user.type(within(group).getByLabelText('Caption'), 'My caption');
-    fireEvent.change(within(group).getByLabelText(/Schedule for/), {
-      target: { value: FUTURE_LOCAL },
-    });
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.type(sharedCaption(), 'My caption');
+    setSharedTime(FUTURE_LOCAL);
+    await user.click(screen.getByRole('button', { name: 'Schedule for 1 account' }));
+    const group = screen.getByRole('group', { name: /Instagram @alpha_ig/ });
 
     const alerts = await within(group).findAllByRole('alert');
     expect(
@@ -458,7 +516,7 @@ describe('post composer', () => {
     expect(
       alerts.some((alert) => /Instagram posts need an image\./.test(alert.textContent ?? '')),
     ).toBe(true);
-    expect(within(group).getByLabelText('Caption')).toHaveValue('My caption');
+    expect(sharedCaption()).toHaveValue('My caption');
     expect(screen.queryByText('Post saved.')).not.toBeInTheDocument();
   });
 
@@ -474,8 +532,8 @@ describe('post composer', () => {
     });
     renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    const caption = await screen.findByLabelText('Caption');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    const caption = await screen.findByLabelText('Caption (all accounts)');
     await waitFor(() => expect(caption).toHaveAccessibleDescription(/Caption is too long/));
     expect(screen.getByText('Something else.')).toBeInTheDocument();
   });
@@ -712,7 +770,7 @@ describe('post composer', () => {
       });
       renderApp('/posts/p1');
       fireEvent.error(await screen.findByAltText('Preview of photo.png'));
-      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await user.click(screen.getByRole('button', { name: 'Save draft' }));
       await screen.findByText('Post saved.');
       expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
         mediaAssetId: mediaDto().id,
@@ -814,10 +872,10 @@ describe('post composer', () => {
     const group = await screen.findByRole('group', { name: 'Instagram @alpha_ig' });
     expect(within(group).getByText('Already live #hello')).toBeInTheDocument();
     expect(within(group).getByText('Published')).toBeInTheDocument();
-    expect(within(group).getAllByText('1 Jul 2027, 10:30 (Europe/London)')).toHaveLength(2);
-    expect(within(group).queryByLabelText('Caption')).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/@alpha_ig/)).toBeDisabled();
-    expect(screen.getByLabelText(/@alpha_ig/)).toBeChecked();
+    expect(within(group).getAllByText('Thu 1 Jul 2027, 10:30')).toHaveLength(2);
+    expect(screen.queryByLabelText(/^Caption/)).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /@alpha_ig/ })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /@alpha_ig/ })).toBeChecked();
     // A published post can be deleted too, after the question says what will happen.
     expect(screen.getByRole('button', { name: 'Delete post' })).toBeVisible();
 
@@ -857,7 +915,7 @@ describe('post composer', () => {
     mockApi(workspaceRoutes(false));
     renderApp('/posts/new');
     expect(await screen.findByText(/do not have permission/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save draft' })).not.toBeInTheDocument();
   });
 });
 
@@ -895,16 +953,14 @@ describe('recommended times in the composer', () => {
     });
     renderApp('/workspaces/w1/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
-    const field = screen.getByLabelText('Schedule for (Europe/London time)');
-    fireEvent.change(field, { target: { value: FUTURE_LOCAL } });
+    setSharedTime(FUTURE_LOCAL);
+    const field = screen.getByLabelText('Date and time');
     expect(
       await screen.findByText('Recommended: Tue 3 Mar 2099, 12:00 (Europe/London)'),
     ).toBeInTheDocument();
     // The recommendation arrived and the typed time is still there.
     expect(field).toHaveValue(FUTURE_LOCAL);
     await user.click(screen.getByRole('button', { name: 'Use this time' }));
-    expect(screen.getByLabelText('Schedule for (Europe/London time)')).toHaveValue(
-      '2099-03-03T12:00',
-    );
+    expect(screen.getByLabelText('Date and time')).toHaveValue('2099-03-03T12:00');
   });
 });

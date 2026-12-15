@@ -310,3 +310,76 @@
 code {
   overflow-wrap: anywhere;
 }
+
+/* ---------- Ready to post ---------- */
+
+.ready-list {
+  margin: 0 0 var(--sp-6);
+  padding: 0;
+}
+
+.ready-row {
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.ready-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  margin-bottom: var(--sp-2);
+}
+
+.ready-head p {
+  margin: 0;
+}
+
+.ready-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.overdue {
+  color: var(--danger);
+}
+
+.open-hints {
+  margin: 0 0 var(--sp-3);
+}
+
+.open-hints > summary,
+.ready-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.ready-details {
+  margin-top: var(--sp-2);
+}
+
+.ready-details-body {
+  margin: var(--sp-2) 0;
+}
+
+.ready-image {
+  display: block;
+  max-width: 100%;
+  max-height: 14rem;
+  object-fit: contain;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.ready-caption {
+  margin: var(--sp-2) 0;
+  white-space: pre-wrap;
+}
+
+.ready-row .actions {
+  margin-bottom: var(--sp-1);
+}

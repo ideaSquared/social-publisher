@@ -127,10 +127,16 @@ describe('a full key', () => {
 });
 
 describe('the scope table', () => {
-  it('lets every scope call whoami, and only build and full call anything else', () => {
+  it('lets every scope read, and only the right scopes write', () => {
+    const everyone = new Set(['GET /whoami', 'GET /context', 'GET /drafts/:key']);
     for (const rule of IMPORT_ROUTE_SCOPES) {
-      const expected = rule.path === '/whoami' ? IMPORT_KEY_SCOPES : (['build', 'full'] as const);
-      expect(rule.scopes, `${rule.method} ${rule.path}`).toEqual(expected);
+      const name = `${rule.method} ${rule.path}`;
+      const expected = everyone.has(name)
+        ? IMPORT_KEY_SCOPES
+        : rule.path.startsWith('/drafts')
+          ? (['drafts', 'full'] as const)
+          : (['build', 'full'] as const);
+      expect(rule.scopes, name).toEqual(expected);
     }
   });
 

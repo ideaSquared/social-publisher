@@ -1364,58 +1364,136 @@ and rules are in [IMPORT-API.md](IMPORT-API.md); this is how they are built.
   posts list and the approval list include them. A page that shows "Imported" and when it last
   arrived reads those fields.
 
+## Drafts
+
+A draft is the generator's content script for one post, kept until a post is built from it. The
+key-holder's side is in [DRAFTS-API.md](DRAFTS-API.md); this is how it is built and the owner's API
+the web app uses.
+
+- **Table.** `drafts` (`db/schema.ts`, migration `0013_add_drafts`): per organisation, the key unique
+  ignoring case; the brand and workspace; `format`, `platform`, `also_post_to` (JSON); the campaign
+  (an id; never created by a draft); the content script and the fields that go with it; `state`
+  (`queued`, `building`, `built`, `failed`, `rejected`) and `revision`; `content_hash`; the claim
+  columns the build step will use (`claim_token_hash`, `claimed_at`, `lease_expires_at`,
+  `claimed_by`); `result_messages` (JSON); `post_id`; `rejected_note`; `created_by_key_id`.
+- **One writer.** `drafts/service.ts` `saveDraft` is the only code that creates or changes a draft's
+  content, for the generator (`PUT /import/drafts/:key`) and for the owner (`PATCH /drafts/:id`).
+  It resolves the brand, finds the campaign (422 `unknown_campaign`), checks the content
+  (`validateDraftContent`, 422 `invalid_content`), checks that no post of another origin has the key
+  (409), then: new is created (limit 20 for each key in 24 hours, 429 `draft_limit`); the same
+  `content_hash` is `unchanged`; changed is `updated` with `revision + 1`, the state `queued` (or
+  `rejected` if it was), the claim cleared and the old result messages dropped, unless the linked
+  post has a variant that reached a platform (409 `post_locked`). The linked post is `post_id`, or
+  the imported post with the draft's key when the builder has made it but not reported yet.
+- **The limit** counts `drafts` rows with this `created_by_key_id` and a `created_at` in the last 24
+  hours. It is in the Durable Object's SQLite, so it survives restarts, and only the owner can
+  delete a draft.
+- **Context.** `import/context.ts` builds `GET /import/context` from brands, accounts, campaigns
+  (`effectiveCampaignStatus` in the venture's time zone, finished ones left out), posts, drafts and
+  `schedule_settings` (week and weekday become dates with `plannedDateOf`).
+- **Scopes.** The routes have rows in `IMPORT_ROUTE_SCOPES` (`import/scopes.ts`): `PUT /drafts/:key`
+  for `drafts` and `full`; `GET /drafts/:key` and `GET /context` for every scope.
+- **Content check.** `validateDraftContent` and `parseDraftContent` are pure and in
+  `packages/contracts/src/drafts.ts`, with the request schemas, so the web edit form can use them.
+
+### The owner's API
+
+Behind `requireUser`, in `drafts/routes.ts`. Anyone who can see a workspace sees its drafts; every
+change needs the right to approve posts there (organisation owner or admin, or workspace admin),
+else `403`. A draft in a workspace the user cannot see is `404`, as is a bad id. Types are in
+`@sp/contracts` (`drafts.ts`). Every answer with a draft has `DraftDto`.
+
+| Route                             | Body                             | Answers                                                       |
+| --------------------------------- | -------------------------------- | ------------------------------------------------------------- |
+| `GET /api/v1/drafts`              | `?state=` `?brandId=`            | `DraftListDto`: `{ drafts: DraftDto[] }`, newest change first |
+| `GET /api/v1/drafts/:id`          |                                  | `DraftResponse`: `{ draft }`                                  |
+| `PATCH /api/v1/drafts/:id`        | `UpdateDraftRequest`             | `UpdateDraftResponse`: `{ outcome, draft, warnings }`         |
+| `POST /api/v1/drafts/:id/reject`  | `RejectDraftRequest` `{ note? }` | `DraftResponse`                                               |
+| `POST /api/v1/drafts/:id/reopen`  | none                             | `DraftResponse`                                               |
+| `POST /api/v1/drafts/:id/requeue` | none                             | `DraftResponse`                                               |
+| `DELETE /api/v1/drafts/:id`       |                                  | `DeleteDraftResponse`: `{ deleted: true, id }`                |
+
+- `DraftDto` has `id`, `key`, `state`, `revision`, `workspaceId`, `workspaceName`, `brandId`,
+  `brandName`, `title`, `format`, `platform`, `alsoPostTo`, `campaignId`, `campaignName`, `pillar`,
+  `content`, `checkNotes`, `link`, `plannedWeek`, `plannedWeekday`, `plannedDate`, `music`,
+  `sources` (`{ claim, source }[]`), `resultMessages` (`{ level: 'error' | 'warning', rule, detail }[]`),
+  `rejectedNote`, `postId` and `postApprovalState` (link to `/posts/<postId>`), `claimedBy`,
+  `leaseExpiresAt`, `createdByKeyName`, `canManage`, `createdAt` and `updatedAt`.
+- **`PATCH`** takes any of `brandId`, `title`, `format`, `platform`, `alsoPostTo`, `campaign` (a name
+  that must exist for the brand, or `null` for none), `pillar`, `content`, `checkNotes`, `link`,
+  `plannedWeek` and `plannedWeekday` or `plannedDate` (the slot is replaced as a whole), `music`,
+  `sources`; at least one. The change is the draft as it is with the patch on top, and goes through
+  `saveDraft`, so it has the same answers as the generator's write: `outcome` is `updated` or
+  `unchanged`; 422 `invalid_content` and `unknown_campaign`; 409 `post_locked`. A draft that is
+  `built`, `failed` or `building` goes back to `queued` with `revision + 1`; a `rejected` one stays
+  rejected. `400` for a bad value or a half-given slot. Moving to another brand needs the right in
+  its workspace too.
+- **`reject`** works for `queued`, `building`, `failed`, and `built` when its post is not approved
+  (409 otherwise). It ends a build in progress, so a late result is refused. Rejecting a rejected
+  draft is not an error and changes nothing.
+- **`reopen`** is for `rejected` only (409 otherwise): back to `queued`, note cleared, revision
+  unchanged.
+- **`requeue`** is for `failed` and `built` only (409 otherwise; 409 `post_locked` if the post has
+  gone out): `queued`, `revision + 1`, result messages cleared.
+- **`DELETE`** is refused (409) when the draft has a post, or the builder has made one for its key.
+  Deleting frees the key.
+- The web path of a draft is `/drafts#<id>`.
+
 ## API
 
 Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 
-| Route                                                                | Answers                                                                                          |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `GET /api/v1/health`                                                 | The app is up.                                                                                   |
-| `GET /api/v1/health/ready`                                           | The database answers and a wake-up is pending. 503 if not.                                       |
-| `GET /api/v1/oauth/meta/start`                                       | Starts the organisation's Meta login. Redirects.                                                 |
-| `GET /api/v1/oauth/meta/callback`                                    | Ends the Meta login. Redirects.                                                                  |
-| `GET /api/v1/organisations/:id/instagram`                            | The login's state, every Instagram account and Facebook Page, with assignments.                  |
-| `PUT /api/v1/organisations/:id/instagram/accounts/:id/assignment`    | Assigns an Instagram account to a workspace and brand.                                           |
-| `DELETE /api/v1/organisations/:id/instagram/accounts/:id/assignment` | Stops using an Instagram account.                                                                |
-| `PUT /api/v1/organisations/:id/facebook/pages/:id/assignment`        | Assigns a Facebook Page to a workspace and brand.                                                |
-| `DELETE /api/v1/organisations/:id/facebook/pages/:id/assignment`     | Stops using a Facebook Page.                                                                     |
-| `POST /api/v1/organisations/:id/instagram/refresh`                   | Reads the accounts and Pages from Meta again.                                                    |
-| `DELETE /api/v1/organisations/:id/instagram/connection`              | Deletes the stored login. Assignments are kept.                                                  |
-| `PATCH /api/v1/accounts/:id`                                         | Changes an account's profile address.                                                            |
-| `PUT /api/v1/accounts/:id/discord-webhook`                           | Checks, encrypts and stores a Discord account's webhook. Managers only.                          |
-| `DELETE /api/v1/accounts/:id/discord-webhook`                        | Removes it: the account is posted by hand again. Refused while posts wait.                       |
-| `GET /api/v1/workspaces/:id/campaigns`                               | The workspace's campaigns with counts of posts.                                                  |
-| `POST /api/v1/workspaces/:id/campaigns`                              | Creates a campaign. Managers only.                                                               |
-| `GET /api/v1/campaigns/:id`                                          | A campaign, its posts in schedule order and what deleting it would reach.                        |
-| `PATCH /api/v1/campaigns/:id`                                        | Changes a campaign. Managers only.                                                               |
-| `POST /api/v1/campaigns/:id/delete`                                  | Deletes the campaign and its posts, one by one. Needs the name typed. Reports each post.         |
-| `POST /api/v1/campaigns/:id/delete-keep-posts`                       | Deletes the campaign and keeps its posts.                                                        |
-| `GET`, `PUT /api/v1/workspaces/:id/schedule-settings`                | Reads or saves the schedule settings. Managers only.                                             |
-| `POST /api/v1/campaigns/:id/plan`                                    | Previews recommended times for a campaign's posts. Writes nothing.                               |
-| `POST /api/v1/workspaces/:id/plan`                                   | The same for every post of the workspace.                                                        |
-| `POST /api/v1/workspaces/:id/plan/apply`                             | Stores accepted times, each on its own. Managers only.                                           |
-| `POST /api/v1/workspaces/:id/recommended-times`                      | Recommended times and alternatives for the accounts of one post.                                 |
-| `GET /api/v1/approvals`                                              | Posts waiting for approval, or rejected (`?state=rejected`).                                     |
-| `POST /api/v1/posts/:id/approve`                                     | Approves a post and schedules its ticked accounts.                                               |
-| `POST /api/v1/posts/:id/reject`                                      | Rejects a post that is waiting for approval.                                                     |
-| `POST /api/v1/posts/:id/reopen`                                      | Puts a rejected post back into approval.                                                         |
-| `POST /api/v1/approvals/approve-many`                                | Approves several posts, each on its own.                                                         |
-| `GET /api/v1/ready-to-post`                                          | Posts waiting to be made by hand, oldest first. `?workspaceId=` narrows it.                      |
-| `GET /api/v1/publishing/summary`                                     | Counts of accounts by status. `?workspaceId=` narrows it.                                        |
-| `GET /api/v1/attention`                                              | What needs the person: counts and newest items. `?workspaceId=` narrows it.                      |
-| `GET /api/v1/search`                                                 | Posts, campaigns and accounts containing `?q=`. `?workspaceId=` narrows it.                      |
-| `GET /api/v1/posts`                                                  | Posts in every workspace the user can see. `?workspaceId=`, `?filter=`.                          |
-| `GET /api/v1/accounts`                                               | Accounts in every workspace the user can see. `?workspaceId=` narrows it.                        |
-| `POST /api/v1/variants/:id/mark-posted`                              | Marks a ready post as posted by hand.                                                            |
-| `POST /api/v1/variants/:id/undo-posted`                              | Puts a post marked as posted back on the ready list.                                             |
-| `POST /api/v1/variants/:id/check`                                    | Asks the platform whether a published post is still there. Changes nothing.                      |
-| `POST /api/v1/variants/:id/delete-from-platform`                     | Deletes a published post on its platform, then marks it deleted.                                 |
-| `POST /api/v1/variants/:id/mark-deleted`                             | Marks a published post as deleted, after asking the platform where it can.                       |
-| `POST /api/v1/posts/:id/delete-from-accounts`                        | Deletes the named (or every) published account's post from its platform. The post stays.         |
-| `DELETE /api/v1/posts/:id`                                           | Deletes a post, from the platforms first where the app can.                                      |
-| `GET`, `POST /api/v1/organisations/:id/import-keys`                  | Lists, or makes, import keys. The whole key is in the answer to the `POST` only. Owner or admin. |
-| `POST /api/v1/import-keys/:id/revoke`                                | Revokes an import key at once. Owner or admin.                                                   |
-| `/api/v1/import/*`                                                   | The import API, for the generator, with an import key only. See [IMPORT-API.md](IMPORT-API.md).  |
+| Route                                                                 | Answers                                                                                              |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/health`                                                  | The app is up.                                                                                       |
+| `GET /api/v1/health/ready`                                            | The database answers and a wake-up is pending. 503 if not.                                           |
+| `GET /api/v1/oauth/meta/start`                                        | Starts the organisation's Meta login. Redirects.                                                     |
+| `GET /api/v1/oauth/meta/callback`                                     | Ends the Meta login. Redirects.                                                                      |
+| `GET /api/v1/organisations/:id/instagram`                             | The login's state, every Instagram account and Facebook Page, with assignments.                      |
+| `PUT /api/v1/organisations/:id/instagram/accounts/:id/assignment`     | Assigns an Instagram account to a workspace and brand.                                               |
+| `DELETE /api/v1/organisations/:id/instagram/accounts/:id/assignment`  | Stops using an Instagram account.                                                                    |
+| `PUT /api/v1/organisations/:id/facebook/pages/:id/assignment`         | Assigns a Facebook Page to a workspace and brand.                                                    |
+| `DELETE /api/v1/organisations/:id/facebook/pages/:id/assignment`      | Stops using a Facebook Page.                                                                         |
+| `POST /api/v1/organisations/:id/instagram/refresh`                    | Reads the accounts and Pages from Meta again.                                                        |
+| `DELETE /api/v1/organisations/:id/instagram/connection`               | Deletes the stored login. Assignments are kept.                                                      |
+| `PATCH /api/v1/accounts/:id`                                          | Changes an account's profile address.                                                                |
+| `PUT /api/v1/accounts/:id/discord-webhook`                            | Checks, encrypts and stores a Discord account's webhook. Managers only.                              |
+| `DELETE /api/v1/accounts/:id/discord-webhook`                         | Removes it: the account is posted by hand again. Refused while posts wait.                           |
+| `GET /api/v1/workspaces/:id/campaigns`                                | The workspace's campaigns with counts of posts.                                                      |
+| `POST /api/v1/workspaces/:id/campaigns`                               | Creates a campaign. Managers only.                                                                   |
+| `GET /api/v1/campaigns/:id`                                           | A campaign, its posts in schedule order and what deleting it would reach.                            |
+| `PATCH /api/v1/campaigns/:id`                                         | Changes a campaign. Managers only.                                                                   |
+| `POST /api/v1/campaigns/:id/delete`                                   | Deletes the campaign and its posts, one by one. Needs the name typed. Reports each post.             |
+| `POST /api/v1/campaigns/:id/delete-keep-posts`                        | Deletes the campaign and keeps its posts.                                                            |
+| `GET`, `PUT /api/v1/workspaces/:id/schedule-settings`                 | Reads or saves the schedule settings. Managers only.                                                 |
+| `POST /api/v1/campaigns/:id/plan`                                     | Previews recommended times for a campaign's posts. Writes nothing.                                   |
+| `POST /api/v1/workspaces/:id/plan`                                    | The same for every post of the workspace.                                                            |
+| `POST /api/v1/workspaces/:id/plan/apply`                              | Stores accepted times, each on its own. Managers only.                                               |
+| `POST /api/v1/workspaces/:id/recommended-times`                       | Recommended times and alternatives for the accounts of one post.                                     |
+| `GET /api/v1/approvals`                                               | Posts waiting for approval, or rejected (`?state=rejected`).                                         |
+| `POST /api/v1/posts/:id/approve`                                      | Approves a post and schedules its ticked accounts.                                                   |
+| `POST /api/v1/posts/:id/reject`                                       | Rejects a post that is waiting for approval.                                                         |
+| `POST /api/v1/posts/:id/reopen`                                       | Puts a rejected post back into approval.                                                             |
+| `POST /api/v1/approvals/approve-many`                                 | Approves several posts, each on its own.                                                             |
+| `GET /api/v1/ready-to-post`                                           | Posts waiting to be made by hand, oldest first. `?workspaceId=` narrows it.                          |
+| `GET /api/v1/publishing/summary`                                      | Counts of accounts by status. `?workspaceId=` narrows it.                                            |
+| `GET /api/v1/attention`                                               | What needs the person: counts and newest items. `?workspaceId=` narrows it.                          |
+| `GET /api/v1/search`                                                  | Posts, campaigns and accounts containing `?q=`. `?workspaceId=` narrows it.                          |
+| `GET /api/v1/posts`                                                   | Posts in every workspace the user can see. `?workspaceId=`, `?filter=`.                              |
+| `GET /api/v1/accounts`                                                | Accounts in every workspace the user can see. `?workspaceId=` narrows it.                            |
+| `POST /api/v1/variants/:id/mark-posted`                               | Marks a ready post as posted by hand.                                                                |
+| `POST /api/v1/variants/:id/undo-posted`                               | Puts a post marked as posted back on the ready list.                                                 |
+| `POST /api/v1/variants/:id/check`                                     | Asks the platform whether a published post is still there. Changes nothing.                          |
+| `POST /api/v1/variants/:id/delete-from-platform`                      | Deletes a published post on its platform, then marks it deleted.                                     |
+| `POST /api/v1/variants/:id/mark-deleted`                              | Marks a published post as deleted, after asking the platform where it can.                           |
+| `POST /api/v1/posts/:id/delete-from-accounts`                         | Deletes the named (or every) published account's post from its platform. The post stays.             |
+| `DELETE /api/v1/posts/:id`                                            | Deletes a post, from the platforms first where the app can.                                          |
+| `GET`, `POST /api/v1/organisations/:id/import-keys`                   | Lists, or makes, import keys. The whole key is in the answer to the `POST` only. Owner or admin.     |
+| `POST /api/v1/import-keys/:id/revoke`                                 | Revokes an import key at once. Owner or admin.                                                       |
+| `GET /api/v1/import/context`, `PUT`, `GET /api/v1/import/drafts/:key` | Context for the generator; writes and reads a draft. Import key. See [DRAFTS-API.md](DRAFTS-API.md). |
+| `GET /api/v1/drafts`, `GET`, `PATCH`, `DELETE /api/v1/drafts/:id`     | Lists, reads, changes or deletes drafts. See "Drafts".                                               |
+| `POST /api/v1/drafts/:id/reject`, `reopen`, `requeue`                 | Rejects a draft, puts a rejected one back, or builds a failed or built one again.                    |
+| `/api/v1/import/*`                                                    | The import API, for the generator, with an import key only. See [IMPORT-API.md](IMPORT-API.md).      |
 
 ## Not built yet
 

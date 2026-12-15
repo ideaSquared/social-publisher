@@ -7,6 +7,8 @@ import type { ImportEnv } from './auth.js';
 const ALL: readonly ImportKeyScope[] = IMPORT_KEY_SCOPES;
 /** Everything that builds posts. A `drafts` key is not one of these. */
 const BUILD: readonly ImportKeyScope[] = ['build', 'full'];
+/** Everything that writes drafts. A `build` key is not one of these. */
+const WRITE_DRAFTS: readonly ImportKeyScope[] = ['drafts', 'full'];
 
 interface ScopeRule {
   readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -22,6 +24,10 @@ interface ScopeRule {
  */
 export const IMPORT_ROUTE_SCOPES: readonly ScopeRule[] = [
   { method: 'GET', path: '/whoami', scopes: ALL },
+  { method: 'GET', path: '/context', scopes: ALL },
+
+  { method: 'PUT', path: '/drafts/:key', scopes: WRITE_DRAFTS },
+  { method: 'GET', path: '/drafts/:key', scopes: ALL },
 
   { method: 'POST', path: '/media', scopes: BUILD },
   { method: 'POST', path: '/media/video/start', scopes: BUILD },

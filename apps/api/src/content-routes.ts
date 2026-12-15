@@ -4,6 +4,7 @@ import { accountRoutes } from './accounts/routes.js';
 import type { AppEnv } from './auth/middleware.js';
 import { calendarRoutes } from './calendar/routes.js';
 import { campaignRoutes } from './campaigns/routes.js';
+import { draftRoutes } from './drafts/routes.js';
 import type { Database } from './db/index.js';
 import type { Logger } from './logger.js';
 import { mediaRoutes } from './media/routes.js';
@@ -38,6 +39,7 @@ export function contentRoutes(deps: ContentDeps): Hono<AppEnv> {
   router.route('/', calendarRoutes(deps.db, deps.storage));
   router.route('/', overviewRoutes(deps.db));
   router.route('/', campaignRoutes(deps));
+  router.route('/', draftRoutes(deps));
   router.route('/', scheduleRoutes(deps.db));
   router.route('/', planRoutes(deps));
   return router;

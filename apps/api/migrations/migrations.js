@@ -12,6 +12,7 @@ import m0009 from './0009_add_campaign_period_and_posting_times.sql';
 import m0010 from './0010_add_post_media.sql';
 import m0011 from './0011_add_video_to_posts.sql';
 import m0012 from './0012_add_import_key_scope.sql';
+import m0013 from './0013_add_drafts.sql';
 
   export default {
     journal,
@@ -28,7 +29,8 @@ m0008,
 m0009,
 m0010,
 m0011,
-m0012
+m0012,
+m0013
     }
   }
   

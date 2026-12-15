@@ -579,10 +579,10 @@ function QueuePost({
       )}
 
       {post.checkNotes !== '' && (
-        <div className="approval-notes" role="note" aria-label="Check before posting">
-          <h3>Check before posting</h3>
+        <details className="approval-notes">
+          <summary>Writer's notes</summary>
           <p>{post.checkNotes}</p>
-        </div>
+        </details>
       )}
       {post.link !== null && (
         <p className="meta">

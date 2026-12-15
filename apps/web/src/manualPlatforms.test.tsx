@@ -279,7 +279,7 @@ describe('Ready to post for platforms posted by hand', () => {
     expect(screen.queryByText('Discord @Wellyboot Games')).not.toBeInTheDocument();
   });
 
-  it('says the app stores images only on TikTok and YouTube cards, and nowhere else', async () => {
+  it('says a TikTok or YouTube card without a video needs one, and nowhere else', async () => {
     mockApi({
       ...session,
       ...summary,
@@ -293,15 +293,15 @@ describe('Ready to post for platforms posted by hand', () => {
     await screen.findByRole('list', { name: 'Posts waiting to be posted' });
     expect(
       within(cardFor('TikTok @creatrgrid')).getByText(
-        'This app stores images only. Add the video on TikTok yourself.',
+        'This post has no video. TikTok needs one: add a video to the post first.',
       ),
     ).toBeInTheDocument();
     expect(
       within(cardFor('YouTube @wellybootgames')).getByText(
-        'This app stores images only. Add the video on YouTube yourself.',
+        'This post has no video. YouTube needs one: add a video to the post first.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getAllByText(/This app stores images only/)).toHaveLength(2);
+    expect(screen.getAllByText(/This post has no video\./)).toHaveLength(2);
   });
 
   it('filters by platform, and counts the characters against the platform limit', async () => {

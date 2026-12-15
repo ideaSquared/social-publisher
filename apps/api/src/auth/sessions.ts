@@ -7,7 +7,7 @@ export const SESSION_COOKIE = 'sp_session';
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Only the hash is stored, so reading the database does not yield usable cookies. */
-function hashToken(token: string): string {
+export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 

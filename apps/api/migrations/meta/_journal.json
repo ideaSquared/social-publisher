@@ -61,8 +61,15 @@
     {
       "idx": 8,
       "version": "6",
-      "when": 1797285805816,
-      "tag": "0008_add_campaign_period_and_posting_times",
+      "when": 1797284346670,
+      "tag": "0008_add_import_keys_and_imported_posts",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797294705494,
+      "tag": "0009_add_campaign_period_and_posting_times",
       "breakpoints": true
     }
   ]

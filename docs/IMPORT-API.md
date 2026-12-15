@@ -1,0 +1,427 @@
+# Import API
+
+For whoever writes the push step of the post generator. The generator sends each post to this app
+over HTTPS. The posts arrive **waiting for approval**. The owner approves them, post by post, in the
+app. Nothing is scheduled or published until then.
+
+The app's address in the examples is `https://social.ideasquared.co.uk`. All example data is made up.
+
+## Contents
+
+1. [Authentication](#1-authentication)
+2. [Suggested push order](#2-suggested-push-order)
+3. [`GET /whoami`](#3-get-apiv1importwhoami)
+4. [`POST /media`](#4-post-apiv1importmedia)
+5. [`PUT /posts/:key`](#5-put-apiv1importpostskey)
+6. [`GET /posts/:key`](#6-get-apiv1importpostskey)
+7. [`DELETE /posts/:key`](#7-delete-apiv1importpostskey)
+8. [Idempotency and state rules](#8-idempotency-and-state-rules)
+9. [Matching rules](#9-matching-rules)
+10. [Errors](#10-errors)
+11. [Limits](#11-limits)
+
+All paths below are under `/api/v1/import`. Every response is JSON, except that an upload's body is
+the image itself. Every response has `Cache-Control: no-store`.
+
+## 1. Authentication
+
+Every request carries an **import key** and nothing else:
+
+```
+Authorization: Bearer sp_import_<43 characters>
+```
+
+- The owner or an admin makes a key in the app: **System status > Import keys**
+  (`/system/import-keys`). The whole key is shown once, when it is made. The app keeps only a hash,
+  so a lost key cannot be recovered: revoke it and make another.
+- A key belongs to the organisation. It can see and change only that organisation's brands, accounts
+  and imported posts, and it works on these routes only. It cannot sign in, and the rest of the API
+  does not accept it.
+- Revoking a key takes effect at once.
+- The browser session cookie is never accepted on these routes.
+- Keep the key in a secret store or an environment variable of the generator. Never commit it. If
+  one leaks, revoke it in the app.
+
+A missing, wrong, malformed or revoked key gets the same answer, so it says nothing about which:
+
+```
+HTTP/1.1 401
+WWW-Authenticate: Bearer
+
+{ "error": { "code": "unauthenticated", "message": "A valid import key is needed." } }
+```
+
+Failed attempts are counted per source address. After 20 failures in 15 minutes from one address,
+that address gets `429` with a `Retry-After` header (seconds) for every request, even with a good
+key, until the window passes. Do not retry a 401 in a loop.
+
+These routes skip the app's same-origin check on purpose. That check exists to stop another website
+using a signed-in browser's cookie. These routes do not read cookies, and the caller is a script,
+so there is nothing for another website to borrow.
+
+## 2. Suggested push order
+
+1. **`GET /whoami`** once per run. Check that every Brand in the sheet matches exactly one brand,
+   and that every platform you will send has an account (or accept that it will be skipped).
+   Note which brands have more than one account on a platform: you must name one for those.
+2. For each post that has an image: **`POST /media?brand=<name>`**, with the image file. Keep the
+   `mediaAssetId`. Sending the same image again returns the same id, so retrying is safe.
+3. **`PUT /posts/<post code>`** with the whole post, including the `mediaAssetId`. Read the
+   `outcome`, the per-variant results and the warnings, and write them to your own records.
+4. Later, **`GET /posts/<post code>`** to learn whether the owner approved it and, once it is
+   published, where.
+5. For a row removed from your plan: **`DELETE /posts/<post code>`**.
+
+Run the whole thing again whenever you like. A post whose content has not changed is left exactly as
+it is.
+
+## 3. `GET /api/v1/import/whoami`
+
+Shows what the key can reach, so you can check your mapping.
+
+```json
+{
+  "organisation": { "name": "Example Studios" },
+  "workspaces": [
+    {
+      "id": "6f1c0b6e-0000-4000-8000-000000000001",
+      "name": "Example Workspace",
+      "timezone": "Europe/London",
+      "scheduleSettingsSaved": true,
+      "brands": [
+        {
+          "id": "6f1c0b6e-0000-4000-8000-000000000002",
+          "name": "Example Brand",
+          "accounts": [
+            {
+              "platform": "instagram",
+              "platformLabel": "Instagram",
+              "name": "example_brand",
+              "displayName": "@example_brand"
+            },
+            {
+              "platform": "facebook",
+              "platformLabel": "Facebook",
+              "name": "Example Brand Page",
+              "displayName": "Example Brand Page"
+            },
+            {
+              "platform": "tiktok",
+              "platformLabel": "TikTok",
+              "name": "example_one",
+              "displayName": "@example_one"
+            },
+            {
+              "platform": "tiktok",
+              "platformLabel": "TikTok",
+              "name": "example_two",
+              "displayName": "@example_two"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `name` is what to send in a variant's `account`. `displayName` is how the app shows it.
+- `scheduleSettingsSaved: false` means posts for that workspace get no planned times yet.
+- It never contains tokens, webhook addresses, platform ids or anything about another organisation.
+
+## 4. `POST /api/v1/import/media`
+
+Uploads one image for a post. Send the file as the body.
+
+```
+POST /api/v1/import/media?brand=Example%20Brand
+Authorization: Bearer sp_import_...
+Content-Type: image/png
+X-Filename: ISQ-V00.png        (optional, shown in the app)
+
+<the file's bytes>
+```
+
+- The brand says which workspace the image belongs to. Use `brand=<name>` (matched as in
+  section 9) or `brandId=<id>`, not both. A post can only use images uploaded for its own
+  workspace.
+- `Content-Type` must be `image/jpeg` or `image/png`. The file itself decides what it is: a PNG sent
+  as `image/jpeg` is still converted.
+- **PNG is converted to JPEG on the server**, in the Worker, with no native code (see decision 140
+  in [DECISIONS.md](DECISIONS.md)): quality 92, full colour resolution, transparency flattened onto
+  white, colour profiles ignored (read as sRGB). A 1080 x 1350 card takes a fraction of a second.
+  Refused with a plain message: interlaced PNGs (save without interlacing), and anything over
+  5,832,000 pixels (2160 x 2700).
+- JPEG is stored as it is, after checking that it is a readable JPEG.
+- Up to 8 MB, for the file you send and for the JPEG it becomes.
+- The same image sent again for the same workspace is stored once: the response is `200` with the
+  same id and `"reused": true`.
+- An image that no post uses is removed after 24 hours.
+
+```json
+{
+  "mediaAssetId": "6f1c0b6e-0000-4000-8000-000000000010",
+  "width": 1080,
+  "height": 1350,
+  "fileSize": 214803,
+  "converted": true,
+  "reused": false
+}
+```
+
+`201` for a new image, `200` for a reused one.
+
+This app stores one image per post. A carousel's or video's files are not sent: see the formats in
+section 5.
+
+## 5. `PUT /api/v1/import/posts/:key`
+
+Creates or updates one post. `:key` is your stable identifier for the post: use the post code (for
+example `EXA-V00`). It follows the post code rule: letters, numbers, hyphens and underscores,
+starting with a letter or number, at most 40 characters, and it is matched ignoring case. It
+becomes the post's code in the app.
+
+The body describes the **whole** post. A field left out is empty, not "unchanged".
+
+```json
+{
+  "brand": "Example Brand",
+  "campaign": "Spring launch",
+  "title": "Three tips for planning a week of posts",
+  "format": "card",
+  "pillar": "Education",
+  "checkNotes": "Check the link opens. Tag the partner on LinkedIn.",
+  "link": "https://example.com/tips",
+  "plannedWeek": 3,
+  "plannedWeekday": 2,
+  "mediaAssetId": "6f1c0b6e-0000-4000-8000-000000000010",
+  "variants": [
+    { "platform": "Instagram", "caption": "Plan the week, not the day. #planning" },
+    { "platform": "LinkedIn", "caption": "A longer version for LinkedIn." },
+    { "platform": "TikTok", "caption": "Short and punchy.", "account": "example_one" }
+  ]
+}
+```
+
+| Field                           | Required     | Notes                                                                                                               |
+| ------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `brand` or `brandId`            | one of them  | A name (matched as in section 9) or an exact id from `whoami`.                                                      |
+| `campaign`                      | no           | Up to 100 characters. Matched ignoring case within the brand, and created in the brand if there is none.            |
+| `title`                         | yes          | 1 to 120 characters. The post's internal name. Never published.                                                     |
+| `format`                        | no           | `text`, `card`, `carousel` or `video`. Left out: text without an image, card with one.                              |
+| `pillar`                        | no           | Up to 100 characters.                                                                                               |
+| `checkNotes`                    | no           | "Check before posting". Up to 5,000 characters. Shown to the owner when approving.                                  |
+| `link`                          | no           | An `https` address, up to 500 characters.                                                                           |
+| `plannedWeek`, `plannedWeekday` | both or none | Week 1 to 520, and weekday 1 (Monday) to 7 (Sunday).                                                                |
+| `plannedDate`                   | no           | `YYYY-MM-DD`. Instead of a week and weekday, never with them. A fixed date is never moved by the workspace's break. |
+| `mediaAssetId`                  | no           | From `POST /media`, for a post in the same workspace.                                                               |
+| `variants`                      | yes          | 1 to 20 items, each `{ "platform", "caption", "account"? }`. Unknown fields are refused anywhere in the body.       |
+
+Variant: `platform` is a name as the sheet writes it (`Instagram`, `Facebook`, `TikTok`,
+`LinkedIn`, `X`, also `Twitter`, `IG`, `FB`, `YouTube`, `Discord`). `caption` is 1 to 63,206
+characters. A caption longer than its platform allows is **not refused**: the response has a
+warning, and the owner sees the same problem when approving. `account` is only needed when the brand
+has more than one account on the platform.
+
+Times: each variant's planned time is worked out by the app from the workspace's schedule settings
+and the post's week and weekday (or date). You do not send times.
+
+Formats `carousel` and `video`: the app does not store those files. Send the cover or leave
+`mediaAssetId` out. Every account of such a post is posted by hand, whatever the account's mode, and
+the response says so in `warnings`. The caption and the planned time are the owner's reminder.
+
+### Response
+
+`201` when created, `200` otherwise.
+
+```json
+{
+  "outcome": "created",
+  "key": "EXA-V00",
+  "postId": "6f1c0b6e-0000-4000-8000-000000000020",
+  "webPath": "/workspaces/6f1c0b6e-0000-4000-8000-000000000001/posts/6f1c0b6e-0000-4000-8000-000000000020",
+  "approvalState": "awaiting_approval",
+  "newContentSinceRejection": false,
+  "message": "Created. The post is waiting for approval.",
+  "variants": [
+    {
+      "platform": "instagram",
+      "account": "@example_brand",
+      "status": "imported",
+      "skipReason": null,
+      "plannedAt": "2027-01-19T12:00:00.000Z",
+      "warnings": []
+    },
+    {
+      "platform": "linkedin",
+      "account": null,
+      "status": "skipped",
+      "skipReason": "no LinkedIn account for Example Brand",
+      "plannedAt": null,
+      "warnings": []
+    },
+    {
+      "platform": "tiktok",
+      "account": "@example_one",
+      "status": "imported",
+      "skipReason": null,
+      "plannedAt": "2027-01-19T17:00:00.000Z",
+      "warnings": ["The caption is 2400 characters. TikTok allows 2200."]
+    }
+  ],
+  "warnings": []
+}
+```
+
+- `outcome`: `created`, `updated`, `unchanged` or `reopened_for_approval` (section 8).
+- `webPath`: where to review the post in the web app (add the app's address).
+- `variants` has one entry for each variant you sent, in the order you sent them. `plannedAt` is a
+  UTC time, or `null` when none could be worked out.
+- Per-variant `warnings`: the platform's rules for caption length, hashtags, image needed and image
+  shape. They do not stop the import.
+- `warnings`: things about the whole post, such as "No schedule settings are saved for the Example
+  Workspace workspace, so no times were worked out", "No planned slot ... was sent", and the by-hand
+  notice for a carousel or video.
+- `newContentSinceRejection`: true when the post is rejected and new content arrived after it was
+  rejected.
+
+If **no** variant has an account to go to, nothing is imported and the answer is `422`, with each
+skip reason in `error.fields`.
+
+## 6. `GET /api/v1/import/posts/:key`
+
+The current state of an imported post.
+
+```json
+{
+  "key": "EXA-V00",
+  "postId": "6f1c0b6e-0000-4000-8000-000000000020",
+  "webPath": "/workspaces/6f1c0b6e-0000-4000-8000-000000000001/posts/6f1c0b6e-0000-4000-8000-000000000020",
+  "approvalState": "approved",
+  "lastImportedAt": "2027-01-12T09:30:00.000Z",
+  "newContentSinceRejection": false,
+  "variants": [
+    {
+      "platform": "instagram",
+      "account": "@example_brand",
+      "status": "published",
+      "plannedAt": "2027-01-19T12:00:00.000Z",
+      "scheduledAt": "2027-01-19T12:00:00.000Z",
+      "publishedAt": "2027-01-19T12:00:04.000Z",
+      "publishedUrl": "https://www.instagram.com/p/EXAMPLE/"
+    }
+  ]
+}
+```
+
+- `approvalState`: `awaiting_approval`, `approved` or `rejected` (or `not_needed`, if the owner took
+  it out of approval in the app).
+- Variant `status`: `draft`, `scheduled`, `ready_to_post`, `publishing`, `published`, `failed`,
+  `cancelled` or `deleted`. `publishedUrl` is set once published, when the platform gave an address;
+  accounts posted by hand have the address the owner entered, or null.
+- The owner's reason for rejecting, and anything about platform ids, is not returned.
+- `404` if no imported post has that key. A post made in the app has no key and is never found.
+
+## 7. `DELETE /api/v1/import/posts/:key`
+
+Withdraws a row you removed from your plan. Only a post that was imported, is **not approved**, and
+has nothing scheduled or published.
+
+```json
+{ "outcome": "deleted", "key": "EXA-V00", "postId": "6f1c0b6e-0000-4000-8000-000000000020" }
+```
+
+`409` with a plain reason if the post is approved, or any account is scheduled, ready, publishing,
+published or failed. `404` if there is no imported post with that key. After a delete, the key can
+be used again to create a new post.
+
+## 8. Idempotency and state rules
+
+`PUT` is an idempotent upsert. The app keeps a **fingerprint** (SHA-256) of everything you sent for
+the post: the brand it resolved to, campaign (ignoring case), title, format, pillar, notes, link,
+planned slot, the picture's bytes, and for each variant its platform, the account it resolved to,
+and its caption. The order of variants does not matter. It is a fingerprint of what was sent, not of
+what the post holds now.
+
+Sending the same content again changes nothing, whatever state the post is in, and answers
+`unchanged`. That includes a post that has been published: re-pushing your whole plan is safe.
+An edit the owner made in the app is not undone by pushing the same content again.
+
+When the content has changed, by the post's state:
+
+| The post with this key is...                                                                    | What happens                                                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| not there                                                                                       | **`created`**, waiting for approval, `201`. If a post made in the app already has this code: `409`, and that post is left alone.                                                     |
+| waiting for approval                                                                            | **`updated`** in place. A time the owner typed in the approval page is kept.                                                                                                         |
+| rejected                                                                                        | **`updated`** in place. It stays rejected, with the owner's reason. The response and `GET` say `newContentSinceRejection: true`. The owner reopens it to bring it back to the list.  |
+| approved, or scheduled without approval, and nothing has gone out                               | **`reopened_for_approval`**: the content is replaced, the post goes back to waiting for approval, the owner's approval is cleared and its schedule is removed. The response says so. |
+| any account published, publishing, deleted from its platform, or failed with an unknown outcome | **`409`**, with a plain reason. The post is not changed. Changes to a post that has gone out are made by hand in the app.                                                            |
+| in a different brand from the one you now send                                                  | **`409`**. Delete it first if the brand really changed.                                                                                                                              |
+
+A post made in the app (the composer) has no import key. It is never matched, changed, read or
+deleted by these routes, even if its code equals your key: `PUT` answers `409`, and `GET` and
+`DELETE` answer `404`.
+
+If a variant was skipped because the brand had no such account, and the account is added later,
+the next push sees a change (the variant now resolves to an account) and updates the post.
+
+`lastImportedAt` is when content last arrived: when the post was created or its content changed. An
+unchanged push does not move it.
+
+## 9. Matching rules
+
+**Brand.** With `brandId`: that brand, if it belongs to the key's organisation. With `brand`: the name
+is compared ignoring case, spaces and punctuation (`Example-Brand`, `example brand` and
+`EXAMPLEBRAND` are the same). First against brand names, then against workspace names where the
+workspace has exactly one brand. No match, or several, is `422` naming the candidates. Send `brandId`
+to settle an ambiguous name.
+
+**Account.** For each variant, among the brand's accounts on that platform:
+
+- exactly one: that one is used;
+- several: `account` must name one, as the app stores names (ignoring case; a leading `@` and
+  surrounding spaces are fine). Not naming one, or naming one the brand does not have, is `422`
+  with the choices. The app never guesses between accounts;
+- none: the variant is skipped (`"skipReason": "no LinkedIn account for Example Brand"`) and the rest
+  are imported;
+- two variants resolving to the same account is `422`.
+
+**Campaign.** Matched ignoring case within the brand. Created if missing.
+
+## 10. Errors
+
+Every error is `{ "error": { "code", "message", "fields"? } }`. `fields` is a list of
+`{ "path", "message" }` for validation errors, with paths such as `variants.2.account`.
+
+| Status | `code`              | When                                                                                                                                                |
+| ------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `validation_failed` | The body or query is not valid: not JSON, a missing or unknown field, a bad value, a bad post key, an unusable image id.                            |
+| 401    | `unauthenticated`   | No key, or a wrong, malformed or revoked one. Always the same body.                                                                                 |
+| 404    | `not_found`         | No imported post has that key, or no such route.                                                                                                    |
+| 409    | `conflict`          | The post cannot be changed or deleted in its current state, belongs to another brand, or clashes with a post made in the app. The message says why. |
+| 413    | `payload_too_large` | The body is over the limit. Checked before the body is read.                                                                                        |
+| 415    | `unsupported_media` | Not `application/json` for JSON; not a readable JPEG or PNG for an image, with the reason (such as interlaced PNG).                                 |
+| 422    | `validation_failed` | The request is well formed but names things the app cannot match: brand, account, or every variant skipped.                                         |
+| 429    | `too_many_attempts` | Too many failed attempts from this address. `Retry-After` says how long.                                                                            |
+| 500    | `internal_error`    | A fault in the app. The body is always `Something went wrong.` with nothing else.                                                                   |
+
+A retry is safe after a network error or a 5xx: `PUT` and `DELETE` are idempotent, and an image
+sent twice is stored once.
+
+## 11. Limits
+
+| What                                  | Limit                                                                 |
+| ------------------------------------- | --------------------------------------------------------------------- |
+| JSON body                             | 256 KiB                                                               |
+| Image upload, and the JPEG it becomes | 8 MB                                                                  |
+| PNG size                              | 2160 x 2700 pixels (5,832,000 pixels)                                 |
+| Variants in one post                  | 20                                                                    |
+| Title, campaign, pillar               | 120, 100 and 100 characters                                           |
+| Check notes                           | 5,000 characters                                                      |
+| Link                                  | 500 characters, `https`                                               |
+| Post key                              | 40 characters                                                         |
+| Import keys in use                    | 20 per organisation                                                   |
+| Failed key attempts                   | 20 per source address in 15 minutes, then 429 until the window passes |
+
+Requests are handled one at a time by the app's single database object. A PNG conversion holds it
+for a fraction of a second, so do not upload many images in parallel.

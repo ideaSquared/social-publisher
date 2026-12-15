@@ -613,6 +613,21 @@ describe('approving', () => {
     expect(variantFor(after, 'x').scheduledAt).toBe('2099-09-04T12:30:00.000Z');
   });
 
+  it("never moves a time past midnight: late in the evening it is the next day's window", async () => {
+    const post = await heldPost([{ account: 'linkedin', at: '2020-01-01T08:00:00.000Z' }]);
+    // LinkedIn's window is 08:00 to 09:00. At 23:41 that day has no time left.
+    await withDb((db) =>
+      approvePost(db, post.id, {
+        userId: aliceId,
+        useNextFreeSlot: true,
+        now: new Date('2099-11-10T23:41:00.000Z'),
+      }),
+    );
+    expect(variantFor(await reload(post.id), 'linkedin').scheduledAt).toBe(
+      '2099-11-11T08:00:00.000Z',
+    );
+  });
+
   it('gives two posts moved to the next free time different times', async () => {
     const one = await heldPost([{ account: 'x', at: '2020-01-01T12:30:00.000Z' }]);
     const two = await heldPost([{ account: 'x', at: '2020-01-01T12:30:00.000Z' }]);

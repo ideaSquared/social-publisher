@@ -23,7 +23,7 @@ export function toMediaDto(asset: MediaAsset, storage: MediaStorage): MediaAsset
 }
 
 /** The original file name, for display only. It is never used as a path. */
-function readFilename(header: string | undefined): string {
+export function readFilename(header: string | undefined): string {
   let name = 'image.jpg';
   if (header !== undefined && header !== '') {
     try {

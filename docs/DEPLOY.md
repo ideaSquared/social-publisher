@@ -1,8 +1,21 @@
 # Deploying to Cloudflare
 
-The app deploys by itself: every merge to `main` runs the checks and then deploys. This needs three
-repository secrets, set once, and a fourth to connect Instagram. Until the first three exist, the
-deploy step is skipped.
+The app deploys by itself through [shipper](https://github.com/ideaSquared/shipper), the deploy tool
+every ideaSquared product uses: every merge to `main` runs the checks and then deploys. `ship.yaml` at
+the repo root says how. This needs three repository secrets, set once, and a fourth to connect
+Instagram. Until the two Cloudflare secrets exist, the deploy jobs are skipped.
+
+Before the first deploy, also:
+
+- make `main` the repository's default branch (Settings > General). shipper only deploys commits on
+  the default branch;
+- create a GitHub Environment named `production` (Settings > Environments > New environment). The
+  deploy job runs in it and fails with "environment not found" without it. On a private repository,
+  environments need a paid GitHub plan;
+- check the `SHIP_NOTIFY_SECRET` organisation secret is available to this repository, or the deploy
+  runs without its Discord message.
+
+`ship doctor social-publisher production` checks most of this.
 
 A first deploy has not happened yet. These steps are written from Cloudflare's documentation and
 the project's configuration, and have not been run against the real account.
@@ -49,11 +62,17 @@ pasted again. See [Discord webhook](setup/discord-webhook.md).
 
 ## 3. Deploy
 
-Merge a pull request into `main`, or re-run the latest CI run on `main`. The `deploy` job:
+Merge a pull request into `main`, or re-run the latest CI run on `main`. After the checks pass, CI:
 
-1. creates the image bucket `social-publisher-media` if it does not exist;
-2. builds the web app and uploads the Worker;
-3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET` as secrets of the Worker.
+1. creates the image bucket `social-publisher-media` if it does not exist (`prepare` job);
+2. deploys through shipper (`deploy` job): checks the commit, builds the web app, uploads the Worker,
+   checks `/api/v1/health` answers and rolls the Worker back if it does not, and posts the result to
+   Discord;
+3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET` as secrets of the Worker (`worker-secrets` job).
+
+You can also deploy `main` with `ship deploy social-publisher production`, roll back with
+`ship rollback social-publisher production`, and see what is live with `ship status social-publisher`.
+A rollback does not undo database changes.
 
 The bucket stays private. The app serves the images itself.
 
@@ -94,13 +113,54 @@ In the Cloudflare dashboard, open **Zero Trust > Access > Applications**. The la
    images from here and cannot sign in.
 3. Add a third for `social.ideasquared.co.uk/api/v1/oauth/*`. Meta sends you back here after you
    connect an account. The two routes there check the app's own sign-in, so the bypass is safe.
+4. Add a fourth for `social.ideasquared.co.uk/api/v1/health`. shipper checks it after every deploy and
+   cannot sign in. Without it, every deploy fails its health check and is rolled back. It returns only
+   `{"status":"ok"}`.
 
-**The two extra applications (steps 2 and 3) must each have a policy with the action "Bypass" and
+**The three extra applications (steps 2 to 4) must each have a policy with the action "Bypass" and
 "Everyone" included.** A policy with the action "Allow" is not enough: it still sends visitors to a
 login page, and Instagram cannot fetch the image. If images show as broken in the app, this is the
 first thing to check.
 
-4. Open the app in a private window. You should be asked to sign in to Cloudflare first.
+5. Add a fifth for `social.ideasquared.co.uk/api/v1/import/*`, **if you use the post generator**
+   (see [Import API](IMPORT-API.md)). The generator is a script, not a person, and cannot sign in to
+   Cloudflare. See "Let the generator in" below.
+6. Open the app in a private window. You should be asked to sign in to Cloudflare first.
+
+### Let the generator in
+
+The generator sends posts to `https://social.ideasquared.co.uk/api/v1/import/*` with a key, not a
+Cloudflare login. Do this once Access is on:
+
+1. In **Zero Trust > Access > Applications**, choose **Add an application**, then **Self-hosted**.
+2. Name it, for example "Social Publisher import API".
+3. Under **Public hostname** (or **Application domain**) enter the subdomain `social`, the domain
+   `ideasquared.co.uk`, and the path `api/v1/import/*`.
+4. Add a policy. Give it any name, set the **Action** to **Bypass**, and under **Include** choose
+   **Everyone**.
+5. Save the application.
+6. In the app, open **System status > Import keys** and make a key for the generator. Put it in the
+   generator's settings, not in any file that is committed.
+
+Check it from your own computer, with a real key (nothing is changed by this call):
+
+```bash
+curl -i https://social.ideasquared.co.uk/api/v1/import/whoami \
+  -H "Authorization: Bearer YOUR_IMPORT_KEY"
+```
+
+You must get `200` and JSON. A `302` or a Cloudflare login page means the Bypass rule is missing, or
+its path is wrong, or its action is not "Bypass". Without the header you must get `401` with
+`{"error":{"code":"unauthenticated",...}}` from the app, not a Cloudflare page.
+
+**Why this is safe.** Bypass means Cloudflare no longer asks who is calling, so anyone on the
+internet can reach these paths. The app protects them itself: every route needs an import key, and
+a key only works on `/api/v1/import/*`. The app stores only a hash of each key, shows a key once,
+counts failed attempts per address and then refuses that address, limits the size of every body, checks
+every field, and returns no detail in errors. A browser's session cookie is not accepted there, and
+an import key is not accepted anywhere else. A key can be revoked in the app and stops working at once.
+Treat a key like a password. If you do not use the generator, do not add this application: the paths
+then stay behind Cloudflare Access like the rest of the app.
 
 ### Check it worked
 
@@ -122,7 +182,8 @@ go to a stand-in that keeps them in memory. A caption containing `[reject]`, `[r
 
 ## Deploying by hand
 
-From a machine signed in with `wrangler login`:
+Prefer `ship deploy social-publisher production`: it goes through the same checks as a merge. Without
+shipper, from a machine signed in with `wrangler login`:
 
 ```bash
 pnpm run deploy

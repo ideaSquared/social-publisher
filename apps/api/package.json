@@ -16,6 +16,7 @@
     "@sp/contracts": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.3",
+    "jpeg-js": "^0.4.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

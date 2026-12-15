@@ -41,14 +41,15 @@ permission error, the message names what is missing.
 
 In GitHub, open the repository's **Settings > Secrets and variables > Actions** and add:
 
-| Name                    | Value                                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_API_TOKEN`  | The token from step 1.                                                                      |
-| `CLOUDFLARE_ACCOUNT_ID` | Your account ID. It is on the right of the Workers overview page.                           |
-| `SETUP_TOKEN`           | A long random value you make up, at least 24 characters. Keep a copy: you use it in step 4. |
-| `META_APP_SECRET`       | Optional until you connect Instagram. The Meta app secret: see below.                       |
-| `TIKTOK_CLIENT_SECRET`  | Optional until you connect TikTok. The TikTok app's client secret: see below.               |
-| `YOUTUBE_CLIENT_SECRET` | Optional until you connect YouTube. The Google OAuth client's secret: see below.            |
+| Name                     | Value                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`   | The token from step 1.                                                                         |
+| `CLOUDFLARE_ACCOUNT_ID`  | Your account ID. It is on the right of the Workers overview page.                              |
+| `SETUP_TOKEN`            | A long random value you make up, at least 24 characters. Keep a copy: you use it in step 4.    |
+| `META_APP_SECRET`        | Optional until you connect Instagram. The Meta app secret: see below.                          |
+| `TIKTOK_CLIENT_SECRET`   | Optional until you connect TikTok. The TikTok app's client secret: see below.                  |
+| `YOUTUBE_CLIENT_SECRET`  | Optional until you connect YouTube. The Google OAuth client's secret: see below.               |
+| `LINKEDIN_CLIENT_SECRET` | Optional until LinkedIn approves the app. The LinkedIn app's Primary Client Secret: see below. |
 
 `META_APP_SECRET` is the app secret from the Meta app's **App settings > Basic**, not the
 "Instagram app secret". If the secret is set, the deploy stores it as a Worker secret, the same way
@@ -77,6 +78,15 @@ ID or client secret is not set on the server" and YouTube stays by hand. It also
 encrypts stored YouTube tokens, so changing it means connecting each YouTube channel again. The client
 ID is public, in `apps/api/wrangler.jsonc` (`YOUTUBE_CLIENT_ID`). See [Set up YouTube](setup/youtube-app.md).
 
+`LINKEDIN_CLIENT_SECRET` is the **Primary Client Secret** on the LinkedIn developer app's **Auth** tab.
+It is stored as a Worker secret the same way, and skipped without an error when it is not set; the
+LinkedIn connection page then says "LinkedIn cannot be connected yet: the LinkedIn client ID
+(LINKEDIN_CLIENT_ID) or client secret (LINKEDIN_CLIENT_SECRET) is not set on the server", and every
+LinkedIn account stays posted by hand. It also derives the key that encrypts the stored LinkedIn login,
+so changing it means connecting LinkedIn again (the page links stay). The Client ID is public: it goes in
+`apps/api/wrangler.jsonc` (`LINKEDIN_CLIENT_ID`, empty until the app exists). Both are needed before
+LinkedIn can be connected. See [Set up LinkedIn](setup/linkedin-app.md).
+
 ## 3. Deploy
 
 Merge a pull request into `main`, or re-run the latest CI run on `main`. After the checks pass, CI:
@@ -85,7 +95,7 @@ Merge a pull request into `main`, or re-run the latest CI run on `main`. After t
 2. deploys through shipper (`deploy` job): checks the commit, builds the web app, uploads the Worker,
    checks `/api/v1/health` answers and rolls the Worker back if it does not, and posts the result to
    Discord;
-3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET`, `TIKTOK_CLIENT_SECRET` and `YOUTUBE_CLIENT_SECRET` as secrets of the Worker (`worker-secrets` job).
+3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET`, `TIKTOK_CLIENT_SECRET`, `YOUTUBE_CLIENT_SECRET` and `LINKEDIN_CLIENT_SECRET` as secrets of the Worker (`worker-secrets` job).
 
 You can also deploy `main` with `ship deploy social-publisher production`, roll back with
 `ship rollback social-publisher production`, and see what is live with `ship status social-publisher`.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { PLATFORM_RULES, formatPlatformAccount } from '@sp/contracts';
+import { PLATFORM_RULES, formatPlatformAccount, linkedinLoginState } from '@sp/contracts';
 import type { AccountListItemDto, Platform, SocialAccountDto } from '@sp/contracts';
 import { listAllAccounts, tiktokStartUrl, youtubeStartUrl } from '../api/client.js';
 import { AccountPanel, AddAccountForm, isPlatform } from '../components/AccountControls.js';
@@ -22,6 +22,7 @@ import {
   summaryText,
 } from '../accountsView.js';
 import type { AccountView, StateFilter, ViewContext } from '../accountsView.js';
+import { formatUtcDate } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import type { Resource } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';
@@ -149,11 +150,19 @@ function AccountsBody() {
   };
 
   const now = new Date();
+  const linkedinLogins = (state.status === 'ready' ? state.data : []).flatMap((account) =>
+    account.linkedin === null ? [] : [account.linkedin],
+  );
   const contextOf = (account: AccountListItemDto): ViewContext => ({
     canManage: canManageWorkspace(account.workspaceId),
     managesOrganisation,
+    linkedinConnected: linkedinLogins.length > 0,
     now,
   });
+  // LinkedIn gives most apps no refresh token: the login has to be made again every 60 days.
+  const linkedinEndsSoon = linkedinLogins
+    .map((login) => login.loginEndsAt)
+    .find((end) => end !== null && linkedinLoginState(end, now) === 'soon');
   const viewOf = (account: AccountListItemDto): AccountView =>
     describeAccount(account, contextOf(account));
   const everyAccount: readonly AccountListItemDto[] = state.status === 'ready' ? state.data : [];
@@ -242,6 +251,11 @@ function AccountsBody() {
               Connect Meta
             </Link>
           )}
+          {managesOrganisation && (
+            <Link className="button" to="/accounts/linkedin">
+              Connect LinkedIn
+            </Link>
+          )}
           <button
             type="button"
             aria-expanded={tiktokOpen}
@@ -312,6 +326,14 @@ function AccountsBody() {
           }}
           onClose={() => setTiktokOpen(false)}
         />
+      )}
+      {linkedinEndsSoon !== undefined && linkedinEndsSoon !== null && (
+        <p className="form-error" role="alert">
+          <span className="error-prefix">Reconnect LinkedIn: </span>
+          The LinkedIn login ends on {formatUtcDate(linkedinEndsSoon)}. Reconnect before then, or
+          posts to the LinkedIn pages will fail.{' '}
+          {managesOrganisation && <Link to="/accounts/linkedin">Open the LinkedIn connection</Link>}
+        </p>
       )}
       {notice !== undefined && (
         <p role="status" tabIndex={-1} ref={noticeRef}>

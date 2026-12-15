@@ -367,6 +367,15 @@ export const socialAccounts = sqliteTable(
      * presence is what "linked" means for a YouTube account. No foreign key, for the same reason.
      */
     youtubeConnectionId: text('youtube_connection_id'),
+    /**
+     * LinkedIn only: the organisation's LinkedIn login this account posts through. Its presence is
+     * what "linked" means for a LinkedIn account; `platform_account_id` then holds the page's
+     * LinkedIn organization ID (the number in `urn:li:organization:N`). Cleared in the same
+     * transaction that deletes the login when it is disconnected, which puts the account back to
+     * being posted by hand. No foreign key: SQLite cannot add one with ON DELETE to an existing
+     * table, and the TikTok and YouTube links have none either.
+     */
+    linkedinConnectionId: text('linkedin_connection_id'),
     ...timestamps,
   },
   (table) => [
@@ -478,6 +487,90 @@ export const youtubeOauthStates = sqliteTable(
     createdAt: createdAt(),
   },
   (table) => [index('youtube_oauth_states_expires_at_idx').on(table.expiresAt)],
+);
+
+/**
+ * An organisation's LinkedIn login: one member who is an admin of every page logs in once, and
+ * each LinkedIn account in the app is linked to one of the pages that login administers (as for
+ * Meta). Tokens are encrypted (see linkedin/token-crypto.ts); the connection's ID is bound to
+ * them. LinkedIn's access token lasts 60 days; a refresh token is given only to some apps, so it
+ * may be null. Disconnecting deletes the row, which unlinks every account.
+ */
+export const linkedinConnections = sqliteTable(
+  'linkedin_connections',
+  {
+    id: id(),
+    organisationId: text('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The scopes LinkedIn said were granted, space or comma separated as LinkedIn sent them. */
+    scopes: text('scopes').notNull(),
+    accessTokenCiphertext: text('access_token_ciphertext').notNull(),
+    accessExpiresAt: time('access_expires_at').notNull(),
+    /** Null when LinkedIn gave no refresh token (most apps). */
+    refreshTokenCiphertext: text('refresh_token_ciphertext'),
+    refreshExpiresAt: time('refresh_expires_at'),
+    /** `connected`, or `needs_attention` when LinkedIn refused the login or it ended. */
+    status: text('status', { enum: CONNECTION_STATUSES }).notNull().default('connected'),
+    /** Why the login needs the person, in words. Null while connected. */
+    statusMessage: text('status_message'),
+    /** When the list of pages was last read from LinkedIn. */
+    pagesCheckedAt: time('pages_checked_at'),
+    ...timestamps,
+  },
+  (table) => [unique('linkedin_connections_organisation_unique').on(table.organisationId)],
+);
+
+/**
+ * A LinkedIn page (company page or showcase page) the login administers. Rows are kept when
+ * LinkedIn stops listing a page (`unavailable_since`), as for Meta. Which app account uses a page
+ * is the `social_accounts` row of platform `linkedin` with the same `platform_account_id`.
+ */
+export const linkedinPages = sqliteTable(
+  'linkedin_pages',
+  {
+    id: id(),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => linkedinConnections.id, { onDelete: 'cascade' }),
+    /** LinkedIn's organization ID: the number in `urn:li:organization:N`. Digits only. */
+    organizationId: text('organization_id').notNull(),
+    name: text('name').notNull(),
+    /** The name in the page's address, lower case. Null when LinkedIn did not give it. */
+    vanityName: text('vanity_name'),
+    /** `company`, or `showcase` (LinkedIn's `primaryOrganizationType` BRAND). */
+    kind: text('kind', { enum: ['company', 'showcase'] }).notNull(),
+    /** The member's role on the page, such as ADMINISTRATOR or CONTENT_ADMINISTRATOR. */
+    role: text('role').notNull(),
+    firstSeenAt: createdAt(),
+    lastSeenAt: time('last_seen_at').notNull(),
+    unavailableSince: time('unavailable_since'),
+  },
+  (table) => [
+    unique('linkedin_pages_connection_organization_unique').on(
+      table.connectionId,
+      table.organizationId,
+    ),
+  ],
+);
+
+/** A pending LinkedIn login. Only the hash of the state is stored. Single use, 10 minutes. */
+export const linkedinOauthStates = sqliteTable(
+  'linkedin_oauth_states',
+  {
+    /** SHA-256 of the state value sent to LinkedIn. */
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    organisationId: text('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    expiresAt: time('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('linkedin_oauth_states_expires_at_idx').on(table.expiresAt)],
 );
 
 /** A pending TikTok login for one account. Only the hash of the state is stored. Single use, 10 minutes. */
@@ -1109,6 +1202,8 @@ export const campaignSuggestions = sqliteTable(
 export type MetaConnection = typeof metaConnections.$inferSelect;
 export type TiktokConnection = typeof tiktokConnections.$inferSelect;
 export type YoutubeConnection = typeof youtubeConnections.$inferSelect;
+export type LinkedinConnection = typeof linkedinConnections.$inferSelect;
+export type LinkedinPage = typeof linkedinPages.$inferSelect;
 export type MetaFacebookPage = typeof metaFacebookPages.$inferSelect;
 export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;

@@ -46,13 +46,18 @@ export class FakeLinkedIn {
     const url = new URL(input);
     const method = init?.method ?? 'GET';
     const path =
-      url.hostname === 'api.linkedin.com'
+      url.hostname === 'api.linkedin.com' && url.pathname.startsWith('/rest')
         ? decodeURIComponent(url.pathname.replace(/^\/rest/, ''))
         : decodeURIComponent(url.pathname);
     const raw = init?.body;
     let body: unknown;
-    if (typeof raw === 'string') body = JSON.parse(raw);
-    else if (raw instanceof ArrayBuffer) body = new Uint8Array(raw);
+    const contentType = new Headers(init?.headers).get('content-type') ?? '';
+    if (typeof raw === 'string') {
+      body = contentType.includes('x-www-form-urlencoded')
+        ? Object.fromEntries(new URLSearchParams(raw))
+        : JSON.parse(raw);
+    } else if (raw instanceof ArrayBuffer) body = new Uint8Array(raw);
+    else if (raw instanceof Uint8Array) body = new Uint8Array(raw);
     const call: FakeLinkedInCall = {
       method,
       host: url.hostname,
@@ -97,3 +102,7 @@ export const ORG_URN = 'urn:li:organization:5515715';
 export const IMAGE_URN = 'urn:li:image:C4E10AQFoyyAjHPMQuQ';
 export const UPLOAD_URL =
   'https://www.linkedin.com/dms-uploads/C4E10AQFoyyAjHPMQuQ/uploaded-image/0?ca=vector_ads&ut=SECRETUPLOAD';
+
+export const VIDEO_URN = 'urn:li:video:C5505AQH-oV1qvnFtKA';
+export const videoPartUrl = (part: number): string =>
+  `https://www.linkedin.com/dms-uploads/C5505AQH-oV1qvnFtKA/uploadedVideo/${part}?sau=SECRETPART`;

@@ -38,11 +38,13 @@ export function isStateFilter(value: string | null): value is StateFilter {
  * - `meta`: a link to the Instagram and Facebook connection page.
  * - `tiktok`: a link that starts the TikTok login for this account.
  * - `youtube`: a link that starts the Google login for this account.
+ * - `linkedin`: a link to the LinkedIn connection page, where pages are linked.
  * - `panel`: opens the account's panel, where the step is done.
  * - `results`: goes to the connection test results at the top of the page.
  * - `test`: opens the confirmation to test this account.
  */
-export type NextActionKind = 'meta' | 'tiktok' | 'youtube' | 'panel' | 'results' | 'test';
+export type NextActionKind =
+  'meta' | 'tiktok' | 'youtube' | 'linkedin' | 'panel' | 'results' | 'test';
 
 export interface NextAction {
   readonly kind: NextActionKind;
@@ -64,8 +66,13 @@ export interface AccountView {
 export interface ViewContext {
   /** The person manages this account's venture. */
   readonly canManage: boolean;
-  /** The person manages the organisation, so can open the Meta connection page. */
+  /** The person manages the organisation, so can open the Meta and LinkedIn connection pages. */
   readonly managesOrganisation: boolean;
+  /**
+   * True when the organisation's LinkedIn login exists, so an unlinked LinkedIn account's next
+   * step is to link a page rather than to connect LinkedIn. Unknown counts as not connected.
+   */
+  readonly linkedinConnected?: boolean;
   readonly now: Date;
 }
 
@@ -81,6 +88,8 @@ function reconnectionReason(account: AccountListItemDto, now: Date): string {
       return account.youtube?.message ?? 'Google login no longer works';
     case 'discord':
       return 'Discord no longer accepts the webhook';
+    case 'linkedin':
+      return account.linkedin?.message ?? 'LinkedIn login ended';
     default: {
       const expires = account.connectionExpiresAt;
       return expires !== null && new Date(expires).getTime() <= now.getTime()
@@ -99,6 +108,9 @@ function reconnectionAction(account: AccountListItemDto, ctx: ViewContext): Next
   }
   if (account.platform === 'discord') {
     return ctx.canManage ? { kind: 'panel', label: 'Replace webhook' } : undefined;
+  }
+  if (account.platform === 'linkedin') {
+    return ctx.managesOrganisation ? { kind: 'linkedin', label: 'Reconnect LinkedIn' } : undefined;
   }
   return ctx.managesOrganisation ? { kind: 'meta', label: 'Reconnect Meta' } : undefined;
 }
@@ -132,6 +144,14 @@ export function describeAccount(account: AccountListItemDto, ctx: ViewContext): 
       facebook: {
         detail: 'Not linked to a Facebook Page',
         action: ctx.managesOrganisation ? { kind: 'meta', label: 'Link a Page' } : undefined,
+      },
+      linkedin: {
+        detail: 'Not linked to a LinkedIn page',
+        action: ctx.managesOrganisation
+          ? ctx.linkedinConnected === true
+            ? { kind: 'linkedin', label: 'Link a page' }
+            : { kind: 'linkedin', label: 'Connect LinkedIn' }
+          : undefined,
       },
     };
     const reason = reasons[account.platform];

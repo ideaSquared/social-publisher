@@ -23,3 +23,9 @@ META_APP_SECRET=replace-with-the-meta-app-secret
 # YouTube account. It also derives the key that encrypts stored YouTube tokens. YOUTUBE_CLIENT_ID is
 # in wrangler.jsonc. With MOCK_PUBLISHING=true a stand-in YouTube is used and this is not needed.
 # YOUTUBE_CLIENT_SECRET=replace-with-the-youtube-client-secret
+
+# The LinkedIn app's Primary Client Secret, from the LinkedIn developer app's Auth tab. Needed to
+# connect LinkedIn once LinkedIn has approved the Community Management API. It also derives the key that
+# encrypts the stored LinkedIn login. LINKEDIN_CLIENT_ID is in wrangler.jsonc. With MOCK_PUBLISHING=true
+# a stand-in LinkedIn is used and this is not needed.
+# LINKEDIN_CLIENT_SECRET=replace-with-the-linkedin-client-secret

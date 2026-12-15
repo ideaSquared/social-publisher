@@ -157,6 +157,7 @@ export function accountDto(overrides: Partial<SocialAccountDto> = {}): SocialAcc
     discordWebhook: null,
     tiktok: null,
     youtube: null,
+    linkedin: null,
     appDeletion: 'app',
     lastTest: null,
     ...overrides,
@@ -380,6 +381,7 @@ export function attentionDto(overrides: Partial<AttentionDto> = {}): AttentionDt
     accountsNeedingReconnection: [],
     testPostsLeftLive: [],
     oldestReadyToPostAt: null,
+    linkedinLoginEndsAt: null,
     ...overrides,
   };
 }

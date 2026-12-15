@@ -326,6 +326,17 @@ function postNowFromState(state: unknown): {
   return { results, error };
 }
 
+/**
+ * A LinkedIn account not linked to a page. The app posts several images and videos to a linked
+ * page, so the "posted by hand" notes stay only for these.
+ */
+function unlinkedLinkedin(account: {
+  readonly platform: string;
+  readonly publishMode: 'automatic' | 'manual';
+}): boolean {
+  return account.platform === 'linkedin' && account.publishMode !== 'automatic';
+}
+
 export function ComposerForm({
   post,
   onChangeVenture,
@@ -1367,7 +1378,9 @@ export function ComposerForm({
                         ...new Set(
                           editable
                             .filter(
-                              ({ account }) => !PLATFORM_RULES[account.platform].videoPublishing,
+                              ({ account }) =>
+                                !PLATFORM_RULES[account.platform].videoPublishing ||
+                                unlinkedLinkedin(account),
                             )
                             .map(({ account }) => videoByHandNotice(account.platform)),
                         ),
@@ -1391,7 +1404,8 @@ export function ComposerForm({
                                 editable
                                   .filter(
                                     ({ account }) =>
-                                      !PLATFORM_RULES[account.platform].multiImagePublishing,
+                                      !PLATFORM_RULES[account.platform].multiImagePublishing ||
+                                      unlinkedLinkedin(account),
                                   )
                                   .map(({ account }) => multiImageByHandNotice(account.platform)),
                               ),

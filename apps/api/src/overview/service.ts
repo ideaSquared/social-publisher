@@ -1,7 +1,12 @@
 import { and, asc, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { inList } from '../db/in-list.js';
 import type { SQLWrapper } from 'drizzle-orm';
-import { ATTENTION_LIST_LIMIT, PLATFORMS, SEARCH_GROUP_LIMIT } from '@sp/contracts';
+import {
+  ATTENTION_LIST_LIMIT,
+  PLATFORMS,
+  SEARCH_GROUP_LIMIT,
+  linkedinLoginState,
+} from '@sp/contracts';
 import type {
   AttentionAccountDto,
   AttentionDto,
@@ -15,6 +20,7 @@ import type {
 import { unresolvedTests } from '../account-tests/service.js';
 import { effectiveConnectionStatus } from '../accounts/routes.js';
 import type { Database } from '../db/index.js';
+import { loginEndsAt } from '../linkedin/access.js';
 import { schema } from '../db/index.js';
 import { summarisePublishing } from '../posts/routes.js';
 import { captionPreview } from '../text.js';
@@ -28,6 +34,7 @@ const {
   workspaces,
   campaigns,
   metaConnections,
+  linkedinConnections,
 } = schema;
 
 // ---------- Attention ----------
@@ -116,11 +123,13 @@ function accountsNeedingReconnection(db: Database, scope: WorkspaceScope): Atten
       brandName: brands.name,
       workspaceName: workspaces.name,
       expiresAt: metaConnections.expiresAt,
+      linkedin: linkedinConnections,
     })
     .from(socialAccounts)
     .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
     .innerJoin(workspaces, eq(workspaces.id, socialAccounts.workspaceId))
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
+    .leftJoin(linkedinConnections, eq(linkedinConnections.id, socialAccounts.linkedinConnectionId))
     .where(
       and(
         inList(socialAccounts.workspaceId, [...scope.ids]),
@@ -129,7 +138,8 @@ function accountsNeedingReconnection(db: Database, scope: WorkspaceScope): Atten
     )
     .all()
     .flatMap((row) => {
-      const status = effectiveConnectionStatus(row.account.connectionStatus, row.expiresAt);
+      const expiresAt = row.expiresAt ?? (row.linkedin === null ? null : loginEndsAt(row.linkedin));
+      const status = effectiveConnectionStatus(row.account.connectionStatus, expiresAt);
       if (status !== 'needs_attention') return [];
       return [
         {
@@ -151,6 +161,31 @@ function accountsNeedingReconnection(db: Database, scope: WorkspaceScope): Atten
     );
 }
 
+/**
+ * When the LinkedIn login of the scope's organisation ends, if that is within the warning
+ * window and has not yet passed. The earliest, should there be several organisations.
+ */
+function linkedinLoginEnding(db: Database, scope: WorkspaceScope, now: Date): string | null {
+  const organisationIds = [
+    ...new Set(scope.workspaces.map((workspace) => workspace.organisationId)),
+  ];
+  if (organisationIds.length === 0) return null;
+  const ends = db
+    .select()
+    .from(linkedinConnections)
+    .where(
+      and(
+        inList(linkedinConnections.organisationId, organisationIds),
+        eq(linkedinConnections.status, 'connected'),
+      ),
+    )
+    .all()
+    .map((connection) => loginEndsAt(connection).toISOString())
+    .filter((end) => linkedinLoginState(end, now) === 'soon')
+    .sort();
+  return ends[0] ?? null;
+}
+
 /** What needs the person in the given workspaces. Counts are exact; the lists are capped. */
 export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto {
   if (scope.ids.length === 0) {
@@ -168,6 +203,7 @@ export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto 
       accountsNeedingReconnection: [],
       testPostsLeftLive: [],
       oldestReadyToPostAt: null,
+      linkedinLoginEndsAt: null,
     };
   }
   // The same function as the publishing summary, so the two can never disagree.
@@ -209,6 +245,7 @@ export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto 
     })),
     oldestReadyToPostAt:
       oldest === null || oldest === undefined ? null : new Date(oldest).toISOString(),
+    linkedinLoginEndsAt: linkedinLoginEnding(db, scope, new Date()),
   };
 }
 

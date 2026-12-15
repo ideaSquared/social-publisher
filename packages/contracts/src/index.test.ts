@@ -135,7 +135,7 @@ describe('posts', () => {
 });
 
 describe('X (posted by hand)', () => {
-  it('is a manual platform, Instagram is automatic and Facebook, TikTok, YouTube and Discord are decided per account', async () => {
+  it('is a manual platform, Instagram is automatic and Facebook, LinkedIn, TikTok, YouTube and Discord are decided per account', async () => {
     const {
       ALWAYS_AUTOMATIC_PLATFORMS,
       ALWAYS_MANUAL_PLATFORMS,
@@ -161,10 +161,17 @@ describe('X (posted by hand)', () => {
     expect(canPostByHand('instagram')).toBe(false);
     expect(canPublishAutomatically('x')).toBe(false);
     expect(MANUAL_PLATFORMS).toEqual(['x', 'facebook', 'linkedin', 'tiktok', 'youtube', 'discord']);
-    expect(AUTOMATIC_PLATFORMS).toEqual(['instagram', 'facebook', 'tiktok', 'youtube', 'discord']);
+    expect(AUTOMATIC_PLATFORMS).toEqual([
+      'instagram',
+      'facebook',
+      'linkedin',
+      'tiktok',
+      'youtube',
+      'discord',
+    ]);
     expect(ALWAYS_AUTOMATIC_PLATFORMS).toEqual(['instagram']);
-    expect(ALWAYS_MANUAL_PLATFORMS).toEqual(['x', 'linkedin']);
-    expect(EITHER_PLATFORMS).toEqual(['facebook', 'tiktok', 'youtube', 'discord']);
+    expect(ALWAYS_MANUAL_PLATFORMS).toEqual(['x']);
+    expect(EITHER_PLATFORMS).toEqual(['facebook', 'linkedin', 'tiktok', 'youtube', 'discord']);
   });
 
   it('has a ready_to_post status', async () => {

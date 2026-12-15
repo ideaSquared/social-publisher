@@ -18,7 +18,13 @@ import { listCalendar } from '../api/client.js';
 import { useAttention } from '../attention.js';
 import { RowStatus } from '../components/PostBox.js';
 import { VentureNote } from '../components/VentureNote.js';
-import { UNTITLED_POST, formatDateRange, formatDayShort, formatShortDate } from '../format.js';
+import {
+  UNTITLED_POST,
+  formatDateRange,
+  formatDayShort,
+  formatShortDate,
+  formatUtcDate,
+} from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { countDays, daysBetween, groupEntriesByPost, groupRowsByDay } from '../thisWeek.js';
 import type { PostRow } from '../thisWeek.js';
@@ -250,6 +256,30 @@ function NeedsList({
           {counts.accountsNeedingReconnection > attention.accountsNeedingReconnection.length &&
             ', and more'}
           .
+        </p>
+      </NeedsRow>,
+    );
+  }
+
+  if (attention.linkedinLoginEndsAt !== null) {
+    rows.push(
+      <NeedsRow
+        key="linkedin-login"
+        tone="warning"
+        marker={
+          <span className="status-chip status-publishing">
+            <span className="status-dot" aria-hidden="true" />
+            Reconnect soon
+          </span>
+        }
+        count={1}
+        label="LinkedIn login ends soon"
+        linkLabel="Reconnect LinkedIn"
+        to="/accounts/linkedin"
+      >
+        <p className="needs-detail">
+          The LinkedIn login ends on {formatUtcDate(attention.linkedinLoginEndsAt)}. Reconnect
+          before then, or posts to the LinkedIn pages will fail.
         </p>
       </NeedsRow>,
     );

@@ -190,6 +190,66 @@ describe('the state and next step of each kind of account', () => {
     expect(view.action).toEqual({ kind: 'youtube', label: 'Reconnect YouTube' });
   });
 
+  it('offers Connect LinkedIn, then Link a page, for a LinkedIn account that is not linked', () => {
+    const unlinked = accountListItemDto({
+      platform: 'linkedin',
+      publishMode: 'manual',
+      connectionStatus: 'not_connected',
+    });
+    const view = describeAccount(unlinked, manager);
+    expect(view).toMatchObject({
+      tone: 'hand',
+      label: 'Posted by hand',
+      detail: 'Not linked to a LinkedIn page',
+      needsYou: false,
+    });
+    expect(view.action).toEqual({ kind: 'linkedin', label: 'Connect LinkedIn' });
+    expect(describeAccount(unlinked, { ...manager, linkedinConnected: true }).action).toEqual({
+      kind: 'linkedin',
+      label: 'Link a page',
+    });
+    // Only an organisation owner or admin links pages.
+    expect(describeAccount(unlinked, member).action).toBeUndefined();
+  });
+
+  it('gives LinkedIn’s reason, and offers Reconnect LinkedIn, when the login has ended', () => {
+    const view = describeAccount(
+      accountListItemDto({
+        platform: 'linkedin',
+        publishMode: 'automatic',
+        connectionStatus: 'needs_attention',
+        linkedin: {
+          state: 'needs_attention',
+          pageName: 'CreatrGrid',
+          vanityName: 'creatrgrid',
+          kind: 'showcase',
+          loginEndsAt: '2026-12-01T00:00:00.000Z',
+          message: 'LinkedIn no longer accepts the login.',
+        },
+      }),
+      manager,
+    );
+    expect(view).toMatchObject({
+      label: 'Needs reconnection',
+      detail: 'LinkedIn no longer accepts the login.',
+      needsYou: true,
+    });
+    expect(view.action).toEqual({ kind: 'linkedin', label: 'Reconnect LinkedIn' });
+  });
+
+  it('offers Test for a LinkedIn account linked to a page', () => {
+    const view = describeAccount(
+      accountListItemDto({
+        platform: 'linkedin',
+        publishMode: 'automatic',
+        connectionStatus: 'connected',
+      }),
+      manager,
+    );
+    expect(view).toMatchObject({ tone: 'ok', label: 'Connected' });
+    expect(view.action).toEqual({ kind: 'test', label: 'Test' });
+  });
+
   it('offers Test for a connected YouTube account', () => {
     const view = describeAccount(
       accountListItemDto({
@@ -245,7 +305,7 @@ describe('the state and next step of each kind of account', () => {
   it('has no step and no reason for a platform that is always posted by hand', () => {
     const view = describeAccount(
       accountListItemDto({
-        platform: 'linkedin',
+        platform: 'x',
         publishMode: 'manual',
         connectionStatus: 'not_connected',
       }),

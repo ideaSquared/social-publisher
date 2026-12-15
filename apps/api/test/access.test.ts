@@ -395,6 +395,7 @@ describe('workspaces and brands', () => {
       // The stand-in TikTok has a made-up secret, so TikTok counts as configured in tests.
       tiktok: { configured: true },
       youtube: { configured: true },
+      linkedin: { configured: true },
     });
   });
 

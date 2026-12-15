@@ -51,6 +51,12 @@
     // The client secret is the Worker secret YOUTUBE_CLIENT_SECRET, stored by the deploy workflow
     // from the GitHub repository secret of that name. See docs/setup/youtube-app.md.
     "YOUTUBE_CLIENT_ID": "298946239541-3hn2fsmuo7ag90rmdcngmtfklcd1huko.apps.googleusercontent.com",
+    // Public Client ID of the LinkedIn developer app (Community Management API). Empty until the
+    // owner creates the app and sends the ID: while it is empty, LinkedIn cannot be connected and
+    // every LinkedIn account stays posted by hand. Not a secret: it is in the login address. The
+    // client secret is the Worker secret LINKEDIN_CLIENT_SECRET, stored by the deploy workflow from
+    // the GitHub repository secret of that name. See docs/setup/linkedin-app.md.
+    "LINKEDIN_CLIENT_ID": "",
   },
 
   "observability": { "enabled": true },

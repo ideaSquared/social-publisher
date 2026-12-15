@@ -199,6 +199,9 @@ describe('publishing a due variant', () => {
           publiclyReachable: true,
           width: 1080,
           height: 1350,
+          // Where it is stored, for a provider that sends the bytes itself (LinkedIn).
+          storageKey: expect.stringMatching(/\.jpg$/),
+          fileSize: expect.any(Number),
         },
       },
     ]);

@@ -206,13 +206,9 @@
   margin-bottom: var(--sp-3);
 }
 
-/* An account the search or the Accounts page pointed at. */
-.accounts .item-list > li[id^='account-'] {
+/* The panel of an account the search or the Accounts page pointed at. */
+.account-panel {
   scroll-margin-top: calc(var(--bar-height) + var(--sp-4));
-}
-
-.accounts .item-list > li[id^='account-']:target {
-  box-shadow: 0 0 0 3px var(--accent-line);
 }
 
 .accounts-table th[scope='row'] {

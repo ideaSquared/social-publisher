@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { App } from './App.js';
+import { accountsPageRoutes } from './test/helpers.js';
 import {
   accountDto,
   brandDto,
@@ -41,14 +42,14 @@ function routes(account: typeof without, canManage = true) {
       body: { summary: { scheduled: 0, readyToPost: 0, publishing: 0, published: 0, failed: 0 } },
     },
     'GET /workspaces/w1': { status: 200, body: { workspace: workspaceDto({ canManage }) } },
-    'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto({ id: ALPHA })] } },
     'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [account] } },
+    ...accountsPageRoutes([account], { canManage, brands: [brandDto({ id: ALPHA })] }),
   };
 }
 
 function renderApp() {
   return render(
-    <MemoryRouter initialEntries={['/ventures/w1']}>
+    <MemoryRouter initialEntries={[`/accounts?account=${DISCORD}`]}>
       <App />
     </MemoryRouter>,
   );
@@ -61,7 +62,11 @@ describe('the Discord webhook on an account', () => {
     expect(await screen.findByText(/Discord webhook:/)).toHaveTextContent(
       'none. Posts for this account are posted by hand.',
     );
-    expect(screen.getByText('Posted by hand')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Discord Wellyboot Games' })).getByText(
+        'Posted by hand',
+      ),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Set webhook for Discord Wellyboot Games' }),
     ).toBeInTheDocument();
@@ -190,7 +195,11 @@ describe('the Discord webhook on an account', () => {
     mockApi(routes({ ...withWebhook, connectionStatus: 'needs_attention' }));
     renderApp();
     expect(await screen.findByText(/no longer accepts this account's webhook/)).toBeInTheDocument();
-    expect(screen.getByText('Reconnection needed')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Discord Wellyboot Games' })).getByText(
+        'Reconnection needed',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('shows the state to someone who cannot manage, with no actions', async () => {

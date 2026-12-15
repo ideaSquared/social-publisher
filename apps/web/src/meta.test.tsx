@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { InstagramAccountDto, MetaOverviewDto } from '@sp/contracts';
 import { App } from './App.js';
+import { accountsPageRoutes } from './test/helpers.js';
 import {
   accountDto,
   brandDto,
@@ -544,61 +545,46 @@ describe('the workspace page', () => {
     };
   }
 
-  it('has no connect button or account picker, and links to the Instagram accounts page', async () => {
-    mockApi(workspaceRoutes({}));
+  it('has no connect button or account picker on the venture page', async () => {
+    mockApi({ ...workspaceRoutes({}), ...accountsPageRoutes([]) });
     renderApp('/ventures/w1');
     await screen.findByRole('heading', { name: 'Brands' });
     expect(screen.queryByRole('link', { name: 'Connect Meta' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Instagram connection' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('form', { name: 'Choose Instagram accounts' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Instagram and Facebook connection' })).toHaveAttribute(
-      'href',
-      '/accounts/meta',
-    );
-  });
-
-  it('does not offer the link to someone who is not an organisation owner or admin', async () => {
-    mockApi(workspaceRoutes({ role: 'member', canManage: true }));
-    renderApp('/ventures/w1');
-    await screen.findByRole('heading', { name: 'Brands' });
-    expect(
-      screen.queryByRole('link', { name: 'Instagram and Facebook connection' }),
     ).not.toBeInTheDocument();
   });
 
   it('shows connected with its expiry date, and a connection that needs redoing', async () => {
-    mockApi(
-      workspaceRoutes({
-        accounts: [
-          accountDto({
-            id: 'a1',
-            brandId: ALPHA,
-            handle: 'alpha_ig',
-            connectionStatus: 'connected',
-            connectionExpiresAt: '2027-02-12T12:00:00.000Z',
-          }),
-          accountDto({
-            id: 'a2',
-            brandId: ALPHA,
-            handle: 'old_ig',
-            connectionStatus: 'needs_attention',
-            connectionExpiresAt: '2026-11-01T00:00:00.000Z',
-          }),
-          accountDto({ id: 'a3', brandId: ALPHA, handle: 'new_ig' }),
-        ],
+    const user = userEvent.setup();
+    const list = [
+      accountDto({
+        id: 'a1',
+        brandId: ALPHA,
+        handle: 'alpha_ig',
+        connectionStatus: 'connected',
+        connectionExpiresAt: '2027-02-12T12:00:00.000Z',
       }),
-    );
-    renderApp('/ventures/w1');
+      accountDto({
+        id: 'a2',
+        brandId: ALPHA,
+        handle: 'old_ig',
+        connectionStatus: 'needs_attention',
+        connectionExpiresAt: '2026-11-01T00:00:00.000Z',
+      }),
+      accountDto({ id: 'a3', brandId: ALPHA, handle: 'new_ig' }),
+    ];
+    mockApi({ ...workspaceRoutes({ accounts: list }), ...accountsPageRoutes(list) });
+    renderApp('/accounts');
     expect(await screen.findByText('Connected')).toBeInTheDocument();
+    expect(screen.getByText('Not connected')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Manage Instagram @alpha_ig' }));
     expect(screen.getByText('Connection expires on 12 Feb 2027.')).toBeInTheDocument();
-    expect(screen.getByText('Reconnection needed')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Manage Instagram @old_ig' }));
     expect(
       screen.getByText(/no longer accepts this connection.*expiry date: 1 Nov 2026/),
     ).toBeInTheDocument();
-    expect(screen.getByText('Not connected')).toBeInTheDocument();
-    // Connecting and disconnecting are done on the Instagram accounts page only.
+    // Connecting and disconnecting are done on the Instagram and Facebook page only.
     expect(screen.queryByRole('button', { name: /^Disconnect/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^Reconnect Meta/ })).not.toBeInTheDocument();
   });

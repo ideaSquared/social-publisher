@@ -1,8 +1,16 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { accountListItemDto, mockApi, sessionDto } from './test/mockApi.js';
-import { ADS, ISQ, TWO_VENTURES, currentAddress, renderApp } from './test/helpers.js';
+import { accountDto, accountListItemDto, brandDto, mockApi, sessionDto } from './test/mockApi.js';
+import {
+  ADS,
+  ISQ,
+  SESSION,
+  TWO_VENTURES,
+  accountsPageRoutes,
+  currentAddress,
+  renderApp,
+} from './test/helpers.js';
 
 const accounts = [
   accountListItemDto({
@@ -42,7 +50,7 @@ function routes(list = accounts) {
 }
 
 describe('the Accounts page', () => {
-  it('has links at the top and says where single accounts are managed for now', async () => {
+  it('has three actions at the top and no longer says accounts are managed on venture pages', async () => {
     mockApi(routes());
     renderApp('/accounts');
     expect(await screen.findByRole('heading', { level: 1, name: 'Accounts' })).toBeInTheDocument();
@@ -54,11 +62,8 @@ describe('the Accounts page', () => {
       'href',
       '/accounts/add',
     );
-    expect(
-      screen.getByText(
-        "Single accounts, profile addresses and Discord webhooks are managed on each venture's page for now.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add an account' })).toBeInTheDocument();
+    expect(screen.queryByText(/managed on each venture/)).not.toBeInTheDocument();
   });
 
   it('hides the connection link from someone who does not manage the organisation', async () => {
@@ -107,21 +112,79 @@ describe('the Accounts page', () => {
       'LinkedIn',
       '@Adopt Dont Shop',
       'You post by hand',
-      'Not connected',
+      'Posted by hand',
       'Manage',
     ]);
     expect(rows[2]).toHaveTextContent('Reconnection needed');
   });
 
-  it('links each row to its account on the venture page', async () => {
+  it('opens an account under its row with Manage, and Close returns focus to the button', async () => {
+    const user = userEvent.setup();
     mockApi(routes());
     renderApp('/accounts');
-    const link = await screen.findByRole('link', { name: 'Manage Instagram @ideasquared' });
-    expect(link).toHaveAttribute('href', `/ventures/${ISQ}#account-a1`);
-    expect(screen.getByRole('link', { name: 'Manage Facebook Adopt Dont Shop' })).toHaveAttribute(
-      'href',
-      `/ventures/${ADS}#account-a3`,
-    );
+    const button = await screen.findByRole('button', { name: 'Manage Instagram @ideasquared' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await user.click(button);
+    expect(currentAddress()).toBe('/accounts?account=a1');
+    const panel = await screen.findByRole('region', { name: 'Instagram @ideasquared' });
+    expect(panel).toHaveFocus();
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    await user.click(within(panel).getByRole('button', { name: 'Close' }));
+    expect(currentAddress()).toBe('/accounts');
+    expect(button).toHaveFocus();
+  });
+
+  it('closes the panel with Escape', async () => {
+    const user = userEvent.setup();
+    mockApi(routes());
+    renderApp('/accounts?account=a3');
+    await screen.findByRole('region', { name: 'Facebook Adopt Dont Shop' });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('region', { name: 'Facebook Adopt Dont Shop' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Manage Facebook Adopt Dont Shop' })).toHaveFocus();
+  });
+
+  it('shows an account from another venture, and says which venture it is in', async () => {
+    const { calls } = mockApi({
+      ...routes(),
+      'GET /accounts': (call: { path: string }) => ({
+        status: 200,
+        body: {
+          accounts: call.path.includes('workspaceId=') ? [accounts[0]] : accounts,
+        },
+      }),
+    });
+    renderApp(`/accounts?account=a3&venture=${ISQ}`);
+    expect(
+      await screen.findByRole('region', { name: 'Facebook Adopt Dont Shop' }),
+    ).toHaveTextContent('This account is in AdoptDontShop, not in ideaSquared');
+    expect(calls.some((call) => call.path === `/accounts?workspaceId=${ISQ}`)).toBe(true);
+  });
+
+  it('shows an account the status filter would hide', async () => {
+    mockApi(routes());
+    renderApp('/accounts?status=needs_attention&account=a1');
+    expect(
+      await screen.findByRole('region', { name: 'Instagram @ideasquared' }),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getAllByRole('row').slice(1)).toHaveLength(1);
+  });
+
+  it('says when the account in the address does not exist', async () => {
+    mockApi(routes());
+    renderApp('/accounts?account=nope');
+    expect(
+      await screen.findByText('This account does not exist, or you do not have access to it.'),
+    ).toBeInTheDocument();
+  });
+
+  it('sends an old venture address with #account- to the account on this page', async () => {
+    mockApi(routes());
+    renderApp(`/ventures/${ISQ}#account-a1`);
+    expect(
+      await screen.findByRole('region', { name: 'Instagram @ideasquared' }),
+    ).toBeInTheDocument();
+    expect(currentAddress()).toBe('/accounts?account=a1');
   });
 
   it('keeps the table in its own labelled region, so the page does not scroll sideways', async () => {
@@ -183,5 +246,71 @@ describe('the Accounts page', () => {
     mockApi(routes([]));
     renderApp('/accounts');
     expect(await screen.findByText('There are no accounts yet.')).toBeInTheDocument();
+  });
+});
+
+describe('adding one account on the Accounts page', () => {
+  const two = [
+    brandDto({ id: 'b1', name: 'Alpha' }),
+    brandDto({ id: 'b2', name: 'Beta', slug: 'beta' }),
+  ];
+  const base = {
+    ...accountsPageRoutes([], { brands: two }),
+  };
+
+  it('does not choose a brand when the venture has several, and asks for one', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({ ...SESSION, ...base });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
+    const brand = await within(form).findByLabelText('Brand');
+    expect(brand).toHaveValue('');
+    await user.type(within(form).getByLabelText('Handle'), 'alpha');
+    await user.click(within(form).getByRole('button', { name: 'Add account' }));
+    expect(await within(form).findByText('Choose a brand.')).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+
+  it('adds to the chosen brand and puts the account in the table', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...SESSION,
+      ...base,
+      'POST /brands/b2/accounts': {
+        status: 201,
+        body: {
+          account: accountDto({ id: 'n1', brandId: 'b2', brandName: 'Beta', handle: 'beta_ig' }),
+        },
+      },
+    });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
+    await user.selectOptions(await within(form).findByLabelText('Brand'), 'b2');
+    await user.type(within(form).getByLabelText('Handle'), '@beta_ig');
+    await user.click(within(form).getByRole('button', { name: 'Add account' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Account Instagram @beta_ig added.',
+    );
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      platform: 'instagram',
+      handle: 'beta_ig',
+    });
+    expect(screen.getByRole('button', { name: 'Manage Instagram @beta_ig' })).toBeInTheDocument();
+  });
+
+  it('starts with the chosen venture', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...TWO_VENTURES,
+      'GET /accounts': { status: 200, body: { accounts: [] } },
+      [`GET /workspaces/${ADS}/brands`]: { status: 200, body: { brands: [] } },
+    });
+    renderApp(`/accounts?venture=${ADS}`);
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
+    expect(within(form).getByLabelText('Venture')).toHaveValue(ADS);
+    expect(await screen.findByText(/AdoptDontShop has no brands yet/)).toBeInTheDocument();
   });
 });

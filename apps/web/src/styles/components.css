@@ -166,28 +166,28 @@
   margin-bottom: var(--sp-3);
 }
 
-/* The social accounts of one brand, inside the brand's row. */
-.accounts {
-  margin-top: var(--sp-4);
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--line);
+/* One account's controls, opened under its row on the Accounts page. */
+.account-panel {
+  max-width: 44rem;
+  margin: var(--sp-2) 0 var(--sp-4);
 }
 
-.accounts h3 {
-  margin: 0 0 var(--sp-3);
-  font-size: var(--fs-body);
-}
-
-.accounts h4 {
-  margin: var(--sp-4) 0 var(--sp-2);
-}
-
-.accounts .item-list > li {
-  background: var(--bg-raised);
-}
-
-.accounts form {
+.account-panel form {
   max-width: 36rem;
+}
+
+.accounts-table .account-panel-row > td {
+  padding: var(--sp-3);
+  background: var(--bg);
+  white-space: normal;
+}
+
+/* Stays in view when the table is scrolled sideways, and never wider than the screen. */
+.account-panel-row .account-panel {
+  position: sticky;
+  left: 0;
+  width: min(44rem, calc(100vw - 2rem - 2 * var(--sp-3)));
+  margin: 0;
 }
 
 /* Detail lists. */

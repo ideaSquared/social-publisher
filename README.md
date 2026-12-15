@@ -40,7 +40,7 @@ can be deleted with its posts (the name must be typed) or without them. See "Cam
 details and formats", "Schedule settings" and "Approval" in [Architecture](docs/ARCHITECTURE.md).
 
 Many accounts can be added at once from rows copied out of a spreadsheet, on the "Add accounts from a
-list" page (linked from Accounts and from each venture). The list is checked first and nothing is
+list" page (linked from Accounts). Single accounts, profile addresses and Discord webhooks are managed on the Accounts page. The list is checked first and nothing is
 created until you confirm. See "Adding accounts from a list" in [Architecture](docs/ARCHITECTURE.md).
 
 Instagram is connected once for the whole organisation through Meta's Unified login. An owner or

@@ -14,6 +14,7 @@ import {
   variantDto,
   workspaceDto,
 } from './test/mockApi.js';
+import { accountsPageRoutes } from './test/helpers.js';
 
 const ALPHA = '7c1d2c3e-1111-4222-8333-444455556601';
 const LINKED = '9a1d2c3e-1111-4222-8333-444455556621';
@@ -397,31 +398,38 @@ describe('Facebook accounts follow their own publish mode', () => {
         body: { summary: { scheduled: 0, readyToPost: 0, publishing: 0, published: 0, failed: 0 } },
       },
       'GET /workspaces/w1': { status: 200, body: { workspace: workspaceDto() } },
-      'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto({ id: ALPHA })] } },
       'GET /workspaces/w1/accounts': { status: 200, body: { accounts } },
+      ...accountsPageRoutes(accounts, { brands: [brandDto({ id: ALPHA })] }),
     };
   }
 
   it('shows a linked Page with its connection and an unlinked account as posted by hand', async () => {
+    const user = userEvent.setup();
     mockApi(routes([linked, reconnect, unlinked]));
-    renderApp('/ventures/w1');
-    expect(await screen.findByText('Facebook Linked Page')).toBeInTheDocument();
-    expect(screen.getAllByText('Posted by hand')).toHaveLength(1);
-    expect(screen.getByText('Connected')).toBeInTheDocument();
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Manage Facebook Linked Page' }));
     expect(screen.getByText('Connection expires on 12 Feb 2027.')).toBeInTheDocument();
-    expect(screen.getByText('Reconnection needed')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Manage Facebook Broken Page' }));
     expect(screen.getByText(/Facebook no longer accepts this connection/)).toHaveTextContent(
       'Reconnect Meta on the Instagram and Facebook connection page',
     );
-    expect(screen.getByText(/Posts for this account are not sent by the app/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Posts for this account are not sent by the app/)).toHaveLength(1);
+    expect(
+      screen.getByRole('link', { name: 'Open the Instagram and Facebook connection page' }),
+    ).toHaveAttribute('href', '/accounts/meta');
+    await user.click(screen.getByRole('button', { name: 'Manage Facebook Hand Page' }));
+    const panel = screen.getByRole('region', { name: 'Facebook Hand Page' });
+    expect(
+      within(panel).getByText(/Posts for this account are not sent by the app/),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText('Posted by hand')).toBeInTheDocument();
   });
 
   it('says in the add form that Facebook is by hand until it is linked', async () => {
     const user = userEvent.setup();
     mockApi(routes([]));
-    renderApp('/ventures/w1');
-    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
     await user.selectOptions(within(form).getByLabelText('Platform'), 'facebook');
     expect(
       within(form).getByText(

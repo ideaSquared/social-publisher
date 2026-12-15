@@ -1024,24 +1024,26 @@ The web app is React with react-router. Everything below is in `apps/web/src`.
 
 **Routes.** All inside the shell, after sign-in.
 
-| Address                                                                  | Page                                                                                                            |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `/`                                                                      | This week                                                                                                       |
-| `/calendar`                                                              | Calendar of all ventures, or of the chosen venture with a brand filter                                          |
-| `/posts`, `?filter=`                                                     | Posts list (`GET /posts`)                                                                                       |
-| `/posts/new`, `/posts/:postId`                                           | Composer. The venture is the chosen one, the only one, one picked first, or the post's own                      |
-| `/needs-approval`, `/ready-to-post`                                      | As before, filtered by the chosen venture                                                                       |
-| `/campaigns`, `/campaigns/:campaignId`                                   | Campaigns grouped by venture; one campaign                                                                      |
-| `/accounts`, `?status=needs_attention`                                   | All accounts (`GET /accounts`)                                                                                  |
-| `/accounts/meta`, `/accounts/add`                                        | Instagram and Facebook connection; add accounts from a list                                                     |
-| `/ventures`, `/ventures/:workspaceId`, `/ventures/:workspaceId/schedule` | Ventures; one venture's settings, brands and accounts (an account has the id `account-<id>`); schedule settings |
-| `/system`                                                                | System status                                                                                                   |
+| Address                                                                  | Page                                                                                                              |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `/`                                                                      | This week                                                                                                         |
+| `/calendar`                                                              | Calendar of all ventures, or of the chosen venture with a brand filter                                            |
+| `/posts`, `?filter=`                                                     | Posts list (`GET /posts`)                                                                                         |
+| `/posts/new`, `/posts/:postId`                                           | Composer. The venture is the chosen one, the only one, one picked first, or the post's own                        |
+| `/needs-approval`, `/ready-to-post`                                      | As before, filtered by the chosen venture                                                                         |
+| `/campaigns`, `/campaigns/:campaignId`                                   | Campaigns grouped by venture; one campaign                                                                        |
+| `/accounts`, `?status=needs_attention`, `?account=<id>`, `?add=1`        | All accounts (`GET /accounts`); the one place accounts are managed: Manage opens an account's panel under its row |
+| `/accounts/meta`, `/accounts/add`                                        | Instagram and Facebook connection; add accounts from a list                                                       |
+| `/ventures`, `/ventures/:workspaceId`, `/ventures/:workspaceId/schedule` | Ventures; one venture's settings and brands with a count of accounts; schedule settings                           |
+| `/system`                                                                | System status                                                                                                     |
 
 Old addresses redirect with `replace` and keep the query string and hash: `/workspaces` to `/ventures`; `/workspaces/:id` to `/ventures/:id`; `/workspaces/:id/calendar|posts|posts/new|campaigns` to `/calendar|/posts|/posts/new|/campaigns` with `?venture=:id`; `/workspaces/:id/posts/:postId` to `/posts/:postId`; `/workspaces/:id/campaigns/:campaignId` to `/campaigns/:campaignId`; `/workspaces/:id/schedule` to `/ventures/:id/schedule`; `/meta-accounts` and `/instagram-accounts` to `/accounts/meta` (the `meta` result parameter survives); `/add-accounts` to `/accounts/add`.
 
 **Venture filter.** `VentureProvider` (`venture.tsx`) reads `listWorkspaces` once and exposes `useVenture()`. The choice is in `sessionStorage` (`sp-venture`). `?venture=<id>` or `?venture=all` wins and is then removed with `replace`; an unknown id means "All ventures". Pages render only once the list is read, so they never ask for the wrong venture first. A filtered page says "Showing <venture> only." with a "Show all ventures" button. Pages that need one venture's data (`useWorkspace()`) get it from `WorkspaceProvider`, resolved from the address, the post or the campaign.
 
 **Attention.** `AttentionProvider` (`attention.tsx`) reads `GET /attention?workspaceId=` after the ventures are known, every 60 seconds, when the venture changes and on `refresh()`. A failed read keeps the last answer. It feeds the counts in the navigation and the "Needs you" list on This week.
+
+**Accounts page.** `pages/AccountsPage.tsx` holds the table, the "Add an account" form and one open panel. The open account is `?account=<id>`; `components/AccountControls.tsx` holds the panel (`AccountPanel`: status in words, profile address, Discord webhook, reconnection help, delete), the add form (venture, then brand, never defaulted when a venture has several) and the connection chips. An account that the venture filter or the status filter hides is still shown in its panel, with a note naming its venture when that differs; the page then reads `GET /accounts` once more without a venture to find it. Closing returns focus to the row's Manage button. `/ventures/:id#account-<id>` redirects to `/accounts?account=<id>` (`OldAccountAddress` in `redirects.tsx`).
 
 **Search.** `components/SearchDialog.tsx` is a native `<dialog>` with a combobox and a listbox in groups Pages, Posts, Campaigns and Accounts. Pages are matched in the browser. The rest come from `GET /search?q=` after 2 characters and 200ms, aborting the earlier request. It is never narrowed by the venture switcher.
 

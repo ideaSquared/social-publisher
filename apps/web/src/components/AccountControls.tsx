@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { Link } from 'react-router';
 import {
   PLATFORMS,
   PLATFORM_RULES,
@@ -8,8 +9,20 @@ import {
   formatPlatformAccount,
   platformUrlProblem,
 } from '@sp/contracts';
-import type { BrandDto, ConnectionStatus, Platform, SocialAccountDto } from '@sp/contracts';
-import { createAccount, deleteAccount, toApiError, updateAccount } from '../api/client.js';
+import type {
+  BrandDto,
+  ConnectionStatus,
+  Platform,
+  SocialAccountDto,
+  WorkspaceDto,
+} from '@sp/contracts';
+import {
+  createAccount,
+  deleteAccount,
+  listBrands,
+  toApiError,
+  updateAccount,
+} from '../api/client.js';
 import { formatUtcDate } from '../format.js';
 import { DiscordWebhookControls } from './DiscordWebhookControls.js';
 import { ConfirmDelete } from './ConfirmDelete.js';
@@ -85,76 +98,73 @@ function publishModeHint(platform: Platform): string {
   return '';
 }
 
-type Change = (accounts: readonly SocialAccountDto[]) => readonly SocialAccountDto[];
-
-interface AccountsSectionProps {
-  readonly brand: BrandDto;
-  readonly accounts: readonly SocialAccountDto[];
-  readonly canManage: boolean;
-  readonly onChange: (change: Change) => void;
-}
-
-/** The social accounts of one brand: the list, a form to add one, and delete. */
-export function AccountsSection({ brand, accounts, canManage, onChange }: AccountsSectionProps) {
-  const headingRef = useRef<HTMLHeadingElement | null>(null);
-  return (
-    <div className="accounts">
-      <h3 tabIndex={-1} ref={headingRef}>
-        Social accounts for {brand.name}
-      </h3>
-      {accounts.length === 0 ? (
-        <p>This brand has no social accounts yet.</p>
-      ) : (
-        <ul className="item-list">
-          {accounts.map((account) => (
-            <AccountItem
-              key={account.id}
-              account={account}
-              canManage={canManage}
-              onUpdated={(updated) =>
-                onChange((current) =>
-                  current.map((item) => (item.id === updated.id ? updated : item)),
-                )
-              }
-              onDeleted={() => {
-                onChange((current) => current.filter((item) => item.id !== account.id));
-                headingRef.current?.focus();
-              }}
-            />
-          ))}
-        </ul>
-      )}
-      {canManage && (
-        <AddAccountForm
-          brand={brand}
-          onAdded={(account) => onChange((current) => [...current, account])}
-        />
-      )}
-    </div>
-  );
-}
-
-function AddAccountForm({
-  brand,
+/**
+ * The form that adds one account: the venture, then the brand, then the account itself. The
+ * venture starts as the chosen one. The brand is only filled in for a venture with one brand.
+ */
+export function AddAccountForm({
+  ventures,
+  initialVentureId,
   onAdded,
+  onClose,
 }: {
-  readonly brand: BrandDto;
-  readonly onAdded: (account: SocialAccountDto) => void;
+  readonly ventures: readonly WorkspaceDto[];
+  readonly initialVentureId: string;
+  readonly onAdded: (account: SocialAccountDto, ventureName: string) => void;
+  readonly onClose: () => void;
 }) {
+  const [ventureId, setVentureId] = useState(initialVentureId);
+  const [brandId, setBrandId] = useState('');
+  const [loaded, setLoaded] = useState<
+    | { readonly ventureId: string; readonly brands: readonly BrandDto[] }
+    | { readonly ventureId: string; readonly error: string }
+    | undefined
+  >(undefined);
   const [platform, setPlatform] = useState<Platform>(PLATFORMS[0]);
   const [handle, setHandle] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [profileUrl, setProfileUrl] = useState('');
   const [added, setAdded] = useState<string | undefined>(undefined);
+  const [choiceErrors, setChoiceErrors] = useState<Readonly<Record<string, string>>>({});
   const form = useFormState(KNOWN_FIELDS);
-  const formRef = useFocusFirstError(form.errors);
+  const formRef = useFocusFirstError({ ...choiceErrors, ...form.errors });
   const rules = PLATFORM_RULES[platform];
+  const ventureName = ventures.find((venture) => venture.id === ventureId)?.name ?? '';
+
+  // The brands of the chosen venture. Answers for another venture are ignored.
+  const current = loaded?.ventureId === ventureId ? loaded : undefined;
+  const brands = current !== undefined && 'brands' in current ? current.brands : undefined;
+  const brandsError = current !== undefined && 'error' in current ? current.error : undefined;
+
+  useEffect(() => {
+    if (ventureId === '') return;
+    const controller = new AbortController();
+    listBrands(ventureId, controller.signal).then(
+      (list) => {
+        if (controller.signal.aborted) return;
+        setLoaded({ ventureId, brands: list });
+        const only = list.length === 1 ? list[0] : undefined;
+        if (only !== undefined) setBrandId(only.id);
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) {
+          setLoaded({ ventureId, error: toApiError(error).message });
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [ventureId]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const saved = await form.submit({
       validate: () => {
         setAdded(undefined);
+        const missing: Record<string, string> = {};
+        if (ventureId === '') missing['ventureId'] = 'Choose a venture.';
+        else if (brandId === '') missing['brandId'] = 'Choose a brand.';
+        setChoiceErrors(missing);
+        if (Object.keys(missing).length > 0) return { errors: missing };
         return validateWith(
           createSocialAccountRequestSchema,
           {
@@ -167,8 +177,8 @@ function AddAccountForm({
         );
       },
       send: async (data) => {
-        const account = await createAccount(brand.id, data);
-        onAdded(account);
+        const account = await createAccount(brandId, data);
+        onAdded(account, ventureName);
         setAdded(formatPlatformAccount(account.platform, account.handle));
       },
       conflict: {
@@ -184,18 +194,51 @@ function AddAccountForm({
   }
 
   return (
-    <>
-      <h4>Add social account to {brand.name}</h4>
+    <section className="panel account-panel" aria-labelledby="add-account-heading">
+      <h2 id="add-account-heading">Add an account</h2>
       {added !== undefined && <p role="status">Account {added} added.</p>}
       <form
         noValidate
         ref={formRef}
-        aria-label={`Add social account to ${brand.name}`}
+        aria-label="Add an account"
         onSubmit={(event) => {
           void handleSubmit(event);
         }}
       >
         <FormError errors={form.errors} />
+        <SelectField
+          label="Venture"
+          value={ventureId}
+          onChange={(value) => {
+            setVentureId(value);
+            setBrandId('');
+          }}
+          options={ventures.map((venture) => ({ value: venture.id, label: venture.name }))}
+          {...(ventureId === '' || ventures.length > 1 ? { placeholder: 'Choose a venture' } : {})}
+          error={choiceErrors['ventureId']}
+        />
+        {brandsError !== undefined && (
+          <p className="form-error" role="alert">
+            <span className="error-prefix">Error: </span>
+            {brandsError}
+          </p>
+        )}
+        {ventureId !== '' && brands !== undefined && brands.length === 0 && (
+          <p>
+            {ventureName} has no brands yet.{' '}
+            <Link to={`/ventures/${encodeURIComponent(ventureId)}`}>Add a brand first</Link>.
+          </p>
+        )}
+        {brands !== undefined && brands.length > 0 && (
+          <SelectField
+            label="Brand"
+            value={brandId}
+            onChange={setBrandId}
+            options={brands.map((brand) => ({ value: brand.id, label: brand.name }))}
+            {...(brands.length > 1 ? { placeholder: 'Choose a brand' } : {})}
+            error={choiceErrors['brandId']}
+          />
+        )}
         <SelectField
           label="Platform"
           value={platform}
@@ -229,30 +272,55 @@ function AddAccountForm({
           onChange={setProfileUrl}
           error={form.errors['profileUrl']}
         />
-        <button type="submit" className="secondary" disabled={form.pending}>
-          Add account
-        </button>
+        <div className="actions">
+          <button type="submit" className="secondary" disabled={form.pending}>
+            Add account
+          </button>
+          <button type="button" disabled={form.pending} onClick={onClose}>
+            Close
+          </button>
+        </div>
       </form>
-    </>
+    </section>
   );
 }
 
-function AccountItem({
+/**
+ * Everything to know and do about one existing account: its details and status in words, what to
+ * do when it needs reconnecting, the Discord webhook, the profile address and delete.
+ */
+export function AccountPanel({
   account,
   canManage,
+  managesOrganisation,
+  note,
   onUpdated,
   onDeleted,
+  onClose,
 }: {
   readonly account: SocialAccountDto;
   readonly canManage: boolean;
+  readonly managesOrganisation: boolean;
+  /** Said under the heading, for example which venture the account is in. */
+  readonly note?: string | undefined;
   readonly onUpdated: (account: SocialAccountDto) => void;
   readonly onDeleted: () => void;
+  readonly onClose: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const panel = useRef<HTMLElement | null>(null);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   const previous = useRef(false);
   const name = formatPlatformAccount(account.platform, account.handle);
+
+  // Opening the panel moves focus to it and brings it into view.
+  useEffect(() => {
+    const element = panel.current;
+    if (element === null) return;
+    if (typeof element.scrollIntoView === 'function') element.scrollIntoView({ block: 'nearest' });
+    element.focus();
+  }, [account.id]);
 
   useEffect(() => {
     if (previous.current !== confirming) {
@@ -262,12 +330,32 @@ function AccountItem({
     }
   }, [confirming]);
 
+  // Escape closes the panel when focus is in it, or nowhere in particular (a button that
+  // disabled itself lets focus fall back to the page).
+  useEffect(() => {
+    function handleKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const active = document.activeElement;
+      if (active === document.body || (active !== null && panel.current?.contains(active))) {
+        onClose();
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   const byHand = account.publishMode === 'manual';
   const label = PLATFORM_RULES[account.platform].label;
 
   return (
-    <li id={`account-${account.id}`} tabIndex={-1}>
-      <p className="item-name">{name}</p>
+    <section
+      ref={panel}
+      tabIndex={-1}
+      className="panel account-panel"
+      aria-labelledby={`account-panel-${account.id}`}
+    >
+      <h2 id={`account-panel-${account.id}`}>{name}</h2>
+      {note !== undefined && <p>{note}</p>}
       {account.displayName !== '' && <p>{account.displayName}</p>}
       {account.profileUrl !== null && (
         <p>
@@ -311,7 +399,10 @@ function AccountItem({
             {account.platform === 'instagram'
               ? 'Connect Instagram again'
               : 'Reconnect Meta on the Instagram and Facebook connection page'}{' '}
-            to publish to this account.
+            to publish to this account.{' '}
+            {managesOrganisation && (
+              <Link to="/accounts/meta">Open the Instagram and Facebook connection page</Link>
+            )}
           </p>
         )}
       {PLATFORM_RULES[account.platform].linkVia === 'webhook' && (
@@ -325,18 +416,16 @@ function AccountItem({
       {canManage && !confirming && (
         <ProfileAddressForm account={account} name={name} onUpdated={onUpdated} />
       )}
-      {canManage && !confirming && (
-        <div className="actions">
-          <button
-            type="button"
-            ref={deleteButton}
-            aria-label={`Delete ${name}`}
-            onClick={() => setConfirming(true)}
-          >
-            Delete
+      <div className="actions">
+        {canManage && !confirming && (
+          <button type="button" ref={deleteButton} onClick={() => setConfirming(true)}>
+            Delete account
           </button>
-        </div>
-      )}
+        )}
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
       {canManage && confirming && (
         <ConfirmDelete
           groupLabel={`Confirm deleting ${name}`}
@@ -348,7 +437,7 @@ function AccountItem({
           onDeleted={onDeleted}
         />
       )}
-    </li>
+    </section>
   );
 }
 

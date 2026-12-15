@@ -4,6 +4,7 @@ import { CAMPAIGN_STAGE_LABELS, CAMPAIGN_STATUS_LABELS } from '@sp/contracts';
 import type { CampaignDto } from '@sp/contracts';
 import { createCampaign, listCampaigns } from '../api/client.js';
 import { CampaignForm } from '../components/CampaignForm.js';
+import { CampaignPeriod } from '../components/CampaignPeriod.js';
 import { useWorkspace } from '../components/WorkspaceLayout.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 
@@ -62,6 +63,11 @@ export function CampaignsPage() {
                   {campaign.stage !== null && <> · {CAMPAIGN_STAGE_LABELS[campaign.stage]}</>}
                   {campaign.type !== '' && <> · {campaign.type}</>}
                 </p>
+                <CampaignPeriod
+                  startDate={campaign.startDate}
+                  endDate={campaign.endDate}
+                  timeZone={workspace.timezone}
+                />
                 <CampaignCounts campaign={campaign} />
               </li>
             ))}
@@ -76,6 +82,7 @@ export function CampaignsPage() {
             <CampaignForm
               campaign={undefined}
               brands={brands}
+              timeZone={workspace.timezone}
               label="New campaign"
               submitLabel="Add campaign"
               send={async (body) => {

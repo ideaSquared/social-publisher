@@ -1,27 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SLOT_RULES,
-  assignSlotPositions,
-  computeSlot,
-  computeSlotsForPost,
+  DEFAULT_POSTING_TIMES,
+  LEGACY_DEFAULT_SLOT_RULES,
+  SLOT_GROUPS,
   dayInPlan,
   describePlannedSlot,
-  nextFreeSlot,
   plannedDateOf,
   plannedSlotOf,
+  postingTimesFromLegacySlots,
+  postingTimesSchema,
   scheduleSettingsRequestSchema,
+  settingsFromDto,
   slotGroupOf,
-  slotWallTime,
   wallTimeToInstant,
 } from './index.js';
-import type { PlannedSlot, ScheduleSettings } from './index.js';
+import type { PlannedSlot, PostingTimes, ScheduleSettings, ScheduleSettingsDto } from './index.js';
 
 /** Monday 5 January 2026 is week 1. */
 const settings = (overrides: Partial<ScheduleSettings> = {}): ScheduleSettings => ({
   week1Start: '2026-01-05',
   breakStart: null,
   breakWeeks: 0,
-  slots: DEFAULT_SLOT_RULES,
+  times: DEFAULT_POSTING_TIMES,
   ...overrides,
 });
 
@@ -38,13 +38,6 @@ describe('platform groups', () => {
     expect(slotGroupOf('x')).toBe('x');
     expect(slotGroupOf('linkedin')).toBe('linkedin');
     expect(slotGroupOf('tiktok')).toBe('tiktok');
-  });
-
-  it('has the defaults of the planning sheet', () => {
-    expect(DEFAULT_SLOT_RULES.linkedin).toEqual({ firstTime: '08:00', gapMinutes: 180 });
-    expect(DEFAULT_SLOT_RULES.x).toEqual({ firstTime: '12:30', gapMinutes: 180 });
-    expect(DEFAULT_SLOT_RULES.meta).toEqual({ firstTime: '12:00', gapMinutes: 180 });
-    expect(DEFAULT_SLOT_RULES.tiktok).toEqual({ firstTime: '17:00', gapMinutes: 120 });
   });
 });
 
@@ -133,213 +126,162 @@ describe('describing a planned slot', () => {
   });
 });
 
-describe('the time of day', () => {
-  it('adds one gap for each place after the first', () => {
-    const rule = DEFAULT_SLOT_RULES.x;
-    expect(slotWallTime('2026-01-06', rule, 0)).toEqual({ date: '2026-01-06', time: '12:30' });
-    expect(slotWallTime('2026-01-06', rule, 1)).toEqual({ date: '2026-01-06', time: '15:30' });
-    expect(slotWallTime('2026-01-06', rule, 2)).toEqual({ date: '2026-01-06', time: '18:30' });
-  });
-
-  it('carries into the next day when a position runs past midnight', () => {
-    expect(slotWallTime('2026-01-06', DEFAULT_SLOT_RULES.tiktok, 4)).toEqual({
-      date: '2026-01-07',
-      time: '01:00',
-    });
-  });
-});
-
-describe('the instant of a post', () => {
-  const at = (
-    slot: PlannedSlot,
-    platform: Parameters<typeof computeSlot>[0]['platform'],
-    position = 0,
-    s = settings(),
-  ) =>
-    computeSlot({
-      planned: slot,
-      platform,
-      position,
-      settings: s,
-      timeZone: 'Europe/London',
-    }).toISOString();
+describe('the instant of a wall-clock time', () => {
+  const at = (date: string, time: string, zone = 'Europe/London') =>
+    wallTimeToInstant(date, time, zone).toISOString();
 
   it('is London time: the same wall time is an hour earlier in UTC in summer', () => {
-    // Week 12 Friday is 27 March 2026 (GMT). Week 13 Monday is 30 March (BST, after the change).
-    expect(at(week(12, 5), 'linkedin')).toBe('2026-03-27T08:00:00.000Z');
-    expect(at(week(13, 1), 'linkedin')).toBe('2026-03-30T07:00:00.000Z');
+    expect(at('2026-03-27', '08:00')).toBe('2026-03-27T08:00:00.000Z');
+    expect(at('2026-03-30', '08:00')).toBe('2026-03-30T07:00:00.000Z');
   });
 
   it('is right on the day the clocks go forward and the day they go back', () => {
     // Sunday 29 March 2026: clocks go forward at 01:00, so 08:00 is BST.
-    expect(at(week(12, 7), 'linkedin')).toBe('2026-03-29T07:00:00.000Z');
+    expect(at('2026-03-29', '08:00')).toBe('2026-03-29T07:00:00.000Z');
     // Sunday 25 October 2026: clocks go back at 02:00, so 08:00 is GMT.
-    expect(at({ kind: 'date', date: '2026-10-25' }, 'linkedin')).toBe('2026-10-25T08:00:00.000Z');
-    expect(at({ kind: 'date', date: '2026-10-24' }, 'linkedin')).toBe('2026-10-24T07:00:00.000Z');
+    expect(at('2026-10-25', '08:00')).toBe('2026-10-25T08:00:00.000Z');
+    expect(at('2026-10-24', '08:00')).toBe('2026-10-24T07:00:00.000Z');
   });
 
-  it('keeps the gap in wall-clock time across the change', () => {
-    const rule = { firstTime: '00:30', gapMinutes: 60 };
-    const s = settings({ slots: { ...DEFAULT_SLOT_RULES, x: rule } });
-    // 25 October 2026 is 25 hours long. 00:30 BST, then 01:30 (first time), then 02:30 GMT.
-    const times = [0, 1, 2].map((position) =>
-      at({ kind: 'date', date: '2026-10-25' }, 'x', position, s),
-    );
-    expect(times).toEqual([
-      '2026-10-24T23:30:00.000Z',
-      '2026-10-25T00:30:00.000Z',
-      '2026-10-25T02:30:00.000Z',
-    ]);
+  it('moves a time that does not exist in Havana, where the change is at midnight', () => {
+    // Clocks in Havana go forward from 00:00 to 01:00 on 8 March 2026 (UTC-5 becomes UTC-4).
+    expect(at('2026-03-08', '00:30', 'America/Havana')).toBe('2026-03-08T05:30:00.000Z');
   });
 
   it('moves a time that does not exist to the first one that does', () => {
-    // 01:30 on 29 March 2026 does not exist in London.
-    expect(wallTimeToInstant('2026-03-29', '01:30', 'Europe/London').toISOString()).toBe(
-      '2026-03-29T01:30:00.000Z',
-    );
+    // 01:30 on 29 March 2026 does not exist in London, so it becomes 02:30 BST.
+    expect(at('2026-03-29', '01:30')).toBe('2026-03-29T01:30:00.000Z');
+  });
+
+  it('takes the earlier of the two times when clocks go back', () => {
+    // 01:30 happens twice on 25 October 2026. The first is BST.
+    expect(at('2026-10-25', '01:30')).toBe('2026-10-25T00:30:00.000Z');
   });
 
   it('follows the workspace time zone, not London', () => {
-    const instant = computeSlot({
-      planned: week(1, 1),
-      platform: 'linkedin',
-      position: 0,
-      settings: settings(),
-      timeZone: 'America/New_York',
-    });
-    expect(instant.toISOString()).toBe('2026-01-05T13:00:00.000Z');
-  });
-
-  it('uses the platform own group, and later positions are one gap later', () => {
-    expect(at(week(1, 2), 'x', 1)).toBe('2026-01-06T15:30:00.000Z');
-    expect(at(week(1, 2), 'tiktok', 1)).toBe('2026-01-06T19:00:00.000Z');
-    expect(at(week(1, 2), 'instagram')).toBe('2026-01-06T12:00:00.000Z');
-  });
-
-  it('gives Facebook and Instagram the same time', () => {
-    expect(at(week(1, 2), 'facebook', 1)).toBe(at(week(1, 2), 'instagram', 1));
-  });
-
-  it('applies the break', () => {
-    const withBreak = settings({ breakStart: '2026-02-02', breakWeeks: 2 });
-    expect(at(week(5, 1), 'linkedin', 0, withBreak)).toBe('2026-02-16T08:00:00.000Z');
+    expect(at('2026-01-05', '08:00', 'America/New_York')).toBe('2026-01-05T13:00:00.000Z');
   });
 });
 
-describe('positions among posts on the same day and group', () => {
-  const post = (key: string, slot: PlannedSlot, platforms: readonly string[]) => ({
-    key,
-    planned: slot,
-    platforms: platforms as never,
+describe('posting times', () => {
+  const dto = (overrides: Partial<ScheduleSettingsDto> = {}): ScheduleSettingsDto => ({
+    workspaceId: 'w',
+    week1Start: '2026-01-05',
+    breakStart: null,
+    breakWeeks: 0,
+    times: DEFAULT_POSTING_TIMES,
+    timesSource: 'saved',
+    saved: true,
+    ...overrides,
   });
 
-  it('numbers posts on a day in the order given, per group', () => {
-    const positions = assignSlotPositions(
+  it('has valid defaults for every group', () => {
+    for (const group of SLOT_GROUPS) {
+      const result = postingTimesSchema.safeParse(DEFAULT_POSTING_TIMES[group]);
+      expect(result.success, group).toBe(true);
+    }
+  });
+
+  it('gives settings from a dto, and nothing while week 1 is not set', () => {
+    expect(settingsFromDto(dto())).toEqual({
+      week1Start: '2026-01-05',
+      breakStart: null,
+      breakWeeks: 0,
+      times: DEFAULT_POSTING_TIMES,
+    });
+    expect(settingsFromDto(dto({ week1Start: null }))).toBeNull();
+  });
+
+  describe('derived from the first time and gap saved before', () => {
+    it('makes one window of an hour on every day at the strongest preference', () => {
+      const derived = postingTimesFromLegacySlots(LEGACY_DEFAULT_SLOT_RULES);
+      expect(derived.x).toEqual({
+        windows: [{ days: [1, 2, 3, 4, 5, 6, 7], start: '12:30', end: '13:30', weight: 3 }],
+        maxPerDay: DEFAULT_POSTING_TIMES.x.maxPerDay,
+        maxPerWeek: DEFAULT_POSTING_TIMES.x.maxPerWeek,
+        minGapMinutes: 180,
+      });
+      expect(derived.tiktok.minGapMinutes).toBe(120);
+      expect(derived.discord.windows[0]).toMatchObject({ start: '19:00', end: '20:00' });
+    });
+
+    it('stops the window at 23:59 and keeps it valid', () => {
+      const derived = postingTimesFromLegacySlots({
+        ...LEGACY_DEFAULT_SLOT_RULES,
+        x: { firstTime: '23:30', gapMinutes: 60 },
+        discord: { firstTime: '23:59', gapMinutes: 60 },
+      });
+      expect(derived.x.windows[0]).toMatchObject({ start: '23:30', end: '23:59' });
+      expect(derived.discord.windows[0]).toMatchObject({ start: '23:58', end: '23:59' });
+      for (const group of SLOT_GROUPS) {
+        expect(postingTimesSchema.safeParse(derived[group]).success, group).toBe(true);
+      }
+    });
+  });
+
+  describe('validation', () => {
+    const valid: PostingTimes = {
+      windows: [{ days: [1, 2], start: '08:00', end: '10:00', weight: 3 }],
+      maxPerDay: 2,
+      maxPerWeek: 5,
+      minGapMinutes: 60,
+    };
+    const messagesFor = (value: unknown): string[] => {
+      const result = postingTimesSchema.safeParse(value);
+      return result.success ? [] : result.error.issues.map((issue) => issue.message);
+    };
+    const withWindow = (patch: Record<string, unknown>) => ({
+      ...valid,
+      windows: [{ ...valid.windows[0], ...patch }],
+    });
+
+    it('accepts valid posting times, with or without windows', () => {
+      expect(messagesFor(valid)).toEqual([]);
+      expect(messagesFor({ ...valid, windows: [] })).toEqual([]);
+    });
+
+    it.each([
+      ['a bad start time', withWindow({ start: '8am' }), 'Use a time such as 08:00.'],
+      ['a bad end time', withWindow({ end: '25:00' }), 'Use a time such as 08:00.'],
       [
-        post('a', week(1, 2), ['x', 'linkedin']),
-        post('b', week(1, 2), ['x']),
-        post('c', week(1, 3), ['x']),
-        post('d', week(1, 2), ['linkedin', 'x']),
+        'an end before the start',
+        withWindow({ end: '07:00' }),
+        'The end time must be after the start time.',
       ],
-      settings(),
-    );
-    expect(positions.get('a')?.get('x')).toBe(0);
-    expect(positions.get('b')?.get('x')).toBe(1);
-    expect(positions.get('c')?.get('x')).toBe(0);
-    expect(positions.get('d')?.get('x')).toBe(2);
-    expect(positions.get('a')?.get('linkedin')).toBe(0);
-    expect(positions.get('d')?.get('linkedin')).toBe(1);
-  });
-
-  it('counts a post to Facebook and Instagram once, so they share a time', () => {
-    const items = [
-      post('a', week(1, 2), ['facebook', 'instagram']),
-      post('b', week(1, 2), ['instagram']),
-    ];
-    const positions = assignSlotPositions(items, settings());
-    expect(positions.get('a')?.get('meta')).toBe(0);
-    expect(positions.get('b')?.get('meta')).toBe(1);
-    const first = items[0];
-    if (first === undefined) throw new Error('missing');
-    const times = computeSlotsForPost(
-      first,
-      positions.get('a') ?? new Map(),
-      settings(),
-      'Europe/London',
-    );
-    expect(times.get('facebook')?.toISOString()).toBe('2026-01-06T12:00:00.000Z');
-    expect(times.get('instagram')?.toISOString()).toBe('2026-01-06T12:00:00.000Z');
-  });
-
-  it('counts a fixed date and a week on the same day together', () => {
-    const positions = assignSlotPositions(
-      [post('a', week(1, 2), ['x']), post('b', { kind: 'date', date: '2026-01-06' }, ['x'])],
-      settings(),
-    );
-    expect(positions.get('b')?.get('x')).toBe(1);
-  });
-
-  it('counts by the day after the break, so a moved week does not collide with an old date', () => {
-    const withBreak = settings({ breakStart: '2026-02-02', breakWeeks: 2 });
-    const positions = assignSlotPositions(
-      [post('a', week(5, 1), ['x']), post('b', { kind: 'date', date: '2026-02-16' }, ['x'])],
-      withBreak,
-    );
-    expect(positions.get('b')?.get('x')).toBe(1);
-  });
-});
-
-describe('the next free slot', () => {
-  const base = {
-    platform: 'x' as const,
-    slots: DEFAULT_SLOT_RULES,
-    timeZone: 'Europe/London',
-  };
-
-  it('is the first slot after the given time', () => {
-    const slot = nextFreeSlot({
-      ...base,
-      after: new Date('2026-01-06T13:00:00.000Z'),
-      taken: new Set(),
+      [
+        'an end equal to the start',
+        withWindow({ end: '08:00' }),
+        'The end time must be after the start time.',
+      ],
+      ['no days', withWindow({ days: [] }), 'Choose at least one day.'],
+      ['a day outside 1 to 7', withWindow({ days: [0] }), 'Choose at least one day.'],
+      ['repeated days', withWindow({ days: [2, 2] }), 'List each day once, in order.'],
+      ['days out of order', withWindow({ days: [3, 2] }), 'List each day once, in order.'],
+      ['a preference of 0', withWindow({ weight: 0 }), 'Preference must be 1, 2 or 3.'],
+      ['a preference of 4', withWindow({ weight: 4 }), 'Preference must be 1, 2 or 3.'],
+      ['a gap under 15 minutes', { ...valid, minGapMinutes: 10 }, 'At least 15 minutes.'],
+      ['a gap over a day', { ...valid, minGapMinutes: 1441 }, 'At most 1440 minutes.'],
+      ['no posts a day', { ...valid, maxPerDay: 0 }, 'At least 1 a day.'],
+      ['too many posts a day', { ...valid, maxPerDay: 25 }, 'At most 24 a day.'],
+      ['no posts a week', { ...valid, maxPerWeek: 0 }, 'At least 1 a week.'],
+      ['too many posts a week', { ...valid, maxPerWeek: 169 }, 'At most 168 a week.'],
+    ])('rejects %s', (_name, value, message) => {
+      expect(messagesFor(value)).toContain(message);
     });
-    // 12:30 has passed, so the next place in the day is 15:30.
-    expect(slot?.toISOString()).toBe('2026-01-06T15:30:00.000Z');
-  });
 
-  it('skips slots that are taken', () => {
-    const slot = nextFreeSlot({
-      ...base,
-      after: new Date('2026-01-06T13:00:00.000Z'),
-      taken: new Set([Date.parse('2026-01-06T15:30:00.000Z')]),
+    it('rejects more than 8 windows', () => {
+      const window = { days: [1], start: '08:00', end: '09:00', weight: 1 };
+      expect(messagesFor({ ...valid, windows: Array.from({ length: 9 }, () => window) })).toEqual([
+        'At most 8 windows.',
+      ]);
+      expect(messagesFor({ ...valid, windows: Array.from({ length: 8 }, () => window) })).toEqual(
+        [],
+      );
     });
-    expect(slot?.toISOString()).toBe('2026-01-06T18:30:00.000Z');
-  });
 
-  it('goes to the next day when the day is full', () => {
-    const slot = nextFreeSlot({
-      ...base,
-      after: new Date('2026-01-06T00:00:00.000Z'),
-      taken: new Set(),
-      perDay: 1,
+    it('accepts a window from 00:00 to 23:59', () => {
+      expect(messagesFor(withWindow({ start: '00:00', end: '23:59' }))).toEqual([]);
     });
-    expect(slot?.toISOString()).toBe('2026-01-06T12:30:00.000Z');
-    const next = nextFreeSlot({
-      ...base,
-      after: new Date('2026-01-06T13:00:00.000Z'),
-      taken: new Set(),
-      perDay: 1,
-    });
-    expect(next?.toISOString()).toBe('2026-01-07T12:30:00.000Z');
-  });
-
-  it("never gives a time past midnight: late in the evening it is the next day's first time", () => {
-    // X slots are 12:30, 15:30, 18:30 and 21:30. At 23:41 the day has none left.
-    const slot = nextFreeSlot({
-      ...base,
-      after: new Date('2026-01-06T23:41:00.000Z'),
-      taken: new Set(),
-    });
-    expect(slot?.toISOString()).toBe('2026-01-07T12:30:00.000Z');
   });
 });
 
@@ -348,7 +290,7 @@ describe('the settings request', () => {
     week1Start: '2026-01-05',
     breakStart: null,
     breakWeeks: 0,
-    slots: DEFAULT_SLOT_RULES,
+    times: DEFAULT_POSTING_TIMES,
   };
 
   it('accepts valid settings', () => {
@@ -388,12 +330,44 @@ describe('the settings request', () => {
     expect(noStart.success).toBe(false);
   });
 
-  it('checks the times of day and the gaps', () => {
-    const slots = { ...DEFAULT_SLOT_RULES, x: { firstTime: '25:00', gapMinutes: 180 } };
-    expect(scheduleSettingsRequestSchema.safeParse({ ...valid, slots }).success).toBe(false);
-    const shortGap = { ...DEFAULT_SLOT_RULES, x: { firstTime: '12:30', gapMinutes: 5 } };
-    expect(scheduleSettingsRequestSchema.safeParse({ ...valid, slots: shortGap }).success).toBe(
-      false,
+  it('needs times for every group, with the field named in the error', () => {
+    const rest = Object.fromEntries(
+      Object.entries(DEFAULT_POSTING_TIMES).filter(([group]) => group !== 'x'),
     );
+    const result = scheduleSettingsRequestSchema.safeParse({ ...valid, times: rest });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(['times', 'x']);
+    expect(result.error?.issues[0]?.message).toBe('Enter the recommended times.');
+  });
+
+  it('reports a bad window at its own path', () => {
+    const times = {
+      ...DEFAULT_POSTING_TIMES,
+      x: {
+        ...DEFAULT_POSTING_TIMES.x,
+        windows: [{ days: [1], start: '12:00', end: '11:00', weight: 2 }],
+      },
+    };
+    const result = scheduleSettingsRequestSchema.safeParse({ ...valid, times });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(['times', 'x', 'windows', 0, 'end']);
+    expect(result.error?.issues[0]?.message).toBe('The end time must be after the start time.');
+  });
+
+  it('refuses the old slots, with a message on the slots field', () => {
+    const result = scheduleSettingsRequestSchema.safeParse({
+      ...valid,
+      slots: LEGACY_DEFAULT_SLOT_RULES,
+    });
+    expect(result.success).toBe(false);
+    const issue = result.error?.issues.find((entry) => entry.path[0] === 'slots');
+    expect(issue?.message).toBe(
+      'The first time and gap were replaced by recommended windows. Send `times`.',
+    );
+  });
+
+  it('refuses slots sent as null as well', () => {
+    const result = scheduleSettingsRequestSchema.safeParse({ ...valid, slots: null });
+    expect(result.success).toBe(false);
   });
 });

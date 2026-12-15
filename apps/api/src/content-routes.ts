@@ -9,6 +9,7 @@ import type { Logger } from './logger.js';
 import { mediaRoutes } from './media/routes.js';
 import type { MediaStorage } from './media/storage.js';
 import type { ProviderRegistry } from './publishing/provider.js';
+import { planRoutes } from './plans/routes.js';
 import { postRoutes } from './posts/routes.js';
 import { scheduleRoutes } from './schedule/routes.js';
 
@@ -23,7 +24,7 @@ export interface ContentDeps {
 }
 
 /**
- * Social accounts, image upload, posts, campaigns, schedule settings, the calendar and the
+ * Social accounts, image upload, posts, campaigns, plans, schedule settings, the calendar and the
  * publishing summary.
  * Mount it behind `requireUser`: every handler assumes a signed-in user.
  */
@@ -36,5 +37,6 @@ export function contentRoutes(deps: ContentDeps): Hono<AppEnv> {
   router.route('/', calendarRoutes(deps.db, deps.storage));
   router.route('/', campaignRoutes(deps));
   router.route('/', scheduleRoutes(deps.db));
+  router.route('/', planRoutes(deps));
   return router;
 }

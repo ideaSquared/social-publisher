@@ -1,7 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
+  DATED_CAMPAIGN_STATUS_MESSAGE,
+  MAX_CAMPAIGN_DAYS,
   createCampaignRequestSchema,
+  daysBetween,
   deleteCampaignRequestSchema,
   updateCampaignRequestSchema,
 } from '@sp/contracts';
@@ -45,6 +48,9 @@ export interface CampaignRouteDeps {
 
 const DUPLICATE_NAME = 'This brand already has a campaign with that name.';
 
+/** The only statuses a client may send for a campaign with dates: pause it, or resume it. */
+const DATED_CAMPAIGN_STATUSES = ['paused', 'active'];
+
 /** Mounted behind `requireUser`. Anyone who can see the workspace reads; managers change. */
 export function campaignRoutes({
   db,
@@ -87,6 +93,9 @@ export function campaignRoutes({
     if (!inWorkspace) {
       throw invalid([{ path: 'brandId', message: 'That brand is not in this workspace.' }]);
     }
+    if (body.status !== undefined && !DATED_CAMPAIGN_STATUSES.includes(body.status)) {
+      throw invalid([{ path: 'status', message: DATED_CAMPAIGN_STATUS_MESSAGE }]);
+    }
     try {
       const campaign = db
         .insert(campaigns)
@@ -94,10 +103,13 @@ export function campaignRoutes({
           workspaceId: access.workspace.id,
           brandId: body.brandId,
           name: body.name,
+          startDate: body.startDate,
+          endDate: body.endDate,
           ...defined({
             stage: body.stage,
             type: body.type,
             status: body.status,
+            pacing: body.pacing,
             goal: body.goal,
             audience: body.audience,
             callToAction: body.callToAction,
@@ -123,6 +135,34 @@ export function campaignRoutes({
     const { campaign, access } = campaignAccess(c);
     if (!access.canManage) throw forbidden('You cannot change this campaign.');
     const body = await parseBody(updateCampaignRequestSchema, c);
+    const startDate = body.startDate ?? campaign.startDate;
+    const endDate = body.endDate ?? campaign.endDate;
+    if (startDate === null && endDate !== null) {
+      throw invalid([{ path: 'startDate', message: 'Enter a start date.' }]);
+    }
+    if (startDate !== null && endDate === null) {
+      throw invalid([{ path: 'endDate', message: 'Enter an end date.' }]);
+    }
+    if (startDate !== null && endDate !== null) {
+      // One date may be sent alone, so the pair is checked against the stored other one.
+      const days = daysBetween(startDate, endDate) + 1;
+      if (days < 1) {
+        throw invalid([
+          { path: 'endDate', message: 'The end date must be on or after the start date.' },
+        ]);
+      }
+      if (days > MAX_CAMPAIGN_DAYS) {
+        throw invalid([
+          {
+            path: 'endDate',
+            message: `A campaign can be at most ${MAX_CAMPAIGN_DAYS} days long.`,
+          },
+        ]);
+      }
+      if (body.status !== undefined && !DATED_CAMPAIGN_STATUSES.includes(body.status)) {
+        throw invalid([{ path: 'status', message: DATED_CAMPAIGN_STATUS_MESSAGE }]);
+      }
+    }
     try {
       const updated = db
         .update(campaigns)

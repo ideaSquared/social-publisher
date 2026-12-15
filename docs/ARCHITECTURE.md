@@ -128,14 +128,29 @@ unique per brand, ignoring case. It has a stage (awareness, consideration, conve
 a type (free text such as "Always-on"), a status, and the free text fields goal, audience, call to
 action and what to watch.
 
-| Status     | Means                     |
-| ---------- | ------------------------- |
-| `planned`  | Not started. The default. |
-| `active`   | Running now.              |
-| `paused`   | Stopped for a while.      |
-| `finished` | Over.                     |
+A campaign has a **period**: `start_date` and `end_date`, both included, calendar dates in the
+workspace's time zone, at most 731 days. A new campaign needs both. A campaign made before periods
+existed has none; the form asks for them the next time it is changed, and once set they can be
+changed and not removed.
 
-The status is a note for the owner. It starts and stops nothing.
+| Status     | A campaign with dates                         | A campaign without dates (older) |
+| ---------- | --------------------------------------------- | -------------------------------- |
+| `planned`  | Today is before the start date.               | Set by hand. The default.        |
+| `active`   | Today is from the start date to the end date. | Set by hand.                     |
+| `paused`   | Set by hand, and shown until the end date.    | Set by hand.                     |
+| `finished` | Today is after the end date.                  | Set by hand.                     |
+
+`effectiveCampaignStatus` in `packages/contracts/src/campaigns.ts` decides it, from the stored status,
+the dates and today's date in the workspace's time zone. The stored `status` column of a dated
+campaign only records `paused` or not, so the API accepts `paused` and `active` for it and refuses
+`planned` and `finished`. The DTO carries the status in effect, `statusSource` (`dates` or `manual`)
+and `paused`. The status is a note for the owner. It starts and stops nothing.
+
+A campaign also has a **pacing** (`even`, `front_loaded` or `phases`), used when times are recommended
+for its posts. `campaignPeriodInfo` and `describeCampaignPeriod` give the length of the period and
+where today is in it ("Day 4 of 21. 18 days left, including today."), and `periodPosition` says
+whether a time is before, inside or after the period. A post whose time is outside the period is
+never moved: the app warns and offers a recommended time.
 
 - A post is in zero or one campaign, and the campaign must be of the post's own brand and
   workspace. It is chosen in the composer's Details section. A save that leaves `campaignId` out keeps
@@ -205,39 +220,107 @@ and then does not ask for an image or its shape, so Instagram scheduling is not 
 ## Schedule settings
 
 Per workspace, for managers only (`GET` and `PUT /api/v1/workspaces/:id/schedule-settings`, a 403 for
-anyone else): the Monday week 1 starts on, an optional break (a Monday and a whole number of weeks),
-and for each platform group a first time of day and a gap in minutes. They are stored in
-`schedule_settings`. Without a saved row the default slots apply and week 1 is unknown.
+anyone else), stored in `schedule_settings`. They hold two things.
 
-| Group                  | First post | Gap     | Source         |
-| ---------------------- | ---------- | ------- | -------------- |
-| LinkedIn               | 08:00      | 3 hours | Planning sheet |
-| X                      | 12:30      | 3 hours | Planning sheet |
-| Facebook and Instagram | 12:00      | 3 hours | Planning sheet |
-| TikTok                 | 17:00      | 2 hours | Planning sheet |
-| YouTube                | 16:00      | 3 hours | Chosen here    |
-| Discord                | 19:00      | 1 hour  | Chosen here    |
+**The plan calendar**: the Monday week 1 starts on and an optional break (a Monday and a whole number
+of weeks). It decides which date a planned week and weekday is, and nothing else. A week and weekday
+are counted from the week 1 Monday; a date on or after the break start moves later by the length of
+the break; a fixed date is never moved. `plannedDateOf` and its inverse `dayInPlan` are in
+`packages/contracts/src/schedule.ts`. Without a saved week 1, a week and weekday have no date.
 
-The calculation is pure and lives in `packages/contracts/src/schedule.ts`; the API and the preview on
-the Schedule tab both use it.
+**Posting times** (`times`, the `posting_times` column), per platform group (LinkedIn, X, Facebook
+with Instagram, TikTok, YouTube, Discord):
 
-- **Date.** A week and weekday are counted from the week 1 Monday. A date on or after the break
-  start moves later by the length of the break. A fixed date is never moved. `dayInPlan` is the
-  inverse, used for the preview.
-- **Position.** The posts of a workspace that have a planned slot (and are not rejected) are put in
-  the order they were created. On each day and platform group, the first is position 0, the next 1,
-  and so on. A post going to Facebook and Instagram counts once in their shared group.
-- **Time.** The group's first time plus one gap per position, as wall-clock time in the
-  workspace's time zone, then turned into an instant with `zonedInputToUtc`. The same wall time is an
-  hour earlier in UTC in summer. A time that does not exist because the clocks go forward moves to the
-  first time that does, and a time that happens twice is the earlier. A position that passes midnight
-  carries into the next day.
-- **Next free slot.** `nextFreeSlot` gives the first slot of a group after a time that is not in a
-  set of taken times: the group's first time plus whole gaps, eight a day at most, for up to 60 days.
+- up to 8 **recommended windows**: days of the week, a start and end time in the workspace's time
+  zone, and a preference from 1 to 3 (3 is the strongest);
+- **limits per account**: most posts a day, most posts a week (Monday to Sunday), and the shortest
+  gap in minutes between two posts.
 
-Times that follow the schedule are stored on the variant as `planned_at` with the source
-`calculated`. They are worked out when a held post is saved and again when the settings are saved. A
-time typed by hand has the source `manual` and is left alone.
+Posting times are the one place that decides a time of day. They replaced a first time of day and a
+gap per group.
+
+| `timesSource`       | The workspace's posting times are                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| `defaults`          | `DEFAULT_POSTING_TIMES`: nothing has been saved. Seeded from `docs/POSTING-TIMES.md`.     |
+| `previous_settings` | Made from a first time and gap saved earlier (`postingTimesFromLegacySlots`): one window  |
+|                     | on every day from that first time for an hour, preference 3; the gap is the shortest gap. |
+| `saved`             | What the owner saved.                                                                     |
+
+The old `slots` column is kept and no longer decides anything. A request that still sends `slots` is
+refused. Saving the settings changes no post's time.
+
+## Recommended times
+
+`planPosts` in `packages/contracts/src/recommend.ts` is the one function that works out a time. It is
+pure: `now` is an input, and the same inputs give the same answer whatever the order of the accounts
+or of the times already taken.
+
+**Rules for a time on an account.** It is in the future; it is inside a recommended window of the
+account's platform group (candidate times are every 15 minutes from a window's start); it is at least
+the shortest gap, in real minutes, from every other post on that account in any campaign or none; and
+the account's posts that day and that week stay within the limits. "Other posts" are published times,
+scheduled times and the planned times of posts waiting for approval (`loadTakenTimes`); rejected,
+failed and cancelled ones do not count.
+
+**One post, one day.** The accounts of a post in one platform group share one time. A post goes out
+on one day on all its accounts where possible, each group in its own best window. An account that
+cannot fit that day gets its nearest day that fits, and its reason says so.
+
+**Which day.**
+
+- A post with its own planned day (a week and weekday, or a fixed date) keeps it. It gets the best
+  window time that day; if none fits, a time outside the windows that respects the gap, with the
+  reason. The daily and weekly limits are then warnings. A planned day outside the campaign's period
+  is a warning too, and is not moved. A planned day in the past gets no time.
+- A campaign's other posts are spread over the days left in its period (from today or the start date,
+  whichever is later, to the end date) by the campaign's pacing: `even`; `front_loaded` (positions
+  follow the square of the even position); or `phases` (teaser, launch, sustain and last call take
+  25%, 15%, 45% and 15% of the days and 20%, 30%, 30% and 20% of the posts). Each post has a target
+  day. Within a tolerance of half the average spacing, the day where every account fits and the
+  preferences add up highest is taken; otherwise the nearest day where most accounts fit.
+- A post with no planned day, in no campaign with dates, gets no time and the reason.
+
+**Clock changes.** Windows are wall-clock times. A time skipped when the clocks go forward is not
+offered, a time repeated when they go back is its first occurrence, gaps are measured in real
+minutes, and days and weeks are counted by the local date.
+
+**The answer.** For each account: the recommended time, up to two alternatives, and for each a reason
+in words, such as "Tuesday 22 December 14:00: recommended window for LinkedIn (Tuesday 14:00–17:00,
+preference 3 of 3); 6 days after the previous post on this account; post 2 of 5, even pacing". When
+nothing fits, the reason gives counts: days with no window, days at the daily limit, days in a week at
+the weekly limit, and days where every time is past or too close to another post.
+
+### When a time is stored
+
+A time the app worked out is stored on the variant as `planned_at` with the source `calculated`; a
+time typed by hand has the source `manual`.
+
+The app stores a time by itself in two cases only (`recalculateCalculatedTimes` and
+`recalculatePostTimes` in `apps/api/src/schedule/service.ts`):
+
+1. an account of a post held for approval that has a planned day and no time gets one;
+2. when a save changes a held post's own planned day, that post's calculated times are worked out
+   again for the new day.
+
+Nothing else changes a stored time: not saving the settings, not changing a campaign's dates, not
+attaching a post to a campaign, not saving another post. Those are offered as a **plan**
+(`apps/api/src/plans`):
+
+- `POST /api/v1/campaigns/:id/plan` and `POST /api/v1/workspaces/:id/plan` return a preview and write
+  nothing. A row is one account: its current time, the proposed time, the reason, the alternatives,
+  any problems, and what accepting does. A plan holds draft accounts with no time and, with
+  `recalculate: true`, times the app calculated earlier. Times typed by hand, scheduled or published
+  are only counted (`leftAlone`).
+- `POST /api/v1/workspaces/:id/plan/apply` (managers) takes rows of an account and a time. For a post
+  held for approval it sets the planned time and schedules nothing: approval schedules. For a post
+  that needs no approval it schedules the account, with the checks of a normal save. A row the owner
+  edited is stored as typed by hand. Each row is decided on its own and reported.
+- `POST /api/v1/workspaces/:id/recommended-times` answers for one post, saved or not: the
+  recommendation and alternatives for each of its accounts, worked out by running the plan of its
+  campaign so that the composer, the approval page and the campaign page agree.
+
+"Move to the next free slot" on approval uses the same function over the next 60 days: the nearest
+day whose window has the strongest preference, then the first free time in it.
 
 ## Approval
 
@@ -285,7 +368,7 @@ menu shows how many posts are waiting (`awaitingApproval` in the publishing summ
 - Approving is all or nothing for one post. It is refused with a 422 `cannot_schedule` and a message
   for each account (path `variants.<variantId>`) if an account has no time, a time in the past, or
   breaks a platform rule. `useNextFreeSlot: true` moves accounts whose time is in the past to the next
-  free slot of their platform group instead, and a time can be changed by hand with `times`. Accounts
+  free recommended time (see "Recommended times") instead, and a time can be changed by hand with `times`. Accounts
   that are not ticked stay drafts with their planned times. The scheduler is woken afterwards.
 - A post can only be approved while `awaiting_approval`. Approving twice, or approving a rejected or
   unreviewed post, is a 409.
@@ -946,6 +1029,10 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `POST /api/v1/campaigns/:id/delete`                                  | Deletes the campaign and its posts, one by one. Needs the name typed. Reports each post.         |
 | `POST /api/v1/campaigns/:id/delete-keep-posts`                       | Deletes the campaign and keeps its posts.                                                        |
 | `GET`, `PUT /api/v1/workspaces/:id/schedule-settings`                | Reads or saves the schedule settings. Managers only.                                             |
+| `POST /api/v1/campaigns/:id/plan`                                    | Previews recommended times for a campaign's posts. Writes nothing.                               |
+| `POST /api/v1/workspaces/:id/plan`                                   | The same for every post of the workspace.                                                        |
+| `POST /api/v1/workspaces/:id/plan/apply`                             | Stores accepted times, each on its own. Managers only.                                           |
+| `POST /api/v1/workspaces/:id/recommended-times`                      | Recommended times and alternatives for the accounts of one post.                                 |
 | `GET /api/v1/approvals`                                              | Posts waiting for approval, or rejected (`?state=rejected`).                                     |
 | `POST /api/v1/posts/:id/approve`                                     | Approves a post and schedules its ticked accounts.                                               |
 | `POST /api/v1/posts/:id/reject`                                      | Rejects a post that is waiting for approval.                                                     |
@@ -971,6 +1058,9 @@ Showing "Imported" and the last import time on the approval page and the post pa
 sends `source`, `importRef` and `lastImportedAt` with every post.
 
 Sending carousel and video files through the import API: only one image per post is stored.
+
+Learning recommended windows from the owner's own results. The app collects no engagement data yet.
+The design is in `docs/POSTING-TIMES.md`.
 
 Storing carousels and videos. Until then their posts are made by hand: see "Carousels and videos are
 posted by hand".

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { CAPTION_MAX_LENGTH, DEFAULT_SLOT_RULES, MEDIA_MAX_BYTES } from '@sp/contracts';
+import { CAPTION_MAX_LENGTH, MEDIA_MAX_BYTES } from '@sp/contracts';
 import type { ApprovalListDto, CreatedImportKeyDto, PostDto } from '@sp/contracts';
 import { schema } from '../src/db/index.js';
 import type { VariantStatus } from '@sp/contracts';
@@ -15,6 +15,7 @@ import {
 } from './helpers.js';
 import { importCall } from './import-helpers.js';
 import { PNG_FIXTURES } from './png-fixtures.js';
+import { testTimes } from './schedule-helpers.js';
 
 /**
  * The import API against the real Worker, Durable Object, SQLite and R2.
@@ -148,7 +149,7 @@ beforeAll(async () => {
     week1Start: '2099-01-05',
     breakStart: null,
     breakWeeks: 0,
-    slots: DEFAULT_SLOT_RULES,
+    times: testTimes,
   });
   expect(settings.status).toBe(200);
 });

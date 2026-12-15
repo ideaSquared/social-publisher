@@ -855,3 +855,33 @@ describe('trend drafts', () => {
     });
   });
 });
+
+describe('drafts that need game footage', () => {
+  const footage = draftDto({
+    id: 'g1',
+    key: 'WB-T01',
+    title: 'Copy the pig',
+    format: 'video',
+    kind: 'trend',
+    buildOn: 'local',
+    content:
+      'Hook: Copy the pig.\nBeats:\n- Run\nShots:\n- 0–3 s: paddocks — the pig runs from the farmer\n- 3-4.5 s: yard\n\nCaption: Oink.',
+  });
+
+  it('shows a Needs game footage tag and the shots to record', async () => {
+    mockApi({ ...session, ...ventures, ...lists([footage, draftDto({ title: 'Queued one' })]) });
+    renderApp();
+    const item = await card('Copy the pig');
+    expect(within(item).getByText('Needs game footage')).toBeInTheDocument();
+    expect(within(item).getByText('Trend')).toBeInTheDocument();
+    const shots = within(item).getByRole('group', { name: 'Shots to record for Copy the pig' });
+    const rows = within(shots).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      '0–3 s (3 s): paddocks — the pig runs from the farmer',
+      '3–4.5 s (1.5 s): yard',
+    ]);
+    const other = await card('Queued one');
+    expect(within(other).queryByText('Needs game footage')).not.toBeInTheDocument();
+    expect(within(other).queryByRole('group', { name: /Shots to record/ })).not.toBeInTheDocument();
+  });
+});

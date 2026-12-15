@@ -169,6 +169,13 @@
       "when": 1797372122500,
       "tag": "0023_add_draft_trends",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797377193805,
+      "tag": "0024_add_draft_build_on",
+      "breakpoints": true
     }
   ]
 }

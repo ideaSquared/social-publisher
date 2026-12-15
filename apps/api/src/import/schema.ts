@@ -24,6 +24,14 @@ export const postKeySchema = z
     'Use letters, numbers, hyphens and underscores, starting with a letter or number.',
   );
 
+/**
+ * The `:key` in `/import/drafts/:key`: the same rule as a post code, and not `claim`, which is the
+ * name of a route beside it.
+ */
+export const draftKeySchema = postKeySchema.refine((value) => value.toLowerCase() !== 'claim', {
+  message: 'That key is reserved. Choose another.',
+});
+
 const variantSchema = z
   .object({
     /** As the sheet writes it: "Instagram", "X", "Twitter", "LinkedIn". */

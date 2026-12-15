@@ -64,11 +64,11 @@ so there is nothing for another website to borrow.
 
 ### Key scopes
 
-| Scope    | May call                                                                                                                                                                                 |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `drafts` | `GET /whoami`, `GET /context`, `PUT` and `GET /drafts/:key`. See [DRAFTS-API.md](DRAFTS-API.md). It cannot create posts.                                                                 |
-| `build`  | `GET /whoami`, `GET /context`, `GET /drafts/:key`, and everything that builds posts: `POST /media`, the video routes, and `PUT`, `GET` and `DELETE /posts/:key`. It cannot write drafts. |
-| `full`   | Every import route, including any added later.                                                                                                                                           |
+| Scope    | May call                                                                                                                                                                                                                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `drafts` | `GET /whoami`, `GET /context`, `PUT` and `GET /drafts/:key`. See [DRAFTS-API.md](DRAFTS-API.md). It cannot create posts.                                                                                                                                                                       |
+| `build`  | `GET /whoami`, `GET /context`, `GET /drafts/:key`, the build routes (`GET /drafts`, `POST /drafts/claim`, `/drafts/:key/extend`, `/drafts/:key/result`), and everything that builds posts: `POST /media`, the video routes, and `PUT`, `GET` and `DELETE /posts/:key`. It cannot write drafts. |
+| `full`   | Every import route, including any added later.                                                                                                                                                                                                                                                 |
 
 - Keys made before scopes existed are `full`, so nothing that works today stops working.
 - A request outside the key's scope is refused with `403` and `key_scope`, before the route does

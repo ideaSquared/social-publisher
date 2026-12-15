@@ -470,9 +470,18 @@ export interface ImportDraftDto {
   readonly rejectedNote: string | null;
   /** The post built from the draft, if there is one. */
   readonly post: ImportDraftPostDto | null;
+  /** Until when the builder holds the draft, while it is `building`. Otherwise null. */
+  readonly leaseExpiresAt: string | null;
   readonly webPath: string;
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+/** A draft as `POST /import/drafts/claim` hands it over: with the token that proves the claim. */
+export interface ClaimedDraftDto extends Omit<ImportDraftDto, 'leaseExpiresAt'> {
+  /** Shown once, here. Send it back with the result and with any request to extend the lease. */
+  readonly claimToken: string;
+  readonly leaseExpiresAt: string;
 }
 
 /** A draft as the owner's API returns it. */
@@ -603,3 +612,75 @@ export interface ImportContextDto {
 
 /** How far back "recent" looks, in days. */
 export const IMPORT_CONTEXT_RECENT_DAYS = 28;
+
+// ---------- Building: claim, extend, result ----------
+
+/** How long a claim lasts, in milliseconds. A claim can be extended by the same amount. */
+export const DRAFT_LEASE_MS = 30 * 60 * 1000;
+export const DRAFT_CLAIM_MAX = 20;
+export const DRAFT_CLAIM_DEFAULT = 10;
+export const DRAFT_LIST_MAX = 100;
+
+export const claimDraftsRequestSchema = z
+  .object({
+    /** How many drafts to take, 1 to 20. */
+    limit: z.number().int().min(1).max(DRAFT_CLAIM_MAX).default(DRAFT_CLAIM_DEFAULT),
+    /** Who is building, for the owner to see (the computer's name). */
+    builder: z.string().trim().min(1).max(100).optional(),
+    /** Take only these keys, and only if they can be claimed. */
+    keys: z.array(z.string().trim().min(1).max(40)).max(DRAFT_CLAIM_MAX).optional(),
+  })
+  .strict();
+export type ClaimDraftsRequest = z.input<typeof claimDraftsRequestSchema>;
+
+export const extendDraftRequestSchema = z
+  .object({ claimToken: z.string().min(1).max(200) })
+  .strict();
+export type ExtendDraftRequest = z.infer<typeof extendDraftRequestSchema>;
+
+export const DRAFT_RESULT_OUTCOMES = ['built', 'failed'] as const;
+export type DraftResultOutcome = (typeof DRAFT_RESULT_OUTCOMES)[number];
+
+export const draftResultRequestSchema = z
+  .object({
+    claimToken: z.string().min(1).max(200),
+    /** The revision that was claimed. A different one means the draft was changed meanwhile. */
+    revision: z.number().int().min(1),
+    outcome: z.enum(DRAFT_RESULT_OUTCOMES),
+    messages: z.array(draftMessageSchema).max(DRAFT_MESSAGES_MAX).optional(),
+  })
+  .strict();
+export type DraftResultRequest = z.infer<typeof draftResultRequestSchema>;
+
+export const importDraftListQuerySchema = z.object({ state: z.enum(DRAFT_STATES).optional() });
+
+/** The answer to `GET /import/drafts`: the drafts in a state, oldest first, at most 100. */
+export interface ImportDraftListDto {
+  readonly drafts: readonly ImportDraftDto[];
+}
+
+export interface ClaimDraftsResponse {
+  readonly drafts: readonly ClaimedDraftDto[];
+}
+
+export interface ExtendDraftResponse {
+  readonly key: string;
+  readonly leaseExpiresAt: string;
+}
+
+/** The answer to `POST /import/drafts/:key/result`. */
+export interface DraftResultResponse {
+  readonly key: string;
+  readonly state: DraftState;
+  readonly revision: number;
+  /** The post linked to the draft. Null after `failed` if there is none. */
+  readonly post: ImportDraftPostDto | null;
+}
+
+/** On a post that was built from a draft: what the owner needs to check it. */
+export interface PostDraftDto {
+  readonly id: string;
+  readonly key: string;
+  readonly sources: readonly DraftSource[];
+  readonly resultMessages: readonly DraftMessage[];
+}

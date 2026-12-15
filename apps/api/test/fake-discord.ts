@@ -4,6 +4,9 @@ export interface DiscordCall {
   readonly method: string;
   readonly url: string;
   readonly body: unknown;
+  /** A multipart request: the headers sent, and the whole body as bytes. */
+  readonly headers?: Headers;
+  readonly raw?: Uint8Array;
 }
 
 export type DiscordFakeReply =
@@ -67,9 +70,20 @@ export class FakeDiscord {
     );
   }
 
-  readonly fetch: FetchLike = (input, init) => {
+  readonly fetch: FetchLike = async (input, init) => {
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    this.calls.push({ method: init?.method ?? 'GET', url: input, body });
+    const streamed = init?.body instanceof ReadableStream;
+    this.calls.push({
+      method: init?.method ?? 'GET',
+      url: input,
+      body,
+      ...(streamed
+        ? {
+            headers: new Headers(init.headers),
+            raw: new Uint8Array(await new Response(init.body).arrayBuffer()),
+          }
+        : {}),
+    });
     const reply = this.replies.shift();
     if (reply === undefined) return Promise.reject(new Error(`Unexpected request: ${input}`));
     if ('throws' in reply) {

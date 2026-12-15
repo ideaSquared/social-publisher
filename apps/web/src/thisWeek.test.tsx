@@ -606,3 +606,47 @@ describe('moving between weeks', () => {
     expect(screen.getByText(title('2 ready to post'))).toBeInTheDocument();
   });
 });
+
+describe('a post with a video', () => {
+  it('shows the video marker in its row, and no marker for a post without one', async () => {
+    mockApi({
+      ...routes,
+      'GET /calendar': {
+        status: 200,
+        body: {
+          entries: [
+            calendarEntryDto({
+              variantId: 'v10',
+              postId: 'p10',
+              title: 'A reel',
+              workspaceId: ISQ,
+              platform: 'instagram',
+              at: '2026-12-15T09:00:00.000Z',
+              hasVideo: true,
+              format: 'video',
+              imageUrl: '/media/ws/cover.jpg',
+            }),
+            calendarEntryDto({
+              variantId: 'v11',
+              postId: 'p11',
+              title: 'A plain post',
+              workspaceId: ISQ,
+              platform: 'x',
+              at: '2026-12-15T10:00:00.000Z',
+            }),
+          ],
+        },
+      },
+    });
+    renderApp('/');
+    const going = (await screen.findByRole('heading', { level: 2, name: 'Going out this week' }))
+      .parentElement;
+    expect(going).not.toBeNull();
+    const reel = (await within(going as HTMLElement).findByText('A reel')).closest('li');
+    expect(within(reel as HTMLElement).getByText('Video')).toBeInTheDocument();
+    const plain = within(going as HTMLElement)
+      .getByText('A plain post')
+      .closest('li');
+    expect(within(plain as HTMLElement).queryByText('Video')).not.toBeInTheDocument();
+  });
+});

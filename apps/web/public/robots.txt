@@ -1,0 +1,12 @@
+# Social Publisher is a private tool. No crawler is welcome here.
+#
+# The one exception is Meta's fetcher, which reads a video from /media/ when a reel is published
+# to a Facebook Page. Meta's documentation says the host's robots.txt must let that fetcher in.
+# See docs/setup/meta-app.md and docs/DEPLOY.md.
+
+User-agent: facebookexternalhit
+Allow: /media/
+Disallow: /
+
+User-agent: *
+Disallow: /

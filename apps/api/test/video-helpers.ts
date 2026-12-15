@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
+import { env } from 'cloudflare:workers';
 import { VIDEO_PART_BYTES } from '@sp/contracts';
+import { schema } from '../src/db/index.js';
+import { withDb } from './helpers.js';
 import type { Client, TestResponse } from './helpers.js';
 import { importCall } from './import-helpers.js';
 
@@ -116,4 +119,77 @@ export async function importWholeVideo(
     if (response.status !== 200) return response;
   }
   return importCall('POST', `/media/video/${uploadId}/complete`, { key });
+}
+
+// ---------- Videos stored directly, for tests that are not about uploading ----------
+
+export interface StoredVideoFacts {
+  readonly durationMs: number;
+  readonly fileSize: number;
+  readonly width: number;
+  readonly height: number;
+  readonly videoCodec: string;
+  readonly hasAudio: boolean;
+  readonly audioCodec: string | null;
+  readonly frameRate: number | null;
+  readonly fastStart: boolean;
+  readonly coverMediaAssetId: string | null;
+  readonly filename: string;
+  readonly mimeType: string;
+  /** Written to storage under the asset's key, so a provider can read it. */
+  readonly bytes: Uint8Array | undefined;
+}
+
+/** A video a platform would take: 1080 x 1920, 20 seconds, H.264 and AAC, index at the start. */
+export const GOOD_VIDEO: StoredVideoFacts = {
+  durationMs: 20_000,
+  fileSize: 5_000_000,
+  width: 1080,
+  height: 1920,
+  videoCodec: 'avc1',
+  hasAudio: true,
+  audioCodec: 'mp4a',
+  frameRate: 30,
+  fastStart: true,
+  coverMediaAssetId: null,
+  filename: 'clip.mp4',
+  mimeType: 'video/mp4',
+  bytes: undefined,
+};
+
+/** Inserts a stored video (and writes its bytes when given). Returns the asset's id and key. */
+export async function storeVideo(
+  workspaceId: string,
+  overrides: Partial<StoredVideoFacts> = {},
+): Promise<{ readonly id: string; readonly storageKey: string }> {
+  const facts = { ...GOOD_VIDEO, ...overrides };
+  const storageKey = `${workspaceId}/${crypto.randomUUID()}.${facts.mimeType === 'video/quicktime' ? 'mov' : 'mp4'}`;
+  if (facts.bytes !== undefined) {
+    await env.MEDIA.put(storageKey, facts.bytes, { httpMetadata: { contentType: facts.mimeType } });
+  }
+  const id = await withDb(
+    (db) =>
+      db
+        .insert(schema.mediaAssets)
+        .values({
+          workspaceId,
+          filename: facts.filename,
+          storageKey,
+          mimeType: facts.mimeType,
+          fileSize: facts.bytes?.length ?? facts.fileSize,
+          width: facts.width,
+          height: facts.height,
+          kind: 'video',
+          durationMs: facts.durationMs,
+          videoCodec: facts.videoCodec,
+          hasAudio: facts.hasAudio,
+          audioCodec: facts.audioCodec,
+          frameRate: facts.frameRate,
+          fastStart: facts.fastStart,
+          coverMediaAssetId: facts.coverMediaAssetId,
+        })
+        .returning({ id: schema.mediaAssets.id })
+        .get().id,
+  );
+  return { id, storageKey };
 }

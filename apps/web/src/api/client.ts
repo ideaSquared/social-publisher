@@ -39,6 +39,7 @@ import type {
   TiktokCreatorInfoDto,
   TiktokStatusDto,
   YoutubeStatusDto,
+  LinkedinOverviewDto,
   AssignMetaAccountRequest,
   BulkAccountsRequest,
   BulkAccountsResponse,
@@ -452,6 +453,54 @@ export async function getTiktokCreatorInfo(
     await request('GET', `/accounts/${id(accountId)}/tiktok/creator-info`, { signal }),
     'creator',
   );
+}
+
+// ---------- LinkedIn connection (company and showcase pages) ----------
+
+/**
+ * Where the browser goes to start the organisation's LinkedIn login. A page load, not a request
+ * from the app, because the login happens on LinkedIn's own page and comes back to the app.
+ */
+export function linkedinStartUrl(organisationId: string): string {
+  return `${API_BASE}/oauth/linkedin/start?organisationId=${id(organisationId)}`;
+}
+
+const linkedinBase = (organisationId: string): string =>
+  `/organisations/${id(organisationId)}/linkedin`;
+
+/** The organisation's LinkedIn login, its pages, and which LinkedIn account uses each. */
+export async function getLinkedinOverview(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<LinkedinOverviewDto> {
+  return pick(await request('GET', linkedinBase(organisationId), { signal }), 'overview');
+}
+
+/** Reads the pages from LinkedIn again, with the stored login. */
+export async function refreshLinkedinPages(organisationId: string): Promise<LinkedinOverviewDto> {
+  return pick(
+    await request('POST', `${linkedinBase(organisationId)}/refresh`, { body: {} }),
+    'overview',
+  );
+}
+
+/** Links a page to a LinkedIn account, or unlinks it (null). */
+export async function linkLinkedinPage(
+  organisationId: string,
+  pageId: string,
+  accountId: string | null,
+): Promise<LinkedinOverviewDto> {
+  return pick(
+    await request('PUT', `${linkedinBase(organisationId)}/pages/${id(pageId)}`, {
+      body: { accountId },
+    }),
+    'overview',
+  );
+}
+
+/** Forgets the LinkedIn login. Every linked account goes back to being posted by hand. */
+export async function disconnectLinkedin(organisationId: string): Promise<LinkedinOverviewDto> {
+  return pick(await request('DELETE', linkedinBase(organisationId)), 'overview');
 }
 
 /**

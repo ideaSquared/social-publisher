@@ -10,6 +10,8 @@ export type {
   Draft,
   ExternalPost,
   ImportKey,
+  LinkedinConnection,
+  LinkedinPage,
   MediaAsset,
   MetaConnection,
   MetaFacebookPage,

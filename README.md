@@ -12,8 +12,11 @@ when they are due.
 Posts for X, Facebook, LinkedIn, TikTok, YouTube and Discord accounts are planned and scheduled in the
 same composer and calendar, but are not sent by the app unless the account is linked: a Facebook Page
 assigned on the Instagram and Facebook connection page, a Discord account with a webhook (see
-[Discord webhook](docs/setup/discord-webhook.md)), or a TikTok or YouTube account connected with its
-own login is published automatically (TikTok and YouTube: videos only). For every other
+[Discord webhook](docs/setup/discord-webhook.md)), a TikTok or YouTube account connected with its
+own login (TikTok and YouTube: videos only), or a LinkedIn account linked to a company or showcase
+page of the organisation's LinkedIn login is published automatically. LinkedIn needs LinkedIn to
+approve the app first (see [LinkedIn app setup](docs/setup/linkedin-app.md)); until then LinkedIn
+stays by hand and nothing changes. For every other
 account, when a post is due it shows under "Ready to post".
 You post it on that platform yourself, then mark it as posted in the app. Each account can have a
 profile address, which "Open <platform>" uses. TikTok and YouTube posts are normally video: the app
@@ -77,6 +80,17 @@ the channel with a private video it deletes again, and delete videos it uploaded
 posts, and channels not connected, stay by hand. Needs the Worker secret `YOUTUBE_CLIENT_SECRET` (the
 client ID is in `apps/api/wrangler.jsonc`). See [Set up YouTube](docs/setup/youtube-app.md).
 
+LinkedIn is connected once for the whole organisation ("Connect LinkedIn" on the Accounts page, logging
+in as a LinkedIn member who is a super admin of the company page and the showcase pages). Each page is
+then linked to one LinkedIn account in the app (matched by page name on the first connection), and the
+app posts to it as the page: text, one image, several images as one multi-image post, and videos. It
+tests each page with a test post it deletes again, and deletes posts it made. LinkedIn's login lasts 60
+days and most apps get no refresh token, so the Accounts page and This week say "Reconnect before
+<date>" a week before it ends. Built and tested against a stand-in LinkedIn; it needs LinkedIn to approve
+the app's Community Management API, the Client ID in `apps/api/wrangler.jsonc` and the Worker secret
+`LINKEDIN_CLIENT_SECRET`. Until then every LinkedIn account stays posted by hand. See
+[Set up LinkedIn](docs/setup/linkedin-app.md).
+
 | #   | Milestone                                                                              | State                                  |
 | --- | -------------------------------------------------------------------------------------- | -------------------------------------- |
 | 0   | Foundation                                                                             | Built                                  |
@@ -134,3 +148,4 @@ Open http://localhost:8787 and sign in.
 - [Set up the Meta app](docs/setup/meta-app.md)
 - [Set up the TikTok app](docs/setup/tiktok-app.md)
 - [Set up YouTube](docs/setup/youtube-app.md)
+- [Set up LinkedIn](docs/setup/linkedin-app.md)

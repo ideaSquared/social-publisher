@@ -101,6 +101,13 @@ export interface AttentionDto {
   readonly testPostsLeftLive: readonly AttentionTestDto[];
   /** When the oldest "Ready to post" item was due. Null when there is none. */
   readonly oldestReadyToPostAt: string | null;
+  /**
+   * When the organisation's LinkedIn login stops working, when that is within
+   * `LINKEDIN_WARN_BEFORE_MS` and it has not yet ended (LinkedIn gives no refresh token to most
+   * apps, so the owner reconnects every 60 days). Null otherwise. An ended login shows as accounts
+   * needing reconnection instead.
+   */
+  readonly linkedinLoginEndsAt: string | null;
 }
 
 // ---------- Posts across workspaces ----------

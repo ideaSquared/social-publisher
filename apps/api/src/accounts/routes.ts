@@ -17,7 +17,14 @@ import type {
 import { appDeletionOf, lastTestsByAccount } from '../account-tests/service.js';
 import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
-import type { Database, SocialAccount, TiktokConnection, YoutubeConnection } from '../db/index.js';
+import type {
+  Database,
+  LinkedinConnection,
+  LinkedinPage,
+  SocialAccount,
+  TiktokConnection,
+  YoutubeConnection,
+} from '../db/index.js';
 import { schema } from '../db/index.js';
 import {
   conflict,
@@ -34,6 +41,8 @@ import { resolveScope } from '../overview/scope.js';
 import { getBrandAccess, getWorkspaceAccess } from '../workspaces/access.js';
 import { toTiktokDto } from '../tiktok/dto.js';
 import { toYoutubeDto } from '../youtube/dto.js';
+import { loginEndsAt } from '../linkedin/access.js';
+import { toLinkedinAccountDto } from '../linkedin/pages.js';
 import { publishModeOf } from './publish-mode.js';
 
 const {
@@ -43,6 +52,8 @@ const {
   workspaces,
   tiktokConnections,
   youtubeConnections,
+  linkedinConnections,
+  linkedinPages,
 } = schema;
 
 /**
@@ -69,10 +80,17 @@ export function toAccountDto(
     readonly lastTest?: AccountLastTestDto | null;
     readonly tiktok?: TiktokConnection | undefined;
     readonly youtube?: YoutubeConnection | undefined;
+    readonly linkedin?: LinkedinConnection | undefined;
+    readonly linkedinPage?: LinkedinPage | undefined;
   } = {},
 ): SocialAccountDto {
   const connected = account.connectionStatus !== 'not_connected';
   const publishMode = publishModeOf(account);
+  // A LinkedIn login ends on a known date (60 days, or the refresh token's year).
+  const linkedinLogin =
+    account.platform === 'linkedin' && extras.linkedin !== undefined ? extras.linkedin : undefined;
+  const expiresAt =
+    connectionExpiresAt ?? (linkedinLogin === undefined ? null : loginEndsAt(linkedinLogin));
   return {
     id: account.id,
     workspaceId: account.workspaceId,
@@ -82,9 +100,9 @@ export function toAccountDto(
     handle: account.handle,
     profileUrl: account.profileUrl,
     displayName: account.displayName,
-    connectionStatus: effectiveConnectionStatus(account.connectionStatus, connectionExpiresAt),
+    connectionStatus: effectiveConnectionStatus(account.connectionStatus, expiresAt),
     publishMode,
-    connectionExpiresAt: connected ? (connectionExpiresAt?.toISOString() ?? null) : null,
+    connectionExpiresAt: connected ? (expiresAt?.toISOString() ?? null) : null,
     // The name and channel only. The address is a secret and has no place in a response.
     discordWebhook:
       account.discordWebhookCiphertext === null
@@ -95,6 +113,7 @@ export function toAccountDto(
           },
     tiktok: toTiktokDto(extras.tiktok),
     youtube: toYoutubeDto(extras.youtube),
+    linkedin: toLinkedinAccountDto(account, linkedinLogin, extras.linkedinPage, new Date()),
     appDeletion: appDeletionOf(
       account.platform,
       extras.instagramDeleteState ?? null,
@@ -111,7 +130,16 @@ const accountSelection = {
   instagramState: metaConnections.instagramDeleteState,
   tiktok: tiktokConnections,
   youtube: youtubeConnections,
+  linkedin: linkedinConnections,
+  linkedinPage: linkedinPages,
 };
+
+/** The LinkedIn login an account is linked to, and the page it posts to. */
+const linkedinJoin = eq(linkedinConnections.id, socialAccounts.linkedinConnectionId);
+const linkedinPageJoin = and(
+  eq(linkedinPages.connectionId, socialAccounts.linkedinConnectionId),
+  eq(linkedinPages.organizationId, socialAccounts.platformAccountId),
+);
 
 /** One account as the API shows it, or undefined when it does not exist. */
 export function getAccountDto(db: Database, accountId: string): SocialAccountDto | undefined {
@@ -122,6 +150,8 @@ export function getAccountDto(db: Database, accountId: string): SocialAccountDto
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .leftJoin(tiktokConnections, eq(tiktokConnections.socialAccountId, socialAccounts.id))
     .leftJoin(youtubeConnections, eq(youtubeConnections.socialAccountId, socialAccounts.id))
+    .leftJoin(linkedinConnections, linkedinJoin)
+    .leftJoin(linkedinPages, linkedinPageJoin)
     .where(eq(socialAccounts.id, accountId))
     .get();
   if (row === undefined) return undefined;
@@ -131,6 +161,8 @@ export function getAccountDto(db: Database, accountId: string): SocialAccountDto
     lastTest: lastTest ?? null,
     tiktok: row.tiktok ?? undefined,
     youtube: row.youtube ?? undefined,
+    linkedin: row.linkedin ?? undefined,
+    linkedinPage: row.linkedinPage ?? undefined,
   });
 }
 
@@ -142,6 +174,8 @@ export function listAccountDtos(db: Database, workspaceId: string): SocialAccoun
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .leftJoin(tiktokConnections, eq(tiktokConnections.socialAccountId, socialAccounts.id))
     .leftJoin(youtubeConnections, eq(youtubeConnections.socialAccountId, socialAccounts.id))
+    .leftJoin(linkedinConnections, linkedinJoin)
+    .leftJoin(linkedinPages, linkedinPageJoin)
     .where(eq(socialAccounts.workspaceId, workspaceId))
     .orderBy(brands.name, socialAccounts.platform, socialAccounts.handle)
     .all();
@@ -156,6 +190,8 @@ export function listAccountDtos(db: Database, workspaceId: string): SocialAccoun
       lastTest: tests.get(row.account.id) ?? null,
       tiktok: row.tiktok ?? undefined,
       youtube: row.youtube ?? undefined,
+      linkedin: row.linkedin ?? undefined,
+      linkedinPage: row.linkedinPage ?? undefined,
     }),
   );
 }
@@ -174,6 +210,8 @@ export function listAccountItems(
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .leftJoin(tiktokConnections, eq(tiktokConnections.socialAccountId, socialAccounts.id))
     .leftJoin(youtubeConnections, eq(youtubeConnections.socialAccountId, socialAccounts.id))
+    .leftJoin(linkedinConnections, linkedinJoin)
+    .leftJoin(linkedinPages, linkedinPageJoin)
     .where(inList(socialAccounts.workspaceId, [...workspaceIds]))
     .orderBy(
       sql`${workspaces.name} collate nocase`,
@@ -193,6 +231,8 @@ export function listAccountItems(
       lastTest: tests.get(row.account.id) ?? null,
       tiktok: row.tiktok ?? undefined,
       youtube: row.youtube ?? undefined,
+      linkedin: row.linkedin ?? undefined,
+      linkedinPage: row.linkedinPage ?? undefined,
     }),
     workspaceName: row.workspaceName,
   }));

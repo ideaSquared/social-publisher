@@ -179,12 +179,16 @@ function loadRequest(deps: EngineDeps, variant: PublicationVariant) {
     .get();
   if (account === undefined) return undefined;
   const content = loadPostContent(deps.db, [variant.postId]).get(variant.postId);
+  // Where each file is stored travels with it, for a provider that sends the bytes itself
+  // (LinkedIn uploads images; a YouTube cover).
   const toImage = (media: MediaAsset) => ({
     id: media.id,
     url: deps.media.publicUrl(media.storageKey),
     publiclyReachable: deps.media.publiclyReachable,
     width: media.width,
     height: media.height,
+    storageKey: media.storageKey,
+    fileSize: media.fileSize,
   });
   const images = (content?.images ?? []).map(toImage);
   const stored = content?.video ?? null;
@@ -202,15 +206,7 @@ function loadRequest(deps: EngineDeps, variant: PublicationVariant) {
           width: stored.video.width,
           height: stored.video.height,
           durationMs: stored.video.durationMs ?? 0,
-          // The cover also carries where it is stored, for a provider that sends its bytes (YouTube).
-          cover:
-            stored.cover === null
-              ? null
-              : {
-                  ...toImage(stored.cover),
-                  storageKey: stored.cover.storageKey,
-                  fileSize: stored.cover.fileSize,
-                },
+          cover: stored.cover === null ? null : toImage(stored.cover),
         };
   const request: Omit<PublishRequest, 'saveCheckpoint'> = {
     variantId: variant.id,

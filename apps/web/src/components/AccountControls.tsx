@@ -28,6 +28,7 @@ import { lastTestedText } from './AccountTests.js';
 import { DiscordWebhookControls } from './DiscordWebhookControls.js';
 import { TiktokControls } from './TiktokControls.js';
 import { YoutubeControls } from './YoutubeControls.js';
+import { LinkedinControls } from './LinkedinControls.js';
 import { ConfirmDelete } from './ConfirmDelete.js';
 import { FormError, SelectField, TextField, useFocusFirstError } from './fields.js';
 import { useFormState, validateWith } from '../forms.js';
@@ -89,7 +90,9 @@ function platformOptionLabel(platform: Platform): string {
         ? 'a webhook is set'
         : rules.linkVia === 'tiktok_login' || rules.linkVia === 'youtube_login'
           ? 'connected'
-          : 'linked';
+          : rules.linkVia === 'linkedin_login'
+            ? 'linked to a page'
+            : 'linked';
     return `${rules.label} (posted by hand unless ${unless})`;
   }
   return rules.label;
@@ -105,6 +108,9 @@ function publishModeHint(platform: Platform): string {
     }
     if (rules.linkVia === 'youtube_login') {
       return ` ${rules.label} is posted to by hand until you connect the account to YouTube here, after adding it. The app uploads videos only.`;
+    }
+    if (rules.linkVia === 'linkedin_login') {
+      return ` ${rules.label} is posted to by hand until the account is linked to a page on the LinkedIn connection page. Use the page name from its address as the handle (for example creatrgrid for linkedin.com/showcase/creatrgrid).`;
     }
     return rules.linkVia === 'webhook'
       ? ` ${rules.label} is posted to by hand until you set a webhook for the account here, after adding it.`
@@ -363,8 +369,11 @@ export function AccountPanel({
   }, [onClose]);
 
   const byHand = account.publishMode === 'manual';
-  // TikTok and YouTube accounts have their own login, shown by their own controls below.
-  const ownLogin = account.platform === 'tiktok' || account.platform === 'youtube';
+  // TikTok, YouTube and LinkedIn accounts show their login with their own controls below.
+  const ownLogin =
+    account.platform === 'tiktok' ||
+    account.platform === 'youtube' ||
+    account.platform === 'linkedin';
   const label = PLATFORM_RULES[account.platform].label;
 
   return (
@@ -443,6 +452,9 @@ export function AccountPanel({
           canManage={canManage && !confirming}
           onUpdated={onUpdated}
         />
+      )}
+      {PLATFORM_RULES[account.platform].linkVia === 'linkedin_login' && (
+        <LinkedinControls account={account} managesOrganisation={managesOrganisation} />
       )}
       {PLATFORM_RULES[account.platform].linkVia === 'webhook' && (
         <DiscordWebhookControls

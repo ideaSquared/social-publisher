@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AccountPublishMode, Platform } from './index.js';
+import { LINKEDIN_VIDEO_RULES } from './linkedin.js';
 
 /**
  * Video upload: shared limits, request shapes and answers.
@@ -295,6 +296,30 @@ export function videoProblems(
     if (!video.fastStart) {
       problems.push(
         'The index (the "moov" atom) of this video is at the end of the file, and Instagram only accepts videos with it at the start. Export the video again with fast start switched on (in ffmpeg: -movflags +faststart).',
+      );
+    }
+  }
+  if (platform === 'linkedin') {
+    // Videos API: MP4, 3 seconds to 30 minutes, 75 KB to 500 MB.
+    const rules = LINKEDIN_VIDEO_RULES;
+    if (video.durationMs < rules.minDurationMs) {
+      problems.push(
+        `The video is ${formatVideoDuration(video.durationMs)} long. LinkedIn videos must be at least 3 seconds.`,
+      );
+    }
+    if (video.durationMs > rules.maxDurationMs) {
+      problems.push(
+        `The video is ${formatVideoDuration(video.durationMs)} long. LinkedIn videos can be at most 30 minutes.`,
+      );
+    }
+    if (video.fileSize < rules.minBytes) {
+      problems.push(
+        `The video file is ${formatVideoSize(video.fileSize)}. LinkedIn videos must be at least 75 KB. Export it at a higher quality.`,
+      );
+    }
+    if (video.fileSize > rules.maxBytes) {
+      problems.push(
+        `The video file is ${formatVideoSize(video.fileSize)}. LinkedIn videos can be at most 500 MB. Export it at a lower bitrate.`,
       );
     }
   }

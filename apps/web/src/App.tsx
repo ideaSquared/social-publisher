@@ -10,6 +10,7 @@ import { CampaignsPage } from './pages/CampaignsPage.js';
 import { ImportKeysPage } from './pages/ImportKeysPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { MetaAccountsPage } from './pages/MetaAccountsPage.js';
+import { LinkedinAccountsPage } from './pages/LinkedinAccountsPage.js';
 import { DraftsPage } from './pages/DraftsPage.js';
 import { NeedsApprovalPage } from './pages/NeedsApprovalPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
@@ -82,6 +83,7 @@ export function App() {
             <Route path="campaigns/:campaignId" element={<CampaignPage />} />
             <Route path="accounts" element={<AccountsPage />} />
             <Route path="accounts/meta" element={<MetaAccountsPage />} />
+            <Route path="accounts/linkedin" element={<LinkedinAccountsPage />} />
             <Route path="accounts/add" element={<AddAccountsFromListPage />} />
             <Route path="ventures" element={<WorkspacesPage />} />
             <Route

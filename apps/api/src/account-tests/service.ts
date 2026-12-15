@@ -35,6 +35,7 @@ import type {
 import { publishModeOf } from '../accounts/publish-mode.js';
 import type { AccountTest, Database, PublicationVariant } from '../db/index.js';
 import { schema } from '../db/index.js';
+import { inList } from '../db/in-list.js';
 import type { StoredTestStep, StoredTestSteps } from '../db/schema.js';
 import { conflict, forbidden, notFound } from '../http/errors.js';
 import type { Logger } from '../logger.js';
@@ -298,7 +299,7 @@ export function lastTestsByAccount(
   const rows = db
     .select()
     .from(accountTests)
-    .where(inArray(accountTests.socialAccountId, [...accountIds]))
+    .where(inList(accountTests.socialAccountId, [...accountIds]))
     .orderBy(desc(accountTests.createdAt), desc(accountTests.id))
     .all();
   for (const test of rows) {

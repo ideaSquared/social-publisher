@@ -33,6 +33,12 @@ import { MOCK_YOUTUBE_CLIENT_SECRET, configuredYoutube } from './youtube/config.
 import { createMockYoutube } from './youtube/mock-youtube.js';
 import type { MockYoutube } from './youtube/mock-youtube.js';
 import { createYoutubeProvider } from './publishing/youtube-provider.js';
+import { createLinkedinAccess } from './linkedin/access.js';
+import { createLinkedInClient } from './linkedin/client.js';
+import { MOCK_LINKEDIN_CLIENT_SECRET, configuredLinkedin } from './linkedin/config.js';
+import { createMockLinkedin } from './linkedin/mock-linkedin.js';
+import type { MockLinkedin } from './linkedin/mock-linkedin.js';
+import { createLinkedInProvider } from './publishing/linkedin-provider.js';
 import type { MockTiktok } from './tiktok/mock-tiktok.js';
 import { createTiktokProvider } from './publishing/tiktok-provider.js';
 import { createFacebookProvider } from './publishing/facebook-provider.js';
@@ -99,6 +105,14 @@ export interface Env {
    * hand. See docs/setup/youtube-app.md.
    */
   YOUTUBE_CLIENT_SECRET?: string;
+  /** Public. The LinkedIn app's Client ID (empty until the owner creates the app and sends it). */
+  LINKEDIN_CLIENT_ID?: string;
+  /**
+   * Secret, optional. The LinkedIn app's Primary Client Secret. Also the source of the key that
+   * encrypts stored LinkedIn tokens. Without it LinkedIn cannot be connected and stays posted by
+   * hand. See docs/setup/linkedin-app.md.
+   */
+  LINKEDIN_CLIENT_SECRET?: string;
 }
 
 /** The one Durable Object every request goes to. Its name never changes. */
@@ -130,6 +144,10 @@ export class AppObject extends DurableObject<Env> {
   youtubeFetch: FetchLike = (input, init) => fetch(input, init);
   /** The stand-in YouTube, when MOCK_PUBLISHING is on. Public so tests can inspect it. */
   readonly mockYoutube: MockYoutube | undefined;
+  /** What calls LinkedIn. Public so tests can put a fake in its place. */
+  linkedinFetch: FetchLike = (input, init) => fetch(input, init);
+  /** The stand-in LinkedIn, when MOCK_PUBLISHING is on. Public so tests can inspect it. */
+  readonly mockLinkedin: MockLinkedin | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -158,6 +176,25 @@ export class AppObject extends DurableObject<Env> {
       const mock = this.mockYoutube;
       this.youtubeFetch = (input, init) => mock.fetch(input, init);
     }
+    if (mocking) {
+      this.mockLinkedin = createMockLinkedin();
+      const mock = this.mockLinkedin;
+      this.linkedinFetch = (input, init) => mock.fetch(input, init);
+    }
+    const linkedinConfig = {
+      clientId: env.LINKEDIN_CLIENT_ID || (mocking ? 'mock-linkedin-client-id' : undefined),
+      clientSecret:
+        env.LINKEDIN_CLIENT_SECRET ?? (mocking ? MOCK_LINKEDIN_CLIENT_SECRET : undefined),
+    };
+    const linkedinClient = createLinkedInClient({
+      fetch: (input, init) => this.linkedinFetch(input, init),
+    });
+    const linkedinAccess = createLinkedinAccess({
+      db: this.db,
+      client: linkedinClient,
+      linkedin: () => configuredLinkedin(linkedinConfig),
+      logger,
+    });
     const youtubeConfig = {
       clientId: env.YOUTUBE_CLIENT_ID || (mocking ? 'mock-client-id' : undefined),
       clientSecret: env.YOUTUBE_CLIENT_SECRET ?? (mocking ? MOCK_YOUTUBE_CLIENT_SECRET : undefined),
@@ -204,6 +241,16 @@ export class AppObject extends DurableObject<Env> {
         access: youtubeAccess,
         logger,
         videoStorage,
+      }),
+    );
+    providers.set(
+      'linkedin',
+      createLinkedInProvider({
+        client: linkedinClient,
+        credentials: (accountId) => linkedinAccess.credentials(accountId),
+        reportProblem: (accountId, problem) => linkedinAccess.reportProblem(accountId, problem),
+        media: videoStorage,
+        logger,
       }),
     );
     if (mocking) {
@@ -273,6 +320,10 @@ export class AppObject extends DurableObject<Env> {
         if (youtubeRefreshed > 0) {
           logger.info('Refreshed YouTube logins', { refreshed: youtubeRefreshed });
         }
+        const linkedin = await linkedinAccess.housekeeping();
+        if (linkedin.refreshed + linkedin.ended > 0) {
+          logger.info('Checked LinkedIn logins', { ...linkedin });
+        }
         const videos = await cleanUpVideoUploads({ db: this.db, storage: videoStorage });
         if (videos.aborted + videos.forgotten > 0)
           logger.info('Cleaned up video uploads', { ...videos });
@@ -310,6 +361,12 @@ export class AppObject extends DurableObject<Env> {
       discord: { client: discord, secret: encryptionSecret },
       tiktok: { config: tiktokConfig, client: tiktokClient, access: tiktokAccess, mock: mocking },
       youtube: { config: youtubeConfig, client: youtubeClient, mock: mocking },
+      linkedin: {
+        config: linkedinConfig,
+        client: linkedinClient,
+        access: linkedinAccess,
+        mock: mocking,
+      },
       storage,
       videoStorage,
       providers,

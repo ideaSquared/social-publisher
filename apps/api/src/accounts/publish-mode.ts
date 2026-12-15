@@ -22,6 +22,7 @@ export interface LinkColumns {
   readonly discordWebhookCiphertext: string | null;
   readonly tiktokConnectionId: string | null;
   readonly youtubeConnectionId: string | null;
+  readonly linkedinConnectionId: string | null;
 }
 
 /** The same columns, for a `select`. */
@@ -30,22 +31,25 @@ export const linkSelection = {
   discordWebhookCiphertext: socialAccounts.discordWebhookCiphertext,
   tiktokConnectionId: socialAccounts.tiktokConnectionId,
   youtubeConnectionId: socialAccounts.youtubeConnectionId,
+  linkedinConnectionId: socialAccounts.linkedinConnectionId,
 };
 
 /**
  * An account is "linked" when it has what its platform's `linkVia` asks for: it is assigned to a
  * Meta account (Instagram, Facebook) through the organisation's login, or it has a stored
- * Discord webhook, or it has its own TikTok or YouTube login. An expired login does not unlink it:
+ * Discord webhook, or it has its own TikTok or YouTube login, or it is linked to a page of the
+ * organisation's LinkedIn login. An expired login does not unlink it:
  * it stays linked and its posts fail as "not connected" instead of falling back to being posted
  * by hand. Only "Do not use" (Meta), removing the webhook (Discord) or disconnecting (TikTok, YouTube)
- * unlinks.
+ * unlinks, as does unlinking a LinkedIn page or disconnecting LinkedIn.
  */
 export function isLinked(account: LinkColumns): boolean {
   return (
     account.metaConnectionId !== null ||
     account.discordWebhookCiphertext !== null ||
     account.tiktokConnectionId !== null ||
-    account.youtubeConnectionId !== null
+    account.youtubeConnectionId !== null ||
+    account.linkedinConnectionId !== null
   );
 }
 
@@ -58,7 +62,7 @@ export function publishModeOf(
 
 /** The same test as `isLinked`, as a database condition on `social_accounts`. */
 function linked() {
-  return sql`(${isNotNull(socialAccounts.metaConnectionId)} or ${isNotNull(socialAccounts.discordWebhookCiphertext)} or ${isNotNull(socialAccounts.tiktokConnectionId)} or ${isNotNull(socialAccounts.youtubeConnectionId)})`;
+  return sql`(${isNotNull(socialAccounts.metaConnectionId)} or ${isNotNull(socialAccounts.discordWebhookCiphertext)} or ${isNotNull(socialAccounts.tiktokConnectionId)} or ${isNotNull(socialAccounts.youtubeConnectionId)} or ${isNotNull(socialAccounts.linkedinConnectionId)})`;
 }
 
 /**

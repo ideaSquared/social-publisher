@@ -15,7 +15,7 @@ import {
 import type { PostFormat } from './index.js';
 
 const square = { width: 1080, height: 1080 };
-const MULTI = ['instagram', 'facebook', 'discord'] as const;
+const MULTI = ['instagram', 'facebook', 'linkedin', 'discord'] as const;
 
 describe('effective format', () => {
   it('is a carousel for two or more images whatever was chosen, except a video', () => {
@@ -51,7 +51,7 @@ describe('variant publish mode, every platform and format, with and without imag
     }
   }
 
-  it('makes a carousel with images automatic on Instagram, Facebook and Discord only', () => {
+  it('makes a carousel with images automatic on Instagram, Facebook, LinkedIn and Discord only', () => {
     for (const platform of PLATFORMS) {
       const mode = variantPublishMode(accountPublishMode(platform, true), 'carousel', platform, 3);
       expect(mode === 'automatic', platform).toBe((MULTI as readonly string[]).includes(platform));

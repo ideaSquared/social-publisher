@@ -302,15 +302,15 @@ the post page list each image to download and offer a zip.
 This describes the rule as it now stands. A post is by hand for an account, whatever the account's
 own mode, when the app has nothing it can send there:
 
-| Post holds                            | Instagram, Facebook (linked), Discord (linked)        | Every other account       |
-| ------------------------------------- | ----------------------------------------------------- | ------------------------- |
-| a video                               | automatic: a reel, a Page reel, an attachment or link | by hand                   |
-| format `video` with no video stored   | by hand                                               | by hand                   |
-| a carousel with fewer than two images | by hand                                               | by hand                   |
-| two or more images                    | automatic                                             | by hand                   |
-| one image, or none                    | as the account's own mode                             | as the account's own mode |
+| Post holds                            | Instagram, Facebook (linked), LinkedIn (linked), Discord (linked)       | Every other account       |
+| ------------------------------------- | ----------------------------------------------------------------------- | ------------------------- |
+| a video                               | automatic: a reel, a Page reel, a LinkedIn video, an attachment or link | by hand                   |
+| format `video` with no video stored   | by hand                                                                 | by hand                   |
+| a carousel with fewer than two images | by hand                                                                 | by hand                   |
+| two or more images                    | automatic                                                               | by hand                   |
+| one image, or none                    | as the account's own mode                                               | as the account's own mode |
 
-"Every other account" is X, LinkedIn and an unlinked Facebook, Discord, TikTok or YouTube account. When
+"Every other account" is X and an unlinked Facebook, LinkedIn, Discord, TikTok or YouTube account. When
 a by-hand variant is due it becomes "Ready to post", and the files are uploaded on the platform by
 hand. The composer, the approval page and the Ready to post page say so in one sentence.
 
@@ -334,13 +334,14 @@ A video or an empty carousel is not asked for an image. With several images each
 The platform's video rules are in `packages/contracts/src/video.ts` (`videoProblems`, `videoNotes`) and
 are literal sentences with the fix:
 
-| Platform             | A problem (stops scheduling)                                                                                                                                                                                                                        | A note (does not) |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| Instagram reel       | not H.264 or H.265; sound not AAC (when known); under 3 s or over 15 min; over 300 MB; over 1920 px wide; under 23 or over 60 fps (when known); index (`moov`) at the end of the file ("re-export with fast start; ffmpeg: `-movflags +faststart`") | not 9:16          |
-| Facebook reel        | not H.264, H.265, VP9 or AV1; sound not AAC (when known); under 3 s or over 90 s; wider than 0.75 (not tall); under 540 x 960; under 24 or over 60 fps (when known)                                                                                 | tall, not 9:16    |
-| TikTok               | over 10 minutes (any account)                                                                                                                                                                                                                       |                   |
-| Discord              | the caption too long to leave room for the link, for a video of 20 MiB or more                                                                                                                                                                      | goes as a link    |
-| X, LinkedIn, YouTube | nothing is checked (limits not researched)                                                                                                                                                                                                          |                   |
+| Platform       | A problem (stops scheduling)                                                                                                                                                                                                                        | A note (does not) |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Instagram reel | not H.264 or H.265; sound not AAC (when known); under 3 s or over 15 min; over 300 MB; over 1920 px wide; under 23 or over 60 fps (when known); index (`moov`) at the end of the file ("re-export with fast start; ffmpeg: `-movflags +faststart`") | not 9:16          |
+| Facebook reel  | not H.264, H.265, VP9 or AV1; sound not AAC (when known); under 3 s or over 90 s; wider than 0.75 (not tall); under 540 x 960; under 24 or over 60 fps (when known)                                                                                 | tall, not 9:16    |
+| TikTok         | over 10 minutes (any account)                                                                                                                                                                                                                       |                   |
+| Discord        | the caption too long to leave room for the link, for a video of 20 MiB or more                                                                                                                                                                      | goes as a link    |
+| LinkedIn       | under 3 s or over 30 minutes; under 75 KB or over 500 MB (linked pages only)                                                                                                                                                                        |                   |
+| X, YouTube     | nothing is checked (limits not researched)                                                                                                                                                                                                          |                   |
 
 Instagram and Facebook rules apply only to an account the app posts to. A value the app could not read
 (the frame rate of a file with no usable sample table, the sound format of a silent file) never blocks.
@@ -425,8 +426,8 @@ manager of the workspace and does everything in one transaction (`publishPostNow
 
 ### Publish mode: per platform, resolved per account
 
-Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram), `manual` (X and
-LinkedIn) or `either` (Facebook, Discord, TikTok and YouTube). An account's own mode is only ever
+Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram), `manual` (X) or
+`either` (Facebook, LinkedIn, Discord, TikTok and YouTube). An account's own mode is only ever
 `automatic` or `manual`, and is resolved in one place, `accountPublishMode(platform, linked)` in
 `packages/contracts`:
 
@@ -442,7 +443,10 @@ Facebook) or `webhook` (Discord). One predicate decides it, `isLinked` in
 `apps/api/src/accounts/publish-mode.ts`: an account is **linked** when `social_accounts.meta_connection_id`
 is set, which assignment on the Meta accounts page does and "Do not use" undoes, or when
 `social_accounts.discord_webhook_ciphertext` is set, which "Set webhook" does and "Remove webhook"
-undoes. Nothing else unlinks it. A linked account whose
+undoes, or when `tiktok_connection_id` or `youtube_connection_id` is set (the account's own login), or
+when `linkedin_connection_id` is set (`linkedin_login`: the account is linked to a page of the
+organisation's LinkedIn login, which unlinking the page or disconnecting LinkedIn undoes; see
+"LinkedIn"). Nothing else unlinks it. A linked account whose
 login was disconnected, has expired or lost a permission keeps its link, shows "Reconnect needed"
 or "Not connected", and its posts fail as `not_connected`. They are never quietly turned into
 by-hand posts.
@@ -1137,6 +1141,73 @@ and `apps/api/src/publishing/youtube-provider.ts`. The owner's steps are in
   `+badcode`, `@<channel>`; `/oauth/youtube/start?mockCode=`) and caption marks (`[yt-private]`,
   `[yt-processing]`, `[yt-stall]`, `[yt-fail:<reason>]`, `[yt-reject:<reason>]`, `[yt-quota]`,
   `[yt-nothumb]`) steer it; uploads can be interrupted and resumed.
+
+## LinkedIn
+
+LinkedIn is connected **once per organisation**, like Meta: a LinkedIn member who is a super admin of
+the company page and the showcase pages logs in once, and each LinkedIn account in the app is linked to
+one of the pages that login administers. The app then posts **as the page** (`urn:li:organization:N`;
+showcase pages are organizations too): text, one image, several images as one multi-image post, and
+videos. It can test each page and delete the posts it made. Built ahead of LinkedIn's approval: until
+the Community Management API is approved and `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` are set,
+nothing can be connected and every LinkedIn account stays by hand. Code is in `apps/api/src/linkedin`
+and `apps/api/src/publishing/linkedin-provider.ts`. The owner's steps are in
+[setup/linkedin-app.md](setup/linkedin-app.md); decisions 274 to 283 give the reasons and the sources.
+
+- **Mode.** `PLATFORM_RULES.linkedin` is `either`, `linkVia: 'linkedin_login'`, `multiImagePublishing`
+  and `videoPublishing`. Linked when `social_accounts.linkedin_connection_id` is set (`isLinked`,
+  `linked()` in SQL); `platform_account_id` then holds the page's organization ID. A `handled_outside`
+  variant is by hand whatever the account.
+- **Tables** (migration `0020_add_linkedin_connections`). `linkedin_connections` (one per organisation:
+  encrypted access token and its expiry, encrypted refresh token and its expiry when LinkedIn gave one,
+  scopes, status and message, when the pages were read), `linkedin_pages` (organization ID, name, vanity
+  name, company or showcase, the member's role, unavailable since; kept when LinkedIn stops listing a
+  page) and `linkedin_oauth_states` (hashed state, user, organisation, expiry). `social_accounts` gains
+  `linkedin_connection_id`.
+- **Login.** `GET /api/v1/oauth/linkedin/start?organisationId=` (organisation owner or admin) redirects
+  to `https://www.linkedin.com/oauth/v2/authorization` with the scopes `w_organization_social
+r_organization_social rw_organization_admin` and a state of 32 random bytes whose SHA-256 is stored
+  (single use, ten minutes). `/callback` exchanges the code (secret in the form body), refuses a login
+  without the scopes (`scope_missing`) or with no page it may post to (`no_pages`), lists the pages
+  (`organizationAcls?q=roleAssignee&state=APPROVED`, roles ADMINISTRATOR or CONTENT_ADMINISTRATOR, then
+  `GET /rest/organizations/{id}` per page, `organizationsLookup` as a fallback), encrypts the tokens
+  (`linkedin/token-crypto.ts`, HKDF from `LINKEDIN_CLIENT_SECRET`) and, on the first connection only,
+  links accounts whose page address or handle is a page's vanity name. It answers only with a redirect to
+  `/accounts/linkedin?linkedin=<fixed word>`. Reconnecting updates the login in place and keeps every link.
+- **Tokens.** `linkedin/access.ts`. The login ends with the access token (60 days), or with the refresh
+  token when LinkedIn gave one (then the access token is refreshed under seven days before its end, by the
+  hourly housekeeping or before a post). An ended login, a refused refresh, an unreadable stored token or
+  a 401 marks the connection and every linked account `needs_attention`; a 403 on a post marks only that
+  account (the member lacks a role on that page). The accounts list and This week (`linkedinLoginEndsAt`
+  on `GET /attention`) warn from seven days before the end.
+- **Routes.** `GET /api/v1/organisations/:id/linkedin` (the login, the pages with the account each is
+  linked to, and the LinkedIn accounts), `POST .../linkedin/refresh` (read the pages again; never links),
+  `PUT .../linkedin/pages/:pageId` with `{ accountId }` or `{ accountId: null }`, `DELETE .../linkedin`
+  (forget the login; every linked account back to by hand; refused while a linked account has posts
+  scheduled or publishing, as is unlinking).
+- **Provider.** Versioned REST (`LinkedIn-Version: 202611`, `X-Restli-Protocol-Version: 2.0.0`; one
+  constant in `linkedin/client.ts`). Images are read from R2 and PUT to the `initializeUpload` address,
+  each URN checkpointed (`images`); videos go in LinkedIn's 4 MiB parts from R2, at most 16 per run,
+  each ETag checkpointed (`video_parts`), then `finalizeUpload` (`video_finalized`). Media still
+  PROCESSING is `in_progress`; PROCESSING_FAILED is refused with LinkedIn's reason. Then `publishing` is
+  checkpointed and `POST /rest/posts` sent once (`content.media` for one image or a video,
+  `content.multiImage` for two to twenty images); the `x-restli-id` URN is checkpointed `created` and is
+  the external post ID (address `https://www.linkedin.com/feed/update/<urn>/`). An unclear answer is
+  settled by the post itself or the page's recent posts matched on the media URNs or the text, never by
+  sending again. `remove` is `DELETE /rest/posts/{urn}`, `exists` is `GET /rest/posts/{urn}`;
+  `variantRemoval` is `api`.
+- **Pages in the app.** `/accounts/linkedin` (`LinkedinAccountsPage`): the login's state, when it ends,
+  Connect or Reconnect LinkedIn, Refresh pages, Disconnect LinkedIn, and one row per page with a select
+  of LinkedIn accounts. The Accounts page has "Connect LinkedIn" with Connect Meta, TikTok and YouTube; an
+  unlinked LinkedIn row says "Not linked to a LinkedIn page" with Connect LinkedIn (no login yet) or Link
+  a page; a linked one shows Test.
+- **Tests.** "Test this account" posts the test image to the page, checks it, deletes it and checks it
+  is gone. Ticked by default in "Test all".
+- **Mock.** With `MOCK_PUBLISHING` the real client, access and provider run against
+  `linkedin/mock-linkedin.ts`: login codes (`mock-code`, `+refresh`, `+refreshfails`, `+soon`,
+  `+noscope`, `+nopages`, `+contentadmin`, `+badcode`; `/oauth/linkedin/start?mockCode=`), four pages
+  (ideasquared, creatrgrid, adoptdontshopapp, wellybootgames), uploads with ETags, processing, posts,
+  `[li-reject]` and `[li-lost]` in the text, and deletion.
 
 ## Images
 

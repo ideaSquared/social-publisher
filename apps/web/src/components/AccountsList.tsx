@@ -54,6 +54,12 @@ function RowAction({
           {action.label}
         </Link>
       );
+    case 'linkedin':
+      return (
+        <Link className="button sm" to="/accounts/linkedin" aria-label={name}>
+          {action.label}
+        </Link>
+      );
     case 'tiktok':
       return (
         <a className="button sm" href={tiktokStartUrl(account.id)} aria-label={name}>

@@ -108,6 +108,7 @@ jobs:
       META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
       TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
       YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+      LINKEDIN_CLIENT_SECRET: ${{ secrets.LINKEDIN_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -128,3 +129,6 @@ jobs:
       - name: Store the YouTube client secret, if one is given
         if: env.YOUTUBE_CLIENT_SECRET != ''
         run: printf '%s' "$YOUTUBE_CLIENT_SECRET" | pnpm --filter @sp/api exec wrangler secret put YOUTUBE_CLIENT_SECRET
+      - name: Store the LinkedIn client secret, if one is given
+        if: env.LINKEDIN_CLIENT_SECRET != ''
+        run: printf '%s' "$LINKEDIN_CLIENT_SECRET" | pnpm --filter @sp/api exec wrangler secret put LINKEDIN_CLIENT_SECRET

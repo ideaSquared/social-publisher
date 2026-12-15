@@ -14,6 +14,7 @@ import { tiktokPostSettingsSchema } from './tiktok.js';
 import type { TiktokAccountDto, TiktokPostSettings } from './tiktok.js';
 import { youtubePostSettingsSchema } from './youtube.js';
 import type { YoutubeAccountDto, YoutubePostSettings } from './youtube.js';
+import type { LinkedinAccountDto } from './linkedin.js';
 
 export {
   InvalidLocalTimeError,
@@ -46,6 +47,7 @@ export * from './video.js';
 export * from './accountTests.js';
 export * from './tiktok.js';
 export * from './youtube.js';
+export * from './linkedin.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -268,9 +270,12 @@ export type AccountNameKind = 'handle' | 'display_name';
  *   TikTok account, so there is no organisation-wide login as there is for Meta).
  * - `youtube_login`: the account has been connected to YouTube with its own Google login (one login,
  *   one channel).
+ * - `linkedin_login`: the account is linked to a LinkedIn page (company or showcase page) that the
+ *   organisation's LinkedIn login administers (one login, many pages, as for Meta).
  * - null: the platform is never linked; it is posted by hand.
  */
-export type LinkVia = 'meta_login' | 'webhook' | 'tiktok_login' | 'youtube_login' | null;
+export type LinkVia =
+  'meta_login' | 'webhook' | 'tiktok_login' | 'youtube_login' | 'linkedin_login' | null;
 
 export interface PlatformRules {
   readonly label: string;
@@ -411,16 +416,19 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   },
   linkedin: {
     label: 'LinkedIn',
-    publishMode: 'manual',
-    linkVia: null,
+    // A LinkedIn account linked to a page of the organisation's LinkedIn login publishes
+    // automatically (text, one image, several images as a multi-image post, a video); any other
+    // LinkedIn account is posted by hand. Nothing is linked until LinkedIn has approved the app.
+    publishMode: 'either',
+    linkVia: 'linkedin_login',
     captionMaxLength: 3000,
     maxHashtags: null,
     imageRequired: false,
     minAspectRatio: null,
     maxAspectRatio: null,
     maxImages: 20,
-    multiImagePublishing: false,
-    videoPublishing: false,
+    multiImagePublishing: true,
+    videoPublishing: true,
     videoOnly: false,
     nameKind: 'handle',
     nameLabel: 'Handle',
@@ -775,6 +783,11 @@ export interface SocialAccountDto {
    */
   readonly youtube: YoutubeAccountDto | null;
   /**
+   * LinkedIn only: the page the account is linked to through the organisation's LinkedIn login.
+   * Null when it is not linked (it is posted by hand), and for every other platform.
+   */
+  readonly linkedin: LinkedinAccountDto | null;
+  /**
    * Whether the app can delete a post on this account itself, as far as it knows. Instagram is
    * `unknown` until a delete has been tried, then `app` or `by_hand` (refused).
    */
@@ -961,6 +974,7 @@ export const REMOVABLE_VIA_API_PLATFORMS: readonly Platform[] = [
   'facebook',
   'discord',
   'youtube',
+  'linkedin',
 ];
 
 /**

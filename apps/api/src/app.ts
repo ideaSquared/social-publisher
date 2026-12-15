@@ -31,6 +31,12 @@ import type { YoutubeClient } from './youtube/client.js';
 import type { YoutubeConfig } from './youtube/config.js';
 import { youtubeOAuthRoutes } from './youtube/oauth-routes.js';
 import { youtubeRoutes } from './youtube/routes.js';
+import type { LinkedinAccess } from './linkedin/access.js';
+import type { LinkedInClient } from './linkedin/client.js';
+import { configuredLinkedin } from './linkedin/config.js';
+import type { LinkedinConfig } from './linkedin/config.js';
+import { linkedinOAuthRoutes } from './linkedin/oauth-routes.js';
+import { linkedinRoutes } from './linkedin/routes.js';
 import type { TiktokConfig } from './tiktok/config.js';
 import { tiktokOAuthRoutes } from './tiktok/oauth-routes.js';
 import { tiktokRoutes } from './tiktok/routes.js';
@@ -71,6 +77,13 @@ export interface AppDeps {
     readonly client: YoutubeClient;
     readonly mock: boolean;
   };
+  /** LinkedIn's app settings, its client, the login keeper, and whether the stand-in LinkedIn is used. */
+  readonly linkedin: {
+    readonly config: LinkedinConfig;
+    readonly client: LinkedInClient;
+    readonly access: LinkedinAccess;
+    readonly mock: boolean;
+  };
 }
 
 /** The whole API, mounted under /api/v1. */
@@ -101,6 +114,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         meta: { configured: configuredMeta(deps.meta.config) !== undefined },
         tiktok: { configured: configuredTiktok(deps.tiktok.config) !== undefined },
         youtube: { configured: configuredYoutube(deps.youtube.config) !== undefined },
+        linkedin: { configured: configuredLinkedin(deps.linkedin.config) !== undefined },
       },
       ok ? 200 : 503,
     );
@@ -167,6 +181,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     }),
   );
 
+  api.route(
+    '/',
+    linkedinOAuthRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      config: deps.linkedin.config,
+      client: deps.linkedin.client,
+      mock: deps.linkedin.mock,
+    }),
+  );
+
   // Everything mounted below this line requires a signed-in user.
   api.use(requireUser);
   api.route('/', workspaceRoutes(deps.db));
@@ -212,6 +237,18 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       config: deps.youtube.config,
       client: deps.youtube.client,
       mock: deps.youtube.mock,
+    }),
+  );
+
+  api.route(
+    '/',
+    linkedinRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      config: deps.linkedin.config,
+      client: deps.linkedin.client,
+      access: deps.linkedin.access,
+      mock: deps.linkedin.mock,
     }),
   );
 

@@ -535,7 +535,10 @@ export function importPost(
           video: video === null ? null : videoFactsOf(video),
           publishMode: variantModeOf(account, format, media.length, null, video !== null),
         }),
-        ...(video !== null && !PLATFORM_RULES[match.platform].videoPublishing
+        ...(video !== null &&
+        (!PLATFORM_RULES[match.platform].videoPublishing ||
+          (match.platform === 'linkedin' &&
+            variantModeOf(account, format, media.length, null, true) === 'manual'))
           ? [videoByHandNotice(match.platform)]
           : []),
         ...(video !== null &&
@@ -544,7 +547,10 @@ export function importPost(
           ? [TIKTOK_BY_HAND_MESSAGE]
           : []),
         ...(media.length >= CAROUSEL_MIN_IMAGES &&
-        !PLATFORM_RULES[match.platform].multiImagePublishing
+        (!PLATFORM_RULES[match.platform].multiImagePublishing ||
+          // LinkedIn is sent several images only once the account is linked to a page.
+          (match.platform === 'linkedin' &&
+            variantModeOf(account, format, media.length, null, false) === 'manual'))
           ? [multiImageByHandNotice(match.platform)]
           : []),
       ],

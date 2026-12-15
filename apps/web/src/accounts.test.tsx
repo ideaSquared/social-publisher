@@ -460,7 +460,7 @@ describe('the Accounts page', () => {
       within(group)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Connect Meta']);
+    ).toEqual(['Connect Meta', 'Connect LinkedIn']);
     expect(
       within(group)
         .getAllByRole('button')

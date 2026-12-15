@@ -20,7 +20,7 @@ import { SystemPage } from './pages/SystemPage.js';
 import { ThisWeekPage } from './pages/ThisWeekPage.js';
 import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage.js';
 import { WorkspacesPage } from './pages/WorkspacesPage.js';
-import { RedirectTo, RedirectWithParams } from './redirects.js';
+import { OldAccountAddress, RedirectTo, RedirectWithParams } from './redirects.js';
 import { SessionProvider } from './session.js';
 
 /** The whole app below the router, so tests can supply their own router. */
@@ -82,7 +82,14 @@ export function App() {
             <Route path="accounts/meta" element={<MetaAccountsPage />} />
             <Route path="accounts/add" element={<AddAccountsFromListPage />} />
             <Route path="ventures" element={<WorkspacesPage />} />
-            <Route path="ventures/:workspaceId" element={<VentureFrame />}>
+            <Route
+              path="ventures/:workspaceId"
+              element={
+                <OldAccountAddress>
+                  <VentureFrame />
+                </OldAccountAddress>
+              }
+            >
               <Route index element={<WorkspaceDetailPage />} />
               <Route path="schedule" element={<ScheduleSettingsPage />} />
             </Route>

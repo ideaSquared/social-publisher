@@ -17,6 +17,7 @@ import {
   workspaceDto,
 } from './test/mockApi.js';
 import { setSharedTime, sharedCaption } from './test/composer.js';
+import { accountsPageRoutes } from './test/helpers.js';
 
 vi.mock('./media/toJpeg.js', async (importOriginal) => ({
   ...(await importOriginal<typeof ToJpegModule>()),
@@ -83,6 +84,7 @@ describe('social accounts', () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
       ...workspaceRoutes(),
+      ...accountsPageRoutes([]),
       'POST /brands/b1/accounts': {
         status: 201,
         body: {
@@ -94,19 +96,20 @@ describe('social accounts', () => {
           }),
         },
       },
-      'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto()] } },
-      'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [] } },
     });
-    renderApp('/ventures/w1');
-    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
-    expect(screen.getByText(/not connected yet/)).toBeInTheDocument();
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
+    await screen.findByLabelText('Brand');
     await user.type(within(form).getByLabelText('Handle'), '@wellyboot');
     await user.type(within(form).getByLabelText('Display name (optional)'), 'Wellyboot Games');
     await user.click(within(form).getByRole('button', { name: 'Add account' }));
 
-    expect(await screen.findByText('Instagram @wellyboot')).toBeInTheDocument();
-    expect(screen.getByText('Wellyboot Games')).toBeInTheDocument();
-    expect(screen.getByText('Not connected')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Account Instagram @wellyboot added.',
+    );
+    const row = screen.getByRole('row', { name: /@wellyboot/ });
+    expect(within(row).getByText('Not connected')).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       platform: 'instagram',
       handle: 'wellyboot',
@@ -119,12 +122,13 @@ describe('social accounts', () => {
     const user = userEvent.setup();
     mockApi({
       ...workspaceRoutes(),
-      'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto()] } },
-      'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [] } },
+      ...accountsPageRoutes([]),
       'POST /brands/b1/accounts': errorReply(409, 'conflict', 'Taken.'),
     });
-    renderApp('/ventures/w1');
-    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
+    await screen.findByLabelText('Brand');
     await user.type(within(form).getByLabelText('Handle'), 'taken');
     await user.click(within(form).getByRole('button', { name: 'Add account' }));
     expect(await within(form).findByText(/already been added/)).toBeInTheDocument();
@@ -135,21 +139,31 @@ describe('social accounts', () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
       ...workspaceRoutes(),
+      ...accountsPageRoutes([alphaAccount]),
       [`DELETE /accounts/${ALPHA_ACCOUNT}`]: { status: 204 },
     });
-    renderApp('/ventures/w1');
-    await user.click(await screen.findByRole('button', { name: 'Delete Instagram @alpha_ig' }));
+    renderApp(`/accounts?account=${ALPHA_ACCOUNT}`);
+    await user.click(await screen.findByRole('button', { name: 'Delete account' }));
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
-    await waitFor(() => expect(screen.queryByText('Instagram @alpha_ig')).not.toBeInTheDocument());
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Account Instagram @alpha_ig deleted.',
+    );
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('hides account controls without canManage', async () => {
-    mockApi(workspaceRoutes(false));
-    renderApp('/ventures/w1');
-    expect(await screen.findByText('Instagram @alpha_ig')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
+    mockApi({
+      ...workspaceRoutes(false),
+      ...accountsPageRoutes([alphaAccount], { canManage: false }),
+    });
+    renderApp(`/accounts?account=${ALPHA_ACCOUNT}`);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Instagram @alpha_ig' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add an account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete account' })).not.toBeInTheDocument();
   });
 });
 

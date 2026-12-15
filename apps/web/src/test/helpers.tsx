@@ -1,7 +1,8 @@
 import { render } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { App } from '../App.js';
-import { sessionDto, workspaceDto } from './mockApi.js';
+import type { BrandDto, SocialAccountDto } from '@sp/contracts';
+import { brandDto, sessionDto, workspaceDto } from './mockApi.js';
 
 /** Shows the router's address, so a test can read it. */
 function LocationProbe() {
@@ -42,3 +43,25 @@ export const TWO_VENTURES = {
   ...SESSION,
   'GET /workspaces': { status: 200, body: { workspaces: [isq, ads] } },
 };
+
+/**
+ * The answers the Accounts page needs for the venture `w1`: the venture, its brands and every
+ * account. Spread after a page's own routes. `/accounts?account=<id>` then opens one account.
+ */
+export function accountsPageRoutes(
+  accounts: readonly SocialAccountDto[],
+  options: { readonly canManage?: boolean; readonly brands?: readonly BrandDto[] } = {},
+) {
+  const venture = workspaceDto({ canManage: options.canManage ?? true });
+  return {
+    'GET /workspaces': { status: 200, body: { workspaces: [venture] } },
+    'GET /workspaces/w1/brands': {
+      status: 200,
+      body: { brands: options.brands ?? [brandDto({ id: 'b1' })] },
+    },
+    'GET /accounts': {
+      status: 200,
+      body: { accounts: accounts.map((account) => ({ ...account, workspaceName: venture.name })) },
+    },
+  };
+}

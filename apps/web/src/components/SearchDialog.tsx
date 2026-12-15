@@ -97,7 +97,7 @@ export function resultsFromApi(data: SearchResultsDto): SearchResult[] {
       detail: [account.displayName, account.workspaceName, account.brandName]
         .filter((part) => part !== '')
         .join(' · '),
-      to: `/ventures/${encodeURIComponent(account.workspaceId)}#account-${encodeURIComponent(account.accountId)}`,
+      to: `/accounts?account=${encodeURIComponent(account.accountId)}`,
     })),
   ];
 }

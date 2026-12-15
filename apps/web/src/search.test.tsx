@@ -332,7 +332,7 @@ describe('choosing a result', () => {
         name: /X @studio_hq/,
       }),
     );
-    expect(currentAddress()).toBe(`/ventures/${ISQ}#account-a1`);
+    expect(currentAddress()).toBe('/accounts?account=a1');
 
     await user.keyboard('{Control>}k{/Control}');
     box = await searchBox();

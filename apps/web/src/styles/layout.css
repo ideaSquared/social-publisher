@@ -370,6 +370,10 @@ main:has(.calendar) {
   max-width: 82rem;
 }
 
+main:has(.accounts-table) {
+  max-width: 76rem;
+}
+
 main:has(.composer) {
   max-width: 76rem;
 }

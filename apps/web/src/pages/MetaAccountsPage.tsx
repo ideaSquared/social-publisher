@@ -19,7 +19,7 @@ import {
   unassignFacebookPage,
   unassignInstagramAccount,
 } from '../api/client.js';
-import { ConnectionChip } from '../components/AccountsSection.js';
+import { ConnectionChip } from '../components/AccountControls.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { MetaResultNotice } from '../components/MetaResultNotice.js';
 import { formatUtcDate } from '../format.js';

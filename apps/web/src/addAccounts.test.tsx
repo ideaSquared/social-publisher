@@ -171,7 +171,7 @@ describe('Add accounts from a list', () => {
     expect(creates).toHaveLength(1);
     expect(creates[0]?.body).toMatchObject({ expectedIndexes: [0, 1] });
     const link = screen.getByRole('link', { name: 'Pet Apps' });
-    expect(link.getAttribute('href')).toBe('/ventures/w2');
+    expect(link.getAttribute('href')).toBe('/accounts?venture=w2');
   });
 
   it('shows the preview again with the reason when the server refuses', async () => {

@@ -17,6 +17,7 @@ import {
   variantDto,
   workspaceDto,
 } from './test/mockApi.js';
+import { accountsPageRoutes } from './test/helpers.js';
 
 const ALPHA = '7c1d2c3e-1111-4222-8333-444455556601';
 const X_ACCOUNT = '9a1d2c3e-1111-4222-8333-444455556699';
@@ -387,18 +388,24 @@ describe('X in the rest of the app', () => {
   };
 
   it('shows an X account as posted by hand, never as not connected', async () => {
-    mockApi(workspaceRoutes);
-    renderApp('/ventures/w1');
-    expect(await screen.findByText('X @alpha_x')).toBeInTheDocument();
-    expect(screen.getByText('Posted by hand')).toBeInTheDocument();
+    mockApi({ ...workspaceRoutes, ...accountsPageRoutes([xAccount]) });
+    renderApp(`/accounts?account=${X_ACCOUNT}`);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'X @alpha_x' }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'X @alpha_x' })).getByText('Posted by hand'),
+    ).toBeInTheDocument();
     expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Disconnect/ })).not.toBeInTheDocument();
   });
 
   it('offers X when adding an account', async () => {
-    mockApi(workspaceRoutes);
-    renderApp('/ventures/w1');
-    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    const user = userEvent.setup();
+    mockApi({ ...workspaceRoutes, ...accountsPageRoutes([xAccount], { brands: [brand] }) });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
     expect(within(form).getByRole('option', { name: 'X (posted by hand)' })).toBeInTheDocument();
   });
 

@@ -3,7 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { App } from './App.js';
-import { brandDto, errorReply, mockApi, sessionDto, workspaceDto } from './test/mockApi.js';
+import {
+  accountDto,
+  brandDto,
+  errorReply,
+  mockApi,
+  sessionDto,
+  workspaceDto,
+} from './test/mockApi.js';
 
 function renderApp(path: string) {
   return render(
@@ -159,6 +166,58 @@ describe('venture page', () => {
     },
     'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto()] } },
     'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [] } },
+  });
+
+  it('opens on a summary, with the edit form behind a button and focus managed', async () => {
+    const user = userEvent.setup();
+    mockApi(workspaceRoutes(true));
+    renderApp('/ventures/w1');
+    const open = await screen.findByRole('button', { name: 'Edit venture' });
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+    await user.click(open);
+    expect(await screen.findByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'Edit venture' })).toHaveFocus(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit venture' })).toHaveFocus());
+  });
+
+  it('shows each brand with its account count and links to the venture accounts', async () => {
+    mockApi({
+      ...workspaceRoutes(true),
+      'GET /workspaces/w1/brands': {
+        status: 200,
+        body: { brands: [brandDto(), brandDto({ id: 'b2', name: 'Beta', slug: 'beta' })] },
+      },
+      'GET /workspaces/w1/accounts': {
+        status: 200,
+        body: { accounts: [accountDto({ id: 'a1', brandId: 'b1' })] },
+      },
+    });
+    renderApp('/ventures/w1');
+    expect(await screen.findByText('1 account')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: "Manage this venture's accounts" })).toHaveAttribute(
+      'href',
+      '/accounts?venture=w1',
+    );
+    expect(screen.getByRole('link', { name: 'Add an account' })).toHaveAttribute(
+      'href',
+      '/accounts?venture=w1&add=1',
+    );
+    expect(screen.queryByRole('form', { name: /social account/i })).not.toBeInTheDocument();
+  });
+
+  it('gives an empty venture one next step that goes to the new brand field', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...workspaceRoutes(true),
+      'GET /workspaces/w1/brands': { status: 200, body: { brands: [] } },
+    });
+    renderApp('/ventures/w1');
+    expect(await screen.findByText(/Next step: add a brand\./)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add a brand' }));
+    expect(screen.getByLabelText('New brand name')).toHaveFocus();
   });
 
   it('adds a brand to the list', async () => {

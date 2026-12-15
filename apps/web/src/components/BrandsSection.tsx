@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import { createBrandRequestSchema, updateBrandRequestSchema } from '@sp/contracts';
 import type { BrandDto, SocialAccountDto } from '@sp/contracts';
-import { AccountsSection } from './AccountsSection.js';
+import { Link } from 'react-router';
 import { createBrand, deleteBrand, updateBrand } from '../api/client.js';
 import { FormError, TextAreaField, TextField, useFocusFirstError } from './fields.js';
 import { useFormState, validateWith } from '../forms.js';
@@ -11,7 +11,6 @@ const LABELS = { name: 'Name', description: 'Description' };
 const KNOWN_FIELDS = ['name', 'description', 'slug'];
 
 type Change = (brands: readonly BrandDto[]) => readonly BrandDto[];
-type AccountsChange = (accounts: readonly SocialAccountDto[]) => readonly SocialAccountDto[];
 
 interface BrandsSectionProps {
   readonly workspaceId: string;
@@ -19,7 +18,6 @@ interface BrandsSectionProps {
   readonly accounts: readonly SocialAccountDto[];
   readonly canManage: boolean;
   readonly onChange: (change: Change) => void;
-  readonly onAccountsChange: (change: AccountsChange) => void;
 }
 
 export function BrandsSection({
@@ -28,52 +26,68 @@ export function BrandsSection({
   accounts,
   canManage,
   onChange,
-  onAccountsChange,
 }: BrandsSectionProps) {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const addRef = useRef<HTMLDivElement | null>(null);
 
   return (
     <section className="panel" aria-labelledby="brands-heading">
       <h2 id="brands-heading" tabIndex={-1} ref={headingRef}>
         Brands
       </h2>
-      {brands.length > 0 && (
-        <p className="hint">
-          Posts can be drafted and scheduled for an account that is not connected yet. The app
-          publishes to Instagram accounts and Facebook Pages that are connected on the Instagram and
-          Facebook connection page. Every other account is posted to by hand.
-        </p>
-      )}
       {brands.length === 0 ? (
-        <p>This venture has no brands yet.</p>
+        <>
+          <p>This venture has no brands yet.</p>
+          {canManage && (
+            <p>
+              Next step: add a brand.{' '}
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => addRef.current?.querySelector('input')?.focus()}
+              >
+                Add a brand
+              </button>
+            </p>
+          )}
+        </>
       ) : (
-        <ul className="item-list">
-          {brands.map((brand) => (
-            <BrandItem
-              key={brand.id}
-              brand={brand}
-              accounts={accounts.filter((account) => account.brandId === brand.id)}
-              canManage={canManage}
-              onAccountsChange={onAccountsChange}
-              onUpdated={(updated) =>
-                onChange((current) =>
-                  current.map((item) => (item.id === updated.id ? updated : item)),
-                )
-              }
-              onDeleted={() => {
-                onChange((current) => current.filter((item) => item.id !== brand.id));
-                // The deleted item takes focus with it, so move focus somewhere sensible.
-                headingRef.current?.focus();
-              }}
-            />
-          ))}
-        </ul>
+        <>
+          <ul className="item-list">
+            {brands.map((brand) => (
+              <BrandItem
+                key={brand.id}
+                workspaceId={workspaceId}
+                brand={brand}
+                accounts={accounts.filter((account) => account.brandId === brand.id)}
+                canManage={canManage}
+                onUpdated={(updated) =>
+                  onChange((current) =>
+                    current.map((item) => (item.id === updated.id ? updated : item)),
+                  )
+                }
+                onDeleted={() => {
+                  onChange((current) => current.filter((item) => item.id !== brand.id));
+                  // The deleted item takes focus with it, so move focus somewhere sensible.
+                  headingRef.current?.focus();
+                }}
+              />
+            ))}
+          </ul>
+          <p>
+            <Link to={`/accounts?venture=${encodeURIComponent(workspaceId)}`}>
+              Manage this venture&apos;s accounts
+            </Link>
+          </p>
+        </>
       )}
       {canManage && (
-        <AddBrandForm
-          workspaceId={workspaceId}
-          onAdded={(brand) => onChange((current) => [...current, brand])}
-        />
+        <div ref={addRef}>
+          <AddBrandForm
+            workspaceId={workspaceId}
+            onAdded={(brand) => onChange((current) => [...current, brand])}
+          />
+        </div>
       )}
     </section>
   );
@@ -155,19 +169,19 @@ function AddBrandForm({
 type Mode = 'view' | 'edit' | 'confirm-delete';
 
 interface BrandItemProps {
+  readonly workspaceId: string;
   readonly brand: BrandDto;
   readonly accounts: readonly SocialAccountDto[];
   readonly canManage: boolean;
-  readonly onAccountsChange: (change: AccountsChange) => void;
   readonly onUpdated: (brand: BrandDto) => void;
   readonly onDeleted: () => void;
 }
 
 function BrandItem({
+  workspaceId,
   brand,
   accounts,
   canManage,
-  onAccountsChange,
   onUpdated,
   onDeleted,
 }: BrandItemProps) {
@@ -231,12 +245,18 @@ function BrandItem({
           onDeleted={onDeleted}
         />
       )}
-      <AccountsSection
-        brand={brand}
-        accounts={accounts}
-        canManage={canManage}
-        onChange={onAccountsChange}
-      />
+      <p>
+        {accounts.length === 0 ? (
+          <>
+            No accounts yet.{' '}
+            <Link to={`/accounts?venture=${encodeURIComponent(workspaceId)}&add=1`}>
+              Add an account
+            </Link>
+          </>
+        ) : (
+          `${accounts.length} ${accounts.length === 1 ? 'account' : 'accounts'}`
+        )}
+      </p>
     </li>
   );
 }

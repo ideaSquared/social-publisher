@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router';
 
 /**
@@ -43,4 +44,21 @@ export function RedirectWithParams({
   const nextSearch =
     asVenture && workspaceId !== undefined ? searchWith(search, { venture: workspaceId }) : search;
   return <Navigate to={`${path}${nextSearch}${hash}`} replace />;
+}
+
+/**
+ * An old `/ventures/<id>#account-<accountId>` address goes to that account on the Accounts page.
+ * Any other address under a venture shows `children`.
+ */
+export function OldAccountAddress({ children }: { readonly children: ReactNode }) {
+  const { hash } = useLocation();
+  if (hash.startsWith('#account-')) {
+    return (
+      <Navigate
+        to={`/accounts?account=${encodeURIComponent(hash.slice('#account-'.length))}`}
+        replace
+      />
+    );
+  }
+  return children;
 }

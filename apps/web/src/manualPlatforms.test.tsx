@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { App } from './App.js';
+import { accountsPageRoutes } from './test/helpers.js';
 import {
   accountDto,
   brandDto,
@@ -73,17 +74,18 @@ function workspaceRoutes(accounts: readonly ReturnType<typeof accountDto>[]) {
     ...session,
     ...summary,
     'GET /workspaces/w1': { status: 200, body: { workspace: workspaceDto() } },
-    'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto({ id: ALPHA })] } },
     'GET /workspaces/w1/accounts': { status: 200, body: { accounts } },
+    ...accountsPageRoutes(accounts, { brands: [brandDto({ id: ALPHA })] }),
   };
 }
 
 describe('adding accounts on platforms posted by hand', () => {
   it('lists every platform, marking those posted by hand', async () => {
     mockApi(workspaceRoutes([]));
-    renderApp('/ventures/w1');
-    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
-    const options = within(form)
+    renderApp('/accounts');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
+    const options = within(within(form).getByLabelText('Platform'))
       .getAllByRole('option')
       .map((option) => option.textContent);
     expect(options).toEqual([
@@ -103,8 +105,10 @@ describe('adding accounts on platforms posted by hand', () => {
       ...workspaceRoutes([]),
       [`POST /brands/${ALPHA}/accounts`]: { status: 201, body: { account: facebook } },
     });
-    renderApp('/ventures/w1');
-    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
+    await within(form).findByLabelText('Brand');
     await user.selectOptions(within(form).getByLabelText('Platform'), 'facebook');
     expect(within(form).getByLabelText('Page name')).toBeInTheDocument();
     expect(within(form).queryByLabelText('Handle')).not.toBeInTheDocument();
@@ -114,7 +118,7 @@ describe('adding accounts on platforms posted by hand', () => {
       'https://www.facebook.com/profile.php?id=61558200470900',
     );
     await user.click(within(form).getByRole('button', { name: 'Add account' }));
-    expect(await screen.findByText('Facebook Adopt Dont Shop')).toBeInTheDocument();
+    expect(await screen.findByText(/^Account Facebook Adopt Dont Shop added/)).toBeInTheDocument();
     expect(screen.queryByText(/@Adopt/)).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Account Facebook Adopt Dont Shop added.');
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
@@ -127,8 +131,10 @@ describe('adding accounts on platforms posted by hand', () => {
   it('refuses a profile address on another site before sending', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi(workspaceRoutes([]));
-    renderApp('/ventures/w1');
-    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
+    await within(form).findByLabelText('Brand');
     await user.selectOptions(within(form).getByLabelText('Platform'), 'youtube');
     await user.type(within(form).getByLabelText('Handle'), '@WellybootGames');
     await user.type(
@@ -147,8 +153,10 @@ describe('adding accounts on platforms posted by hand', () => {
   it('tells a TikTok handle from a Facebook name when the name is not valid', async () => {
     const user = userEvent.setup();
     mockApi(workspaceRoutes([]));
-    renderApp('/ventures/w1');
-    const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
+    renderApp('/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Add an account' }));
+    const form = await screen.findByRole('form', { name: 'Add an account' });
+    await within(form).findByLabelText('Brand');
     await user.selectOptions(within(form).getByLabelText('Platform'), 'tiktok');
     await user.type(within(form).getByLabelText('Handle'), 'has space');
     await user.click(within(form).getByRole('button', { name: 'Add account' }));
@@ -156,13 +164,27 @@ describe('adding accounts on platforms posted by hand', () => {
   });
 
   it('shows names without an @ for Facebook and Discord, and with one for handles', async () => {
+    const user = userEvent.setup();
     mockApi(workspaceRoutes([facebook, discord, tiktok]));
-    renderApp('/ventures/w1');
-    expect(await screen.findByText('Facebook Adopt Dont Shop')).toBeInTheDocument();
-    expect(screen.getByText('Discord Wellyboot Games')).toBeInTheDocument();
-    expect(screen.getByText('TikTok @wellybootgames')).toBeInTheDocument();
-    expect(screen.getAllByText('Posted by hand')).toHaveLength(3);
-    expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
+    renderApp('/accounts');
+    expect(
+      await screen.findByRole('button', { name: 'Manage Facebook Adopt Dont Shop' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Manage Discord Wellyboot Games' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Manage TikTok @wellybootgames' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Manage Facebook Adopt Dont Shop' }));
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Facebook Adopt Dont Shop' }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Facebook Adopt Dont Shop' })).getByText(
+        'Posted by hand',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: facebook.profileUrl ?? '' })).toHaveAttribute(
       'target',
       '_blank',
@@ -183,7 +205,7 @@ describe('adding accounts on platforms posted by hand', () => {
         },
       }),
     });
-    renderApp('/ventures/w1');
+    renderApp(`/accounts?account=${TIKTOK_ACCOUNT}`);
     const field = await screen.findByRole('textbox', {
       name: 'Profile address for TikTok @wellybootgames',
     });

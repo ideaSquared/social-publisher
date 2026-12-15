@@ -1,11 +1,18 @@
-import { useCallback, useId } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { PLATFORM_RULES, formatAccountName } from '@sp/contracts';
-import type { AccountListItemDto } from '@sp/contracts';
+import { PLATFORM_RULES, formatAccountName, formatPlatformAccount } from '@sp/contracts';
+import type { AccountListItemDto, SocialAccountDto } from '@sp/contracts';
 import { listAllAccounts } from '../api/client.js';
-import { ConnectionChip } from '../components/AccountsSection.js';
+import {
+  AccountPanel,
+  AddAccountForm,
+  ConnectionChip,
+  PostedByHandChip,
+} from '../components/AccountControls.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
+import type { Resource } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';
 import { useVenture } from '../venture.js';
 
@@ -15,36 +22,179 @@ const NEEDS_ATTENTION = 'needs_attention';
 export function AccountsPage() {
   useDocumentTitle('Accounts');
   const { venture } = useVenture();
-  const managesOrganisation = useManagedOrganisations().length > 0;
-  const [searchParams, setSearchParams] = useSearchParams();
-  const showId = useId();
-  const status = searchParams.get('status') === NEEDS_ATTENTION ? NEEDS_ATTENTION : '';
-
-  const setStatus = (value: string): void => {
-    const next = new URLSearchParams(searchParams);
-    if (value === '') next.delete('status');
-    else next.set('status', value);
-    setSearchParams(next);
-  };
-
   return (
     <>
       <h1>Accounts</h1>
       <VentureNote />
-      <ul className="link-list">
-        {managesOrganisation && (
-          <li>
-            <Link to="/accounts/meta">Connect Instagram and Facebook</Link>
-          </li>
+      <AccountsBody key={venture?.id ?? ''} />
+    </>
+  );
+}
+
+function AccountsBody() {
+  const { venture, ventures } = useVenture();
+  const workspaceId = venture?.id;
+  const managesOrganisation = useManagedOrganisations().length > 0;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showId = useId();
+  const status = searchParams.get('status') === NEEDS_ATTENTION ? NEEDS_ATTENTION : '';
+  const openId = searchParams.get('account') ?? undefined;
+  const [adding, setAdding] = useState(searchParams.get('add') === '1');
+  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const addButton = useRef<HTMLButtonElement | null>(null);
+  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  const previousOpen = useRef<string | undefined>(undefined);
+  const { state, update } = useResource(
+    useCallback((signal: AbortSignal) => listAllAccounts(workspaceId, signal), [workspaceId]),
+  );
+  const [lookup, setLookup] = useState<
+    { readonly id: string; readonly account: AccountListItemDto | undefined } | undefined
+  >(undefined);
+  const managed = ventures.filter((candidate) => candidate.canManage);
+
+  const setParam = (name: string, value: string | undefined): void => {
+    const next = new URLSearchParams(searchParams);
+    if (value === undefined || value === '') next.delete(name);
+    else next.set(name, value);
+    setSearchParams(next);
+  };
+
+  // An account in the address that the list does not hold (another venture): look it up.
+  const loadedIds = state.status === 'ready' ? state.data.map((account) => account.id) : undefined;
+  const needsLookup =
+    openId !== undefined &&
+    loadedIds !== undefined &&
+    !loadedIds.includes(openId) &&
+    lookup?.id !== openId;
+  useEffect(() => {
+    if (!needsLookup || openId === undefined) return;
+    const controller = new AbortController();
+    listAllAccounts(undefined, controller.signal).then(
+      (all) => {
+        if (!controller.signal.aborted) {
+          setLookup({ id: openId, account: all.find((account) => account.id === openId) });
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) setLookup({ id: openId, account: undefined });
+      },
+    );
+    return () => controller.abort();
+  }, [needsLookup, openId]);
+
+  // Closing the panel returns focus to the button that opened it.
+  useEffect(() => {
+    const was = previousOpen.current;
+    previousOpen.current = openId;
+    if (was !== undefined && openId === undefined) {
+      (document.getElementById(`manage-${was}`) ?? noticeRef.current)?.focus();
+    }
+  }, [openId]);
+
+  const setStatus = (value: string): void => setParam('status', value);
+
+  const open: AccountListItemDto | undefined =
+    openId === undefined
+      ? undefined
+      : ((state.status === 'ready'
+          ? state.data.find((account) => account.id === openId)
+          : undefined) ?? (lookup?.id === openId ? lookup.account : undefined));
+
+  const replaceAccount = (updated: SocialAccountDto): void => {
+    update((list) =>
+      list.map((account) => (account.id === updated.id ? { ...account, ...updated } : account)),
+    );
+    if (lookup?.account?.id === updated.id) {
+      setLookup({ id: lookup.id, account: { ...lookup.account, ...updated } });
+    }
+  };
+
+  const rows =
+    state.status === 'ready' && status === NEEDS_ATTENTION
+      ? state.data.filter((account) => account.connectionStatus === 'needs_attention')
+      : state.status === 'ready'
+        ? state.data
+        : [];
+  const openInRows = open !== undefined && rows.some((account) => account.id === open.id);
+  const otherVenture =
+    open !== undefined && venture !== undefined && open.workspaceId !== venture.id
+      ? `This account is in ${open.workspaceName}, not in ${venture.name}, the venture you chose.`
+      : undefined;
+
+  const panel =
+    open === undefined ? null : (
+      <AccountPanel
+        key={open.id}
+        account={open}
+        canManage={
+          ventures.find((candidate) => candidate.id === open.workspaceId)?.canManage ?? false
+        }
+        managesOrganisation={managesOrganisation}
+        note={otherVenture}
+        onUpdated={replaceAccount}
+        onDeleted={() => {
+          const name = formatPlatformAccount(open.platform, open.handle);
+          update((list) => list.filter((account) => account.id !== open.id));
+          setLookup(undefined);
+          setNotice(`Account ${name} deleted.`);
+          setParam('account', undefined);
+        }}
+        onClose={() => setParam('account', undefined)}
+      />
+    );
+
+  return (
+    <>
+      <div className="actions">
+        {managed.length > 0 && (
+          <button
+            type="button"
+            ref={addButton}
+            className="secondary"
+            aria-expanded={adding}
+            onClick={() => {
+              setNotice(undefined);
+              setAdding(true);
+            }}
+          >
+            Add an account
+          </button>
         )}
-        <li>
-          <Link to="/accounts/add">Add accounts from a list</Link>
-        </li>
-      </ul>
-      <p>
-        Single accounts, profile addresses and Discord webhooks are managed on each venture&apos;s
-        page for now.
-      </p>
+        <Link className="button" to="/accounts/add">
+          Add accounts from a list
+        </Link>
+        {managesOrganisation && (
+          <Link className="button" to="/accounts/meta">
+            Connect Instagram and Facebook
+          </Link>
+        )}
+      </div>
+      {notice !== undefined && (
+        <p role="status" tabIndex={-1} ref={noticeRef}>
+          {notice}
+        </p>
+      )}
+      {adding && (
+        <AddAccountForm
+          ventures={managed}
+          initialVentureId={
+            managed.some((item) => item.id === venture?.id)
+              ? (venture?.id ?? '')
+              : managed.length === 1
+                ? (managed[0]?.id ?? '')
+                : ''
+          }
+          onAdded={(account, ventureName) => {
+            if (workspaceId === undefined || workspaceId === account.workspaceId) {
+              update((list) => [...list, { ...account, workspaceName: ventureName }]);
+            }
+          }}
+          onClose={() => {
+            setAdding(false);
+            addButton.current?.focus();
+          }}
+        />
+      )}
       <div className="list-filters" role="group" aria-label="Filter accounts">
         <div className="calendar-filter">
           <label htmlFor={showId}>Show</label>
@@ -54,31 +204,43 @@ export function AccountsPage() {
           </select>
         </div>
       </div>
+      {openId !== undefined && open === undefined && lookup?.id === openId && (
+        <p role="status">This account does not exist, or you do not have access to it.</p>
+      )}
+      {!openInRows && panel}
       <AccountTable
-        key={venture?.id ?? ''}
-        workspaceId={venture?.id}
+        state={state}
+        rows={rows}
+        openId={openId}
+        panel={openInRows ? panel : null}
         ventureName={venture?.name}
         needsAttentionOnly={status === NEEDS_ATTENTION}
         onShowAll={() => setStatus('')}
+        onToggle={(id) => setParam('account', id === openId ? undefined : id)}
       />
     </>
   );
 }
 
 function AccountTable({
-  workspaceId,
+  state,
+  rows,
+  openId,
+  panel,
   ventureName,
   needsAttentionOnly,
   onShowAll,
+  onToggle,
 }: {
-  readonly workspaceId: string | undefined;
+  readonly state: Resource<readonly AccountListItemDto[]>;
+  readonly rows: readonly AccountListItemDto[];
+  readonly openId: string | undefined;
+  readonly panel: ReactNode;
   readonly ventureName: string | undefined;
   readonly needsAttentionOnly: boolean;
   readonly onShowAll: () => void;
+  readonly onToggle: (id: string) => void;
 }) {
-  const { state } = useResource(
-    useCallback((signal: AbortSignal) => listAllAccounts(workspaceId, signal), [workspaceId]),
-  );
   if (state.status === 'loading') return <p role="status">Loading accounts.</p>;
   if (state.status === 'error') {
     return (
@@ -88,9 +250,7 @@ function AccountTable({
       </p>
     );
   }
-  const accounts = needsAttentionOnly
-    ? state.data.filter((account) => account.connectionStatus === 'needs_attention')
-    : state.data;
+  const accounts = rows;
   if (accounts.length === 0) {
     const where = ventureName === undefined ? 'any venture' : ventureName;
     return (
@@ -112,23 +272,41 @@ function AccountTable({
   }
   return (
     <div className="table-scroll" role="region" aria-label="Accounts table" tabIndex={0}>
-      <table className="data-table accounts-table">
-        <thead>
-          <tr>
-            <th scope="col">Venture</th>
-            <th scope="col">Brand</th>
-            <th scope="col">Platform</th>
-            <th scope="col">Account</th>
-            <th scope="col">How it posts</th>
-            <th scope="col">Status</th>
-            <th scope="col">
+      <table className="data-table accounts-table" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">
+              Venture
+            </th>
+            <th scope="col" role="columnheader">
+              Brand
+            </th>
+            <th scope="col" role="columnheader">
+              Platform
+            </th>
+            <th scope="col" role="columnheader">
+              Account
+            </th>
+            <th scope="col" role="columnheader">
+              How it posts
+            </th>
+            <th scope="col" role="columnheader">
+              Status
+            </th>
+            <th scope="col" role="columnheader">
               <span className="visually-hidden">Manage</span>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {accounts.map((account) => (
-            <AccountRow key={account.id} account={account} />
+            <AccountRow
+              key={account.id}
+              account={account}
+              isOpen={account.id === openId}
+              panel={account.id === openId ? panel : null}
+              onToggle={onToggle}
+            />
           ))}
         </tbody>
       </table>
@@ -136,24 +314,62 @@ function AccountTable({
   );
 }
 
-function AccountRow({ account }: { readonly account: AccountListItemDto }) {
+function AccountRow({
+  account,
+  isOpen,
+  panel,
+  onToggle,
+}: {
+  readonly account: AccountListItemDto;
+  readonly isOpen: boolean;
+  readonly panel: ReactNode;
+  readonly onToggle: (id: string) => void;
+}) {
   const name = formatAccountName(account.platform, account.handle);
-  const href = `/ventures/${encodeURIComponent(account.workspaceId)}#account-${encodeURIComponent(account.id)}`;
   return (
-    <tr>
-      <th scope="row">{account.workspaceName}</th>
-      <td>{account.brandName}</td>
-      <td>{PLATFORM_RULES[account.platform].label}</td>
-      <td>{name}</td>
-      <td>{account.publishMode === 'automatic' ? 'The app posts' : 'You post by hand'}</td>
-      <td>
-        <ConnectionChip status={account.connectionStatus} />
-      </td>
-      <td>
-        <Link to={href} aria-label={`Manage ${PLATFORM_RULES[account.platform].label} ${name}`}>
-          Manage
-        </Link>
-      </td>
-    </tr>
+    <>
+      <tr role="row">
+        <th scope="row" role="rowheader" data-label="Venture">
+          {account.workspaceName}
+        </th>
+        <td role="cell" data-label="Brand">
+          {account.brandName}
+        </td>
+        <td role="cell" data-label="Platform">
+          {PLATFORM_RULES[account.platform].label}
+        </td>
+        <td role="cell" data-label="Account">
+          {name}
+        </td>
+        <td role="cell" data-label="How it posts">
+          {account.publishMode === 'automatic' ? 'The app posts' : 'You post by hand'}
+        </td>
+        <td role="cell" data-label="Status">
+          {account.publishMode === 'manual' ? (
+            <PostedByHandChip />
+          ) : (
+            <ConnectionChip status={account.connectionStatus} />
+          )}
+        </td>
+        <td role="cell">
+          <button
+            type="button"
+            id={`manage-${account.id}`}
+            aria-expanded={isOpen}
+            aria-label={`Manage ${PLATFORM_RULES[account.platform].label} ${name}`}
+            onClick={() => onToggle(account.id)}
+          >
+            Manage
+          </button>
+        </td>
+      </tr>
+      {isOpen && panel !== null && (
+        <tr className="account-panel-row" role="row">
+          <td colSpan={7} role="cell">
+            {panel}
+          </td>
+        </tr>
+      )}
+    </>
   );
 }

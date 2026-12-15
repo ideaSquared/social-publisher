@@ -199,7 +199,7 @@ export function AddAccountsFromListPage() {
           <ul className="item-list">
             {step.added.byWorkspace.map((workspace) => (
               <li key={workspace.workspaceId}>
-                <Link to={`/ventures/${encodeURIComponent(workspace.workspaceId)}`}>
+                <Link to={`/accounts?venture=${encodeURIComponent(workspace.workspaceId)}`}>
                   {workspace.workspaceName}
                 </Link>
                 <p>{workspace.count === 1 ? '1 account' : `${workspace.count} accounts`} added.</p>

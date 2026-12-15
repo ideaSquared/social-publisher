@@ -1,10 +1,6 @@
-import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
-  DATED_CAMPAIGN_STATUS_MESSAGE,
-  MAX_CAMPAIGN_DAYS,
   createCampaignRequestSchema,
-  daysBetween,
   deleteCampaignRequestSchema,
   updateCampaignRequestSchema,
 } from '@sp/contracts';
@@ -12,21 +8,11 @@ import type { DeleteCampaignKeepPostsResponse } from '@sp/contracts';
 import { currentUser } from '../auth/middleware.js';
 import type { AppContext, AppEnv } from '../auth/middleware.js';
 import type { Database } from '../db/index.js';
-import { schema } from '../db/index.js';
-import {
-  conflict,
-  forbidden,
-  invalid,
-  isUniqueViolation,
-  notFound,
-  parseBody,
-  uuidParam,
-} from '../http/errors.js';
+import { forbidden, invalid, notFound, parseBody, uuidParam } from '../http/errors.js';
 import type { Logger } from '../logger.js';
 import type { MediaStorage } from '../media/storage.js';
 import type { ProviderRegistry } from '../publishing/provider.js';
 import { getWorkspaceAccess } from '../workspaces/access.js';
-import { defined } from '../workspaces/routes.js';
 import {
   createCampaign,
   deleteCampaignKeepingPosts,
@@ -35,9 +21,8 @@ import {
   getCampaignDetail,
   getCampaignDto,
   listCampaigns,
+  updateCampaign,
 } from './service.js';
-
-const { campaigns } = schema;
 
 export interface CampaignRouteDeps {
   readonly db: Database;
@@ -46,11 +31,6 @@ export interface CampaignRouteDeps {
   readonly providers: ProviderRegistry;
   readonly onScheduleChanged: () => Promise<void>;
 }
-
-const DUPLICATE_NAME = 'This brand already has a campaign with that name.';
-
-/** The only statuses a client may send for a campaign with dates: pause it, or resume it. */
-const DATED_CAMPAIGN_STATUSES = ['paused', 'active'];
 
 /** Mounted behind `requireUser`. Anyone who can see the workspace reads; managers change. */
 export function campaignRoutes({
@@ -99,47 +79,8 @@ export function campaignRoutes({
     const { campaign, access } = campaignAccess(c);
     if (!access.canManage) throw forbidden('You cannot change this campaign.');
     const body = await parseBody(updateCampaignRequestSchema, c);
-    const startDate = body.startDate ?? campaign.startDate;
-    const endDate = body.endDate ?? campaign.endDate;
-    if (startDate === null && endDate !== null) {
-      throw invalid([{ path: 'startDate', message: 'Enter a start date.' }]);
-    }
-    if (startDate !== null && endDate === null) {
-      throw invalid([{ path: 'endDate', message: 'Enter an end date.' }]);
-    }
-    if (startDate !== null && endDate !== null) {
-      // One date may be sent alone, so the pair is checked against the stored other one.
-      const days = daysBetween(startDate, endDate) + 1;
-      if (days < 1) {
-        throw invalid([
-          { path: 'endDate', message: 'The end date must be on or after the start date.' },
-        ]);
-      }
-      if (days > MAX_CAMPAIGN_DAYS) {
-        throw invalid([
-          {
-            path: 'endDate',
-            message: `A campaign can be at most ${MAX_CAMPAIGN_DAYS} days long.`,
-          },
-        ]);
-      }
-      if (body.status !== undefined && !DATED_CAMPAIGN_STATUSES.includes(body.status)) {
-        throw invalid([{ path: 'status', message: DATED_CAMPAIGN_STATUS_MESSAGE }]);
-      }
-    }
-    try {
-      const updated = db
-        .update(campaigns)
-        .set({ ...defined(body), updatedAt: new Date() })
-        .where(eq(campaigns.id, campaign.id))
-        .returning()
-        .get();
-      if (updated === undefined) throw notFound('Campaign not found.');
-      return c.json({ campaign: getCampaignDto(db, updated) });
-    } catch (error) {
-      if (isUniqueViolation(error)) throw conflict(DUPLICATE_NAME);
-      throw error;
-    }
+    const updated = updateCampaign(db, campaign, body);
+    return c.json({ campaign: getCampaignDto(db, updated) });
   });
 
   /**

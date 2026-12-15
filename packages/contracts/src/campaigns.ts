@@ -135,6 +135,59 @@ export const updateCampaignRequestSchema = z
   });
 export type UpdateCampaignRequest = z.infer<typeof updateCampaignRequestSchema>;
 
+/**
+ * What a `full` import key sends to `PUT /import/campaigns`. Every field but the brand and the
+ * name is optional, and a field that is left out is left as it is: on a new campaign the
+ * defaults of the Campaigns screen apply, on an existing one nothing changes. Each field has the
+ * rules the owner's form has. Unknown fields are refused. A period needs both dates, or neither
+ * (a campaign without a period is allowed here, as in the database). A date sent alone is
+ * checked against the stored other one by the API.
+ */
+export const importCampaignRequestSchema = z
+  .object({
+    brand: z.string().trim().min(1).max(200).optional(),
+    brandId: z.uuid().optional(),
+    name: campaignFields.name,
+    stage: campaignFields.stage.optional(),
+    type: campaignFields.type.optional(),
+    status: campaignFields.status.optional(),
+    goal: campaignFields.goal.optional(),
+    audience: campaignFields.audience.optional(),
+    callToAction: campaignFields.callToAction.optional(),
+    watchFor: campaignFields.watchFor.optional(),
+    startDate: calendarDate('Enter a start date as YYYY-MM-DD.').optional(),
+    endDate: calendarDate('Enter an end date as YYYY-MM-DD.').optional(),
+    pacing: z.enum(CAMPAIGN_PACINGS).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if ((value.brand === undefined) === (value.brandId === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['brand'],
+        message: 'Send either brand (a name) or brandId, not both and not neither.',
+      });
+    }
+    if (value.startDate !== undefined && value.endDate !== undefined) {
+      const problem = periodProblems(value.startDate, value.endDate);
+      if (problem !== null) {
+        context.addIssue({ code: 'custom', path: ['endDate'], message: problem });
+      }
+    }
+  });
+export type ImportCampaignRequest = z.infer<typeof importCampaignRequestSchema>;
+
+export type ImportCampaignOutcome = 'created' | 'updated' | 'unchanged';
+
+/** The answer to `PUT /import/campaigns`. */
+export interface PutImportCampaignResponse {
+  readonly outcome: ImportCampaignOutcome;
+  readonly id: string;
+  /** The name as the app stores it, which may differ in case from the one sent. */
+  readonly name: string;
+  readonly webPath: string;
+}
+
 export interface CampaignCountsDto {
   /** Every post in the campaign. */
   readonly total: number;

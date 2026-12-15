@@ -1383,7 +1383,7 @@ when any account is by hand. `public/robots.txt` allows Meta's fetcher to read `
 
 The web app is React with react-router. Everything below is in `apps/web/src`.
 
-**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the nine sections are a sidebar. Below that they are a bottom tab bar (This week, Calendar, Posts, Ready to post, More); "More" opens a sheet with all nine sections and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
+**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button, and on the one-at-a-time view of `/needs-approval`, where Approve is) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the nine sections are a sidebar. Below that they are a bottom tab bar (This week, Calendar, Posts, Ready to post, More); "More" opens a sheet with all nine sections and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
 
 **Routes.** All inside the shell, after sign-in.
 
@@ -1394,7 +1394,8 @@ The web app is React with react-router. Everything below is in `apps/web/src`.
 | `/posts`, `?filter=`                                                                       | Posts list (`GET /posts`)                                                                                                            |
 | `/posts/new`, `/posts/:postId`                                                             | Composer. The venture is the chosen one, the only one, one picked first, or the post's own                                           |
 | `/drafts`                                                                                  | Drafts the weekly task wrote, by state (`GET /drafts`), with Edit, Reject, Reopen, Build again and Delete                            |
-| `/needs-approval`, `/ready-to-post`                                                        | As before, filtered by the chosen venture                                                                                            |
+| `/needs-approval`, `?post=`, `?view=list`, `?state=rejected`                               | One post at a time (opening at `post`), or the list by week and day, or the rejected posts. See "Needs approval"                     |
+| `/ready-to-post`                                                                           | As before, filtered by the chosen venture                                                                                            |
 | `/campaigns`, `/campaigns/:campaignId`                                                     | Campaigns grouped by venture; one campaign                                                                                           |
 | `/accounts`, `?state=`, `?platform=`, `?status=needs_attention`, `?account=<id>`, `?add=1` | All accounts (`GET /accounts`) grouped by venture; the one place accounts are managed: Manage opens an account's panel under its row |
 | `/accounts/meta`, `/accounts/add`                                                          | Instagram and Facebook connection; add accounts from a list                                                                          |
@@ -1558,6 +1559,50 @@ opened, the check notes and the link. An overdue row says "Overdue by N days" or
 (`overdueText`). After Mark as posted the row leaves the list, a banner says what was marked and
 lists everything marked in the visit with Undo (`POST /variants/:id/undo-posted`), the counts
 refresh, and focus moves to the next row's first button (or to the banner when none is left).
+
+### Needs approval
+
+`pages/NeedsApprovalPage.tsx` chooses the view: `?view=list` or `?state=rejected` show the list
+(by week and day, "Approve all in this week", Rejected, Reopen); anything else shows
+`pages/ApprovalQueue.tsx`, one post at a time. Both read `GET /approvals` once and filter by the
+venture switcher in the browser.
+
+- **Top.** "Post 3 of 112" and the venture (and the brand when its name differs), Previous, "See
+  all as a list" and a closed "Keys" disclosure (hidden under 40rem, where there is no keyboard).
+  The venture filter is the top-bar switcher; the page has no second one.
+- **The post.** Title (an `h2` that takes focus when a new post is shown, so a screen reader reads
+  it), Edit post, the image or the carousel (one large image, Previous image and Next image, swipe,
+  and every image as a thumbnail button) or the video (`<video controls preload="metadata">` with
+  the cover as poster), the caption (once when every account has the same one, otherwise with a
+  "Caption for" choice of account), the check notes and the link.
+- **Accounts.** One row each: platform and handle, who posts it as a tag ("App" for automatic, "You"
+  for by hand; "Posted by:" is read out), and "When", a required `datetime-local` in the venture's
+  zone. Problems are one short line each from `queueProblems` (`approvals.ts`): "Choose a time."
+  for no time, "This time has passed. Choose a new time.", or the platform rule from
+  `schedulingProblems` with an "Edit post" link. Accounts handled outside the app are one line,
+  "Already posted: Facebook, Instagram" (or "Scheduled outside the app: …" while their time is
+  ahead), with nothing to do on them.
+- **Decisions.** A bar, sticky at the bottom of the screen (above the tab bar on a phone): Approve
+  (the page's one signal-coloured button), Reject and Skip. Reject swaps the bar for "Reason
+  (optional)", Reject post and Cancel (Escape). Approve first checks the account problems in the
+  browser; with any, nothing is sent, the bar says "Not approved. Fix the problems first." and focus
+  goes to the first field that needs a time. Otherwise every draft account is approved, with the
+  times that differ from the plan sent as `times`, exactly as the list does.
+- **Optimistic.** A decision takes the post out of the queue and shows the next one at once; the
+  request runs in the background. The status line says "Approved. 111 left." (or "Rejected. …",
+  "Skipped.") with Undo for 8 seconds (`UNDO_MS`). A refused request puts the post back on screen
+  with the reason. Undo waits for the request, then calls `POST /posts/:id/unapprove` (approve),
+  `POST /posts/:id/reopen` (reject) or simply shows the post again (skip). Skip and the end of the
+  queue wrap round to the first post (`nextInQueue`).
+- **Keys.** A approve, R reject, S or the right arrow skip, the left arrow previous, E edit. They are
+  ignored while typing in a field, on a video, in a dialog, or with Ctrl, Alt or Cmd, and are named
+  on the buttons with `aria-keyshortcuts`.
+- **Edit post.** Opens the composer with `{ returnTo: '/needs-approval?post=<id>' }` in the router
+  state. After a successful save of an existing post the composer goes back there
+  (`approvalReturnFromState` accepts only `/needs-approval` addresses), and its back link reads
+  "Back to approval".
+- **Empty.** "Nothing waiting for approval." (with "in <venture>" when filtered) and a link to the
+  Calendar.
 
 ## Import API
 
@@ -1877,6 +1922,7 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `POST /api/v1/posts/:id/approve`                                                                                                                    | Approves a post and schedules its ticked accounts.                                                                                                             |
 | `POST /api/v1/posts/:id/reject`                                                                                                                     | Rejects a post that is waiting for approval.                                                                                                                   |
 | `POST /api/v1/posts/:id/reopen`                                                                                                                     | Puts a rejected post back into approval.                                                                                                                       |
+| `POST /api/v1/posts/:id/unapprove`                                                                                                                  | Takes back an approval ("Undo"). 409 unless approved and nothing has gone out.                                                                                 |
 | `POST /api/v1/approvals/approve-many`                                                                                                               | Approves several posts, each on its own.                                                                                                                       |
 | `GET /api/v1/ready-to-post`                                                                                                                         | Posts waiting to be made by hand, oldest first. `?workspaceId=` narrows it.                                                                                    |
 | `GET /api/v1/publishing/summary`                                                                                                                    | Counts of accounts by status. `?workspaceId=` narrows it.                                                                                                      |

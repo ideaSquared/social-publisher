@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or } from 'drizzle-orm';
 import { inList } from '../db/in-list.js';
 import { addDays, planPosts, utcToZonedDate, utcToZonedInput } from '@sp/contracts';
 import type {
@@ -277,6 +277,62 @@ export function reopenPost(db: Database, postId: string, now = new Date()): void
     if (post === undefined) throw notFound('Post not found.');
     throw conflict('Only a rejected post can be reopened.');
   }
+}
+
+/** Variant statuses that mean nothing has gone out yet, so approving can be taken back. */
+const UNDOABLE_STATUSES = new Set(['draft', 'scheduled', 'ready_to_post', 'cancelled']);
+
+/**
+ * Takes back an approval ("Undo" on the approval page): the post waits for approval again and
+ * its scheduled accounts become drafts, with their times kept as plans. Refused unless the post
+ * is approved and none of its accounts has been published, is publishing, or has been tried
+ * (failed). Accounts handled outside the app are not touched. One transaction, so the engine
+ * cannot claim an account half way through.
+ */
+export function unapprovePost(db: Database, postId: string, now = new Date()): void {
+  db.transaction((tx) => {
+    const post = tx.select().from(posts).where(eq(posts.id, postId)).get();
+    if (post === undefined) throw notFound('Post not found.');
+    if (post.approvalState !== 'approved') {
+      throw conflict('Only an approved post can be returned to approval.');
+    }
+    const variants = tx
+      .select({
+        status: publicationVariants.status,
+        handledOutside: publicationVariants.handledOutside,
+      })
+      .from(publicationVariants)
+      .where(eq(publicationVariants.postId, post.id))
+      .all();
+    if (
+      variants.some((variant) => !variant.handledOutside && !UNDOABLE_STATUSES.has(variant.status))
+    ) {
+      throw conflict('Part of this post has already gone out, so the approval cannot be undone.');
+    }
+    tx.update(publicationVariants)
+      .set({ status: 'draft', scheduledAt: null, ...FRESH_ATTEMPT, updatedAt: now })
+      .where(
+        and(
+          eq(publicationVariants.postId, post.id),
+          eq(publicationVariants.handledOutside, false),
+          or(
+            eq(publicationVariants.status, 'scheduled'),
+            eq(publicationVariants.status, 'ready_to_post'),
+          ),
+        ),
+      )
+      .run();
+    tx.update(posts)
+      .set({
+        approvalState: 'awaiting_approval',
+        approvalDecidedBy: null,
+        approvalDecidedAt: null,
+        approvalNote: null,
+        updatedAt: now,
+      })
+      .where(eq(posts.id, post.id))
+      .run();
+  });
 }
 
 /** The reasons an approval was refused, as plain sentences. */

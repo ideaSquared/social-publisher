@@ -18,6 +18,13 @@ function isComposerPath(pathname: string): boolean {
   return /^\/posts\/[^/]+\/?$/.test(pathname);
 }
 
+/** The one-at-a-time approval view, whose Approve is the one signal-coloured button. */
+function isApprovalQueue(pathname: string, search: string): boolean {
+  if (!/^\/needs-approval\/?$/.test(pathname)) return false;
+  const params = new URLSearchParams(search);
+  return params.get('view') !== 'list' && params.get('state') !== 'rejected';
+}
+
 export function Shell() {
   return (
     <VentureProvider>
@@ -46,7 +53,8 @@ function ShellLayout() {
     mainRef.current?.focus();
   }, [location.pathname, location.hash]);
 
-  const showNewPost = !isComposerPath(location.pathname);
+  const showNewPost =
+    !isComposerPath(location.pathname) && !isApprovalQueue(location.pathname, location.search);
 
   return (
     <>

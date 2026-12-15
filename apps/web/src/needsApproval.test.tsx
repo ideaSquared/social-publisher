@@ -15,13 +15,18 @@ import {
   variantDto,
 } from './test/mockApi.js';
 
-function renderApp(path = '/needs-approval') {
+/** The list view. The one-at-a-time view is tested in approvalQueue.test.tsx. */
+function renderApp(path = '/needs-approval?view=list') {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <App />
     </MemoryRouter>,
   );
 }
+
+/** The full text of each element matching `selector`, such as every "Posted by" tag. */
+const texts = (root: HTMLElement, selector: string): string[] =>
+  [...root.querySelectorAll(selector)].map((element) => element.textContent);
 
 const session = { 'GET /auth/session': { status: 200, body: sessionDto() } };
 const summary = (awaitingApproval: number) => ({
@@ -80,7 +85,7 @@ describe('the menu entry', () => {
   it('has no count when nothing waits', async () => {
     mockApi({ ...session, ...summary(0), ...approvals([]) });
     renderApp();
-    await screen.findByText(/No post is waiting for approval/);
+    await screen.findByText('Nothing waiting for approval.');
     expect(screen.getByRole('link', { name: 'Needs approval' })).toBeInTheDocument();
   });
 });
@@ -147,9 +152,9 @@ describe('the approval list', () => {
     expect(notes).toHaveTextContent('Check the figures against the report.');
     expect(within(card).getByText('10 of 3,000 characters')).toBeInTheDocument();
     expect(within(card).getByText('300 of 280 characters (over the limit)')).toBeInTheDocument();
-    expect(
-      within(card).getByText('The caption is 300 characters. X allows 280.'),
-    ).toBeInTheDocument();
+    expect(texts(card, '.approval-problems li')).toContain(
+      'Problem: The caption is 300 characters. X allows 280.',
+    );
     expect(
       within(card).getByLabelText('Time (Europe/London)', {
         selector: '#' + (within(card).getAllByLabelText('Time (Europe/London)')[0]?.id ?? ''),
@@ -159,7 +164,9 @@ describe('the approval list', () => {
       .getAllByLabelText('Time (Europe/London)')
       .map((input) => (input as HTMLInputElement).value);
     expect(times).toEqual(['2099-01-06T08:00', '2099-01-06T12:30']);
-    expect(within(card).getAllByText('Posted by hand')).toHaveLength(2);
+    // Who posts it is one short tag, not a sentence.
+    expect(texts(card, '.who-tag')).toEqual(['Posted by: You', 'Posted by: You']);
+    expect(within(card).queryByText(/Posted by hand/)).not.toBeInTheDocument();
   });
 
   it('approves with the ticked accounts only, and takes the post off the list', async () => {
@@ -260,10 +267,9 @@ describe('the approval list', () => {
     });
     renderApp();
     const card = await screen.findByRole('article', { name: 'Post a' });
-    expect(within(card).getByText('This time has passed.')).toBeInTheDocument();
-    expect(
-      within(card).getByText('This account cannot be scheduled as it stands:'),
-    ).toBeInTheDocument();
+    expect(texts(card, '.approval-problems li')).toEqual(['Problem: This time has passed.']);
+    // The lead sentence above the problems is gone: the problem says it all.
+    expect(within(card).queryByText(/cannot be scheduled as it stands/)).not.toBeInTheDocument();
   });
 
   it('rejects with a reason after asking, and keeps nothing else', async () => {
@@ -305,15 +311,13 @@ describe('the approval list', () => {
     const card = await screen.findByRole('article', { name: 'Post a' });
     expect(within(card).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
-    expect(
-      within(card).getByText('You can see this post, but you cannot decide on it.'),
-    ).toBeInTheDocument();
+    expect(within(card).getByText('You cannot approve this post.')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Approve all in this week' }),
     ).not.toBeInTheDocument();
   });
 
-  it('says what a carousel or video needs', async () => {
+  it('marks a by-hand carousel with the short tag only, with no explanation', async () => {
     mockApi({
       ...session,
       ...summary(1),
@@ -328,7 +332,8 @@ describe('the approval list', () => {
     });
     renderApp();
     const card = await screen.findByRole('article', { name: 'Post a' });
-    expect(within(card).getByText(/ready to download on Ready to post/)).toBeInTheDocument();
+    expect(texts(card, '.who-tag')).toEqual(['Posted by: You']);
+    expect(within(card).queryByText(/ready to download on Ready to post/)).toBeNull();
     expect(within(card).queryByText(/cannot store/)).toBeNull();
   });
 });
@@ -365,7 +370,7 @@ describe('approving a whole week', () => {
     renderApp();
     await user.click(await screen.findByRole('button', { name: 'Approve all in this week' }));
     const group = screen.getByRole('group', { name: 'Confirm approving this week' });
-    expect(within(group).getByText(/Approve 2 of 3 posts in this week/)).toBeInTheDocument();
+    expect(within(group).getByText('Approve 2 of 3 posts in this week?')).toBeInTheDocument();
     expect(within(group).getByText('Posts: 2 to approve, 1 left alone.')).toBeInTheDocument();
     expect(within(group).getByText('Accounts to schedule: 4.')).toBeInTheDocument();
     expect(within(group).getByText(/Post c: .*This time has passed/)).toBeInTheDocument();
@@ -442,7 +447,7 @@ describe('rejected posts', () => {
       'POST /posts/r/reopen': { status: 200, body: { post: postDto({ id: 'r' }) } },
     });
     renderApp();
-    await screen.findByText(/No post is waiting for approval/);
+    await screen.findByText('Nothing waiting for approval.');
     await user.click(screen.getByRole('link', { name: 'Rejected' }));
     const card = await screen.findByRole('article', { name: 'Post r' });
     expect(within(card).getByText('Reason given: Wrong tone.')).toBeInTheDocument();

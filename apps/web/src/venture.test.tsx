@@ -142,7 +142,7 @@ describe('the venture switcher', () => {
         },
       },
     });
-    renderApp('/needs-approval');
+    renderApp('/needs-approval?view=list');
     expect(await screen.findByRole('article', { name: 'Theirs' })).toBeInTheDocument();
     expect(screen.getByRole('article', { name: 'Mine' })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Venture'), ISQ);
@@ -161,7 +161,7 @@ describe('the venture switcher', () => {
     });
     renderApp(`/needs-approval?venture=${ISQ}`);
     expect(
-      await screen.findByText(/No post is waiting for approval in ideaSquared\./),
+      await screen.findByText('Nothing waiting for approval in ideaSquared.'),
     ).toBeInTheDocument();
   });
 

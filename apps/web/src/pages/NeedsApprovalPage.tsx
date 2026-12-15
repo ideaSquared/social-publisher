@@ -26,11 +26,12 @@ import { useReadyCount } from '../attention.js';
 import { RecommendedSlots } from '../components/RecommendedSlots.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { VideoCover, videoMarkerText } from '../components/VideoMarker.js';
-import { UNTITLED_POST, formatDay, formatInZone, handledOutsideSentence } from '../format.js';
+import { UNTITLED_POST, formatDay, formatInZone, handledOutsideLabel } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { joinNames } from '../publishing.js';
 import { slotAccountsOf } from '../recommendedSlotsInput.js';
 import { useVenture } from '../venture.js';
+import { ApprovalQueue } from './ApprovalQueue.js';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
 
@@ -45,24 +46,37 @@ interface CardNotice {
   readonly offerNextSlot?: boolean;
 }
 
-/** The "Needs approval" page: posts waiting for a decision, by week and day. */
+/**
+ * The "Needs approval" page. By default one post at a time (`ApprovalQueue`); `?view=list` shows
+ * every post by week and day, with "Approve all in this week", and `?state=rejected` the rejected
+ * posts.
+ */
 export function NeedsApprovalPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const filter: ApprovalFilter =
     searchParams.get('state') === 'rejected' ? 'rejected' : 'awaiting_approval';
+  const list = filter === 'rejected' || searchParams.get('view') === 'list';
   useDocumentTitle(filter === 'rejected' ? 'Rejected posts' : 'Needs approval');
+  if (!list) {
+    return (
+      <>
+        <h1 className="visually-hidden">Needs approval</h1>
+        <ApprovalQueue />
+      </>
+    );
+  }
   // Starts again from clean choices when the filter changes.
   return (
     <>
       <h1>Needs approval</h1>
       <VentureNote />
       <div className="calendar-views" role="group" aria-label="Show">
+        <Link to={{ search: '' }}>One at a time</Link>
         <Link
-          to={{ search: '' }}
+          to={{ search: '?view=list' }}
           aria-current={filter === 'awaiting_approval' ? 'true' : undefined}
-          onClick={() => setSearchParams({})}
         >
-          Waiting for approval
+          Waiting
         </Link>
         <Link
           to={{ search: '?state=rejected' }}
@@ -139,7 +153,7 @@ function ApprovalList({ filter }: { readonly filter: ApprovalFilter }) {
         <p className="empty">
           {filter === 'rejected'
             ? `No post is rejected${where}.`
-            : `No post is waiting for approval${where}. A post waits here when it is put into approval in the composer, or arrives from an import.`}
+            : `Nothing waiting for approval${where}.`}
         </p>
       </>
     );
@@ -285,7 +299,6 @@ function ApproveWeek({
   const manageable = week.items.filter((item) => item.canManage);
   const now = new Date();
   const plans = manageable.map((item) => ({ item, ...plan(item, choiceOf, now) }));
-  const accounts = plans.reduce((total, entry) => total + entry.ticked.length, 0);
   const withProblems = plans.filter(
     (entry) => entry.blocked.length > 0 || entry.ticked.length === 0,
   );
@@ -363,11 +376,7 @@ function ApproveWeek({
       {confirming ? (
         <ConfirmAction
           groupLabel="Confirm approving this week"
-          question={`Approve ${willGo.length} of ${plans.length} ${plans.length === 1 ? 'post' : 'posts'} in this week? ${accounts} ticked ${accounts === 1 ? 'account is' : 'accounts are'} counted, and each is scheduled at its time. ${
-            skipped === 0
-              ? ''
-              : `${skipped} ${skipped === 1 ? 'post cannot' : 'posts cannot'} be approved yet and will be left as they are.`
-          }`}
+          question={`Approve ${willGo.length} of ${plans.length} ${plans.length === 1 ? 'post' : 'posts'} in this week?`}
           confirmLabel={`Approve ${willGo.length} ${willGo.length === 1 ? 'post' : 'posts'}`}
           confirmDisabled={willGo.length === 0}
           pending={busy === 'week'}
@@ -388,7 +397,7 @@ function ApproveWeek({
           </ul>
           {withProblems.length > 0 && (
             <>
-              <p>Cannot be approved as they stand:</p>
+              <p>Cannot be approved yet:</p>
               <ul>
                 {withProblems.map((entry) => (
                   <li key={entry.item.post.id}>
@@ -406,7 +415,7 @@ function ApproveWeek({
                     {pastOnly(entry) &&
                       entry.ticked.length > 0 &&
                       !nextSlot &&
-                      ' Move to the next free slot to include it.'}
+                      ' Tick "Move to the next free slot" to include it.'}
                   </li>
                 ))}
               </ul>
@@ -577,7 +586,7 @@ function PostCard({
       )}
 
       {post.variants.length === 0 ? (
-        <p>This post has no accounts, so there is nothing to schedule. Edit it to add some.</p>
+        <p>No accounts. Edit the post to add one.</p>
       ) : (
         post.variants.map((variant) => (
           <AccountRow
@@ -656,11 +665,11 @@ function PostCard({
       )}
 
       {!item.canManage ? (
-        <p className="meta">You can see this post, but you cannot decide on it.</p>
+        <p className="meta">You cannot approve this post.</p>
       ) : rejecting ? (
         <ConfirmAction
           groupLabel={`Confirm rejecting ${title}`}
-          question="Reject this post? Nothing will be scheduled. It stays under Rejected, and can be reopened."
+          question="Reject this post?"
           confirmLabel="Reject post"
           pending={pending}
           cancelRef={rejectCancel}
@@ -772,12 +781,13 @@ function AccountRow({
         ) : (
           <strong>{name}</strong>
         )}
-        <span className="meta">
+        <span className="who-tag">
+          <span className="visually-hidden">Posted by: </span>
           {variant.handledOutside
-            ? handledOutsideSentence(variant.publishedAt, item.workspaceTimezone)
+            ? handledOutsideLabel(variant.publishedAt)
             : variant.publishMode === 'manual'
-              ? 'Posted by hand'
-              : 'Published by the app'}
+              ? 'You'
+              : 'App'}
         </span>
       </div>
       <p className="caption-text">{variant.caption === '' ? 'No caption.' : variant.caption}</p>
@@ -785,14 +795,6 @@ function AccountRow({
         {NUMBER.format(length)} of {NUMBER.format(rules.captionMaxLength)} characters
         {length > rules.captionMaxLength ? ' (over the limit)' : ''}
       </p>
-      {variant.publishMode === 'manual' &&
-        !variant.handledOutside &&
-        (post.media.length >= 2 || post.video !== null) && (
-          <p className="meta">
-            You post this one by hand. Once approved, the{' '}
-            {post.video !== null ? 'video is' : 'images are'} ready to download on Ready to post.
-          </p>
-        )}
       {waiting ? (
         <TextField
           label={`Time (${item.workspaceTimezone})`}
@@ -807,12 +809,7 @@ function AccountRow({
           value={choice.time}
           onChange={(value) => onChange({ time: value })}
         />
-      ) : variant.handledOutside ? (
-        <p className="meta">
-          Already handled on {rules.label} itself. The app will not post it, and it needs no
-          approval.
-        </p>
-      ) : (
+      ) : variant.handledOutside ? null : (
         <p className="meta">
           {variant.plannedAt === null
             ? 'No time planned.'
@@ -821,13 +818,12 @@ function AccountRow({
       )}
       {waiting && choice.ticked && problems.length > 0 && (
         <div className="field-error">
-          <p>
-            <span className="error-prefix">Error: </span>
-            This account cannot be scheduled as it stands:
-          </p>
           <ul className="approval-problems">
             {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
+              <li key={problem}>
+                <span className="error-prefix">Problem: </span>
+                {problem}
+              </li>
             ))}
           </ul>
         </div>

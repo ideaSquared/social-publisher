@@ -109,7 +109,7 @@ describe('the "n images" marker', () => {
         },
       },
     });
-    renderAt('/needs-approval');
+    renderAt('/needs-approval?view=list');
     const card = await screen.findByRole('article', { name: 'Post a' });
     expect(within(card).getByText(/Format: Carousel · 3 images/)).toBeInTheDocument();
     expect(within(card).getByAltText('Image for Post a')).toHaveAttribute('src', '/media/s1.jpg');

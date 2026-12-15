@@ -408,6 +408,8 @@ export function ComposerForm({
   );
 
   const carried = postNowFromState(location.state);
+  // Opened with "Edit post" from the approval page: saving goes back to the same post there.
+  const returnTo = approvalReturnFromState(location.state);
   const justCreated =
     typeof location.state === 'object' &&
     location.state !== null &&
@@ -887,6 +889,10 @@ export function ComposerForm({
           void navigate(`/posts/${encodeURIComponent(created.id)}`, { state: { saved: true } });
         } else {
           const updated = await updatePost(post.id, data);
+          if (returnTo !== undefined) {
+            void navigate(returnTo);
+            return;
+          }
           applySaved(updated);
           setBanner(success('Post saved.', { lines: [summarisePost(updated, timeZone)] }));
         }
@@ -1165,7 +1171,11 @@ export function ComposerForm({
     <div className="composer">
       <div className="composer-main">
         <p className="back-link">
-          <Link to="/posts">Back to posts</Link>
+          {returnTo === undefined ? (
+            <Link to="/posts">Back to posts</Link>
+          ) : (
+            <Link to={returnTo}>Back to approval</Link>
+          )}
         </p>
         <h1 ref={h1} tabIndex={-1}>
           {heading}
@@ -1608,4 +1618,16 @@ function useResourceCampaigns(workspaceId: string): readonly CampaignDto[] {
     return () => controller.abort();
   }, [workspaceId]);
   return campaigns;
+}
+
+/**
+ * Where saving should go back to: the approval page, when the composer was opened from it. Only
+ * an address on that page is accepted, so the state cannot send the person anywhere else.
+ */
+export function approvalReturnFromState(state: unknown): string | undefined {
+  if (typeof state !== 'object' || state === null || !('returnTo' in state)) return undefined;
+  const value = state.returnTo;
+  return typeof value === 'string' && /^\/needs-approval(\?[^#]*)?$/.test(value)
+    ? value
+    : undefined;
 }

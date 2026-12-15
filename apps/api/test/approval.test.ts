@@ -811,6 +811,94 @@ describe('rejecting and reopening', () => {
   });
 });
 
+describe('undoing an approval', () => {
+  it('returns an approved post to approval, with its accounts as drafts and times kept', async () => {
+    const post = await heldPost([
+      { account: 'linkedin', at: '2099-11-10T08:00:00.000Z' },
+      { account: 'x', at: '2099-11-10T12:00:00.000Z' },
+    ]);
+    const approved = await alice.post(`/api/v1/posts/${post.id}/approve`, {
+      times: { [variantFor(post, 'x').id]: '2099-11-11T09:30:00.000Z' },
+    });
+    expect(approved.status).toBe(200);
+    const undone = await alice.post(`/api/v1/posts/${post.id}/unapprove`, {});
+    expect(undone.status, JSON.stringify(undone.body)).toBe(200);
+    const body = undone.body.post as PostDto;
+    expect(body).toMatchObject({
+      approvalState: 'awaiting_approval',
+      approvalDecidedByName: null,
+      approvalDecidedAt: null,
+    });
+    expect(variantFor(body, 'linkedin')).toMatchObject({
+      status: 'draft',
+      scheduledAt: null,
+      plannedAt: '2099-11-10T08:00:00.000Z',
+    });
+    // The time typed when approving stays as the plan.
+    expect(variantFor(body, 'x')).toMatchObject({
+      status: 'draft',
+      scheduledAt: null,
+      plannedAt: '2099-11-11T09:30:00.000Z',
+    });
+    const list = (await alice.get('/api/v1/approvals')).body as ApprovalListDto;
+    expect(list.items.some((item) => item.post.id === post.id)).toBe(true);
+    // Held again: nothing is made ready or published.
+    await run((deps) => runTick(deps), FAR_FUTURE);
+    expect(variantFor(await reload(post.id), 'linkedin').status).toBe('draft');
+    // And it can be approved again.
+    expect((await alice.post(`/api/v1/posts/${post.id}/approve`, {})).status).toBe(200);
+  });
+
+  it('also takes back a by-hand account that is already on Ready to post', async () => {
+    const post = await heldPost([{ account: 'linkedin', at: '2099-11-12T08:00:00.000Z' }]);
+    await alice.post(`/api/v1/posts/${post.id}/approve`, {});
+    await run((deps) => runTick(deps), FAR_FUTURE);
+    expect(variantFor(await reload(post.id), 'linkedin').status).toBe('ready_to_post');
+    expect((await alice.post(`/api/v1/posts/${post.id}/unapprove`, {})).status).toBe(200);
+    expect(variantFor(await reload(post.id), 'linkedin').status).toBe('draft');
+  });
+
+  it('is refused once an account has gone out, and changes nothing', async () => {
+    const post = await heldPost([
+      { account: 'linkedin', at: '2099-11-13T08:00:00.000Z' },
+      { account: 'x', at: '2099-11-13T09:00:00.000Z' },
+    ]);
+    await alice.post(`/api/v1/posts/${post.id}/approve`, {});
+    const linkedinId = variantFor(post, 'linkedin').id;
+    await withDb((db) =>
+      db
+        .update(schema.publicationVariants)
+        .set({ status: 'published', publishedAt: new Date('2099-11-13T08:00:00.000Z') })
+        .where(eq(schema.publicationVariants.id, linkedinId))
+        .run(),
+    );
+    const refused = await alice.post(`/api/v1/posts/${post.id}/unapprove`, {});
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toBe(
+      'Part of this post has already gone out, so the approval cannot be undone.',
+    );
+    const after = await reload(post.id);
+    expect(after.approvalState).toBe('approved');
+    expect(variantFor(after, 'x').status).toBe('scheduled');
+  });
+
+  it('is refused for a post that is not approved', async () => {
+    const waiting = await heldPost([{ account: 'linkedin', at: '2099-11-14T08:00:00.000Z' }]);
+    expect((await alice.post(`/api/v1/posts/${waiting.id}/unapprove`, {})).status).toBe(409);
+    await alice.post(`/api/v1/posts/${waiting.id}/reject`, {});
+    expect((await alice.post(`/api/v1/posts/${waiting.id}/unapprove`, {})).status).toBe(409);
+    expect((await reload(waiting.id)).approvalState).toBe('rejected');
+  });
+
+  it('needs the right to manage the workspace', async () => {
+    const post = await heldPost([{ account: 'linkedin', at: '2099-11-15T08:00:00.000Z' }]);
+    await alice.post(`/api/v1/posts/${post.id}/approve`, {});
+    expect((await bob.post(`/api/v1/posts/${post.id}/unapprove`, {})).status).toBe(403);
+    expect((await dave.post(`/api/v1/posts/${post.id}/unapprove`, {})).status).toBe(404);
+    expect((await reload(post.id)).approvalState).toBe('approved');
+  });
+});
+
 describe('approving many posts', () => {
   it('approves the posts that can be and reports the others', async () => {
     const good = await heldPost([{ account: 'linkedin', at: '2099-12-01T08:00:00.000Z' }]);

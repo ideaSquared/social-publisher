@@ -44,6 +44,7 @@ import {
   listApprovals,
   rejectPost,
   reopenPost,
+  unapprovePost,
 } from './approval.js';
 import {
   cancelVariant,
@@ -358,6 +359,18 @@ export function postRoutes({
     const { post, access } = postAccess(c);
     if (!access.canManage) throw forbidden('You cannot reopen posts in this workspace.');
     reopenPost(db, post.id);
+    return c.json({ post: getPostDto(db, storage, findPost(db, post.id) ?? post) });
+  });
+
+  /**
+   * Takes back an approval ("Undo"): the post waits for approval again. Refused once any account
+   * has gone out.
+   */
+  router.post('/posts/:postId/unapprove', async (c) => {
+    const { post, access } = postAccess(c);
+    if (!access.canManage) throw forbidden('You cannot change approvals in this workspace.');
+    unapprovePost(db, post.id);
+    await scheduleChanged();
     return c.json({ post: getPostDto(db, storage, findPost(db, post.id) ?? post) });
   });
 

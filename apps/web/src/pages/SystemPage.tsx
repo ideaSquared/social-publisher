@@ -60,6 +60,10 @@ export function SystemPage() {
         </tbody>
       </table>
       <PublishingSummary />
+      <p>
+        <Link to="/system/import-keys">Import keys</Link> let the post generator send posts to this
+        app.
+      </p>
     </>
   );
 }

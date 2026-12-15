@@ -7,6 +7,7 @@ import { AddAccountsFromListPage } from './pages/AddAccountsFromListPage.js';
 import { CalendarPage } from './pages/CalendarPages.js';
 import { CampaignPage } from './pages/CampaignPage.js';
 import { CampaignsPage } from './pages/CampaignsPage.js';
+import { ImportKeysPage } from './pages/ImportKeysPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { MetaAccountsPage } from './pages/MetaAccountsPage.js';
 import { NeedsApprovalPage } from './pages/NeedsApprovalPage.js';
@@ -86,6 +87,7 @@ export function App() {
               <Route path="schedule" element={<ScheduleSettingsPage />} />
             </Route>
             <Route path="system" element={<SystemPage />} />
+            <Route path="system/import-keys" element={<ImportKeysPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

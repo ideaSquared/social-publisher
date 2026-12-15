@@ -331,6 +331,16 @@ describe('the next free slot', () => {
     });
     expect(next?.toISOString()).toBe('2026-01-07T12:30:00.000Z');
   });
+
+  it("never gives a time past midnight: late in the evening it is the next day's first time", () => {
+    // X slots are 12:30, 15:30, 18:30 and 21:30. At 23:41 the day has none left.
+    const slot = nextFreeSlot({
+      ...base,
+      after: new Date('2026-01-06T23:41:00.000Z'),
+      taken: new Set(),
+    });
+    expect(slot?.toISOString()).toBe('2026-01-07T12:30:00.000Z');
+  });
 });
 
 describe('the settings request', () => {

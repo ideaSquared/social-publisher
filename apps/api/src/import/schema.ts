@@ -1,0 +1,126 @@
+import { z } from 'zod';
+import {
+  CAPTION_MAX_LENGTH,
+  MAX_PLANNED_WEEK,
+  POST_CODE_MAX_LENGTH,
+  POST_CODE_PATTERN,
+  POST_FORMATS,
+  isCalendarDate,
+  matchPlatform,
+} from '@sp/contracts';
+import type { Platform } from '@sp/contracts';
+
+/** The largest JSON body the import API reads: 20 captions at the longest limit, with room to spare. */
+export const IMPORT_JSON_MAX_BYTES = 256 * 1024;
+export const IMPORT_VARIANT_LIMIT = 20;
+
+/** The `:key` in `/import/posts/:key`: the same rule as a post code. */
+export const postKeySchema = z
+  .string()
+  .max(POST_CODE_MAX_LENGTH)
+  .regex(
+    POST_CODE_PATTERN,
+    'Use letters, numbers, hyphens and underscores, starting with a letter or number.',
+  );
+
+const variantSchema = z
+  .object({
+    /** As the sheet writes it: "Instagram", "X", "Twitter", "LinkedIn". */
+    platform: z.string().trim().min(1).max(50),
+    caption: z.string().min(1).max(CAPTION_MAX_LENGTH),
+    /** The account's name, when the brand has more than one on the platform. */
+    account: z.string().trim().min(1).max(100).optional(),
+  })
+  .strict();
+
+const httpsLink = z
+  .string()
+  .trim()
+  .max(500)
+  .transform((value) => (value === '' ? null : value))
+  .pipe(z.url({ protocol: /^https$/, message: 'Enter an https address.' }).nullable())
+  .nullable();
+
+/**
+ * What the generator sends for one post. Unknown fields are refused, so a misspelt field is an
+ * error and not silently ignored. Every field that is left out is empty: a push describes the
+ * whole post, it does not patch it.
+ */
+export const importPostRequestSchema = z
+  .object({
+    /** The brand's name, matched like the bulk account import does. Or send `brandId`. */
+    brand: z.string().trim().min(1).max(200).optional(),
+    brandId: z.uuid().optional(),
+    /** Created in the brand when it does not exist. */
+    campaign: z.string().trim().min(1).max(100).nullable().optional(),
+    title: z.string().trim().min(1).max(120),
+    format: z.enum(POST_FORMATS).nullable().optional(),
+    pillar: z.string().trim().max(100).optional(),
+    checkNotes: z.string().trim().max(5000).optional(),
+    link: httpsLink.optional(),
+    plannedWeek: z.number().int().min(1).max(MAX_PLANNED_WEEK).nullable().optional(),
+    /** 1 for Monday to 7 for Sunday. */
+    plannedWeekday: z.number().int().min(1).max(7).nullable().optional(),
+    plannedDate: z
+      .string()
+      .refine((value) => isCalendarDate(value), 'Enter a date as YYYY-MM-DD.')
+      .nullable()
+      .optional(),
+    /** From `POST /import/media`. */
+    mediaAssetId: z.uuid().nullable().optional(),
+    variants: z.array(variantSchema).min(1).max(IMPORT_VARIANT_LIMIT),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if ((value.brand === undefined) === (value.brandId === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['brand'],
+        message: 'Send either brand (a name) or brandId, not both and not neither.',
+      });
+    }
+    const hasWeek = value.plannedWeek != null;
+    const hasWeekday = value.plannedWeekday != null;
+    if (hasWeek !== hasWeekday) {
+      context.addIssue({
+        code: 'custom',
+        path: [hasWeek ? 'plannedWeekday' : 'plannedWeek'],
+        message: 'Give both the week and the weekday, or neither.',
+      });
+    }
+    if (value.plannedDate != null && (hasWeek || hasWeekday)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['plannedDate'],
+        message: 'Use a week and weekday, or a fixed date, not both.',
+      });
+    }
+    value.variants.forEach((variant, index) => {
+      if (matchPlatform(variant.platform) === null) {
+        context.addIssue({
+          code: 'custom',
+          path: ['variants', index, 'platform'],
+          message: `"${variant.platform}" is not a platform this app knows.`,
+        });
+      }
+    });
+  });
+export type ImportPostRequest = z.infer<typeof importPostRequestSchema>;
+
+/** The platform a variant names. Only call on a request that has passed `importPostRequestSchema`. */
+export function platformOf(variant: { readonly platform: string }): Platform {
+  const platform = matchPlatform(variant.platform);
+  if (platform === null) throw new Error('Platform was not validated');
+  return platform;
+}
+
+/** Query parameters of `POST /import/media`: which brand the image is for. */
+export const importMediaQuerySchema = z
+  .object({
+    brand: z.string().trim().min(1).max(200).optional(),
+    brandId: z.uuid().optional(),
+  })
+  .refine((value) => (value.brand === undefined) !== (value.brandId === undefined), {
+    path: ['brand'],
+    message: 'Send either brand (a name) or brandId, not both and not neither.',
+  });

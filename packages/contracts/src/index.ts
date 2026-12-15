@@ -3,6 +3,7 @@
  * schemas and the web app uses the same types, so the two cannot drift apart.
  */
 import { z } from 'zod';
+import type { PostSource } from './imports.js';
 import { MAX_PLANNED_WEEK } from './schedule.js';
 import { isCalendarDate } from './time.js';
 
@@ -26,6 +27,7 @@ export * from './schedule.js';
 export * from './campaigns.js';
 export * from './approvals.js';
 export * from './overview.js';
+export * from './imports.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -1283,6 +1285,19 @@ export interface PostDto {
   readonly approvalDecidedAt: string | null;
   /** The reason given when it was rejected. */
   readonly approvalNote: string | null;
+  /**
+   * Where the post came from. Optional in the type only because older fixtures omit it; the
+   * API always sends it.
+   */
+  readonly source?: PostSource;
+  /** The generator's key for an imported post (the same as its code unless the code was changed). */
+  readonly importRef?: string | null;
+  /**
+   * When imported content last arrived (the post was created, or its content changed), or null
+   * for a post made in the composer. For a rejected post, a time after `approvalDecidedAt`
+   * means new content has arrived since it was rejected.
+   */
+  readonly lastImportedAt?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

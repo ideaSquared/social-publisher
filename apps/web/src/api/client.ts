@@ -11,6 +11,9 @@ import type {
   CampaignDetailDto,
   CampaignDto,
   CreateCampaignRequest,
+  CreateImportKeyRequest,
+  CreatedImportKeyDto,
+  ImportKeyDto,
   DeleteCampaignKeepPostsResponse,
   DeleteCampaignResponse,
   RejectPostRequest,
@@ -745,4 +748,30 @@ export async function listAllAccounts(
 ): Promise<readonly AccountListItemDto[]> {
   const query = workspaceId === undefined ? '' : `?workspaceId=${id(workspaceId)}`;
   return pick(await request('GET', `/accounts${query}`, { signal }), 'accounts');
+}
+
+// ---------- Import keys ----------
+
+export async function listImportKeys(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<readonly ImportKeyDto[]> {
+  return pick(
+    await request('GET', `/organisations/${id(organisationId)}/import-keys`, { signal }),
+    'keys',
+  );
+}
+
+/** The whole key is in the answer, once. It cannot be read again. */
+export async function createImportKey(
+  organisationId: string,
+  body: CreateImportKeyRequest,
+): Promise<CreatedImportKeyDto> {
+  return (await request('POST', `/organisations/${id(organisationId)}/import-keys`, {
+    body,
+  })) as CreatedImportKeyDto;
+}
+
+export async function revokeImportKey(keyId: string): Promise<ImportKeyDto> {
+  return pick(await request('POST', `/import-keys/${id(keyId)}/revoke`, { body: {} }), 'key');
 }

@@ -5,6 +5,7 @@ export { schema };
 export type {
   Brand,
   Campaign,
+  ImportKey,
   MediaAsset,
   MetaConnection,
   MetaFacebookPage,

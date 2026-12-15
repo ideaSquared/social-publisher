@@ -140,6 +140,8 @@ export class AppObject extends DurableObject<Env> {
       logger,
       // Kept in memory: a restart clearing the counts is acceptable.
       loginLimiter: createAttemptLimiter({ maxFailures: 10, windowMs: 15 * 60 * 1000 }),
+      // Failed import-key attempts, counted per address like sign-in, but with a wider window.
+      importLimiter: createAttemptLimiter({ maxFailures: 20, windowMs: 15 * 60 * 1000 }),
       setupToken: env.SETUP_TOKEN,
       meta: {
         config: {

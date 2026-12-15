@@ -17,6 +17,8 @@ import { configuredMeta } from './meta/config.js';
 import type { MetaConfig } from './meta/config.js';
 import type { GraphClient } from './meta/graph.js';
 import { metaAccountRoutes } from './meta/meta-routes.js';
+import { importKeyRoutes } from './import/keys.js';
+import { importRoutes } from './import/routes.js';
 import { metaOAuthRoutes } from './meta/oauth-routes.js';
 import type { Logger } from './logger.js';
 import { setupRoutes } from './setup-routes.js';
@@ -26,6 +28,8 @@ export interface AppDeps {
   readonly db: Database;
   readonly logger: Logger;
   readonly loginLimiter: AttemptLimiter;
+  /** Counts failed import-key attempts per address. */
+  readonly importLimiter: AttemptLimiter;
   readonly storage: MediaStorage;
   readonly providers: ProviderRegistry;
   /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
@@ -71,6 +75,20 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     );
   });
 
+  // The import API (for the generator tool) is authenticated by an import key alone. It is
+  // mounted before the same-origin check and the cookie session on purpose: the caller is a
+  // script, not a browser, and no cookie is ever read for these paths. See import/auth.ts.
+  api.route(
+    '/import',
+    importRoutes({
+      db: deps.db,
+      storage: deps.storage,
+      logger: deps.logger,
+      limiter: deps.importLimiter,
+      onScheduleChanged: deps.onScheduleChanged,
+    }),
+  );
+
   api.use(requireSameOrigin);
   api.route('/', setupRoutes(deps.db, deps.setupToken));
   api.use(authenticate(deps.db));
@@ -89,6 +107,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Everything mounted below this line requires a signed-in user.
   api.use(requireUser);
   api.route('/', workspaceRoutes(deps.db));
+  api.route('/', importKeyRoutes({ db: deps.db, logger: deps.logger }));
   api.route('/', contentRoutes(deps));
   api.route(
     '/',

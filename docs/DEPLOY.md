@@ -122,7 +122,45 @@ In the Cloudflare dashboard, open **Zero Trust > Access > Applications**. The la
 login page, and Instagram cannot fetch the image. If images show as broken in the app, this is the
 first thing to check.
 
-5. Open the app in a private window. You should be asked to sign in to Cloudflare first.
+5. Add a fifth for `social.ideasquared.co.uk/api/v1/import/*`, **if you use the post generator**
+   (see [Import API](IMPORT-API.md)). The generator is a script, not a person, and cannot sign in to
+   Cloudflare. See "Let the generator in" below.
+6. Open the app in a private window. You should be asked to sign in to Cloudflare first.
+
+### Let the generator in
+
+The generator sends posts to `https://social.ideasquared.co.uk/api/v1/import/*` with a key, not a
+Cloudflare login. Do this once Access is on:
+
+1. In **Zero Trust > Access > Applications**, choose **Add an application**, then **Self-hosted**.
+2. Name it, for example "Social Publisher import API".
+3. Under **Public hostname** (or **Application domain**) enter the subdomain `social`, the domain
+   `ideasquared.co.uk`, and the path `api/v1/import/*`.
+4. Add a policy. Give it any name, set the **Action** to **Bypass**, and under **Include** choose
+   **Everyone**.
+5. Save the application.
+6. In the app, open **System status > Import keys** and make a key for the generator. Put it in the
+   generator's settings, not in any file that is committed.
+
+Check it from your own computer, with a real key (nothing is changed by this call):
+
+```bash
+curl -i https://social.ideasquared.co.uk/api/v1/import/whoami \
+  -H "Authorization: Bearer YOUR_IMPORT_KEY"
+```
+
+You must get `200` and JSON. A `302` or a Cloudflare login page means the Bypass rule is missing, or
+its path is wrong, or its action is not "Bypass". Without the header you must get `401` with
+`{"error":{"code":"unauthenticated",...}}` from the app, not a Cloudflare page.
+
+**Why this is safe.** Bypass means Cloudflare no longer asks who is calling, so anyone on the
+internet can reach these paths. The app protects them itself: every route needs an import key, and
+a key only works on `/api/v1/import/*`. The app stores only a hash of each key, shows a key once,
+counts failed attempts per address and then refuses that address, limits the size of every body, checks
+every field, and returns no detail in errors. A browser's session cookie is not accepted there, and
+an import key is not accepted anywhere else. A key can be revoked in the app and stops working at once.
+Treat a key like a password. If you do not use the generator, do not add this application: the paths
+then stay behind Cloudflare Access like the rest of the app.
 
 ### Check it worked
 

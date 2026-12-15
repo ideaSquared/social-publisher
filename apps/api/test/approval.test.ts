@@ -552,8 +552,8 @@ describe('approving', () => {
     const after = response.body.post as PostDto;
     const moved = variantFor(after, 'linkedin');
     expect(Date.parse(moved.scheduledAt ?? '')).toBeGreaterThan(Date.now());
-    // On the LinkedIn grid: 08:00 plus whole three-hour gaps, London time.
-    expect(moved.scheduledAt).toMatch(/T(0[78]|1[01]|1[45]|1[78]|2[01]|2[23]|00|01):00:00\.000Z$/);
+    // On the LinkedIn grid: 08:00 plus whole three-hour gaps, London time, never past midnight.
+    expect(moved.scheduledAt).toMatch(/T(0[78]|1[01]|1[45]|1[78]|2[01]|2[23]):00:00\.000Z$/);
     expect(variantFor(after, 'x').scheduledAt).toBe('2099-09-04T12:30:00.000Z');
   });
 

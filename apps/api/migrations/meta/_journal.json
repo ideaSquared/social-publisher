@@ -57,6 +57,13 @@
       "when": 1797281858365,
       "tag": "0007_add_campaigns_post_details_approval_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797284346670,
+      "tag": "0008_add_import_keys_and_imported_posts",
+      "breakpoints": true
     }
   ]
 }

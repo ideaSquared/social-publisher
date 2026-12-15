@@ -12,6 +12,7 @@ import './styles/calendar.css';
 import './styles/composer.css';
 import './styles/planning.css';
 import './styles/pages.css';
+import './styles/accounts.css';
 import './styles/recommended.css';
 
 const root = document.getElementById('root');

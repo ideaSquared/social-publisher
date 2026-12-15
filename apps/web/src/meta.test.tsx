@@ -633,7 +633,15 @@ describe('the workspace page', () => {
     ).toBeInTheDocument();
     // Connecting and disconnecting are done on the Instagram and Facebook page only.
     expect(screen.queryByRole('button', { name: /^Disconnect/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^Reconnect Meta/ })).not.toBeInTheDocument();
+    // The panel does not reconnect. The row offers the one step, a link to that page.
+    expect(
+      within(screen.getByRole('region', { name: 'Instagram @old_ig' })).queryByRole('link', {
+        name: /^Reconnect Meta/,
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Reconnect Meta for Instagram @old_ig' }),
+    ).toHaveAttribute('href', '/accounts/meta');
   });
 
   it('shows Instagram connection as configured on the system page, from a boolean only', async () => {

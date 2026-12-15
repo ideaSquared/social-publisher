@@ -207,15 +207,27 @@ export interface CampaignDto {
   readonly name: string;
   readonly stage: CampaignStage | null;
   readonly type: string;
-  /** The effective status: from the dates when the campaign has them, else the stored note. */
+  /**
+   * The effective status: from the period in effect (the campaign's own dates, or else the dates
+   * of its posts), else the stored note.
+   */
   readonly status: CampaignStatus;
-  /** `dates` when the status follows the dates, `manual` for a campaign without dates. */
+  /** `dates` when the status follows a period, `manual` when there is none. */
   readonly statusSource: 'dates' | 'manual';
   /** True when the stored status is paused, whatever the dates say. */
   readonly paused: boolean;
   /** Inclusive calendar dates in the workspace time zone, or null for a campaign without a period. */
   readonly startDate: string | null;
   readonly endDate: string | null;
+  /**
+   * The period in effect: the campaign's own dates (`set`), or for a campaign without them the
+   * earliest to the latest date of its posts (`from_posts`), or none. Only the display and the
+   * status use a period from posts; recommendations and checks use the campaign's own dates.
+   */
+  readonly periodSource: CampaignPeriodSource;
+  readonly period: { readonly startDate: string; readonly endDate: string } | null;
+  /** Posts still to go out today or later although the period has ended. Zero otherwise. */
+  readonly stillToGo: number;
   readonly pacing: CampaignPacing;
   readonly goal: string;
   readonly audience: string;
@@ -268,20 +280,95 @@ export interface DeleteCampaignKeepPostsResponse {
 // ---------- The period ----------
 
 /**
- * The status the API returns. Without dates it is the stored note. With dates: finished after the
- * end date; paused when the stored status is paused; otherwise planned before the start date and
- * active from the start date to the end date. `today` is a calendar date in the workspace zone.
+ * The status of a campaign with a period. Finished after the end date, unless posts are still to
+ * go out (`stillToGo` above zero), when it stays active; paused when the stored status is paused;
+ * otherwise planned before the start date and active from the start date to the end date. Without
+ * a period it is the stored note. `today` is a calendar date in the workspace zone.
  */
 export function effectiveCampaignStatus(
   stored: CampaignStatus,
   startDate: string | null,
   endDate: string | null,
   today: string,
+  stillToGo = 0,
 ): CampaignStatus {
   if (startDate === null || endDate === null) return stored;
-  if (today > endDate) return 'finished';
+  if (today > endDate && stillToGo === 0) return 'finished';
   if (stored === 'paused') return 'paused';
   return today < startDate ? 'planned' : 'active';
+}
+
+/**
+ * Where a campaign's period comes from: `set` by the owner, worked out `from_posts` for a
+ * campaign without its own dates, or `none` when neither gives one.
+ */
+export type CampaignPeriodSource = 'set' | 'from_posts' | 'none';
+
+/** The dates one post of a campaign has, as calendar dates in the workspace zone. */
+export interface CampaignPostDates {
+  /** Every date the post has: published, scheduled or planned. */
+  readonly dates: readonly string[];
+  /** The dates of the accounts that have not gone out yet (scheduled or planned). */
+  readonly pending: readonly string[];
+}
+
+export interface CampaignPeriodState {
+  readonly status: CampaignStatus;
+  readonly periodSource: CampaignPeriodSource;
+  /** The period in effect: the campaign's own, or the one from its posts. */
+  readonly period: { readonly startDate: string; readonly endDate: string } | null;
+  /** Posts still to go out today or later although the period has ended. Zero otherwise. */
+  readonly stillToGo: number;
+}
+
+/**
+ * The period and status of a campaign. Its own dates win. Without them, the period runs from the
+ * earliest to the latest date of its posts, and the same status rule applies. A campaign with no
+ * dates of its own and no dated post keeps its stored status.
+ */
+export function resolveCampaignPeriod(
+  campaign: {
+    readonly status: CampaignStatus;
+    readonly startDate: string | null;
+    readonly endDate: string | null;
+  },
+  posts: readonly CampaignPostDates[],
+  today: string,
+): CampaignPeriodState {
+  let period: { startDate: string; endDate: string } | null = null;
+  let periodSource: CampaignPeriodSource = 'none';
+  if (campaign.startDate !== null && campaign.endDate !== null) {
+    period = { startDate: campaign.startDate, endDate: campaign.endDate };
+    periodSource = 'set';
+  } else {
+    for (const date of posts.flatMap((post) => post.dates)) {
+      if (period === null) period = { startDate: date, endDate: date };
+      else {
+        if (date < period.startDate) period.startDate = date;
+        if (date > period.endDate) period.endDate = date;
+      }
+    }
+    if (period !== null) periodSource = 'from_posts';
+  }
+  if (period === null) {
+    return { status: campaign.status, periodSource, period, stillToGo: 0 };
+  }
+  const stillToGo =
+    today > period.endDate
+      ? posts.filter((post) => post.pending.some((date) => date >= today)).length
+      : 0;
+  return {
+    status: effectiveCampaignStatus(
+      campaign.status,
+      period.startDate,
+      period.endDate,
+      today,
+      stillToGo,
+    ),
+    periodSource,
+    period,
+    stillToGo,
+  };
 }
 
 export interface CampaignPeriodInfo {

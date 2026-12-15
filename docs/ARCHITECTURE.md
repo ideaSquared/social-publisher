@@ -170,18 +170,43 @@ workspace's time zone, at most 731 days. A new campaign needs both. A campaign m
 existed has none; the form asks for them the next time it is changed, and once set they can be
 changed and not removed.
 
-| Status     | A campaign with dates                         | A campaign without dates (older) |
-| ---------- | --------------------------------------------- | -------------------------------- |
-| `planned`  | Today is before the start date.               | Set by hand. The default.        |
-| `active`   | Today is from the start date to the end date. | Set by hand.                     |
-| `paused`   | Set by hand, and shown until the end date.    | Set by hand.                     |
-| `finished` | Today is after the end date.                  | Set by hand.                     |
+A campaign without its own dates (an older one, or one made by the import API, as the sheet's
+campaigns were) takes its **period from its posts**: from the earliest to the latest date of its
+posts in the workspace's time zone. A post's dates are the publication date of an account that went
+out (published, handled outside the app, or since deleted), the scheduled time of one scheduled,
+ready to post or publishing, and the planned time of a draft; a post with none of these counts with
+its planned day. Failed and cancelled accounts and rejected posts give no date. The owner's own
+dates always win.
 
-`effectiveCampaignStatus` in `packages/contracts/src/campaigns.ts` decides it, from the stored status,
-the dates and today's date in the workspace's time zone. The stored `status` column of a dated
-campaign only records `paused` or not, so the API accepts `paused` and `active` for it and refuses
-`planned` and `finished`. The DTO carries the status in effect, `statusSource` (`dates` or `manual`)
-and `paused`. The status is a note for the owner. It starts and stops nothing.
+| Status     | A campaign with a period (its own, or from its posts)                                   | No period at all          |
+| ---------- | --------------------------------------------------------------------------------------- | ------------------------- |
+| `planned`  | Today is before the start date.                                                         | Set by hand. The default. |
+| `active`   | Today is from the start date to the end date, or later while posts are still to go out. | Set by hand.              |
+| `paused`   | Set by hand, and shown until the period is over.                                        | Set by hand.              |
+| `finished` | Today is after the end date and no post is still to go out.                             | Set by hand.              |
+
+"Still to go out" is a post with an account scheduled, ready to post, publishing or a draft with a
+planned time, dated today or later. Only a campaign's own end date can be passed while that is so;
+the page then says "N posts are still to go out after the end date, so the campaign is active."
+
+`resolveCampaignPeriod` in `packages/contracts/src/campaigns.ts` decides the period and status, from
+the stored status, the campaign's dates, the dates of its posts and today's date in the workspace's
+time zone, with `effectiveCampaignStatus` for the rule. `campaignStates` in
+`apps/api/src/campaigns/service.ts` reads the posts and accounts of every campaign asked for in one
+query (`inList` on the campaign ids) and is used by the campaign DTOs and the import context. The
+stored `status` column of a campaign with its own dates only records `paused` or not, so the API
+accepts `paused` and `active` for it and refuses `planned` and `finished`. For a campaign whose
+period comes from its posts, a stored `planned`, `active` or `finished` is not used. The DTO carries
+the status in effect, `statusSource` (`dates` when there is a period, else `manual`), `paused`,
+`startDate` and `endDate` (the campaign's own, or null), `periodSource` (`set`, `from_posts` or
+`none`), `period` (the period in effect) and `stillToGo`. The status is a note for the owner. It
+starts and stops nothing.
+
+The Campaigns list and the campaign page show a period from posts as "From its posts: 2 to 20
+November 2026 (19 days). Ended 25 days ago." The campaign page offers "Set these dates" to those who
+can manage, which sends the two dates in a `PATCH`, so they become the campaign's own. Only the
+display and the status use a period from posts: recommended times, pacing, the warnings about a
+post outside the period and the drafts check use the campaign's own dates only.
 
 A campaign also has a **pacing** (`even`, `front_loaded` or `phases`), used when times are recommended
 for its posts. `campaignPeriodInfo` and `describeCampaignPeriod` give the length of the period and
@@ -1760,7 +1785,8 @@ the web app uses.
   hours. It is in the Durable Object's SQLite, so it survives restarts, and only the owner can
   delete a draft.
 - **Context.** `import/context.ts` builds `GET /import/context` from brands, accounts, campaigns
-  (`effectiveCampaignStatus` in the venture's time zone, finished ones left out), posts, drafts and
+  (`campaignStates`, so the period from posts counts, in the venture's time zone, finished ones
+  left out), posts, drafts and
   `schedule_settings` (week and weekday become dates with `plannedDateOf`).
 - **Scopes.** The routes have rows in `IMPORT_ROUTE_SCOPES` (`import/scopes.ts`): `PUT /drafts/:key`
   for `drafts` and `full`; `GET /drafts/:key` and `GET /context` for every scope.

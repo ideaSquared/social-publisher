@@ -113,10 +113,21 @@ function CampaignBody({
         {campaign.type !== '' && <> · {campaign.type}</>}
       </p>
       <CampaignPeriod
-        startDate={campaign.startDate}
-        endDate={campaign.endDate}
+        startDate={campaign.period?.startDate ?? null}
+        endDate={campaign.period?.endDate ?? null}
+        fromPosts={campaign.periodSource === 'from_posts'}
+        stillToGo={campaign.stillToGo}
         timeZone={workspace.timezone}
       />
+      {workspace.canManage &&
+        campaign.periodSource === 'from_posts' &&
+        campaign.period !== null && (
+          <SetDatesFromPosts
+            campaignId={campaign.id}
+            period={campaign.period}
+            onChanged={onChanged}
+          />
+        )}
       <CampaignCounts campaign={campaign} />
 
       <CampaignSummary campaign={campaign} />
@@ -185,6 +196,54 @@ function CampaignBody({
         <DeleteCampaign campaign={campaign} listPath={base} onChanged={onChanged} />
       )}
     </>
+  );
+}
+
+/**
+ * Saves the period worked out from the posts as the campaign's own dates, which then no longer
+ * move with its posts and are used for recommended times.
+ */
+function SetDatesFromPosts({
+  campaignId,
+  period,
+  onChanged,
+}: {
+  readonly campaignId: string;
+  readonly period: { readonly startDate: string; readonly endDate: string };
+  readonly onChanged: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+
+  async function save(): Promise<void> {
+    setPending(true);
+    setProblem(undefined);
+    try {
+      await updateCampaign(campaignId, { startDate: period.startDate, endDate: period.endDate });
+      onChanged();
+    } catch (error) {
+      const apiError = toApiError(error);
+      setProblem(apiError.fields[0]?.message ?? apiError.message);
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="set-dates">
+      <p className="meta">
+        This campaign has no dates of its own, so these are the dates of its first and last post.
+        Setting them makes them the campaign&apos;s own: they stop following its posts.
+      </p>
+      <button type="button" className="secondary" disabled={pending} onClick={() => void save()}>
+        Set these dates
+      </button>
+      {problem !== undefined && (
+        <p className="field-error" role="alert">
+          <span className="error-prefix">Error: </span>
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -37,8 +37,13 @@ export function formatDateRange(startDate: string, endDate: string): string {
 }
 
 interface Props {
+  /** The period in effect: the campaign's own dates, or the dates from its posts. */
   readonly startDate: string | null;
   readonly endDate: string | null;
+  /** True when the campaign has no dates of its own and the period comes from its posts. */
+  readonly fromPosts?: boolean;
+  /** Posts still to go out although the period has ended. */
+  readonly stillToGo?: number;
   /** The workspace time zone, which decides what today's date is. */
   readonly timeZone: string;
   /** Today's calendar date, for tests. Defaults to today in the time zone. */
@@ -46,7 +51,14 @@ interface Props {
 }
 
 /** The period of a campaign and where today is in it, in one literal sentence group. */
-export function CampaignPeriod({ startDate, endDate, timeZone, today }: Props) {
+export function CampaignPeriod({
+  startDate,
+  endDate,
+  fromPosts = false,
+  stillToGo = 0,
+  timeZone,
+  today,
+}: Props) {
   if (startDate === null || endDate === null) {
     return (
       <p className="campaign-period">
@@ -58,8 +70,17 @@ export function CampaignPeriod({ startDate, endDate, timeZone, today }: Props) {
   const info = campaignPeriodInfo(startDate, endDate, date);
   const length = `${info.totalDays} ${info.totalDays === 1 ? 'day' : 'days'}`;
   return (
-    <p className="campaign-period">
-      {`${formatDateRange(startDate, endDate)} (${length}). ${describeCampaignPeriod(info, endDate, date)}`}
-    </p>
+    <>
+      <p className="campaign-period">
+        {`${fromPosts ? 'From its posts: ' : ''}${formatDateRange(startDate, endDate)} (${length}). ${describeCampaignPeriod(info, endDate, date)}`}
+      </p>
+      {stillToGo > 0 && info.state === 'after' && (
+        <p className="meta">
+          {stillToGo === 1
+            ? '1 post is still to go out after the end date, so the campaign is active.'
+            : `${stillToGo} posts are still to go out after the end date, so the campaign is active.`}
+        </p>
+      )}
+    </>
   );
 }

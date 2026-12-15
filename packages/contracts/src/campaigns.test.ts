@@ -10,6 +10,7 @@ import {
   describeCampaignPeriod,
   effectiveCampaignStatus,
   periodPosition,
+  resolveCampaignPeriod,
   updateCampaignRequestSchema,
 } from './index.js';
 import type { CampaignStatus } from './index.js';
@@ -58,6 +59,77 @@ describe('effective campaign status', () => {
     expect(effectiveCampaignStatus('planned', '2026-06-10', '2026-06-10', '2026-06-11')).toBe(
       'finished',
     );
+  });
+});
+
+describe('the period in effect', () => {
+  const undated = { status: 'planned' as const, startDate: null, endDate: null };
+  const out = (date: string) => ({ dates: [date], pending: [] });
+  const toGo = (date: string) => ({ dates: [date], pending: [date] });
+  const today = '2026-12-15';
+
+  it('is finished when every post went out before today', () => {
+    expect(resolveCampaignPeriod(undated, [out('2026-11-02'), out('2026-11-20')], today)).toEqual({
+      status: 'finished',
+      periodSource: 'from_posts',
+      period: { startDate: '2026-11-02', endDate: '2026-11-20' },
+      stillToGo: 0,
+    });
+  });
+
+  it('is active with posts out in the past and posts still to go later', () => {
+    const state = resolveCampaignPeriod(undated, [out('2026-12-01'), toGo('2027-01-05')], today);
+    expect(state.status).toBe('active');
+    expect(state.period).toEqual({ startDate: '2026-12-01', endDate: '2027-01-05' });
+  });
+
+  it('is planned when every post is still to come', () => {
+    expect(
+      resolveCampaignPeriod(undated, [toGo('2027-01-10'), toGo('2027-02-01')], today).status,
+    ).toBe('planned');
+  });
+
+  it('keeps the stored status when no post has a date', () => {
+    expect(resolveCampaignPeriod(undated, [{ dates: [], pending: [] }], today)).toEqual({
+      status: 'planned',
+      periodSource: 'none',
+      period: null,
+      stillToGo: 0,
+    });
+    expect(resolveCampaignPeriod({ ...undated, status: 'active' }, [], today).status).toBe(
+      'active',
+    );
+  });
+
+  it('keeps a pause until the period from the posts is over', () => {
+    const paused = { ...undated, status: 'paused' as const };
+    expect(
+      resolveCampaignPeriod(paused, [out('2026-12-01'), toGo('2026-12-20')], today).status,
+    ).toBe('paused');
+    expect(resolveCampaignPeriod(paused, [out('2026-12-01')], today).status).toBe('finished');
+  });
+
+  it('uses the campaign own dates over the dates of its posts', () => {
+    const own = { status: 'planned' as const, startDate: '2027-03-01', endDate: '2027-03-31' };
+    expect(resolveCampaignPeriod(own, [out('2026-11-02')], today)).toEqual({
+      status: 'planned',
+      periodSource: 'set',
+      period: { startDate: '2027-03-01', endDate: '2027-03-31' },
+      stillToGo: 0,
+    });
+  });
+
+  it('stays active after the end date while posts are still to go out today or later', () => {
+    const own = { status: 'planned' as const, startDate: '2026-11-01', endDate: '2026-11-30' };
+    const posts = [out('2026-11-10'), toGo('2026-12-15'), toGo('2026-12-01')];
+    expect(resolveCampaignPeriod(own, posts, today)).toMatchObject({
+      status: 'active',
+      stillToGo: 1,
+    });
+    expect(resolveCampaignPeriod({ ...own, status: 'paused' }, posts, today).status).toBe('paused');
+    expect(
+      resolveCampaignPeriod(own, [out('2026-11-10'), toGo('2026-12-01')], today),
+    ).toMatchObject({ status: 'finished', stillToGo: 0 });
   });
 });
 

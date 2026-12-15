@@ -126,8 +126,10 @@ function CampaignLists({
                     {campaign.type !== '' && <> · {campaign.type}</>}
                   </p>
                   <CampaignPeriod
-                    startDate={campaign.startDate}
-                    endDate={campaign.endDate}
+                    startDate={campaign.period?.startDate ?? null}
+                    endDate={campaign.period?.endDate ?? null}
+                    fromPosts={campaign.periodSource === 'from_posts'}
+                    stillToGo={campaign.stillToGo}
                     timeZone={venture.timezone}
                   />
                   <CampaignCounts campaign={campaign} />

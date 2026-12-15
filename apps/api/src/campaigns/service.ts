@@ -4,11 +4,14 @@ import {
   DATED_CAMPAIGN_STATUS_MESSAGE,
   MAX_CAMPAIGN_DAYS,
   daysBetween,
-  effectiveCampaignStatus,
+  resolveCampaignPeriod,
   utcToZonedDate,
 } from '@sp/contracts';
 import type {
   CampaignCountsDto,
+  CampaignPeriodState,
+  CampaignPostDates,
+  PlanCalendar,
   CampaignDeletionPreviewDto,
   CampaignDetailDto,
   CampaignDto,
@@ -26,37 +29,89 @@ import type { MediaStorage } from '../media/storage.js';
 import { deletePostEverywhere } from '../posts/removal.js';
 import type { RemovalDeps } from '../posts/removal.js';
 import { toPostDtos } from '../posts/service.js';
+import { loadPlanCalendar, plannedDayOf } from '../schedule/service.js';
 import { defined } from '../workspaces/routes.js';
 
 const { campaigns, posts, publicationVariants, brands, workspaces } = schema;
 
 const IN_PROGRESS = ['scheduled', 'ready_to_post', 'publishing'];
 
-function countsFor(
-  postRows: ReadonlyArray<{ id: string; approvalState: string }>,
-  variantRows: ReadonlyArray<{ postId: string; status: string }>,
-): CampaignCountsDto {
+type CampaignPostRow = {
+  readonly postId: string;
+  readonly campaignId: string | null;
+  readonly approvalState: string;
+  readonly plannedWeek: number | null;
+  readonly plannedWeekday: number | null;
+  readonly plannedDate: string | null;
+  readonly variantStatus: string | null;
+  readonly publishedAt: Date | null;
+  readonly scheduledAt: Date | null;
+  readonly plannedAt: Date | null;
+};
+
+function countsFor(rows: readonly CampaignPostRow[]): CampaignCountsDto {
   const statuses = new Map<string, Set<string>>();
-  for (const variant of variantRows) {
-    const set = statuses.get(variant.postId) ?? new Set<string>();
-    set.add(variant.status);
-    statuses.set(variant.postId, set);
+  const approval = new Map<string, string>();
+  for (const row of rows) {
+    approval.set(row.postId, row.approvalState);
+    const set = statuses.get(row.postId) ?? new Set<string>();
+    if (row.variantStatus !== null) set.add(row.variantStatus);
+    statuses.set(row.postId, set);
   }
   let awaitingApproval = 0;
   let scheduled = 0;
   let published = 0;
-  for (const post of postRows) {
-    const own = statuses.get(post.id) ?? new Set<string>();
-    if (post.approvalState === 'awaiting_approval') awaitingApproval += 1;
+  for (const [postId, own] of statuses) {
+    if (approval.get(postId) === 'awaiting_approval') awaitingApproval += 1;
     if ([...own].some((status) => IN_PROGRESS.includes(status))) scheduled += 1;
     if (own.has('published')) published += 1;
   }
-  return { total: postRows.length, awaitingApproval, scheduled, published };
+  return { total: statuses.size, awaitingApproval, scheduled, published };
+}
+
+/**
+ * The dates of each post, for a period worked out from the posts. Gone out: the publication date
+ * of a published (or handled outside, or since deleted) account. Still to go: the scheduled time
+ * of one scheduled, ready to post or publishing, and the planned time of a draft. A post with no
+ * such time counts with its planned day. Failed and cancelled accounts, and rejected posts that
+ * never went out, give no date.
+ */
+function postDatesFor(
+  rows: readonly CampaignPostRow[],
+  timeZone: string,
+  calendar: () => PlanCalendar | null,
+): CampaignPostDates[] {
+  const byPost = new Map<string, { dates: string[]; pending: string[]; row: CampaignPostRow }>();
+  for (const row of rows) {
+    const entry = byPost.get(row.postId) ?? { dates: [], pending: [], row };
+    byPost.set(row.postId, entry);
+    const rejected = row.approvalState === 'rejected';
+    let instant: Date | null = null;
+    let pending = false;
+    if (row.variantStatus === 'published' || row.variantStatus === 'deleted') {
+      instant = row.publishedAt ?? row.scheduledAt ?? row.plannedAt;
+    } else if (row.variantStatus !== null && IN_PROGRESS.includes(row.variantStatus)) {
+      instant = row.scheduledAt ?? row.plannedAt;
+      pending = true;
+    } else if (row.variantStatus === 'draft' && !rejected) {
+      instant = row.plannedAt;
+      pending = true;
+    }
+    if (instant === null) continue;
+    const date = utcToZonedDate(instant, timeZone);
+    entry.dates.push(date);
+    if (pending) entry.pending.push(date);
+  }
+  return [...byPost.values()].map(({ dates, pending, row }) => {
+    if (dates.length > 0 || row.approvalState === 'rejected') return { dates, pending };
+    const day = plannedDayOf(row, row.plannedDate === null ? calendar() : null);
+    return day === null ? { dates, pending } : { dates: [day], pending: [day] };
+  });
 }
 
 /**
  * Campaigns with the counts of their posts. `brandId` narrows the list to one brand. `now` is
- * the moment "today" is taken from, for the status that follows a campaign's dates.
+ * the moment "today" is taken from, for the status that follows a campaign's period.
  */
 export function listCampaigns(
   db: Database,
@@ -79,44 +134,93 @@ export function listCampaigns(
   return toCampaignDtos(db, rows, now);
 }
 
+/**
+ * Every post of the campaigns with each of its accounts, in one query, for the counts and for
+ * a period worked out from the posts. A post without accounts has one row with no account.
+ */
+function loadCampaignPostRows(db: Database, campaignIds: readonly string[]): CampaignPostRow[] {
+  return db
+    .select({
+      postId: posts.id,
+      campaignId: posts.campaignId,
+      approvalState: posts.approvalState,
+      plannedWeek: posts.plannedWeek,
+      plannedWeekday: posts.plannedWeekday,
+      plannedDate: posts.plannedDate,
+      variantStatus: publicationVariants.status,
+      publishedAt: publicationVariants.publishedAt,
+      scheduledAt: publicationVariants.scheduledAt,
+      plannedAt: publicationVariants.plannedAt,
+    })
+    .from(posts)
+    .leftJoin(publicationVariants, eq(publicationVariants.postId, posts.id))
+    .where(inList(posts.campaignId, campaignIds))
+    .all();
+}
+
+/**
+ * The period and status in effect for each campaign (see `resolveCampaignPeriod`), with the
+ * counts of its posts, by campaign id. One query reads the posts of every campaign; `today` is
+ * taken from `now` in each campaign's workspace zone. Also used by the import context.
+ */
+export function campaignStates(
+  db: Database,
+  list: readonly Campaign[],
+  now: Date,
+): Map<string, { readonly state: CampaignPeriodState; readonly counts: CampaignCountsDto }> {
+  const out = new Map<string, { state: CampaignPeriodState; counts: CampaignCountsDto }>();
+  if (list.length === 0) return out;
+  const timeZones = new Map(
+    db
+      .select({ id: workspaces.id, timezone: workspaces.timezone })
+      .from(workspaces)
+      .where(inList(workspaces.id, [...new Set(list.map((campaign) => campaign.workspaceId))]))
+      .all()
+      .map((workspace) => [workspace.id, workspace.timezone]),
+  );
+  const byCampaign = new Map<string, CampaignPostRow[]>();
+  for (const row of loadCampaignPostRows(
+    db,
+    list.map((campaign) => campaign.id),
+  )) {
+    if (row.campaignId === null) continue;
+    const rows = byCampaign.get(row.campaignId) ?? [];
+    rows.push(row);
+    byCampaign.set(row.campaignId, rows);
+  }
+  // A week and weekday needs week 1: read once per workspace, and only when a post needs it.
+  const calendars = new Map<string, PlanCalendar | null>();
+  const calendarOf = (workspaceId: string): PlanCalendar | null => {
+    if (!calendars.has(workspaceId)) calendars.set(workspaceId, loadPlanCalendar(db, workspaceId));
+    return calendars.get(workspaceId) ?? null;
+  };
+  for (const campaign of list) {
+    const own = byCampaign.get(campaign.id) ?? [];
+    const timeZone = timeZones.get(campaign.workspaceId) ?? 'Europe/London';
+    const state = resolveCampaignPeriod(
+      campaign,
+      postDatesFor(own, timeZone, () => calendarOf(campaign.workspaceId)),
+      utcToZonedDate(now, timeZone),
+    );
+    out.set(campaign.id, { state, counts: countsFor(own) });
+  }
+  return out;
+}
+
 function toCampaignDtos(
   db: Database,
   rows: ReadonlyArray<{ campaign: Campaign; brandName: string }>,
   now: Date,
 ): CampaignDto[] {
-  if (rows.length === 0) return [];
-  const timeZones = new Map(
-    db
-      .select({ id: workspaces.id, timezone: workspaces.timezone })
-      .from(workspaces)
-      .where(inList(workspaces.id, [...new Set(rows.map((row) => row.campaign.workspaceId))]))
-      .all()
-      .map((workspace) => [workspace.id, workspace.timezone]),
+  const states = campaignStates(
+    db,
+    rows.map((row) => row.campaign),
+    now,
   );
-  const ids = rows.map((row) => row.campaign.id);
-  const postRows = db
-    .select({ id: posts.id, campaignId: posts.campaignId, approvalState: posts.approvalState })
-    .from(posts)
-    .where(inList(posts.campaignId, ids))
-    .all();
-  const variantRows =
-    postRows.length === 0
-      ? []
-      : db
-          .select({ postId: publicationVariants.postId, status: publicationVariants.status })
-          .from(publicationVariants)
-          .where(
-            inList(
-              publicationVariants.postId,
-              postRows.map((post) => post.id),
-            ),
-          )
-          .all();
   return rows.map(({ campaign, brandName }) => {
-    const own = postRows.filter((post) => post.campaignId === campaign.id);
-    const ownIds = new Set(own.map((post) => post.id));
-    const today = utcToZonedDate(now, timeZones.get(campaign.workspaceId) ?? 'Europe/London');
-    const dated = campaign.startDate !== null && campaign.endDate !== null;
+    const found = states.get(campaign.id);
+    if (found === undefined) throw new Error('Campaign vanished while being read');
+    const { state, counts } = found;
     return {
       id: campaign.id,
       workspaceId: campaign.workspaceId,
@@ -125,20 +229,20 @@ function toCampaignDtos(
       name: campaign.name,
       stage: campaign.stage,
       type: campaign.type,
-      status: effectiveCampaignStatus(campaign.status, campaign.startDate, campaign.endDate, today),
-      statusSource: dated ? 'dates' : 'manual',
+      status: state.status,
+      statusSource: state.periodSource === 'none' ? 'manual' : 'dates',
       paused: campaign.status === 'paused',
       startDate: campaign.startDate,
       endDate: campaign.endDate,
+      periodSource: state.periodSource,
+      period: state.period,
+      stillToGo: state.stillToGo,
       pacing: campaign.pacing,
       goal: campaign.goal,
       audience: campaign.audience,
       callToAction: campaign.callToAction,
       watchFor: campaign.watchFor,
-      counts: countsFor(
-        own,
-        variantRows.filter((variant) => ownIds.has(variant.postId)),
-      ),
+      counts,
       createdAt: campaign.createdAt.toISOString(),
       updatedAt: campaign.updatedAt.toISOString(),
     };

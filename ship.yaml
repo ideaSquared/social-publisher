@@ -1,0 +1,25 @@
+# How this repo deploys. Read by ideaSquared/shipper's reusable workflow (see its README and docs/DEPLOY.md).
+product: social-publisher
+# ideaSquared bot project: the deploy message goes to its ideasquared-github channel.
+discord: ideasquared
+# CI jobs that must pass on the commit before it deploys.
+checks: [check]
+# `ship deploy social-publisher production` starts this workflow; it deploys main's head, whose checks
+# already ran on its push.
+dispatch:
+  workflow: deploy.yml
+# `ship diff` and the deploy preview list new database migrations.
+migrations: [apps/api/migrations]
+# One environment: every merge to main deploys production from ci.yml.
+environments:
+  production: {}
+components:
+  app:
+    type: cloudflare-worker
+    # The folder with wrangler.jsonc. The Worker serves the built web app from apps/web/dist.
+    path: apps/api
+    build: pnpm build
+    # Liveness. Cloudflare Access must let this path through (a Bypass application, docs/DEPLOY.md step 5),
+    # or the check sees the Access login page, fails and rolls the Worker back.
+    health:
+      production: { url: https://social.ideasquared.co.uk/api/v1/health, expect: '"status":"ok"' }

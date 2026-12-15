@@ -333,6 +333,14 @@ function PlanRow({
   const name = rowName(row);
   const readProblem = read !== null && 'problem' in read ? read.problem : undefined;
   const noTime = row.proposedAt === null;
+  // The reason must describe the time in the field: the proposal's own reason, the reason of the
+  // other time that was chosen, or a plain statement that the time was typed.
+  const usedAlternative = row.alternatives.find(
+    (alternative) => utcToZonedInput(alternative.at, timeZone) === value,
+  );
+  const shownReason = edited
+    ? `You typed this time. The recommended time was: ${row.reason ?? 'none'}`
+    : (usedAlternative?.reason ?? row.reason);
   return (
     <li className="plan-row">
       <div className="plan-row-head">
@@ -392,7 +400,7 @@ function PlanRow({
           )}
         </div>
       </div>
-      {row.reason !== null && <p className="plan-reason">{row.reason}</p>}
+      {shownReason !== null && <p className="plan-reason">{shownReason}</p>}
       {row.phase !== null && <p className="meta">Phase: {PHASE_LABELS[row.phase]}</p>}
       <p className="plan-on-accept">On accept: {ON_ACCEPT_TEXT[row.onAccept]}</p>
       {row.conflicts.map((text) => (

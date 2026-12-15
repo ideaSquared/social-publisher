@@ -230,6 +230,10 @@ describe('the plan review', () => {
       target: { value: '2099-03-04T10:15' },
     });
     expect(screen.getByText('Changed by you')).toBeInTheDocument();
+    // The reason says the time was typed, and still gives the recommendation.
+    expect(
+      screen.getByText(/^You typed this time\. The recommended time was: /),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Accept 1 time' }));
     await screen.findByRole('status');
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({

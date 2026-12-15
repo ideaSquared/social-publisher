@@ -796,6 +796,45 @@ describe('recommended times for one post', () => {
     );
   });
 
+  it("never offers a time that ignores another post's stored time", async () => {
+    const campaign = await newCampaign(
+      alice,
+      ids.main,
+      ids.brand,
+      'Keeps others fixed',
+      '2099-09-14',
+      '2099-09-18',
+    );
+    const placed = await makePost({ held: true, campaignId: campaign });
+    const plan = await previewCampaign(alice, campaign);
+    expect(plan.rows.map((row) => row.proposedAt)).toEqual(['2099-09-14T07:00:00.000Z']);
+    await alice.post(`/api/v1/workspaces/${ids.main}/plan/apply`, {
+      rows: plan.rows.map((row) => ({
+        variantId: row.variantId,
+        at: row.proposedAt,
+        edited: false,
+      })),
+    });
+    // A second post whose planned day is after the period. Its offer is inside the period, and
+    // not on Monday 14 September at 08:00, which the first post has: LinkedIn's window is 08:00 to
+    // 09:00 and the gap is 3 hours, so the next day is the first that fits.
+    const late = await makePost({
+      held: true,
+      campaignId: campaign,
+      extra: { plannedWeek: 40, plannedWeekday: 2 },
+    });
+    const answer = await alice.post(`/api/v1/workspaces/${ids.main}/recommended-times`, {
+      postId: late.id,
+      campaignId: campaign,
+      socialAccountIds: [accounts.linkedin],
+    });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(answer.body.accounts[0].slots[0].at).toBe('2099-09-15T07:00:00.000Z');
+    expect(variantOf(await reload(placed.id), accounts.linkedin).plannedAt).toBe(
+      '2099-09-14T07:00:00.000Z',
+    );
+  });
+
   it('works without a campaign, saying so when there is no planned day', async () => {
     const none = await alice.post(`/api/v1/workspaces/${ids.main}/recommended-times`, {
       campaignId: null,

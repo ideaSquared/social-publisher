@@ -171,7 +171,7 @@ function workspaceOptions(db: Database, organisationId: string): MetaWorkspaceOp
     .select({ workspace: workspaces, brand: brands })
     .from(workspaces)
     .leftJoin(brands, eq(brands.workspaceId, workspaces.id))
-    .where(eq(workspaces.organisationId, organisationId))
+    .where(and(eq(workspaces.organisationId, organisationId), eq(workspaces.isInternal, false)))
     .orderBy(asc(workspaces.name), asc(brands.name))
     .all();
   const byWorkspace = new Map<
@@ -205,6 +205,7 @@ export function getMetaOverview(db: Database, organisationId: string, now: Date)
                 ? null
                 : (connection.expiresAt?.toISOString() ?? null),
             refreshedAt: connection.refreshedAt?.toISOString() ?? null,
+            instagramDeletion: connection.instagramDeleteState,
           },
     accounts: connection === undefined ? [] : accountDtos(db, connection, now),
     facebook: facebookDto(db, connection, now),

@@ -1,3 +1,4 @@
+import { INSTAGRAM_DELETE_PERMISSION_MESSAGE } from '@sp/contracts';
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type {
@@ -278,13 +279,16 @@ describe('deleting a campaign and its posts', () => {
     expect(await campaignExists(campaign.id)).toBe(false);
   });
 
-  it('keeps an Instagram post that is still on Instagram, until it has been deleted there', async () => {
+  it('keeps an Instagram post that Instagram will not let the app delete, until it has been deleted there', async () => {
     const campaign = await newCampaign('Instagram stays');
     const live = await post(campaign.id, 'instagram', 'published');
+    mock.scriptRemove(live.variantId, [
+      { kind: 'permission_refused', message: INSTAGRAM_DELETE_PERMISSION_MESSAGE },
+    ]);
     const response = (await remove(alice, campaign)).body as DeleteCampaignResponse;
     expect(response.campaignDeleted).toBe(false);
     expect(response.results[0]).toMatchObject({ postId: live.postId, outcome: 'kept' });
-    expect(response.results[0]?.message).toContain('still on');
+    expect(response.results[0]?.message).toContain(INSTAGRAM_DELETE_PERMISSION_MESSAGE);
     expect(await postExists(live.postId)).toBe(true);
 
     mock.deleteExternally(live.externalPostId ?? '');

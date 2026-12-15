@@ -17,6 +17,7 @@ import { serveMedia } from './media/serve.js';
 import { MEDIA_ROUTE, createR2Storage } from './media/storage.js';
 import { createGraphClient } from './meta/graph.js';
 import type { FetchLike } from './meta/graph.js';
+import { advanceAccountTests, nextAccountTestWake } from './account-tests/service.js';
 import { createDiscordClient } from './discord/client.js';
 import { webhookSecret } from './discord/webhook-crypto.js';
 import { createDiscordProvider } from './publishing/discord-provider.js';
@@ -134,8 +135,13 @@ export class AppObject extends DurableObject<Env> {
         }),
       );
     }
+    const testDeps = { db: this.db, storage, providers, logger };
     this.scheduler = createScheduler({
       logger,
+      accountTests: {
+        advance: () => advanceAccountTests(testDeps),
+        nextWake: (now) => nextAccountTestWake(this.db, now),
+      },
       alarms: ctx.storage,
       housekeeping: async () => {
         const removed = await cleanUpMedia(this.db, storage);

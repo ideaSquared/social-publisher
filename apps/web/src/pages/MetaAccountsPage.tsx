@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   FacebookPageDto,
+  InstagramDeleteState,
   InstagramAccountDto,
   MetaAssignmentDto,
   MetaOverviewDto,
@@ -25,6 +26,13 @@ import { MetaResultNotice } from '../components/MetaResultNotice.js';
 import { formatUtcDate } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';
+
+const INSTAGRAM_DELETION_SENTENCES: Readonly<Record<InstagramDeleteState, string>> = {
+  unknown: 'Not tried yet. The app will try, and if Instagram refuses you delete the post there.',
+  works: 'Works. The app deleted an Instagram post with this login.',
+  refused:
+    'Refused. Add instagram_manage_contents to the Meta login configuration, then reconnect. Until then you delete Instagram posts there and mark them as deleted here.',
+};
 
 export function MetaAccountsPage() {
   useDocumentTitle('Instagram and Facebook connection');
@@ -177,6 +185,12 @@ function LoginPanel({
           <>
             <dt>Accounts read from Meta</dt>
             <dd>{formatUtcDate(connection.refreshedAt)}</dd>
+          </>
+        )}
+        {connection !== null && state === 'connected' && (
+          <>
+            <dt>Deleting Instagram posts</dt>
+            <dd>{INSTAGRAM_DELETION_SENTENCES[connection.instagramDeletion]}</dd>
           </>
         )}
       </dl>

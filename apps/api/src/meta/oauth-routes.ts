@@ -177,6 +177,9 @@ export function metaOAuthRoutes(deps: MetaOAuthDeps): Hono<AppEnv> {
               expiresAt: token.expiresAt,
               status: 'connected',
               refreshedAt: savedAt,
+              // A new login may carry a new permission: what was learned about deleting is stale.
+              instagramDeleteState: 'unknown',
+              instagramDeleteCheckedAt: null,
               updatedAt: savedAt,
             })
             .where(eq(metaConnections.id, connectionId))

@@ -42,7 +42,9 @@ documentation, it says "the label may differ".
 1. In the App Dashboard, open the Instagram use case and select **API setup with Unified login**.
    The label may differ.
 2. Create a configuration.
-3. Permissions: keep `instagram_basic` and `instagram_content_publish`. The default set also includes
+3. Permissions: keep `instagram_basic` and `instagram_content_publish`, and add
+   **`instagram_manage_contents`** if you want the app to delete Instagram posts itself (see "Let
+   the app delete Instagram posts" below). The default set also includes
    `instagram_manage_messages`, `instagram_manage_comments`, `ads_management` and `ads_read`. This
    app uses none of those, so remove them if the dashboard allows it.
 4. Token expiration: the configuration lets you choose. Pick the longest option offered.
@@ -305,19 +307,54 @@ What the app assumes, **unverified**:
 Researched on 14 December 2026 from Meta's documentation (v27.0 era). What was read, and what was
 not:
 
-**Instagram.** The `IG Media` reference documents `DELETE /<IG_MEDIA_ID>` ("Delete Instagram
-Media"): it needs `instagram_basic` and **`instagram_manage_contents`**, a Facebook user access
-token, and access to the Page connected to the Instagram professional account. It supports non-ad
-posts, Stories, Reels and whole carousels (not single carousel items). The success answer holds
-`success` and `deleted_id`. The permissions page says `instagram_content_publish` "does not cover
-deletion" and that `instagram_manage_contents` is the permission for deleting an Instagram post,
-story or reel. The app requests `instagram_basic` and `instagram_content_publish` only, so
-**Instagram posts are not deleted by the app**. It can ask whether a post still exists, and the
-owner deletes it on Instagram. To change this later, request `instagram_manage_contents` in the
-Meta login configuration, add an Instagram `remove`, and add `instagram` to
-`REMOVABLE_VIA_API_PLATFORMS` in `packages/contracts`. The same reference's Deleting section shows
-`POST` in its request syntax and `DELETE` in its heading and example, and does not explain the
-difference. Not tested.
+**Instagram.** The `IG Media` reference
+(https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-media),
+re-read on 15 December 2026, documents `DELETE /<IG_MEDIA_ID>` ("Delete Instagram Media") in its
+Deleting section. It lists `instagram_basic` and **`instagram_manage_contents`**, needs a token with
+access to the Page connected to the Instagram professional account, and applies to the Instagram
+API with Facebook Login. It supports non-ad posts, Stories, Reels and whole carousels (not single
+carousel items). The success answer holds `success` and `deleted_id`. The permissions page says
+`instagram_content_publish` "does not cover deletion" and that `instagram_manage_contents` is the
+permission for deleting an Instagram post, story or reel. Meta's December 2025 developer blog
+(https://developers.facebook.com/blog/post/2025/12/03/instragram-api-updates/) announces the
+deleting endpoint for posts, stories and reels.
+
+**UNVERIFIED: DELETE or POST.** The Deleting section is inconsistent: its heading and cURL example
+say `curl -i -X DELETE`, but its Request Syntax block says
+`POST https://graph.facebook.com/<API_VERSION>/<IG_MEDIA_ID>`. The app sends `DELETE
+/<IG_MEDIA_ID>` (the heading, the example, and how Facebook deletes work in the same API). If Meta
+answers that with "unsupported request" on a real account, change the one constant
+`INSTAGRAM_DELETE_METHOD` in `apps/api/src/publishing/instagram-provider.ts` to `'POST'`; nothing
+else changes. **Also UNVERIFIED:** the exact error Meta returns when the permission is missing. The
+app reads error codes 10, 3 and 200 to 299 as "no permission". Error 100 with subcode 33 can mean
+"gone" or "no permission", so the app then asks `GET /<media>?fields=id`: if the post can be read,
+the delete was refused (no permission); if it cannot, the post is gone.
+
+The app now **tries** to delete Instagram posts (a test of an account, "Delete from Instagram", and
+deleting a whole post). Without the permission Meta refuses, and the app says: "Instagram has not
+given this app permission to delete posts. Add `instagram_manage_contents` to the Meta login
+configuration and reconnect." The login is **not** marked as needing to be connected again for
+this: it works, it only lacks a permission. You then delete the post on Instagram and use
+**Mark as deleted**, which stays available. The app remembers what the last attempt learned (works,
+refused, or not tried since the login was made) and shows it on the Instagram and Facebook
+connection page and before a test starts. Making the login again clears it.
+
+### Let the app delete Instagram posts
+
+1. In the Meta App Dashboard, open the Instagram use case, then **API setup with Unified login**,
+   and open the configuration the app uses (the one whose ID is `META_CONFIG_ID`).
+2. In its permissions, add `instagram_manage_contents`. Keep `instagram_basic` and
+   `instagram_content_publish`. Save the configuration. Its ID does not change.
+3. In Social Publisher, open **Accounts**, then **Connect Instagram and Facebook**, and press
+   **Reconnect Meta**. Approve the new permission when Meta asks. The existing logins, assignments
+   and history are kept.
+4. Back on **Accounts**, press **Test this account** on an Instagram account. It posts a labelled
+   test post, checks it, deletes it and checks it is gone. If it says the test post is gone, the
+   permission works. If it says the app has no permission, step 2 did not take effect: check that
+   the configuration you saved is the one in `META_CONFIG_ID`, then reconnect again.
+5. In development mode Meta may not ask for app review for your own accounts. For other people's
+   accounts, `instagram_manage_contents` needs Advanced Access through App Review. Not needed for
+   an app that only serves its owner.
 
 **Facebook Pages.** The Page post reference documents `DELETE /<page-post-id>` (example path
 `/<page-id>_<post-id>`), no parameters, answering `{success}`. Its error list is 100, 200, 368,
@@ -430,7 +467,7 @@ published.
   Facebook Login for Business. It is not needed here, because every video is on a public address.
 - Errors: the page lists no reel-specific codes. A container that fails reports its reason in `status`,
   which the functions show as the failure message.
-- Deleting: not from this app. `DELETE /<media>` needs `instagram_manage_contents`, which is not requested.
+- Deleting: the app tries `DELETE /<media>`, which needs `instagram_manage_contents`. See "Deleting posts".
 
 ### Facebook Page reels
 
@@ -576,6 +613,7 @@ https://docs.discord.com/developers/resources/message):
 - https://developers.facebook.com/docs/facebook-login/facebook-login-for-business
 - https://developers.facebook.com/docs/facebook-login/guides/access-tokens/get-long-lived
 - https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-media
+- https://developers.facebook.com/blog/post/2025/12/03/instragram-api-updates/
 - https://developers.facebook.com/docs/graph-api/reference/page-post/
 - https://developers.facebook.com/docs/graph-api/reference/photo/
 - https://developers.facebook.com/docs/permissions/

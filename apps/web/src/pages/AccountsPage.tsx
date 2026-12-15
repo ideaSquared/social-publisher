@@ -10,6 +10,7 @@ import {
   ConnectionChip,
   PostedByHandChip,
 } from '../components/AccountControls.js';
+import { AccountTests, isTestable, lastTestedText } from '../components/AccountTests.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import type { Resource } from '../hooks.js';
@@ -44,9 +45,28 @@ function AccountsBody() {
   const addButton = useRef<HTMLButtonElement | null>(null);
   const noticeRef = useRef<HTMLParagraphElement | null>(null);
   const previousOpen = useRef<string | undefined>(undefined);
+  // Bumped when a connection test ends, so each row's "last tested" is read again.
+  const [reload, setReload] = useState(0);
   const { state, update } = useResource(
-    useCallback((signal: AbortSignal) => listAllAccounts(workspaceId, signal), [workspaceId]),
+    useCallback(
+      (signal: AbortSignal) => listAllAccounts(workspaceId, signal),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [workspaceId, reload],
+    ),
   );
+  const [testRequest, setTestRequest] = useState<readonly AccountListItemDto[] | undefined>(
+    undefined,
+  );
+  const canManageWorkspace = useCallback(
+    (id: string): boolean => ventures.find((candidate) => candidate.id === id)?.canManage ?? false,
+    [ventures],
+  );
+  const testable =
+    state.status === 'ready'
+      ? state.data.filter((account) => isTestable(account, canManageWorkspace(account.workspaceId)))
+      : [];
+  const refreshAccounts = () => setReload((value) => value + 1);
+  const closeRequest = () => setTestRequest(undefined);
   const [lookup, setLookup] = useState<
     { readonly id: string; readonly account: AccountListItemDto | undefined } | undefined
   >(undefined);
@@ -132,6 +152,11 @@ function AccountsBody() {
         managesOrganisation={managesOrganisation}
         note={otherVenture}
         onUpdated={replaceAccount}
+        onTest={
+          isTestable(open, canManageWorkspace(open.workspaceId))
+            ? () => setTestRequest([open])
+            : undefined
+        }
         onDeleted={() => {
           const name = formatPlatformAccount(open.platform, open.handle);
           update((list) => list.filter((account) => account.id !== open.id));
@@ -163,6 +188,11 @@ function AccountsBody() {
         <Link className="button" to="/accounts/add">
           Add accounts from a list
         </Link>
+        {testable.length > 0 && (
+          <button type="button" onClick={() => setTestRequest(testable)}>
+            Test all connected accounts
+          </button>
+        )}
         {managesOrganisation && (
           <Link className="button" to="/accounts/meta">
             Connect Instagram and Facebook
@@ -174,6 +204,14 @@ function AccountsBody() {
           {notice}
         </p>
       )}
+      <AccountTests
+        workspaceId={workspaceId}
+        request={testRequest}
+        canManageWorkspace={canManageWorkspace}
+        onCancelRequest={closeRequest}
+        onStarted={closeRequest}
+        onChanged={refreshAccounts}
+      />
       {adding && (
         <AddAccountForm
           ventures={managed}
@@ -215,6 +253,8 @@ function AccountsBody() {
         panel={openInRows ? panel : null}
         ventureName={venture?.name}
         needsAttentionOnly={status === NEEDS_ATTENTION}
+        canTest={(account) => isTestable(account, canManageWorkspace(account.workspaceId))}
+        onTest={(account) => setTestRequest([account])}
         onShowAll={() => setStatus('')}
         onToggle={(id) => setParam('account', id === openId ? undefined : id)}
       />
@@ -229,6 +269,8 @@ function AccountTable({
   panel,
   ventureName,
   needsAttentionOnly,
+  canTest,
+  onTest,
   onShowAll,
   onToggle,
 }: {
@@ -238,6 +280,8 @@ function AccountTable({
   readonly panel: ReactNode;
   readonly ventureName: string | undefined;
   readonly needsAttentionOnly: boolean;
+  readonly canTest: (account: AccountListItemDto) => boolean;
+  readonly onTest: (account: AccountListItemDto) => void;
   readonly onShowAll: () => void;
   readonly onToggle: (id: string) => void;
 }) {
@@ -294,6 +338,9 @@ function AccountTable({
               Status
             </th>
             <th scope="col" role="columnheader">
+              Last tested
+            </th>
+            <th scope="col" role="columnheader">
               <span className="visually-hidden">Manage</span>
             </th>
           </tr>
@@ -305,6 +352,8 @@ function AccountTable({
               account={account}
               isOpen={account.id === openId}
               panel={account.id === openId ? panel : null}
+              canTest={canTest(account)}
+              onTest={onTest}
               onToggle={onToggle}
             />
           ))}
@@ -318,11 +367,15 @@ function AccountRow({
   account,
   isOpen,
   panel,
+  canTest,
+  onTest,
   onToggle,
 }: {
   readonly account: AccountListItemDto;
   readonly isOpen: boolean;
   readonly panel: ReactNode;
+  readonly canTest: boolean;
+  readonly onTest: (account: AccountListItemDto) => void;
   readonly onToggle: (id: string) => void;
 }) {
   const name = formatAccountName(account.platform, account.handle);
@@ -351,7 +404,22 @@ function AccountRow({
             <ConnectionChip status={account.connectionStatus} />
           )}
         </td>
+        <td role="cell" data-label="Last tested">
+          {lastTestedText(account)}
+        </td>
         <td role="cell">
+          {canTest && (
+            <>
+              <button
+                type="button"
+                id={`test-${account.id}`}
+                aria-label={`Test ${PLATFORM_RULES[account.platform].label} ${name}`}
+                onClick={() => onTest(account)}
+              >
+                Test
+              </button>{' '}
+            </>
+          )}
           <button
             type="button"
             id={`manage-${account.id}`}
@@ -365,7 +433,7 @@ function AccountRow({
       </tr>
       {isOpen && panel !== null && (
         <tr className="account-panel-row" role="row">
-          <td colSpan={7} role="cell">
+          <td colSpan={8} role="cell">
             {panel}
           </td>
         </tr>

@@ -352,11 +352,11 @@ describe('the Instagram provider sending a video', () => {
     ).toMatchObject({ kind: 'in_progress', mayPublish: false });
   });
 
-  it('checks that a published reel still exists, and has no way to delete it', async () => {
+  it('checks that a published reel still exists, and can ask to delete it', async () => {
     const account = await makeAccount('instagram');
     meta.on('GET', 'media-9', { body: { id: 'media-9' } });
     const provider = await withDb((db) => instagram(db));
-    expect(provider.remove).toBeUndefined();
+    expect(provider.remove).toBeDefined();
     const exists = await withDb((db) =>
       instagram(db).exists?.(referenceOf('instagram', account, 'media-9')),
     );

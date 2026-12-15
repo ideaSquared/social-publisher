@@ -60,6 +60,7 @@ function defaultRoutes(given: Readonly<Record<string, Reply | Handler>>): Record
   return {
     'GET /workspaces': { status: 200, body: { workspaces: ventures } },
     'GET /attention': { status: 200, body: attentionDto() },
+    'GET /account-tests': { status: 200, body: { tests: [] } },
   };
 }
 
@@ -151,6 +152,8 @@ export function accountDto(overrides: Partial<SocialAccountDto> = {}): SocialAcc
     connectionStatus: 'not_connected',
     connectionExpiresAt: null,
     discordWebhook: null,
+    appDeletion: 'app',
+    lastTest: null,
     ...overrides,
   };
 }
@@ -360,10 +363,12 @@ export function attentionDto(overrides: Partial<AttentionDto> = {}): AttentionDt
       accountsNeedingReconnection: 0,
       readyToPost: 0,
       awaitingApproval: 0,
+      testPostsLeftLive: 0,
     },
     failed: [],
     unknownResult: [],
     accountsNeedingReconnection: [],
+    testPostsLeftLive: [],
     oldestReadyToPostAt: null,
     ...overrides,
   };

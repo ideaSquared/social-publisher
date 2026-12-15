@@ -107,6 +107,7 @@ jobs:
       SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
       META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
       TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+      YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -124,3 +125,6 @@ jobs:
       - name: Store the TikTok client secret, if one is given
         if: env.TIKTOK_CLIENT_SECRET != ''
         run: printf '%s' "$TIKTOK_CLIENT_SECRET" | pnpm --filter @sp/api exec wrangler secret put TIKTOK_CLIENT_SECRET
+      - name: Store the YouTube client secret, if one is given
+        if: env.YOUTUBE_CLIENT_SECRET != ''
+        run: printf '%s' "$YOUTUBE_CLIENT_SECRET" | pnpm --filter @sp/api exec wrangler secret put YOUTUBE_CLIENT_SECRET

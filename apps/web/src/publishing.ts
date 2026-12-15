@@ -81,6 +81,8 @@ export interface FormSnapshot {
     readonly schedule: string;
     /** TikTok accounts: what is chosen for the post, as one string. */
     readonly tiktok?: string;
+    /** YouTube accounts: what is chosen for the video, as one string. */
+    readonly youtube?: string;
   }>;
 }
 
@@ -108,7 +110,8 @@ export function isDirty(current: FormSnapshot, saved: FormSnapshot): boolean {
       variant.accountId !== other.accountId ||
       variant.caption !== other.caption ||
       variant.schedule !== other.schedule ||
-      (variant.tiktok ?? '') !== (other.tiktok ?? '')
+      (variant.tiktok ?? '') !== (other.tiktok ?? '') ||
+      (variant.youtube ?? '') !== (other.youtube ?? '')
     );
   });
 }

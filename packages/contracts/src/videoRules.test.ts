@@ -37,17 +37,21 @@ const video = (extra: Partial<VideoFacts>): VideoFacts => ({ ...GOOD, ...extra }
 const MIB = 1024 * 1024;
 
 describe('which platforms the app sends a video to', () => {
-  it('is Instagram, Facebook, TikTok and Discord, and only those', () => {
+  it('is Instagram, Facebook, TikTok, YouTube and Discord, and only those', () => {
     expect(PLATFORMS.filter((platform) => PLATFORM_RULES[platform].videoPublishing)).toEqual([
       'instagram',
       'facebook',
       'tiktok',
+      'youtube',
       'discord',
     ]);
   });
 
-  it('sends only videos to TikTok, and nothing else sends only videos', () => {
-    expect(PLATFORMS.filter((platform) => PLATFORM_RULES[platform].videoOnly)).toEqual(['tiktok']);
+  it('sends only videos to TikTok and YouTube, and nothing else sends only videos', () => {
+    expect(PLATFORMS.filter((platform) => PLATFORM_RULES[platform].videoOnly)).toEqual([
+      'tiktok',
+      'youtube',
+    ]);
   });
 });
 

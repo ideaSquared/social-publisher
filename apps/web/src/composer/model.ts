@@ -1,10 +1,18 @@
 import { PLATFORM_RULES, addDays, countHashtags, utcToZonedInput } from '@sp/contracts';
-import { EMPTY_TIKTOK_DRAFT, settingsFromDraft } from '@sp/contracts';
+import {
+  EMPTY_TIKTOK_DRAFT,
+  EMPTY_YOUTUBE_DRAFT,
+  defaultYoutubeTitle,
+  settingsFromDraft,
+  youtubeSettingsFromDraft,
+} from '@sp/contracts';
 import type {
   AccountPublishMode,
   Platform,
   TiktokDraftSettings,
   TiktokPostSettings,
+  YoutubeDraftSettings,
+  YoutubePostSettings,
   VariantDto,
 } from '@sp/contracts';
 
@@ -30,6 +38,8 @@ export interface AccountForm {
   readonly deleted: VariantDto | undefined;
   /** TikTok accounts only: what is being chosen for the post. */
   readonly tiktok?: TiktokDraftSettings | undefined;
+  /** YouTube accounts only: what is being chosen for the video. */
+  readonly youtube?: YoutubeDraftSettings | undefined;
 }
 
 /** What the server holds for an account the form cannot change. */
@@ -222,6 +232,8 @@ export interface VariantInputBuild {
     readonly scheduledAt: string | null;
     /** TikTok accounts the app posts a video to: the settings, or null while they are incomplete. */
     readonly tiktok?: TiktokPostSettings | null;
+    /** YouTube accounts the app uploads a video to: the settings, or null while they are incomplete. */
+    readonly youtube?: YoutubePostSettings | null;
   }>;
   /** Messages keyed `variants.<index>.scheduledAt`. */
   readonly errors: Readonly<Record<string, string>>;
@@ -242,6 +254,8 @@ export function buildVariantInputs(
     readonly planning: boolean;
     /** True when the post has a stored video: only then does the app post to TikTok. */
     readonly hasVideo?: boolean;
+    /** The post's own title, the default YouTube title. */
+    readonly postTitle?: string;
     readonly toUtc: (input: string, timeZone: string) => Date;
     readonly isInvalidTime: (error: unknown) => error is Error;
   },
@@ -274,11 +288,24 @@ export function buildVariantInputs(
       account.platform === 'tiktok' &&
       account.publishMode === 'automatic' &&
       options.hasVideo === true;
+    const sendsToYoutube =
+      account.platform === 'youtube' &&
+      account.publishMode === 'automatic' &&
+      options.hasVideo === true;
+    const caption = captionOf(account, shared.caption);
     return {
       socialAccountId: account.accountId,
-      caption: captionOf(account, shared.caption),
+      caption,
       scheduledAt,
       ...(sendsToTiktok ? { tiktok: settingsFromDraft(account.tiktok ?? EMPTY_TIKTOK_DRAFT) } : {}),
+      ...(sendsToYoutube
+        ? {
+            youtube: youtubeSettingsFromDraft(
+              account.youtube ?? EMPTY_YOUTUBE_DRAFT,
+              defaultYoutubeTitle(options.postTitle ?? '', caption),
+            ),
+          }
+        : {}),
     };
   });
   return { inputs, errors };

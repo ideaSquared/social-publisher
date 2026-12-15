@@ -38,6 +38,7 @@ import type {
   SetDiscordWebhookRequest,
   TiktokCreatorInfoDto,
   TiktokStatusDto,
+  YoutubeStatusDto,
   AssignMetaAccountRequest,
   BulkAccountsRequest,
   BulkAccountsResponse,
@@ -417,6 +418,24 @@ export async function getTiktokStatus(signal?: AbortSignal): Promise<TiktokStatu
  */
 export function tiktokStartUrl(accountId: string): string {
   return `${API_BASE}/oauth/tiktok/start?accountId=${id(accountId)}`;
+}
+
+/** What the server can say about YouTube before any account is asked: whether it can be connected. */
+export async function getYoutubeStatus(signal?: AbortSignal): Promise<YoutubeStatusDto> {
+  return (await request('GET', '/youtube', { signal })) as YoutubeStatusDto;
+}
+
+/**
+ * Where the browser goes to connect one YouTube account. A page load, not a request from the app,
+ * because the login happens on Google's own page and comes back to the accounts page.
+ */
+export function youtubeStartUrl(accountId: string): string {
+  return `${API_BASE}/oauth/youtube/start?accountId=${id(accountId)}`;
+}
+
+/** Forgets the account's YouTube login. The account goes back to being posted by hand. */
+export async function disconnectYoutube(accountId: string): Promise<SocialAccountDto> {
+  return pick(await request('DELETE', `/accounts/${id(accountId)}/youtube`), 'account');
 }
 
 /** Forgets the account's TikTok login. The account goes back to being posted by hand. */

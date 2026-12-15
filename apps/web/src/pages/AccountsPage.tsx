@@ -3,11 +3,12 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { PLATFORM_RULES, formatPlatformAccount } from '@sp/contracts';
 import type { AccountListItemDto, Platform, SocialAccountDto } from '@sp/contracts';
-import { listAllAccounts, tiktokStartUrl } from '../api/client.js';
+import { listAllAccounts, tiktokStartUrl, youtubeStartUrl } from '../api/client.js';
 import { AccountPanel, AddAccountForm, isPlatform } from '../components/AccountControls.js';
 import { AccountTests, isTestable } from '../components/AccountTests.js';
 import { AccountsList } from '../components/AccountsList.js';
 import { TiktokResultNotice } from '../components/TiktokControls.js';
+import { YoutubeResultNotice } from '../components/YoutubeControls.js';
 import { VentureNote } from '../components/VentureNote.js';
 import {
   PLATFORM_ORDER,
@@ -36,6 +37,7 @@ export function AccountsPage() {
     <>
       <h1>Accounts</h1>
       <TiktokResultNotice />
+      <YoutubeResultNotice />
       <VentureNote />
       <AccountsBody key={venture?.id ?? ''} />
     </>
@@ -83,6 +85,7 @@ function AccountsBody() {
       ? state.data.filter((account) => isTestable(account, canManageWorkspace(account.workspaceId)))
       : [];
   const [tiktokOpen, setTiktokOpen] = useState(false);
+  const [youtubeOpen, setYoutubeOpen] = useState(false);
   const refreshAccounts = () => setReload((value) => value + 1);
   const closeRequest = () => setTestRequest(undefined);
   const [lookup, setLookup] = useState<
@@ -246,6 +249,13 @@ function AccountsBody() {
           >
             Connect TikTok
           </button>
+          <button
+            type="button"
+            aria-expanded={youtubeOpen}
+            onClick={() => setYoutubeOpen(!youtubeOpen)}
+          >
+            Connect YouTube
+          </button>
           {testable.length > 0 && (
             <button type="button" onClick={() => setTestRequest(testable)}>
               Test all connected accounts
@@ -253,8 +263,41 @@ function AccountsBody() {
           )}
         </div>
       </div>
+      {youtubeOpen && (
+        <OwnLoginSetup
+          label="YouTube"
+          intro="Each YouTube channel is connected with its own Google login. Press Connect, sign in with the Google Workspace account that owns the channel, then choose the channel (its Brand Account) when Google asks which account to use. Choosing the Workspace account itself connects nothing, because it has no channel."
+          startUrl={youtubeStartUrl}
+          isConnected={(account) =>
+            account.youtube === null
+              ? 'none'
+              : account.youtube.state === 'connected'
+                ? 'ok'
+                : 'again'
+          }
+          accounts={
+            state.status === 'ready'
+              ? state.data.filter((account) => account.platform === 'youtube')
+              : []
+          }
+          loading={state.status !== 'ready'}
+          canManage={canManageWorkspace}
+          canAdd={managed.length > 0}
+          onAdd={() => {
+            setYoutubeOpen(false);
+            setAdding(true);
+          }}
+          onClose={() => setYoutubeOpen(false)}
+        />
+      )}
       {tiktokOpen && (
-        <TiktokSetup
+        <OwnLoginSetup
+          label="TikTok"
+          intro="Each TikTok account is connected with its own TikTok login. Before you press Connect, log in to TikTok in this browser as the account you are connecting."
+          startUrl={tiktokStartUrl}
+          isConnected={(account) =>
+            account.tiktok === null ? 'none' : account.tiktok.state === 'connected' ? 'ok' : 'again'
+          }
           accounts={
             state.status === 'ready'
               ? state.data.filter((account) => account.platform === 'tiktok')
@@ -460,8 +503,15 @@ function AccountResults({
   );
 }
 
-/** Where TikTok is connected: every TikTok account in the list, with its state and its button. */
-function TiktokSetup({
+/**
+ * Where TikTok or YouTube is connected: every account of that platform in the list, with its state
+ * and its link to the login. Each account has its own login.
+ */
+function OwnLoginSetup({
+  label,
+  intro,
+  startUrl,
+  isConnected,
   accounts,
   loading,
   canManage,
@@ -469,6 +519,10 @@ function TiktokSetup({
   onAdd,
   onClose,
 }: {
+  readonly label: string;
+  readonly intro: string;
+  readonly startUrl: (accountId: string) => string;
+  readonly isConnected: (account: AccountListItemDto) => 'none' | 'ok' | 'again';
   readonly accounts: readonly AccountListItemDto[];
   readonly loading: boolean;
   readonly canManage: (workspaceId: string) => boolean;
@@ -479,17 +533,14 @@ function TiktokSetup({
   const headingId = useId();
   return (
     <section className="panel" aria-labelledby={headingId}>
-      <h2 id={headingId}>Connect TikTok</h2>
-      <p>
-        Each TikTok account is connected with its own TikTok login. Before you press Connect, log in
-        to TikTok in this browser as the account you are connecting.
-      </p>
+      <h2 id={headingId}>Connect {label}</h2>
+      <p>{intro}</p>
       {loading && <p role="status">Loading the accounts.</p>}
       {!loading && accounts.length === 0 && (
         <>
           <p>
-            No TikTok account has been added to the app yet. Add the account first (platform:
-            TikTok), then come back here to connect it.
+            No {label} account has been added to the app yet. Add the account first (platform:{' '}
+            {label}), then come back here to connect it.
           </p>
           {canAdd && (
             <div className="actions">
@@ -504,21 +555,21 @@ function TiktokSetup({
         <ul>
           {accounts.map((account) => {
             const name = `${formatPlatformAccount(account.platform, account.handle)} (${account.workspaceName})`;
-            const connected = account.tiktok !== null && account.tiktok.state === 'connected';
+            const connection = isConnected(account);
             return (
               <li key={account.id}>
                 {name}:{' '}
-                {account.tiktok === null
+                {connection === 'none'
                   ? 'not connected.'
-                  : connected
+                  : connection === 'ok'
                     ? 'connected.'
                     : 'has to be connected again.'}{' '}
                 {canManage(account.workspaceId) ? (
                   <a
-                    href={tiktokStartUrl(account.id)}
-                    aria-label={`${account.tiktok === null ? 'Connect' : 'Reconnect'} TikTok for ${name}`}
+                    href={startUrl(account.id)}
+                    aria-label={`${connection === 'none' ? 'Connect' : 'Reconnect'} ${label} for ${name}`}
                   >
-                    {account.tiktok === null ? 'Connect TikTok' : 'Reconnect TikTok'}
+                    {connection === 'none' ? `Connect ${label}` : `Reconnect ${label}`}
                   </a>
                 ) : (
                   'You cannot manage this venture, so you cannot connect it.'

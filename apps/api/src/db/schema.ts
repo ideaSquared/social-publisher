@@ -41,6 +41,7 @@ import type {
   Platform,
   TiktokCreatorFacts,
   TiktokPostSettings,
+  YoutubePostSettings,
   AccountTestStep,
   AccountTestStepStatus,
   PostingTimesByGroup,
@@ -361,6 +362,11 @@ export const socialAccounts = sqliteTable(
      * connection row points back at the account; both are written in one transaction.
      */
     tiktokConnectionId: text('tiktok_connection_id'),
+    /**
+     * YouTube only: the `youtube_connections` row holding this account's own Google login. Its
+     * presence is what "linked" means for a YouTube account. No foreign key, for the same reason.
+     */
+    youtubeConnectionId: text('youtube_connection_id'),
     ...timestamps,
   },
   (table) => [
@@ -418,6 +424,60 @@ export const tiktokConnections = sqliteTable(
     unique('tiktok_connections_social_account_unique').on(table.socialAccountId),
     unique('tiktok_connections_open_id_unique').on(table.openId),
   ],
+);
+
+/**
+ * One YouTube account's own Google login. One login is one channel, so a connection belongs to
+ * one `social_accounts` row. Tokens are encrypted (see youtube/token-crypto.ts); the connection's
+ * ID is bound to them. Google's refresh token has no expiry date to store: it works until it is
+ * revoked or goes unused for six months. Disconnecting deletes the row.
+ */
+export const youtubeConnections = sqliteTable(
+  'youtube_connections',
+  {
+    id: id(),
+    socialAccountId: text('social_account_id')
+      .notNull()
+      .references(() => socialAccounts.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    /** YouTube's ID for the channel (starts with UC). One channel is one social account. */
+    channelId: text('channel_id').notNull(),
+    channelTitle: text('channel_title'),
+    /** The @handle without the @, from the channel's `customUrl`. May be null. */
+    channelHandle: text('channel_handle'),
+    /** The scopes Google said the person granted, space separated. */
+    scopes: text('scopes').notNull(),
+    accessTokenCiphertext: text('access_token_ciphertext').notNull(),
+    refreshTokenCiphertext: text('refresh_token_ciphertext').notNull(),
+    accessExpiresAt: time('access_expires_at').notNull(),
+    /** `connected`, or `needs_attention` when Google refused the refresh. */
+    status: text('status', { enum: CONNECTION_STATUSES }).notNull().default('connected'),
+    /** Why the account needs to be connected again, in words. Null while connected. */
+    statusMessage: text('status_message'),
+    ...timestamps,
+  },
+  (table) => [
+    unique('youtube_connections_social_account_unique').on(table.socialAccountId),
+    unique('youtube_connections_channel_id_unique').on(table.channelId),
+  ],
+);
+
+/** A pending Google login for one account. Only the hash of the state is stored. Single use, 10 minutes. */
+export const youtubeOauthStates = sqliteTable(
+  'youtube_oauth_states',
+  {
+    /** SHA-256 of the state value sent to Google. */
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    socialAccountId: text('social_account_id')
+      .notNull()
+      .references(() => socialAccounts.id, { onDelete: 'cascade' }),
+    expiresAt: time('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('youtube_oauth_states_expires_at_idx').on(table.expiresAt)],
 );
 
 /** A pending TikTok login for one account. Only the hash of the state is stored. Single use, 10 minutes. */
@@ -792,6 +852,16 @@ export const publicationVariants = sqliteTable(
      * only by "Undo", which returns the variant to a draft that needs approval.
      */
     handledOutside: integer('handled_outside', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * YouTube only: what the person chose for this video (title, visibility, made for kids,
+     * category, tags, notify subscribers). Null for every other platform.
+     */
+    youtubeSettings: text('youtube_settings', { mode: 'json' }).$type<YoutubePostSettings>(),
+    /**
+     * What the platform said about the post once published, shown to the person: for YouTube,
+     * the visibility read back from YouTube, or that it kept the video private. Null otherwise.
+     */
+    publishNote: text('publish_note'),
     ...timestamps,
   },
   (table) => [
@@ -1038,6 +1108,7 @@ export const campaignSuggestions = sqliteTable(
 
 export type MetaConnection = typeof metaConnections.$inferSelect;
 export type TiktokConnection = typeof tiktokConnections.$inferSelect;
+export type YoutubeConnection = typeof youtubeConnections.$inferSelect;
 export type MetaFacebookPage = typeof metaFacebookPages.$inferSelect;
 export type MetaInstagramAccount = typeof metaInstagramAccounts.$inferSelect;
 export type SocialAccount = typeof socialAccounts.$inferSelect;

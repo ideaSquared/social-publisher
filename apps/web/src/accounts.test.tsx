@@ -465,7 +465,7 @@ describe('the Accounts page', () => {
       within(group)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Connect TikTok', 'Test all connected accounts']);
+    ).toEqual(['Connect TikTok', 'Connect YouTube', 'Test all connected accounts']);
     expect(within(group).queryByRole('button', { name: 'Add an account' })).toBeNull();
   });
 

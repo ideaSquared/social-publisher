@@ -16,7 +16,7 @@ import type {
 import { appDeletionOf, lastTestsByAccount } from '../account-tests/service.js';
 import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
-import type { Database, SocialAccount, TiktokConnection } from '../db/index.js';
+import type { Database, SocialAccount, TiktokConnection, YoutubeConnection } from '../db/index.js';
 import { schema } from '../db/index.js';
 import {
   conflict,
@@ -32,9 +32,17 @@ import {
 import { resolveScope } from '../overview/scope.js';
 import { getBrandAccess, getWorkspaceAccess } from '../workspaces/access.js';
 import { toTiktokDto } from '../tiktok/dto.js';
+import { toYoutubeDto } from '../youtube/dto.js';
 import { publishModeOf } from './publish-mode.js';
 
-const { socialAccounts, brands, metaConnections, workspaces, tiktokConnections } = schema;
+const {
+  socialAccounts,
+  brands,
+  metaConnections,
+  workspaces,
+  tiktokConnections,
+  youtubeConnections,
+} = schema;
 
 /**
  * A login that has passed its expiry no longer works, so the account shows as needing to be
@@ -59,6 +67,7 @@ export function toAccountDto(
     readonly instagramDeleteState?: 'unknown' | 'works' | 'refused' | null;
     readonly lastTest?: AccountLastTestDto | null;
     readonly tiktok?: TiktokConnection | undefined;
+    readonly youtube?: YoutubeConnection | undefined;
   } = {},
 ): SocialAccountDto {
   const connected = account.connectionStatus !== 'not_connected';
@@ -84,6 +93,7 @@ export function toAccountDto(
             channelId: account.discordChannelId ?? '',
           },
     tiktok: toTiktokDto(extras.tiktok),
+    youtube: toYoutubeDto(extras.youtube),
     appDeletion: appDeletionOf(
       account.platform,
       extras.instagramDeleteState ?? null,
@@ -99,6 +109,7 @@ const accountSelection = {
   expiresAt: metaConnections.expiresAt,
   instagramState: metaConnections.instagramDeleteState,
   tiktok: tiktokConnections,
+  youtube: youtubeConnections,
 };
 
 /** One account as the API shows it, or undefined when it does not exist. */
@@ -109,6 +120,7 @@ export function getAccountDto(db: Database, accountId: string): SocialAccountDto
     .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .leftJoin(tiktokConnections, eq(tiktokConnections.socialAccountId, socialAccounts.id))
+    .leftJoin(youtubeConnections, eq(youtubeConnections.socialAccountId, socialAccounts.id))
     .where(eq(socialAccounts.id, accountId))
     .get();
   if (row === undefined) return undefined;
@@ -117,6 +129,7 @@ export function getAccountDto(db: Database, accountId: string): SocialAccountDto
     instagramDeleteState: row.instagramState,
     lastTest: lastTest ?? null,
     tiktok: row.tiktok ?? undefined,
+    youtube: row.youtube ?? undefined,
   });
 }
 
@@ -127,6 +140,7 @@ export function listAccountDtos(db: Database, workspaceId: string): SocialAccoun
     .innerJoin(brands, eq(brands.id, socialAccounts.brandId))
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .leftJoin(tiktokConnections, eq(tiktokConnections.socialAccountId, socialAccounts.id))
+    .leftJoin(youtubeConnections, eq(youtubeConnections.socialAccountId, socialAccounts.id))
     .where(eq(socialAccounts.workspaceId, workspaceId))
     .orderBy(brands.name, socialAccounts.platform, socialAccounts.handle)
     .all();
@@ -140,6 +154,7 @@ export function listAccountDtos(db: Database, workspaceId: string): SocialAccoun
       instagramDeleteState: row.instagramState,
       lastTest: tests.get(row.account.id) ?? null,
       tiktok: row.tiktok ?? undefined,
+      youtube: row.youtube ?? undefined,
     }),
   );
 }
@@ -157,6 +172,7 @@ export function listAccountItems(
     .innerJoin(workspaces, eq(workspaces.id, socialAccounts.workspaceId))
     .leftJoin(metaConnections, eq(metaConnections.id, socialAccounts.metaConnectionId))
     .leftJoin(tiktokConnections, eq(tiktokConnections.socialAccountId, socialAccounts.id))
+    .leftJoin(youtubeConnections, eq(youtubeConnections.socialAccountId, socialAccounts.id))
     .where(inArray(socialAccounts.workspaceId, [...workspaceIds]))
     .orderBy(
       sql`${workspaces.name} collate nocase`,
@@ -175,6 +191,7 @@ export function listAccountItems(
       instagramDeleteState: row.instagramState,
       lastTest: tests.get(row.account.id) ?? null,
       tiktok: row.tiktok ?? undefined,
+      youtube: row.youtube ?? undefined,
     }),
     workspaceName: row.workspaceName,
   }));

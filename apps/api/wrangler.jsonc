@@ -46,6 +46,11 @@
     // secret is not here: it is the Worker secret TIKTOK_CLIENT_SECRET, which the deploy workflow
     // stores from the GitHub repository secret of that name. See docs/setup/tiktok-app.md.
     "TIKTOK_CLIENT_KEY": "sbawn6fudl2hklwso6",
+    // Public OAuth client ID (Web application) of the Google Cloud project used for YouTube, in the
+    // ideaSquared Google Workspace organisation. Public, not a secret: it is in the login address.
+    // The client secret is the Worker secret YOUTUBE_CLIENT_SECRET, stored by the deploy workflow
+    // from the GitHub repository secret of that name. See docs/setup/youtube-app.md.
+    "YOUTUBE_CLIENT_ID": "298946239541-3hn2fsmuo7ag90rmdcngmtfklcd1huko.apps.googleusercontent.com",
   },
 
   "observability": { "enabled": true },

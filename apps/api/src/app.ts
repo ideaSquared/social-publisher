@@ -26,6 +26,11 @@ import type { VideoStorage } from './media/video-storage.js';
 import { metaOAuthRoutes } from './meta/oauth-routes.js';
 import type { TiktokAccess } from './tiktok/access.js';
 import type { TiktokClient } from './tiktok/client.js';
+import { configuredYoutube } from './youtube/config.js';
+import type { YoutubeClient } from './youtube/client.js';
+import type { YoutubeConfig } from './youtube/config.js';
+import { youtubeOAuthRoutes } from './youtube/oauth-routes.js';
+import { youtubeRoutes } from './youtube/routes.js';
 import type { TiktokConfig } from './tiktok/config.js';
 import { tiktokOAuthRoutes } from './tiktok/oauth-routes.js';
 import { tiktokRoutes } from './tiktok/routes.js';
@@ -60,6 +65,12 @@ export interface AppDeps {
     readonly access: TiktokAccess;
     readonly mock: boolean;
   };
+  /** YouTube's app settings, its client, and whether the stand-in YouTube is used. */
+  readonly youtube: {
+    readonly config: YoutubeConfig;
+    readonly client: YoutubeClient;
+    readonly mock: boolean;
+  };
 }
 
 /** The whole API, mounted under /api/v1. */
@@ -89,6 +100,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         // Only whether it is set. Not part of the status: the app works without it.
         meta: { configured: configuredMeta(deps.meta.config) !== undefined },
         tiktok: { configured: configuredTiktok(deps.tiktok.config) !== undefined },
+        youtube: { configured: configuredYoutube(deps.youtube.config) !== undefined },
       },
       ok ? 200 : 503,
     );
@@ -144,6 +156,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     }),
   );
 
+  api.route(
+    '/',
+    youtubeOAuthRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      config: deps.youtube.config,
+      client: deps.youtube.client,
+      mock: deps.youtube.mock,
+    }),
+  );
+
   // Everything mounted below this line requires a signed-in user.
   api.use(requireUser);
   api.route('/', workspaceRoutes(deps.db));
@@ -178,6 +201,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       client: deps.tiktok.client,
       access: deps.tiktok.access,
       mock: deps.tiktok.mock,
+    }),
+  );
+
+  api.route(
+    '/',
+    youtubeRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      config: deps.youtube.config,
+      client: deps.youtube.client,
+      mock: deps.youtube.mock,
     }),
   );
 

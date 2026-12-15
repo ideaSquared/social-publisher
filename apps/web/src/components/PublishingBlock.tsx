@@ -151,6 +151,9 @@ export function PublishingBlock({
         {variant.status === 'published' && variant.externalPostId !== null && (
           <p>Platform post ID: {variant.externalPostId}</p>
         )}
+        {variant.status === 'published' && variant.publishNote !== null && (
+          <p role="note">{variant.publishNote}</p>
+        )}
         {variant.status === 'published' && variant.externalUrl !== null && (
           <p>
             <a href={variant.externalUrl} target="_blank" rel="noreferrer">

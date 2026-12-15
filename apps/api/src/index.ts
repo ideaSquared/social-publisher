@@ -27,6 +27,12 @@ import { createTiktokClient } from './tiktok/client.js';
 import { createCreatorLookup } from './tiktok/creator-lookup.js';
 import { MOCK_TIKTOK_CLIENT_SECRET, configuredTiktok } from './tiktok/config.js';
 import { createMockTiktok } from './tiktok/mock-tiktok.js';
+import { createYoutubeAccess } from './youtube/access.js';
+import { createYoutubeClient } from './youtube/client.js';
+import { MOCK_YOUTUBE_CLIENT_SECRET, configuredYoutube } from './youtube/config.js';
+import { createMockYoutube } from './youtube/mock-youtube.js';
+import type { MockYoutube } from './youtube/mock-youtube.js';
+import { createYoutubeProvider } from './publishing/youtube-provider.js';
 import type { MockTiktok } from './tiktok/mock-tiktok.js';
 import { createTiktokProvider } from './publishing/tiktok-provider.js';
 import { createFacebookProvider } from './publishing/facebook-provider.js';
@@ -85,6 +91,14 @@ export interface Env {
    */
   TIKTOK_VERIFICATION_FILENAME?: string;
   TIKTOK_VERIFICATION_CONTENT?: string;
+  /** Public. The OAuth client ID of the Google Cloud project (empty until the owner supplies it). */
+  YOUTUBE_CLIENT_ID?: string;
+  /**
+   * Secret, optional. The OAuth client secret of that project. Also the source of the key that
+   * encrypts stored YouTube tokens. Without it YouTube cannot be connected and stays posted by
+   * hand. See docs/setup/youtube-app.md.
+   */
+  YOUTUBE_CLIENT_SECRET?: string;
 }
 
 /** The one Durable Object every request goes to. Its name never changes. */
@@ -112,6 +126,10 @@ export class AppObject extends DurableObject<Env> {
   readonly accountTestDeps: AccountTestDeps;
   /** The stand-in TikTok, when MOCK_PUBLISHING is on. Public so tests can inspect it. */
   readonly mockTiktok: MockTiktok | undefined;
+  /** What calls Google and YouTube. Public so tests can put a fake in its place. */
+  youtubeFetch: FetchLike = (input, init) => fetch(input, init);
+  /** The stand-in YouTube, when MOCK_PUBLISHING is on. Public so tests can inspect it. */
+  readonly mockYoutube: MockYoutube | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -135,6 +153,24 @@ export class AppObject extends DurableObject<Env> {
       const mock = this.mockTiktok;
       this.tiktokFetch = (input, init) => mock.fetch(input, init);
     }
+    if (mocking) {
+      this.mockYoutube = createMockYoutube();
+      const mock = this.mockYoutube;
+      this.youtubeFetch = (input, init) => mock.fetch(input, init);
+    }
+    const youtubeConfig = {
+      clientId: env.YOUTUBE_CLIENT_ID || (mocking ? 'mock-client-id' : undefined),
+      clientSecret: env.YOUTUBE_CLIENT_SECRET ?? (mocking ? MOCK_YOUTUBE_CLIENT_SECRET : undefined),
+    };
+    const youtubeClient = createYoutubeClient({
+      fetch: (input, init) => this.youtubeFetch(input, init),
+    });
+    const youtubeAccess = createYoutubeAccess({
+      db: this.db,
+      client: youtubeClient,
+      youtube: () => configuredYoutube(youtubeConfig),
+      logger,
+    });
     const tiktokConfig = {
       clientKey: env.TIKTOK_CLIENT_KEY ?? (mocking ? 'mock-client-key' : undefined),
       clientSecret: env.TIKTOK_CLIENT_SECRET ?? (mocking ? MOCK_TIKTOK_CLIENT_SECRET : undefined),
@@ -158,6 +194,16 @@ export class AppObject extends DurableObject<Env> {
         logger,
         videoStorage,
         ...(env.TIKTOK_UPLOAD_METHOD === 'PULL_FROM_URL' ? { uploadMethod: 'PULL_FROM_URL' } : {}),
+      }),
+    );
+    providers.set(
+      'youtube',
+      createYoutubeProvider({
+        db: this.db,
+        client: youtubeClient,
+        access: youtubeAccess,
+        logger,
+        videoStorage,
       }),
     );
     if (mocking) {
@@ -223,6 +269,10 @@ export class AppObject extends DurableObject<Env> {
           logger.info('Removed old images', { ...removed });
         const refreshed = await tiktokAccess.refreshDue();
         if (refreshed > 0) logger.info('Refreshed TikTok logins', { refreshed });
+        const youtubeRefreshed = await youtubeAccess.refreshDue();
+        if (youtubeRefreshed > 0) {
+          logger.info('Refreshed YouTube logins', { refreshed: youtubeRefreshed });
+        }
         const videos = await cleanUpVideoUploads({ db: this.db, storage: videoStorage });
         if (videos.aborted + videos.forgotten > 0)
           logger.info('Cleaned up video uploads', { ...videos });
@@ -259,6 +309,7 @@ export class AppObject extends DurableObject<Env> {
       },
       discord: { client: discord, secret: encryptionSecret },
       tiktok: { config: tiktokConfig, client: tiktokClient, access: tiktokAccess, mock: mocking },
+      youtube: { config: youtubeConfig, client: youtubeClient, mock: mocking },
       storage,
       videoStorage,
       providers,

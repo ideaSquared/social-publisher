@@ -1,4 +1,9 @@
-import type { ConnectionStatus, Platform, TiktokPostSettings } from '@sp/contracts';
+import type {
+  ConnectionStatus,
+  Platform,
+  TiktokPostSettings,
+  YoutubePostSettings,
+} from '@sp/contracts';
 
 /** Small string facts an adapter records partway through an attempt, such as an upload ID. */
 export type Checkpoint = Readonly<Record<string, string>>;
@@ -11,6 +16,9 @@ export interface PublishImage {
   readonly publiclyReachable: boolean;
   readonly width: number;
   readonly height: number;
+  /** Where the file is in storage, for a provider that sends the bytes itself (a YouTube cover). */
+  readonly storageKey?: string | undefined;
+  readonly fileSize?: number | undefined;
 }
 
 /** A video a post holds, for a provider that sends one. */
@@ -62,6 +70,8 @@ export interface PublishRequest {
   readonly video: PublishVideo | null;
   /** TikTok only: what the person chose for this post. Null for every other platform. */
   readonly tiktok?: TiktokPostSettings | null | undefined;
+  /** YouTube only: what the person chose for this video. Null for every other platform. */
+  readonly youtube?: YoutubePostSettings | null | undefined;
   /** What an earlier, interrupted attempt recorded. Null on a first attempt. */
   readonly checkpoint: Checkpoint | null;
   /** Records progress durably before the next step, so an interruption can be checked later. */
@@ -78,6 +88,8 @@ export type PublishOutcome =
       readonly externalPostId: string;
       /** The post's public address, when the platform gave one. */
       readonly permalink?: string | undefined;
+      /** Something for the person to read about how it was published (YouTube's read-back). */
+      readonly note?: string | undefined;
     }
   /** Definitely not published, and worth trying again later (a temporary error). */
   | {
@@ -121,6 +133,7 @@ export type RecoveryOutcome =
       readonly kind: 'published';
       readonly externalPostId: string;
       readonly permalink?: string | undefined;
+      readonly note?: string | undefined;
     }
   | { readonly kind: 'not_published' }
   /** A video the platform is still processing: carry on checking, as for `in_progress`. */

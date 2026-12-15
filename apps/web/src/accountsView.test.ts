@@ -144,6 +144,65 @@ describe('the state and next step of each kind of account', () => {
     expect(view.action).toEqual({ kind: 'tiktok', label: 'Reconnect TikTok' });
   });
 
+  it('offers Connect YouTube, and says why, for a YouTube account that is posted by hand', () => {
+    const view = describeAccount(
+      accountListItemDto({
+        platform: 'youtube',
+        publishMode: 'manual',
+        connectionStatus: 'not_connected',
+      }),
+      manager,
+    );
+    expect(view).toMatchObject({
+      tone: 'hand',
+      label: 'Posted by hand',
+      detail: 'Not connected to YouTube',
+      needsYou: false,
+    });
+    expect(view.action).toEqual({ kind: 'youtube', label: 'Connect YouTube' });
+    expect(
+      describeAccount(accountListItemDto({ platform: 'youtube', publishMode: 'manual' }), member)
+        .action,
+    ).toBeUndefined();
+  });
+
+  it('gives Google’s reason, and offers Reconnect YouTube, when a YouTube login has to be redone', () => {
+    const view = describeAccount(
+      accountListItemDto({
+        platform: 'youtube',
+        publishMode: 'automatic',
+        connectionStatus: 'needs_attention',
+        youtube: {
+          state: 'needs_attention',
+          channelTitle: 'Wellyboot Games',
+          channelHandle: 'WellybootGames',
+          channelId: 'UCabc',
+          message: 'Google refused the login.',
+        },
+      }),
+      manager,
+    );
+    expect(view).toMatchObject({
+      label: 'Needs reconnection',
+      detail: 'Google refused the login.',
+      needsYou: true,
+    });
+    expect(view.action).toEqual({ kind: 'youtube', label: 'Reconnect YouTube' });
+  });
+
+  it('offers Test for a connected YouTube account', () => {
+    const view = describeAccount(
+      accountListItemDto({
+        platform: 'youtube',
+        publishMode: 'automatic',
+        connectionStatus: 'connected',
+      }),
+      manager,
+    );
+    expect(view).toMatchObject({ tone: 'ok', label: 'Connected' });
+    expect(view.action).toEqual({ kind: 'test', label: 'Test' });
+  });
+
   it('offers Add webhook for a Discord account without one, and Replace webhook when it is refused', () => {
     const none = describeAccount(
       accountListItemDto({

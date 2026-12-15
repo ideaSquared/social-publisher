@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { PLATFORM_RULES, formatAccountName } from '@sp/contracts';
 import type { AccountListItemDto } from '@sp/contracts';
-import { tiktokStartUrl } from '../api/client.js';
+import { tiktokStartUrl, youtubeStartUrl } from '../api/client.js';
 import { countAccounts, countsText, describeAccount, lastTestedShort } from '../accountsView.js';
 import type { AccountView, NextAction, VentureGroup, ViewContext } from '../accountsView.js';
 
@@ -57,6 +57,12 @@ function RowAction({
     case 'tiktok':
       return (
         <a className="button sm" href={tiktokStartUrl(account.id)} aria-label={name}>
+          {action.label}
+        </a>
+      );
+    case 'youtube':
+      return (
+        <a className="button sm" href={youtubeStartUrl(account.id)} aria-label={name}>
           {action.label}
         </a>
       );

@@ -202,7 +202,15 @@ function loadRequest(deps: EngineDeps, variant: PublicationVariant) {
           width: stored.video.width,
           height: stored.video.height,
           durationMs: stored.video.durationMs ?? 0,
-          cover: stored.cover === null ? null : toImage(stored.cover),
+          // The cover also carries where it is stored, for a provider that sends its bytes (YouTube).
+          cover:
+            stored.cover === null
+              ? null
+              : {
+                  ...toImage(stored.cover),
+                  storageKey: stored.cover.storageKey,
+                  fileSize: stored.cover.fileSize,
+                },
         };
   const request: Omit<PublishRequest, 'saveCheckpoint'> = {
     variantId: variant.id,
@@ -217,6 +225,7 @@ function loadRequest(deps: EngineDeps, variant: PublicationVariant) {
     images,
     video,
     tiktok: variant.tiktokSettings ?? null,
+    youtube: variant.youtubeSettings ?? null,
     checkpoint: variant.providerCheckpoint,
   };
   return request;
@@ -243,6 +252,7 @@ function settle(
         publishedAt: now,
         externalPostId: outcome.externalPostId,
         externalUrl: outcome.permalink ?? null,
+        publishNote: outcome.note ?? null,
         failureKind: null,
         failureReason: null,
         nextAttemptAt: null,

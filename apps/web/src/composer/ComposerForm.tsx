@@ -23,6 +23,13 @@ import {
   zonedInputToUtc,
   LOCKED_VARIANT_STATUSES,
   TIKTOK_VIDEO_ONLY_MESSAGE,
+  YOUTUBE_VIDEO_ONLY_MESSAGE,
+  EMPTY_YOUTUBE_DRAFT,
+  YOUTUBE_SETTINGS_MISSING_MESSAGE,
+  defaultYoutubeTitle,
+  youtubeDraftFromSettings,
+  youtubeScheduleProblems,
+  youtubeSettingsFromDraft,
   draftFromSettings,
   settingsFromDraft,
   TIKTOK_SETTINGS_MISSING_MESSAGE,
@@ -110,6 +117,7 @@ import { SharedTime } from './SharedTime.js';
 import type { TimeMode } from './SharedTime.js';
 import { StatusSection } from './StatusSection.js';
 import { TiktokSection } from './TiktokSection.js';
+import { YoutubeSection } from './YoutubeSection.js';
 import { summarisePost } from './summary.js';
 import { useImageSlots } from './useImageSlots.js';
 
@@ -171,6 +179,9 @@ function valuesFromPost(
       locked: isLocked(variant) ? variant : undefined,
       deleted: variant.status === 'deleted' ? variant : undefined,
       ...(variant.platform === 'tiktok' ? { tiktok: draftFromSettings(variant.tiktok) } : {}),
+      ...(variant.platform === 'youtube'
+        ? { youtube: youtubeDraftFromSettings(variant.youtube) }
+        : {}),
     })),
   };
 }
@@ -196,6 +207,9 @@ function snapshotOf(
       caption: captionOf(account, sharedCaption),
       schedule: scheduleOf(account, sharedSchedule),
       ...(account.platform === 'tiktok' ? { tiktok: JSON.stringify(account.tiktok ?? null) } : {}),
+      ...(account.platform === 'youtube'
+        ? { youtube: JSON.stringify(account.youtube ?? null) }
+        : {}),
     })),
   };
 }
@@ -719,6 +733,7 @@ export function ComposerForm({
               locked: undefined,
               deleted: undefined,
               ...(account.platform === 'tiktok' ? { tiktok: EMPTY_TIKTOK_DRAFT } : {}),
+              ...(account.platform === 'youtube' ? { youtube: EMPTY_YOUTUBE_DRAFT } : {}),
             },
           ]
         : current.filter((item) => item.accountId !== account.id),
@@ -740,6 +755,7 @@ export function ComposerForm({
           locked: undefined,
           deleted: undefined,
           ...(account.platform === 'tiktok' ? { tiktok: EMPTY_TIKTOK_DRAFT } : {}),
+          ...(account.platform === 'youtube' ? { youtube: EMPTY_YOUTUBE_DRAFT } : {}),
         })),
     ]);
   }
@@ -771,6 +787,7 @@ export function ComposerForm({
         now,
         planning: details.hold,
         hasVideo: video !== null,
+        postTitle: title,
         toUtc: zonedInputToUtc,
         isInvalidTime: (error: unknown): error is Error => error instanceof InvalidLocalTimeError,
       },
@@ -792,6 +809,23 @@ export function ComposerForm({
           settings: input.tiktok ?? null,
           creator: tiktokCreators[account.accountId] ?? null,
           durationMs: video.durationMs,
+        });
+        if (problems.length > 0) errors[`variants.${index}`] = problems.join('\n');
+      });
+      // YouTube needs "made for kids" answered, and a title it can send.
+      built.inputs.forEach((input, index) => {
+        const account = accounts[index];
+        if (
+          account === undefined ||
+          input.scheduledAt === null ||
+          !('youtube' in input) ||
+          account.platform !== 'youtube'
+        ) {
+          return;
+        }
+        const problems = youtubeScheduleProblems({
+          settings: input.youtube ?? null,
+          caption: input.caption,
         });
         if (problems.length > 0) errors[`variants.${index}`] = problems.join('\n');
       });
@@ -1344,18 +1378,25 @@ export function ComposerForm({
                             account.platform === 'tiktok' && account.publishMode === 'automatic',
                         )
                       ? [TIKTOK_VIDEO_ONLY_MESSAGE]
-                      : media.length >= CAROUSEL_MIN_IMAGES && !formatIsByHand(format, media.length)
-                        ? [
-                            ...new Set(
-                              editable
-                                .filter(
-                                  ({ account }) =>
-                                    !PLATFORM_RULES[account.platform].multiImagePublishing,
-                                )
-                                .map(({ account }) => multiImageByHandNotice(account.platform)),
-                            ),
-                          ]
-                        : []
+                      : !hasVideo &&
+                          editable.some(
+                            ({ account }) =>
+                              account.platform === 'youtube' && account.publishMode === 'automatic',
+                          )
+                        ? [YOUTUBE_VIDEO_ONLY_MESSAGE]
+                        : media.length >= CAROUSEL_MIN_IMAGES &&
+                            !formatIsByHand(format, media.length)
+                          ? [
+                              ...new Set(
+                                editable
+                                  .filter(
+                                    ({ account }) =>
+                                      !PLATFORM_RULES[account.platform].multiImagePublishing,
+                                  )
+                                  .map(({ account }) => multiImageByHandNotice(account.platform)),
+                              ),
+                            ]
+                          : []
                 }
               >
                 <RecommendedSlots
@@ -1430,6 +1471,35 @@ export function ComposerForm({
                       onCreator={reportTiktokCreator}
                     />
                   ))}
+              {video !== null &&
+                editable
+                  .filter(
+                    ({ account }) =>
+                      account.platform === 'youtube' && account.publishMode === 'automatic',
+                  )
+                  .map(({ account, index }) => {
+                    const settings = account.youtube ?? EMPTY_YOUTUBE_DRAFT;
+                    const fallback = defaultYoutubeTitle(title, captionOf(account, sharedCaption));
+                    return (
+                      <YoutubeSection
+                        key={account.accountId}
+                        accountId={account.accountId}
+                        handle={account.handle}
+                        video={video}
+                        settings={settings}
+                        defaultTitle={fallback}
+                        error={
+                          errors[`variants.${index}`] !== undefined &&
+                          youtubeSettingsFromDraft(settings, fallback) === null
+                            ? settings.madeForKids === null
+                              ? YOUTUBE_SETTINGS_MISSING_MESSAGE
+                              : 'Give the YouTube video a title. The post has no title or caption to take one from.'
+                            : undefined
+                        }
+                        onChange={(next) => patchAccount(account.accountId, { youtube: next })}
+                      />
+                    );
+                  })}
             </>
           )}
 

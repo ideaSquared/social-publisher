@@ -117,6 +117,10 @@ export function tiktokLeftForYouMessage(address: string | null): string {
 export const TIKTOK_TEST_NO_DELETE_MESSAGE = 'TikTok does not let apps delete posts.';
 export const TIKTOK_TEST_NO_CHECK_MESSAGE = 'TikTok does not let apps look up a post.';
 
+/** A YouTube test is uploaded as private, so nobody sees it, and deleted straight after. */
+export const YOUTUBE_TEST_VISIBILITY = 'private';
+export const YOUTUBE_TEST_TITLE = 'Connection test (private, deleted straight away)';
+
 /** A test is a real post and counts toward platform limits, so tests are limited. */
 export const ACCOUNT_TEST_HOURLY_LIMIT = 3;
 

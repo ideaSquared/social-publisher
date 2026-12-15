@@ -12,6 +12,9 @@ import {
   TIKTOK_TEST_NO_DELETE_MESSAGE,
   TIKTOK_TEST_NO_PRIVATE_MESSAGE,
   TIKTOK_TEST_PRIVACY,
+  YOUTUBE_DEFAULT_CATEGORY_ID,
+  YOUTUBE_TEST_TITLE,
+  YOUTUBE_TEST_VISIBILITY,
   accountTestStepsFor,
   formatAccountName,
   tiktokLeftForYouMessage,
@@ -26,6 +29,7 @@ import type {
   Platform,
   StartAccountTestsRequest,
   TiktokPostSettings,
+  YoutubePostSettings,
   StartAccountTestsResponse,
 } from '@sp/contracts';
 import { publishModeOf } from '../accounts/publish-mode.js';
@@ -731,6 +735,7 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
     return fail(deps, test, 'posting', 'not_posted', 'not_posted', 'The account no longer exists.');
   }
   const isTiktok = account.platform === 'tiktok';
+  const isVideoTest = isTiktok || account.platform === 'youtube';
   if (isTiktok && deps.tiktokCreator !== undefined) {
     // A test is only ever posted as "Only me". Ask TikTok now, not what was read earlier.
     const creator = await deps.tiktokCreator(account.id);
@@ -756,10 +761,10 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
     }
   }
   const hidden = internalWorkspace(db, owner.organisationId);
-  const bytes = isTiktok ? testVideoBytes() : testImageBytes();
-  const extension = isTiktok ? 'mp4' : 'jpg';
-  const mimeType = isTiktok ? 'video/mp4' : MEDIA_MIME_TYPE;
-  const noun = isTiktok ? 'video' : 'image';
+  const bytes = isVideoTest ? testVideoBytes() : testImageBytes();
+  const extension = isVideoTest ? 'mp4' : 'jpg';
+  const mimeType = isVideoTest ? 'video/mp4' : MEDIA_MIME_TYPE;
+  const noun = isVideoTest ? 'video' : 'image';
   const storageKey = `${hidden.workspaceId}/${crypto.randomUUID()}.${extension}`;
   try {
     await deps.storage.put(storageKey, bytes, mimeType);
@@ -786,6 +791,19 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
         consentGiven: true,
       }
     : null;
+  // What a test sends to YouTube: private, so nobody sees it, and deleted straight away. Not
+  // made for kids (it is a 4 second test card); no subscribers are told.
+  const youtubeSettings: YoutubePostSettings | null =
+    account.platform === 'youtube'
+      ? {
+          title: YOUTUBE_TEST_TITLE,
+          visibility: YOUTUBE_TEST_VISIBILITY,
+          madeForKids: false,
+          categoryId: YOUTUBE_DEFAULT_CATEGORY_ID,
+          tags: [],
+          notifySubscribers: false,
+        }
+      : null;
   const ids = db.transaction((tx) => {
     const asset = tx
       .insert(mediaAssets)
@@ -795,7 +813,7 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
         storageKey,
         mimeType,
         fileSize: bytes.length,
-        ...(isTiktok
+        ...(isVideoTest
           ? {
               kind: 'video' as const,
               width: TEST_VIDEO_WIDTH,
@@ -818,7 +836,7 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
         organisationId: owner.organisationId,
         brandId: hidden.brandId,
         title: 'Connection test',
-        format: isTiktok ? 'video' : 'card',
+        format: isVideoTest ? 'video' : 'card',
       })
       .returning({ id: posts.id })
       .get();
@@ -827,7 +845,7 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
         postId: post.id,
         mediaAssetId: asset.id,
         position: 0,
-        role: isTiktok ? 'video' : 'image',
+        role: isVideoTest ? 'video' : 'image',
       })
       .run();
     const variant = tx
@@ -840,6 +858,7 @@ async function startPosting(deps: AccountTestDeps, test: AccountTest): Promise<A
         status: 'scheduled',
         scheduledAt: now,
         tiktokSettings,
+        youtubeSettings,
       })
       .returning({ id: publicationVariants.id })
       .get();

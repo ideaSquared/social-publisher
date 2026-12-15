@@ -310,7 +310,7 @@ own mode, when the app has nothing it can send there:
 | two or more images                    | automatic                                             | by hand                   |
 | one image, or none                    | as the account's own mode                             | as the account's own mode |
 
-"Every other account" is TikTok, YouTube, X, LinkedIn and an unlinked Facebook or Discord account. When
+"Every other account" is X, LinkedIn and an unlinked Facebook, Discord, TikTok or YouTube account. When
 a by-hand variant is due it becomes "Ready to post", and the files are uploaded on the platform by
 hand. The composer, the approval page and the Ready to post page say so in one sentence.
 
@@ -425,8 +425,8 @@ manager of the workspace and does everything in one transaction (`publishPostNow
 
 ### Publish mode: per platform, resolved per account
 
-Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram), `manual` (X,
-LinkedIn, TikTok and YouTube) or `either` (Facebook and Discord). An account's own mode is only ever
+Each platform has a `publishMode` in `PLATFORM_RULES`: `automatic` (Instagram), `manual` (X and
+LinkedIn) or `either` (Facebook, Discord, TikTok and YouTube). An account's own mode is only ever
 `automatic` or `manual`, and is resolved in one place, `accountPublishMode(platform, linked)` in
 `packages/contracts`:
 
@@ -1073,6 +1073,70 @@ other TikTok post, and every post to a TikTok account that is not connected, is 
 - **Tests.** "Test this account" posts a bundled private video (decision 253, "Connection tests"); deleting a post is by hand.
 - **Mock.** With `MOCK_PUBLISHING` the real client and provider run against `tiktok/mock-tiktok.ts`
   (decision 244).
+
+## YouTube
+
+YouTube is connected **per channel** with its own Google login, like TikTok, and the app uploads
+**videos** to a connected channel with `videos.insert` (Shorts and normal videos alike: YouTube decides
+which is a Short). It can test the connection and delete the videos it uploaded. Every other YouTube
+post, and every post to a channel that is not connected, is by hand. Code is in `apps/api/src/youtube`
+and `apps/api/src/publishing/youtube-provider.ts`. The owner's steps are in
+[setup/youtube-app.md](setup/youtube-app.md); decisions 263 to 272 give the reasons and the sources.
+
+- **Mode.** `PLATFORM_RULES.youtube` is `either`, `linkVia: 'youtube_login'`, `videoPublishing` and
+  `videoOnly`. Linked when `social_accounts.youtube_connection_id` is set (`isLinked`, `linked()` in
+  SQL). A variant recorded as handled outside the app (`handled_outside`) is by hand whatever the
+  account, in `variantModeOf` and in `postIsByHandForVariant`, so it is never uploaded.
+- **Tables** (migration `0019_add_youtube_connections`). `youtube_connections` (one per account,
+  `channel_id` unique, encrypted access and refresh tokens, access expiry, scopes, status and message)
+  and `youtube_oauth_states` (hashed state, user, account, expiry). `publication_variants` gains
+  `youtube_settings` (JSON) and `publish_note` (what YouTube reported, shown on the post).
+- **Login.** `GET /api/v1/oauth/youtube/start?accountId=` redirects to Google with
+  `access_type=offline`, `prompt=consent select_account`, the one scope `youtube.force-ssl`, and a
+  state of 32 random bytes whose SHA-256 is stored (single use, ten minutes, bound to the user and the
+  account). `/callback` exchanges the code, refuses a login without the scope or a refresh token, reads
+  `channels.list?mine=true`, refuses no channel, refuses a channel connected to another account, encrypts
+  the tokens (`youtube/token-crypto.ts`, HKDF from `YOUTUBE_CLIENT_SECRET`, row and kind bound) and links
+  the account. It answers only with a redirect to `/accounts?youtube=<fixed word>`. A refused login is
+  revoked at once.
+- **Tokens.** `youtube/access.ts` refreshes under five minutes before expiry and once more on a 401,
+  one refresh at a time per account (the refresh promise is shared inside the Durable Object). Only
+  `invalid_grant` marks the account `needs_attention` with "Google no longer accepts this connection.
+  Connect this account to YouTube again to post to it."; `invalid_client` says the server's client ID or
+  secret is wrong and changes nothing; anything else is temporary. Housekeeping refreshes logins unused
+  for 30 days. Disconnecting (`DELETE /api/v1/accounts/:id/youtube`) revokes the refresh token, then
+  deletes the connection.
+- **Provider.** Resumable upload streamed from R2 in chunks of 8 MiB (32 x 256 KiB), at most 16 per
+  run. Checkpoints: `initialising` before the session is asked for, `session` with the session URI as soon
+  as it is known and the byte count after each chunk, `finalising` before the last chunk, `uploaded` with
+  the video ID as soon as YouTube names it. A restart asks the session (`Content-Range: bytes */total`)
+  and carries on, or finds the finished video. A session gone before the last chunk starts again (no
+  video can exist); after it, the channel's latest uploads are searched by title and start time, and if
+  none matches the variant is `uncertain`. It is never uploaded twice on an unclear result. While
+  YouTube processes, the variant is `in_progress` (`videos.list` `status,processingDetails`); after 30
+  minutes the engine marks it `uncertain`. Once processed, `status.privacyStatus` is read back and
+  written to `publish_note`, with a literal sentence when YouTube reports private against the request.
+  The cover is sent with `thumbnails.set` (JPEG or PNG, up to 20 MiB); a refusal is a sentence in the
+  note, never a failure. `quotaExceeded` retries after midnight Pacific time. `exists` uses
+  `videos.list`; `remove` uses `videos.delete` (404 is already gone); `variantRemoval` is `api`.
+- **Settings.** `youtubePostSettingsSchema` in `packages/contracts/src/youtube.ts`: title 1 to 100
+  characters without `<` or `>` (default the post's internal title, else the caption's first line),
+  visibility (default public), made for kids (no default, required), category (default 22, People &
+  Blogs, from a short list), tags (500 characters in all, YouTube's counting), notify subscribers
+  (default on; only for public). The caption is the description (5,000). The server refuses to
+  schedule without them (`variantProblems`). The composer's `YoutubeSection` says whether YouTube will
+  treat the video as a Short (vertical or square, up to 3 minutes).
+- **Routes.** `GET /api/v1/youtube` (configured, mock), the two OAuth routes, `DELETE
+/api/v1/accounts/:id/youtube`.
+- **Tests.** "Test this account" uploads the bundled 4 second test video as private (not made for
+  kids, subscribers not told), checks it with `videos.list`, deletes it and checks it is gone. Steps:
+  Posting, On YouTube, Deleting, Gone. Ticked by default in "Test all".
+- **Mock.** With `MOCK_PUBLISHING` the real client, access and provider run against
+  `youtube/mock-youtube.ts`, which answers Google's and YouTube's addresses. Login codes
+  (`mock-code+shorttoken`, `+refreshfails`, `+noscope`, `+norefresh`, `+nochannel`, `+twochannels`,
+  `+badcode`, `@<channel>`; `/oauth/youtube/start?mockCode=`) and caption marks (`[yt-private]`,
+  `[yt-processing]`, `[yt-stall]`, `[yt-fail:<reason>]`, `[yt-reject:<reason>]`, `[yt-quota]`,
+  `[yt-nothumb]`) steer it; uploads can be interrupted and resumed.
 
 ## Images
 

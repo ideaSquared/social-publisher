@@ -11,8 +11,9 @@ when they are due.
 
 Posts for X, Facebook, LinkedIn, TikTok, YouTube and Discord accounts are planned and scheduled in the
 same composer and calendar, but are not sent by the app unless the account is linked: a Facebook Page
-assigned on the Instagram and Facebook connection page, or a Discord account with a webhook (see
-[Discord webhook](docs/setup/discord-webhook.md)) is published automatically. For every other
+assigned on the Instagram and Facebook connection page, a Discord account with a webhook (see
+[Discord webhook](docs/setup/discord-webhook.md)), or a TikTok or YouTube account connected with its
+own login is published automatically (TikTok and YouTube: videos only). For every other
 account, when a post is due it shows under "Ready to post".
 You post it on that platform yourself, then mark it as posted in the app. Each account can have a
 profile address, which "Open <platform>" uses. TikTok and YouTube posts are normally video: the app
@@ -66,6 +67,15 @@ and consent in the composer, as TikTok's guidelines require. While TikTok has no
 every post is private to the account. Photo and text posts, and accounts not connected, stay by hand.
 TikTok cannot delete posts, so those are deleted in TikTok. Needs the Worker secret
 `TIKTOK_CLIENT_SECRET`. See [Set up the TikTok app](docs/setup/tiktok-app.md).
+
+YouTube is connected one channel at a time ("Connect YouTube" on the Accounts page, signing in with
+the Google Workspace account and choosing the channel's Brand Account). The app then uploads videos
+to it, Shorts and normal videos, with a resumable upload: you choose the title, visibility, whether it
+is made for kids (required), category, tags and whether subscribers are told in the composer. After
+each upload the app reads back the visibility YouTube reports and shows it on the post. It can test
+the channel with a private video it deletes again, and delete videos it uploaded. Photo and text
+posts, and channels not connected, stay by hand. Needs the Worker secret `YOUTUBE_CLIENT_SECRET` (the
+client ID is in `apps/api/wrangler.jsonc`). See [Set up YouTube](docs/setup/youtube-app.md).
 
 | #   | Milestone                                                                              | State                                  |
 | --- | -------------------------------------------------------------------------------------- | -------------------------------------- |
@@ -123,3 +133,4 @@ Open http://localhost:8787 and sign in.
 - [Deploying to Cloudflare](docs/DEPLOY.md)
 - [Set up the Meta app](docs/setup/meta-app.md)
 - [Set up the TikTok app](docs/setup/tiktok-app.md)
+- [Set up YouTube](docs/setup/youtube-app.md)

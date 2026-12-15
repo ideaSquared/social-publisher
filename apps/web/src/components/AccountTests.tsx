@@ -79,6 +79,9 @@ function deletionSentence(account: AccountListItemDto, ticked: boolean): string 
   if (account.platform === 'tiktok') {
     return `TikTok does not let apps delete posts. The test video is posted as "Only me", and you delete it in TikTok afterwards.${ticked ? '' : ' This account is not ticked.'}`;
   }
+  if (account.platform === 'youtube') {
+    return 'The test video is uploaded as private, so nobody else can see it. The app deletes it itself and checks that it is gone.';
+  }
   if (account.appDeletion === 'by_hand') {
     return `${label} has refused to let this app delete posts, so you would have to delete the test post on ${label} yourself. This account is not ticked.`;
   }
@@ -256,9 +259,13 @@ export function TestConfirmation({
   };
 
   const chosenTiktok = accounts.filter((a) => ticked.has(a.id) && a.platform === 'tiktok');
-  const chosenOther = accounts.filter((a) => ticked.has(a.id) && a.platform !== 'tiktok');
+  const chosenYoutube = accounts.filter((a) => ticked.has(a.id) && a.platform === 'youtube');
+  const chosenOther = accounts.filter(
+    (a) => ticked.has(a.id) && a.platform !== 'tiktok' && a.platform !== 'youtube',
+  );
   const hasTiktok = accounts.some((a) => a.platform === 'tiktok');
-  const hasOther = accounts.some((a) => a.platform !== 'tiktok');
+  const hasYoutube = accounts.some((a) => a.platform === 'youtube');
+  const hasOther = accounts.some((a) => a.platform !== 'tiktok' && a.platform !== 'youtube');
   // A ticked TikTok account needs creator info that offers "Only me", and the consent ticked.
   const ready = chosenTiktok.every((a) => usable.has(a.id) && consented.has(a.id));
   const platforms = [
@@ -280,7 +287,7 @@ export function TestConfirmation({
           ? 'Test all connected accounts'
           : `Test ${formatPlatformAccount(single.platform, single.handle)}`}
       </h2>
-      {(chosenOther.length > 0 || chosenTiktok.length === 0) && (
+      {(chosenOther.length > 0 || (chosenTiktok.length === 0 && chosenYoutube.length === 0)) && (
         <p>
           <strong>A real post will appear publicly</strong> on{' '}
           {single === undefined ? 'each account you tick' : 'this account'} for a short time.
@@ -292,6 +299,14 @@ export function TestConfirmation({
           <strong>A test video will be posted to TikTok as &ldquo;Only me&rdquo;</strong>, so only
           the TikTok account itself can see it. The app cannot delete TikTok posts: you delete the
           test video in TikTok afterwards.
+        </p>
+      )}
+      {chosenYoutube.length > 0 && (
+        <p>
+          <strong>A test video will be uploaded to YouTube as private</strong>, so only the channel
+          itself can see it. The app then deletes it and checks that it is gone. An upload uses one
+          of the app&rsquo;s 100 YouTube uploads a day, and the checks and the delete use a little
+          of its daily quota.
         </p>
       )}
       <p>
@@ -311,7 +326,7 @@ export function TestConfirmation({
             <figcaption>The image that will be posted.</figcaption>
           </figure>
         )}
-        {hasTiktok && (
+        {(hasTiktok || hasYoutube) && (
           <figure className="test-preview">
             <video
               controls
@@ -323,7 +338,9 @@ export function TestConfirmation({
               <track kind="captions" />
             </video>
             <figcaption>
-              The video that will be posted to TikTok (4 seconds, no picture added).
+              The video that will be posted to{' '}
+              {hasTiktok && hasYoutube ? 'TikTok and YouTube' : hasYoutube ? 'YouTube' : 'TikTok'}{' '}
+              (4 seconds, no picture added).
             </figcaption>
           </figure>
         )}
@@ -378,7 +395,7 @@ export function TestConfirmation({
           >
             {busy
               ? 'Starting.'
-              : hasTiktok && !hasOther
+              : (hasTiktok || hasYoutube) && !hasOther
                 ? 'Post a private test video'
                 : 'Post a test and delete it'}
           </button>
@@ -425,6 +442,9 @@ function resultLine(test: AccountTestDto): string {
     return test.leftForYou
       ? `Passed. ${test.message ?? ''}${took}`.trim()
       : `Passed. The test video was posted to TikTok as private. You said you deleted it.${took}`;
+  }
+  if (test.status === 'passed' && test.platform === 'youtube') {
+    return `Passed. The test video was uploaded as private, found, deleted and confirmed gone.${took}`;
   }
   if (test.status === 'passed') {
     return `Passed. The test post was posted, found, deleted and confirmed gone.${took}`;

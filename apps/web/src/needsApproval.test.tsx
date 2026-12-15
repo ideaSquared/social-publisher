@@ -292,10 +292,7 @@ describe('the approval list', () => {
     mockApi({ ...session, ...summary(1), ...approvals([item('a', { workspaceId: 'w1' })]) });
     renderApp();
     const card = await screen.findByRole('article', { name: 'Post a' });
-    expect(within(card).getByRole('link', { name: 'Edit' })).toHaveAttribute(
-      'href',
-      '/workspaces/w1/posts/a',
-    );
+    expect(within(card).getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/posts/a');
   });
 
   it('does not offer decisions to someone who cannot manage the workspace', async () => {

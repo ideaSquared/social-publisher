@@ -465,7 +465,7 @@ function PostCard({
   const headingId = useId();
   const slot = plannedSlotOf(post);
   const pending = busy === post.id;
-  const composer = `/workspaces/${encodeURIComponent(post.workspaceId)}/posts/${encodeURIComponent(post.id)}`;
+  const composer = `/posts/${encodeURIComponent(post.id)}`;
 
   async function run(
     send: () => Promise<{ readonly done: string } | undefined>,

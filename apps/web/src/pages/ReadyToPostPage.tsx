@@ -286,12 +286,7 @@ function ReadyCard({
         <p className="meta">Due {formatInZone(item.scheduledAt, item.workspaceTimezone)}.</p>
         <p className="meta">
           {item.postCode !== null && <>Code: {item.postCode}. </>}
-          Post:{' '}
-          <Link
-            to={`/workspaces/${encodeURIComponent(item.workspaceId)}/posts/${encodeURIComponent(item.postId)}`}
-          >
-            {title}
-          </Link>
+          Post: <Link to={`/posts/${encodeURIComponent(item.postId)}`}>{title}</Link>
         </p>
         <p className="ready-caption caption-text">
           {item.caption === '' ? 'No caption.' : item.caption}

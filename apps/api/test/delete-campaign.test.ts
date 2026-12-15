@@ -39,6 +39,8 @@ async function newCampaign(name: string): Promise<{ id: string; name: string }> 
   const response = await alice.post(`/api/v1/workspaces/${ids.ws}/campaigns`, {
     brandId: ids.brand,
     name,
+    startDate: '2099-03-01',
+    endDate: '2099-03-31',
   });
   expect(response.status).toBe(201);
   return response.body.campaign as { id: string; name: string };

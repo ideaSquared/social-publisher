@@ -1,12 +1,16 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CampaignDetailDto, CampaignDto, PostDto } from '@sp/contracts';
+import { schema } from '../src/db/index.js';
+import { findCampaign, getCampaignDto, listCampaigns } from '../src/campaigns/service.js';
 import { ContentClient } from './content-helpers.js';
+import { testTimes } from './schedule-helpers.js';
 import {
   addWorkspaceMember,
   createBrand,
   createOrganisation,
   createUser,
   createWorkspace,
+  withDb,
 } from './helpers.js';
 
 /**
@@ -23,9 +27,12 @@ let carol: ContentClient;
 let dave: ContentClient;
 let oneAccount = '';
 
+/** Every campaign has a period, so a body without dates is only for the tests that need none. */
 const campaignBody = (brandId: string, name: string, extra: Record<string, unknown> = {}) => ({
   brandId,
   name,
+  startDate: '2099-03-01',
+  endDate: '2099-03-31',
   ...extra,
 });
 
@@ -100,6 +107,11 @@ describe('campaigns', () => {
       brandId: ids.one,
       brandName: 'Camp one',
       status: 'planned',
+      statusSource: 'dates',
+      paused: false,
+      startDate: '2099-03-01',
+      endDate: '2099-03-31',
+      pacing: 'even',
       stage: null,
       type: '',
       goal: '',
@@ -117,15 +129,18 @@ describe('campaigns', () => {
       stage: 'consideration',
       type: 'Direct ask',
       status: 'active',
+      pacing: 'phases',
       goal: 'Get sign-ups',
       audience: 'Small teams',
       callToAction: 'Join the waiting list',
       watchFor: 'Replies and saves',
     });
+    // The status follows the dates, which are in 2099, so the campaign has not started.
     expect(campaign).toMatchObject({
       stage: 'consideration',
       type: 'Direct ask',
-      status: 'active',
+      status: 'planned',
+      pacing: 'phases',
       goal: 'Get sign-ups',
       audience: 'Small teams',
       callToAction: 'Join the waiting list',
@@ -439,19 +454,11 @@ describe('post details', () => {
   it('works out the planned date from the schedule settings once week 1 is set', async () => {
     const post = await createPost(alice, ids.a1, ids.one, { plannedWeek: 2, plannedWeekday: 3 });
     expect(post.plannedOn).toBeNull();
-    const slots = {
-      linkedin: { firstTime: '08:00', gapMinutes: 180 },
-      x: { firstTime: '12:30', gapMinutes: 180 },
-      meta: { firstTime: '12:00', gapMinutes: 180 },
-      tiktok: { firstTime: '17:00', gapMinutes: 120 },
-      youtube: { firstTime: '16:00', gapMinutes: 180 },
-      discord: { firstTime: '19:00', gapMinutes: 60 },
-    };
     const saved = await alice.put(`/api/v1/workspaces/${ids.a1}/schedule-settings`, {
       week1Start: '2027-01-04',
       breakStart: null,
       breakWeeks: 0,
-      slots,
+      times: testTimes,
     });
     expect(saved.status).toBe(200);
     const read = await alice.get(`/api/v1/posts/${post.id}`);
@@ -497,5 +504,240 @@ describe('post details', () => {
       format: 'carousel',
       approvalState: 'not_needed',
     });
+  });
+});
+
+describe('campaign periods', () => {
+  const createRaw = (extra: Record<string, unknown>) =>
+    alice.post(`/api/v1/workspaces/${ids.a1}/campaigns`, { brandId: ids.one, ...extra });
+  const fieldsOf = (response: {
+    body: { error: { fields: Array<{ path: string; message: string }> } };
+  }) => response.body.error.fields;
+
+  /** A campaign with no dates, as one made before periods existed. */
+  async function undatedCampaign(name: string, status: 'planned' | 'active' | 'finished') {
+    return withDb(
+      (db) =>
+        db
+          .insert(schema.campaigns)
+          .values({ workspaceId: ids.a1, brandId: ids.one, name, status })
+          .returning({ id: schema.campaigns.id })
+          .get().id,
+    );
+  }
+
+  it('needs both dates to create a campaign, in order, and at most 731 days', async () => {
+    const none = await createRaw({ name: 'No dates' });
+    expect(none.status).toBe(400);
+    expect(fieldsOf(none)).toEqual(
+      expect.arrayContaining([
+        { path: 'startDate', message: 'Enter a start date.' },
+        { path: 'endDate', message: 'Enter an end date.' },
+      ]),
+    );
+    const backwards = await createRaw({
+      name: 'Backwards',
+      startDate: '2099-03-02',
+      endDate: '2099-03-01',
+    });
+    expect(fieldsOf(backwards)).toEqual([
+      { path: 'endDate', message: 'The end date must be on or after the start date.' },
+    ]);
+    const oneDay = await createRaw({
+      name: 'One day',
+      startDate: '2099-03-02',
+      endDate: '2099-03-02',
+    });
+    expect(oneDay.status).toBe(201);
+    // 731 days counting both ends: 2099-01-01 to 2100-12-31 is 365 + 365 = 730 days; add one.
+    const longest = await createRaw({
+      name: 'Longest',
+      startDate: '2099-01-01',
+      endDate: '2101-01-01',
+    });
+    expect(longest.status).toBe(201);
+    const tooLong = await createRaw({
+      name: 'Too long',
+      startDate: '2099-01-01',
+      endDate: '2101-01-02',
+    });
+    expect(fieldsOf(tooLong)).toEqual([
+      { path: 'endDate', message: 'A campaign can be at most 731 days long.' },
+    ]);
+    const badPacing = await createRaw({
+      name: 'Bad pacing',
+      pacing: 'fast',
+      startDate: '2099-03-01',
+      endDate: '2099-03-02',
+    });
+    expect(badPacing.status).toBe(400);
+  });
+
+  it('stores the pacing and refuses planned or finished for a campaign with dates', async () => {
+    const phases = await createRaw({
+      name: 'Phases',
+      pacing: 'phases',
+      startDate: '2099-03-01',
+      endDate: '2099-03-31',
+    });
+    expect(phases.body.campaign.pacing).toBe('phases');
+    const refused = await createRaw({
+      name: 'Finished at once',
+      status: 'finished',
+      startDate: '2099-03-01',
+      endDate: '2099-03-31',
+    });
+    expect(refused.status).toBe(400);
+    expect(fieldsOf(refused)).toEqual([
+      {
+        path: 'status',
+        message:
+          'A campaign with dates is planned, active or finished according to its dates. Change the dates instead.',
+      },
+    ]);
+  });
+
+  it('follows the dates in the workspace time zone, and shows paused until the end', async () => {
+    const created = await createCampaign(alice, ids.a1, ids.one, 'Follows dates', {
+      startDate: '2099-03-01',
+      endDate: '2099-03-31',
+    });
+    const statusAt = (now: string) =>
+      withDb((db) => {
+        const campaign = findCampaign(db, created.id);
+        if (campaign === undefined) throw new Error('No campaign');
+        const dto = getCampaignDto(db, campaign, new Date(now));
+        return { status: dto.status, source: dto.statusSource, paused: dto.paused };
+      });
+    // London is on GMT until Sunday 29 March 2099, then on BST (UTC+1).
+    expect(await statusAt('2099-02-28T23:30:00.000Z')).toEqual({
+      status: 'planned',
+      source: 'dates',
+      paused: false,
+    });
+    expect((await statusAt('2099-03-01T00:00:00.000Z')).status).toBe('active');
+    expect((await statusAt('2099-03-31T22:30:00.000Z')).status).toBe('active');
+    // 23:30 UTC on 31 March is 00:30 on 1 April in London, after the end date.
+    expect((await statusAt('2099-03-31T23:30:00.000Z')).status).toBe('finished');
+    expect((await statusAt('2100-01-01T00:00:00.000Z')).status).toBe('finished');
+
+    const paused = await alice.patch(`/api/v1/campaigns/${created.id}`, { status: 'paused' });
+    expect(paused.status).toBe(200);
+    expect(await statusAt('2099-02-01T00:00:00.000Z')).toEqual({
+      status: 'paused',
+      source: 'dates',
+      paused: true,
+    });
+    expect((await statusAt('2099-03-15T00:00:00.000Z')).status).toBe('paused');
+    expect((await statusAt('2099-04-02T00:00:00.000Z')).status).toBe('finished');
+    const resumed = await alice.patch(`/api/v1/campaigns/${created.id}`, { status: 'active' });
+    expect(resumed.body.campaign.paused).toBe(false);
+    expect((await statusAt('2099-03-15T00:00:00.000Z')).status).toBe('active');
+
+    const listed = await withDb((db) =>
+      listCampaigns(db, ids.a1, ids.one, new Date('2099-03-15T00:00:00.000Z')),
+    );
+    expect(listed.find((item) => item.id === created.id)?.status).toBe('active');
+  });
+
+  it('keeps the stored status for a campaign without dates', async () => {
+    const id = await undatedCampaign('Old campaign', 'active');
+    const detail = (await alice.get(`/api/v1/campaigns/${id}`)).body.campaign as CampaignDetailDto;
+    expect(detail).toMatchObject({
+      status: 'active',
+      statusSource: 'manual',
+      paused: false,
+      startDate: null,
+      endDate: null,
+      pacing: 'even',
+    });
+    // Other fields can still be changed, and any status can be set while it has no dates.
+    const changed = await alice.patch(`/api/v1/campaigns/${id}`, {
+      goal: 'Still works',
+      status: 'finished',
+    });
+    expect(changed.body.campaign).toMatchObject({
+      goal: 'Still works',
+      status: 'finished',
+      statusSource: 'manual',
+    });
+  });
+
+  it('sets dates on a campaign without them, only both together', async () => {
+    const id = await undatedCampaign('Gets dates', 'planned');
+    const one = await alice.patch(`/api/v1/campaigns/${id}`, { startDate: '2099-05-01' });
+    expect(one.status).toBe(400);
+    expect(fieldsOf(one)).toEqual([{ path: 'endDate', message: 'Enter an end date.' }]);
+    const other = await alice.patch(`/api/v1/campaigns/${id}`, { endDate: '2099-05-31' });
+    expect(fieldsOf(other)).toEqual([{ path: 'startDate', message: 'Enter a start date.' }]);
+    const finished = await alice.patch(`/api/v1/campaigns/${id}`, {
+      startDate: '2099-05-01',
+      endDate: '2099-05-31',
+      status: 'finished',
+    });
+    expect(finished.status).toBe(400);
+    const both = await alice.patch(`/api/v1/campaigns/${id}`, {
+      startDate: '2099-05-01',
+      endDate: '2099-05-31',
+      pacing: 'front_loaded',
+    });
+    expect(both.body.campaign).toMatchObject({
+      startDate: '2099-05-01',
+      endDate: '2099-05-31',
+      pacing: 'front_loaded',
+      status: 'planned',
+      statusSource: 'dates',
+    });
+  });
+
+  it('changes one date against the other stored one, and never clears them', async () => {
+    const campaign = await createCampaign(alice, ids.a1, ids.one, 'Changing dates', {
+      startDate: '2099-06-10',
+      endDate: '2099-06-20',
+    });
+    const moved = await alice.patch(`/api/v1/campaigns/${campaign.id}`, { endDate: '2099-07-01' });
+    expect(moved.body.campaign).toMatchObject({ startDate: '2099-06-10', endDate: '2099-07-01' });
+    const before = await alice.patch(`/api/v1/campaigns/${campaign.id}`, { endDate: '2099-06-09' });
+    expect(before.status).toBe(400);
+    expect(fieldsOf(before)).toEqual([
+      { path: 'endDate', message: 'The end date must be on or after the start date.' },
+    ]);
+    const tooLong = await alice.patch(`/api/v1/campaigns/${campaign.id}`, {
+      startDate: '2097-01-01',
+    });
+    expect(fieldsOf(tooLong)).toEqual([
+      { path: 'endDate', message: 'A campaign can be at most 731 days long.' },
+    ]);
+    for (const body of [
+      { startDate: null },
+      { endDate: null },
+      { startDate: null, endDate: null },
+    ]) {
+      const cleared = await alice.patch(`/api/v1/campaigns/${campaign.id}`, body);
+      expect(cleared.status, JSON.stringify(body)).toBe(400);
+      expect(fieldsOf(cleared).length).toBeGreaterThan(0);
+    }
+    const after = (await alice.get(`/api/v1/campaigns/${campaign.id}`)).body
+      .campaign as CampaignDto;
+    expect(after).toMatchObject({ startDate: '2099-06-10', endDate: '2099-07-01' });
+  });
+
+  it('allows only paused and active for a campaign with dates', async () => {
+    const campaign = await createCampaign(alice, ids.a1, ids.one, 'Status rules');
+    for (const status of ['planned', 'finished']) {
+      const refused = await alice.patch(`/api/v1/campaigns/${campaign.id}`, { status });
+      expect(refused.status, status).toBe(400);
+      expect(fieldsOf(refused)[0]).toEqual({
+        path: 'status',
+        message:
+          'A campaign with dates is planned, active or finished according to its dates. Change the dates instead.',
+      });
+    }
+    expect(
+      (await alice.patch(`/api/v1/campaigns/${campaign.id}`, { status: 'paused' })).status,
+    ).toBe(200);
+    expect(
+      (await alice.patch(`/api/v1/campaigns/${campaign.id}`, { status: 'active' })).status,
+    ).toBe(200);
   });
 });

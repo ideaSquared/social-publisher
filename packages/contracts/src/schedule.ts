@@ -49,6 +49,10 @@ export function slotGroupOf(platform: Platform): SlotGroup {
   }
 }
 
+/**
+ * The first time and gap a group used before posting times existed. Only a row saved before then
+ * still holds it (see `postingTimesFromLegacySlots`).
+ */
 export interface SlotRule {
   /** The first post of the day on this group goes out at this time ("HH:mm", workspace time). */
   readonly firstTime: string;
@@ -57,12 +61,10 @@ export interface SlotRule {
 }
 
 /**
- * The defaults. LinkedIn, X, Facebook with Instagram, and TikTok are the times in the owner's
- * planning sheet. YouTube and Discord are not in the sheet: YouTube is a late-afternoon slot with
- * a long gap, because it is rarely more than one post a day, and Discord is an evening slot with
- * a short gap.
+ * What the old `slots` column holds when nothing else has been saved. The column is still NOT NULL,
+ * so the API writes this on a first save. Nothing reads it for a row that has posting times.
  */
-export const DEFAULT_SLOT_RULES: Readonly<Record<SlotGroup, SlotRule>> = {
+export const LEGACY_DEFAULT_SLOT_RULES: Readonly<Record<SlotGroup, SlotRule>> = {
   linkedin: { firstTime: '08:00', gapMinutes: 180 },
   x: { firstTime: '12:30', gapMinutes: 180 },
   meta: { firstTime: '12:00', gapMinutes: 180 },
@@ -71,14 +73,169 @@ export const DEFAULT_SLOT_RULES: Readonly<Record<SlotGroup, SlotRule>> = {
   discord: { firstTime: '19:00', gapMinutes: 60 },
 };
 
-export interface ScheduleSettings {
+// ---------- Posting times ----------
+
+export const MAX_WINDOWS_PER_GROUP = 8;
+export const MAX_POSTS_PER_DAY = 24;
+export const MAX_POSTS_PER_WEEK = 168;
+export const MIN_GAP_MINUTES = 15;
+export const MAX_GAP_MINUTES = 24 * 60;
+
+/** A stretch of the day, on some weekdays, when posts to a group do well. */
+export interface RecommendedWindow {
+  /** ISO weekdays, 1 Monday to 7 Sunday. At least one, no repeats, ascending. */
+  readonly days: readonly number[];
+  /** "HH:mm" wall-clock in the workspace time zone. start < end. */
+  readonly start: string;
+  readonly end: string;
+  /** 1 to 3. 3 is the strongest preference. */
+  readonly weight: number;
+}
+
+/** Where and how often one group's posts may go. The limits apply to each account. */
+export interface PostingTimes {
+  readonly windows: readonly RecommendedWindow[];
+  /** 1 to 24, per account. */
+  readonly maxPerDay: number;
+  /** 1 to 168, per account, counting Monday to Sunday. */
+  readonly maxPerWeek: number;
+  /** 15 to 1440. The least time between two posts on the same account. */
+  readonly minGapMinutes: number;
+}
+
+export type PostingTimesByGroup = Readonly<Record<SlotGroup, PostingTimes>>;
+
+const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
+
+function windowOf(
+  days: readonly number[],
+  start: string,
+  end: string,
+  weight: number,
+): RecommendedWindow {
+  return { days, start, end, weight };
+}
+
+/**
+ * The posting times a workspace uses until it saves its own, in the workspace's own clock time.
+ *
+ * They are seeded from the published studies listed in `docs/POSTING-TIMES.md` ("Proposed
+ * defaults"), which records the source of every row. The studies are produced by companies that
+ * sell scheduling tools, they disagree with each other, and only one is about the United Kingdom.
+ * The minimum gaps and everything for Discord are conventions with no study behind them. These are
+ * starting points, not facts about any audience: the owner changes them in the schedule settings.
+ */
+export const DEFAULT_POSTING_TIMES: PostingTimesByGroup = {
+  linkedin: {
+    windows: [
+      windowOf([2, 3, 4], '14:00', '17:00', 3),
+      windowOf([5], '13:00', '16:00', 2),
+      windowOf([2, 3, 4], '11:00', '13:00', 2),
+      windowOf([1], '13:00', '15:00', 1),
+    ],
+    maxPerDay: 2,
+    maxPerWeek: 6,
+    minGapMinutes: 240,
+  },
+  x: {
+    windows: [
+      windowOf([2, 3, 4], '09:00', '11:00', 2),
+      windowOf([2, 3, 4], '12:00', '17:00', 2),
+      windowOf([3, 4], '17:00', '21:00', 1),
+      windowOf([1], '14:00', '15:00', 1),
+    ],
+    maxPerDay: 4,
+    maxPerWeek: 20,
+    minGapMinutes: 60,
+  },
+  meta: {
+    windows: [
+      windowOf([2, 3, 4], '17:00', '21:00', 3),
+      windowOf([2, 3, 4], '12:00', '14:00', 2),
+      windowOf([3, 4], '08:00', '10:00', 1),
+      windowOf([6, 7], '19:00', '22:00', 1),
+    ],
+    maxPerDay: 2,
+    maxPerWeek: 10,
+    minGapMinutes: 180,
+  },
+  tiktok: {
+    windows: [
+      windowOf([1, 2, 3, 4, 5], '18:00', '22:00', 3),
+      windowOf([2, 3, 4], '15:00', '18:00', 2),
+      windowOf([6, 7], '18:00', '22:00', 2),
+      windowOf([7], '09:00', '10:00', 1),
+    ],
+    maxPerDay: 2,
+    maxPerWeek: 7,
+    minGapMinutes: 180,
+  },
+  youtube: {
+    windows: [
+      windowOf([7], '09:00', '11:00', 2),
+      windowOf([5], '16:00', '19:00', 2),
+      windowOf([6], '09:00', '12:00', 1),
+      windowOf([4], '17:00', '20:00', 1),
+    ],
+    maxPerDay: 2,
+    maxPerWeek: 7,
+    minGapMinutes: 240,
+  },
+  discord: {
+    windows: [
+      windowOf([1, 2, 3, 4, 5], '18:00', '21:00', 1),
+      windowOf([6, 7], '10:00', '13:00', 1),
+    ],
+    maxPerDay: 2,
+    maxPerWeek: 6,
+    minGapMinutes: 240,
+  },
+};
+
+/**
+ * Posting times for a row saved before posting times existed, so the owner's own times stay in
+ * charge. Each group gets one window on every day, from its first time for an hour (not past
+ * 23:59), at the strongest preference. The gap carries over. The daily and weekly limits come
+ * from the defaults, because the old rules had none.
+ */
+export function postingTimesFromLegacySlots(
+  slots: Readonly<Record<SlotGroup, SlotRule>>,
+): PostingTimesByGroup {
+  const derive = (group: SlotGroup): PostingTimes => {
+    const rule = slots[group];
+    const defaults = DEFAULT_POSTING_TIMES[group];
+    // A window needs a start before its end, so the last minute of the day cannot start one.
+    const startMinutes = Math.min(timeToMinutes(rule.firstTime), 23 * 60 + 58);
+    const endMinutes = Math.min(startMinutes + 60, 23 * 60 + 59);
+    return {
+      windows: [windowOf(ALL_DAYS, minutesToTime(startMinutes), minutesToTime(endMinutes), 3)],
+      maxPerDay: defaults.maxPerDay,
+      maxPerWeek: defaults.maxPerWeek,
+      minGapMinutes: Math.min(Math.max(rule.gapMinutes, MIN_GAP_MINUTES), MAX_GAP_MINUTES),
+    };
+  };
+  return {
+    linkedin: derive('linkedin'),
+    x: derive('x'),
+    meta: derive('meta'),
+    tiktok: derive('tiktok'),
+    youtube: derive('youtube'),
+    discord: derive('discord'),
+  };
+}
+
+/** The plan calendar: which date a planned week and weekday fall on. */
+export interface PlanCalendar {
   /** The Monday that week 1 starts on. */
   readonly week1Start: string;
   /** The Monday the break starts on, or null for no break. */
   readonly breakStart: string | null;
   /** How many whole weeks the break lasts. Zero when there is no break. */
   readonly breakWeeks: number;
-  readonly slots: Readonly<Record<SlotGroup, SlotRule>>;
+}
+
+export interface ScheduleSettings extends PlanCalendar {
+  readonly times: PostingTimesByGroup;
 }
 
 // ---------- Validation ----------
@@ -99,26 +256,90 @@ const mondaySchema = z
   .refine((value) => !isCalendarDate(value) || isMonday(value), 'This date must be a Monday.');
 
 export const MAX_BREAK_WEEKS = 52;
-export const MAX_GAP_MINUTES = 12 * 60;
 export const MAX_PLANNED_WEEK = 520;
 
-const slotRuleSchema = z.object({
-  firstTime: z.string().refine(isTimeOfDay, 'Use a time such as 08:00.'),
-  gapMinutes: z.number().int().min(15, 'At least 15 minutes.').max(MAX_GAP_MINUTES),
-});
+const dayOfWeekSchema = z
+  .number('Choose at least one day.')
+  .int('Choose at least one day.')
+  .min(1, 'Choose at least one day.')
+  .max(7, 'Choose at least one day.');
 
-/** What the settings page saves. `breakStart` and `breakWeeks` go together. */
+const recommendedWindowSchema = z
+  .object(
+    {
+      days: z
+        .array(dayOfWeekSchema, 'Choose at least one day.')
+        .min(1, 'Choose at least one day.')
+        .refine(
+          (days) => days.every((day, index) => index === 0 || day > (days[index - 1] ?? 0)),
+          'List each day once, in order.',
+        ),
+      start: z.string('Use a time such as 08:00.').refine(isTimeOfDay, 'Use a time such as 08:00.'),
+      end: z.string('Use a time such as 08:00.').refine(isTimeOfDay, 'Use a time such as 08:00.'),
+      weight: z
+        .number('Preference must be 1, 2 or 3.')
+        .int('Preference must be 1, 2 or 3.')
+        .min(1, 'Preference must be 1, 2 or 3.')
+        .max(3, 'Preference must be 1, 2 or 3.'),
+    },
+    'Enter a recommended window.',
+  )
+  .superRefine((value, context) => {
+    if (isTimeOfDay(value.start) && isTimeOfDay(value.end) && value.start >= value.end) {
+      context.addIssue({
+        code: 'custom',
+        path: ['end'],
+        message: 'The end time must be after the start time.',
+      });
+    }
+  });
+
+/** One group's posting times, as the settings page sends and the API stores them. */
+export const postingTimesSchema = z.object(
+  {
+    windows: z
+      .array(recommendedWindowSchema, 'Enter the recommended windows.')
+      .max(MAX_WINDOWS_PER_GROUP, `At most ${MAX_WINDOWS_PER_GROUP} windows.`),
+    maxPerDay: z
+      .number('Enter a number from 1 to 24.')
+      .int('Enter a whole number.')
+      .min(1, 'At least 1 a day.')
+      .max(MAX_POSTS_PER_DAY, `At most ${MAX_POSTS_PER_DAY} a day.`),
+    maxPerWeek: z
+      .number('Enter a number from 1 to 168.')
+      .int('Enter a whole number.')
+      .min(1, 'At least 1 a week.')
+      .max(MAX_POSTS_PER_WEEK, `At most ${MAX_POSTS_PER_WEEK} a week.`),
+    minGapMinutes: z
+      .number('Enter a number of minutes.')
+      .int('Enter a whole number of minutes.')
+      .min(MIN_GAP_MINUTES, `At least ${MIN_GAP_MINUTES} minutes.`)
+      .max(MAX_GAP_MINUTES, `At most ${MAX_GAP_MINUTES} minutes.`),
+  },
+  'Enter the recommended times.',
+);
+
+const timesByGroupSchema = z.object(
+  Object.fromEntries(SLOT_GROUPS.map((group) => [group, postingTimesSchema])) as Record<
+    SlotGroup,
+    typeof postingTimesSchema
+  >,
+  'Enter the recommended times for every platform.',
+);
+
+/**
+ * What the settings page saves. `breakStart` and `breakWeeks` go together. The old `slots` are
+ * refused, so a client that still sends them learns that they no longer do anything.
+ */
 export const scheduleSettingsRequestSchema = z
   .object({
     week1Start: mondaySchema,
     breakStart: mondaySchema.nullable(),
     breakWeeks: z.number().int().min(0).max(MAX_BREAK_WEEKS),
-    slots: z.object(
-      Object.fromEntries(SLOT_GROUPS.map((group) => [group, slotRuleSchema])) as Record<
-        SlotGroup,
-        typeof slotRuleSchema
-      >,
-    ),
+    times: timesByGroupSchema,
+    slots: z
+      .never('The first time and gap were replaced by recommended windows. Send `times`.')
+      .optional(),
   })
   .superRefine((value, context) => {
     if (value.breakStart !== null && value.breakWeeks < 1) {
@@ -156,8 +377,13 @@ export interface ScheduleSettingsDto {
   readonly week1Start: string | null;
   readonly breakStart: string | null;
   readonly breakWeeks: number;
-  readonly slots: Readonly<Record<SlotGroup, SlotRule>>;
-  /** False while nothing has been saved: the slots are the defaults and week 1 is unknown. */
+  readonly times: PostingTimesByGroup;
+  /**
+   * Where `times` came from: `defaults` when nothing has been saved, `previous_settings` when
+   * derived from a first time and gap saved before posting times existed, `saved` otherwise.
+   */
+  readonly timesSource: 'defaults' | 'previous_settings' | 'saved';
+  /** False while nothing has been saved: the times are the defaults and week 1 is unknown. */
   readonly saved: boolean;
 }
 
@@ -204,7 +430,7 @@ export function plannedSlotOf(post: {
  * the break, so week numbers carry on from where they were after it. A fixed date is a real date
  * and is never moved by the break.
  */
-export function plannedDateOf(slot: PlannedSlot, settings: ScheduleSettings): string {
+export function plannedDateOf(slot: PlannedSlot, settings: PlanCalendar): string {
   if (slot.kind === 'date') return slot.date;
   const date = addDays(settings.week1Start, (slot.week - 1) * 7 + (slot.weekday - 1));
   if (settings.breakStart !== null && settings.breakWeeks > 0 && date >= settings.breakStart) {
@@ -219,7 +445,7 @@ export type DayInPlan =
   | { readonly kind: 'before_start' };
 
 /** Which week and weekday of the plan a calendar date is, the opposite of `plannedDateOf`. */
-export function dayInPlan(date: string, settings: ScheduleSettings): DayInPlan {
+export function dayInPlan(date: string, settings: PlanCalendar): DayInPlan {
   if (date < settings.week1Start) return { kind: 'before_start' };
   let shifted = date;
   if (settings.breakStart !== null && settings.breakWeeks > 0) {
@@ -234,30 +460,17 @@ export function dayInPlan(date: string, settings: ScheduleSettings): DayInPlan {
 
 // ---------- Times ----------
 
-function minutesOf(time: string): number {
+/** Minutes after midnight of an "HH:mm" time. */
+export function timeToMinutes(time: string): number {
   const [hours = '0', minutes = '0'] = time.split(':');
   return Number(hours) * 60 + Number(minutes);
 }
 
-function timeOfMinutes(total: number): string {
+/** "HH:mm" of a number of minutes after midnight, 0 to 1439. */
+export function minutesToTime(total: number): string {
   const hours = Math.floor(total / 60);
   const minutes = total % 60;
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-}
-
-/**
- * The wall-clock time of the post at `position` (0 is first) in a group on one day:
- * the first time, then one gap later for each place after it. Positions that run past midnight
- * carry into the next day, so the day is returned too.
- */
-export function slotWallTime(
-  date: string,
-  rule: SlotRule,
-  position: number,
-): { readonly date: string; readonly time: string } {
-  const total = minutesOf(rule.firstTime) + position * rule.gapMinutes;
-  const dayShift = Math.floor(total / (24 * 60));
-  return { date: addDays(date, dayShift), time: timeOfMinutes(total % (24 * 60)) };
 }
 
 /**
@@ -270,135 +483,19 @@ export function wallTimeToInstant(date: string, time: string, timeZone: string):
     return zonedInputToUtc(`${date}T${time}`, timeZone);
   } catch (error) {
     if (!(error instanceof InvalidLocalTimeError)) throw error;
-    const shifted = slotWallTime(date, { firstTime: time, gapMinutes: 60 }, 1);
-    return zonedInputToUtc(`${shifted.date}T${shifted.time}`, timeZone);
+    const later = timeToMinutes(time) + 60;
+    const shiftedDate = later >= 24 * 60 ? addDays(date, 1) : date;
+    return zonedInputToUtc(`${shiftedDate}T${minutesToTime(later % (24 * 60))}`, timeZone);
   }
 }
 
-export interface SlotInput {
-  readonly planned: PlannedSlot;
-  readonly platform: Platform;
-  /**
-   * Zero for the first post on that day and group among the workspace's posts, one for the
-   * second, and so on. See `assignSlotPositions`.
-   */
-  readonly position: number;
-  readonly settings: ScheduleSettings;
-  readonly timeZone: string;
-}
-
-/** When a post goes to a platform: the one function the rest of the app asks. */
-export function computeSlot(input: SlotInput): Date {
-  const date = plannedDateOf(input.planned, input.settings);
-  const rule = input.settings.slots[slotGroupOf(input.platform)];
-  const wall = slotWallTime(date, rule, input.position);
-  return wallTimeToInstant(wall.date, wall.time, input.timeZone);
-}
-
-export interface PositionedPost {
-  /** Any key that tells posts apart. */
-  readonly key: string;
-  readonly planned: PlannedSlot;
-  readonly platforms: readonly Platform[];
-}
-
-/**
- * Positions for a set of posts, in the order the posts are given: the first post on a day that
- * goes to a group is position 0 in that group, the next is 1. A post counts once per group, so a
- * post going to both Facebook and Instagram takes one place in their shared slot, and gets the
- * same time on both. Returns `key -> group -> position`.
- */
-export function assignSlotPositions(
-  posts: readonly PositionedPost[],
-  settings: ScheduleSettings,
-): Map<string, Map<SlotGroup, number>> {
-  const used = new Map<string, number>();
-  const result = new Map<string, Map<SlotGroup, number>>();
-  for (const post of posts) {
-    const date = plannedDateOf(post.planned, settings);
-    const positions = new Map<SlotGroup, number>();
-    for (const platform of post.platforms) {
-      const group = slotGroupOf(platform);
-      if (positions.has(group)) continue;
-      const counter = `${date}|${group}`;
-      const position = used.get(counter) ?? 0;
-      used.set(counter, position + 1);
-      positions.set(group, position);
-    }
-    result.set(post.key, positions);
-  }
-  return result;
-}
-
-/** The time of each platform of one post, given its positions. Facebook and Instagram match. */
-export function computeSlotsForPost(
-  post: PositionedPost,
-  positions: ReadonlyMap<SlotGroup, number>,
-  settings: ScheduleSettings,
-  timeZone: string,
-): Map<Platform, Date> {
-  const times = new Map<Platform, Date>();
-  for (const platform of post.platforms) {
-    times.set(
-      platform,
-      computeSlot({
-        planned: post.planned,
-        platform,
-        position: positions.get(slotGroupOf(platform)) ?? 0,
-        settings,
-        timeZone,
-      }),
-    );
-  }
-  return times;
-}
-
-/** The settings a workspace uses before it saves any: the default slots, and no week 1 yet. */
+/** The settings the plan needs, or null while the owner has not set week 1. */
 export function settingsFromDto(dto: ScheduleSettingsDto): ScheduleSettings | null {
   if (dto.week1Start === null) return null;
   return {
     week1Start: dto.week1Start,
     breakStart: dto.breakStart,
     breakWeeks: dto.breakWeeks,
-    slots: dto.slots,
+    times: dto.times,
   };
-}
-
-/**
- * The first slot of a platform's group after `after` that none of `taken` uses, looking up to
- * `maxDays` days ahead. A slot is the group's first time plus whole gaps, up to `perDay` a day and
- * never past midnight.
- * `taken` holds instants (milliseconds) already used by other posts on the same group.
- */
-export function nextFreeSlot(options: {
-  readonly platform: Platform;
-  readonly after: Date;
-  readonly taken: ReadonlySet<number>;
-  readonly slots: Readonly<Record<SlotGroup, SlotRule>>;
-  readonly timeZone: string;
-  readonly perDay?: number;
-  readonly maxDays?: number;
-}): Date | null {
-  const rule = options.slots[slotGroupOf(options.platform)];
-  const perDay = options.perDay ?? 8;
-  const maxDays = options.maxDays ?? 60;
-  const todayLocal = new Intl.DateTimeFormat('en-CA', {
-    timeZone: options.timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(options.after);
-  for (let day = 0; day < maxDays; day += 1) {
-    const date = addDays(todayLocal, day);
-    for (let position = 0; position < perDay; position += 1) {
-      const wall = slotWallTime(date, rule, position);
-      // A position that runs past midnight is not a slot: the next day starts at its first time.
-      if (wall.date !== date) break;
-      const instant = wallTimeToInstant(wall.date, wall.time, options.timeZone);
-      if (instant.getTime() > options.after.getTime() && !options.taken.has(instant.getTime())) {
-        return instant;
-      }
-    }
-  }
-  return null;
 }

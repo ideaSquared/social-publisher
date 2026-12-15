@@ -138,6 +138,11 @@ export function isCalendarDate(value: string): boolean {
   }
 }
 
+/** How many days from the first date to the second. Negative when the second is earlier. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((dateToUtcMs(to) - dateToUtcMs(from)) / DAY_MS);
+}
+
 /** The date `days` after the given one. Negative moves back. */
 export function addDays(date: string, days: number): string {
   return new Date(dateToUtcMs(date) + days * DAY_MS).toISOString().slice(0, 10);

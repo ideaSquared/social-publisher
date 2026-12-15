@@ -11,6 +11,7 @@ export {
   InvalidLocalTimeError,
   addDays,
   addMonths,
+  daysBetween,
   isCalendarDate,
   isoWeekday,
   monthGridDates,
@@ -27,6 +28,8 @@ export * from './schedule.js';
 export * from './campaigns.js';
 export * from './approvals.js';
 export * from './overview.js';
+export * from './recommend.js';
+export * from './plans.js';
 export * from './imports.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;

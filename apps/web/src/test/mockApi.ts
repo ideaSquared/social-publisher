@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { accountPublishMode, variantRemoval } from '@sp/contracts';
-import { DEFAULT_SLOT_RULES } from '@sp/contracts';
+import { DEFAULT_POSTING_TIMES } from '@sp/contracts';
 import type {
   AccountListItemDto,
   ApprovalItemDto,
@@ -276,6 +276,11 @@ export function campaignDto(overrides: Partial<CampaignDto> = {}): CampaignDto {
     stage: null,
     type: '',
     status: 'planned',
+    statusSource: 'dates',
+    paused: false,
+    startDate: '2099-03-01',
+    endDate: '2099-03-21',
+    pacing: 'even',
     goal: '',
     audience: '',
     callToAction: '',
@@ -304,7 +309,8 @@ export function scheduleSettingsDto(
     week1Start: '2099-01-05',
     breakStart: null,
     breakWeeks: 0,
-    slots: DEFAULT_SLOT_RULES,
+    times: DEFAULT_POSTING_TIMES,
+    timesSource: 'saved',
     saved: true,
     ...overrides,
   };

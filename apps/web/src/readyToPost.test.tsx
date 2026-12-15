@@ -113,7 +113,7 @@ describe('the Ready to post page', () => {
     expect(first.getByAltText('Image for Launch post')).toHaveAttribute('src', '/media/photo.jpg');
     expect(first.getByRole('link', { name: 'Launch post' })).toHaveAttribute(
       'href',
-      '/workspaces/w1/posts/p-old',
+      '/posts/p-old',
     );
     const second = within(items[1] as HTMLElement);
     expect(second.getByText('X @beta_x')).toBeInTheDocument();

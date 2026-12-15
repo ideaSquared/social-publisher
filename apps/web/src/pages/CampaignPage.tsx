@@ -21,6 +21,7 @@ import {
 } from '../api/client.js';
 import { ApprovalChip } from '../components/ApprovalChip.js';
 import { CampaignForm } from '../components/CampaignForm.js';
+import { CampaignPeriod } from '../components/CampaignPeriod.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { StatusChip } from '../components/StatusChip.js';
@@ -107,6 +108,11 @@ function CampaignBody({
         {campaign.stage !== null && <> · {CAMPAIGN_STAGE_LABELS[campaign.stage]}</>}
         {campaign.type !== '' && <> · {campaign.type}</>}
       </p>
+      <CampaignPeriod
+        startDate={campaign.startDate}
+        endDate={campaign.endDate}
+        timeZone={workspace.timezone}
+      />
       <CampaignCounts campaign={campaign} />
 
       <CampaignSummary campaign={campaign} />
@@ -130,6 +136,7 @@ function CampaignBody({
           <CampaignForm
             campaign={campaign}
             brands={brands}
+            timeZone={workspace.timezone}
             label="Change campaign"
             submitLabel="Save campaign"
             send={async (body) => {
@@ -137,7 +144,10 @@ function CampaignBody({
                 name: body.name,
                 stage: body.stage ?? null,
                 type: body.type ?? '',
-                status: body.status ?? 'planned',
+                startDate: body.startDate,
+                endDate: body.endDate,
+                pacing: body.pacing ?? campaign.pacing,
+                ...(body.status !== undefined ? { status: body.status } : {}),
                 goal: body.goal ?? '',
                 audience: body.audience ?? '',
                 callToAction: body.callToAction ?? '',

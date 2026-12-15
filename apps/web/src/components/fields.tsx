@@ -149,6 +149,7 @@ interface SelectFieldProps {
   readonly error?: string | undefined;
   /** When set, the first option is this disabled prompt, chosen while `value` is empty. */
   readonly placeholder?: string;
+  readonly hint?: string | undefined;
 }
 
 export function SelectField({
@@ -158,15 +159,17 @@ export function SelectField({
   options,
   error,
   placeholder,
+  hint,
 }: SelectFieldProps) {
   const id = useId();
+  const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   return (
     <FieldFrame
       label={label}
       inputId={id}
-      hint={undefined}
-      hintId={`${id}-hint`}
+      hint={hint}
+      hintId={hintId}
       error={error}
       errorId={errorId}
     >
@@ -174,7 +177,7 @@ export function SelectField({
         id={id}
         value={value}
         aria-invalid={error !== undefined ? true : undefined}
-        aria-describedby={error !== undefined ? errorId : undefined}
+        aria-describedby={describedBy(hint, hintId, error, errorId)}
         onChange={(event) => onChange(event.target.value)}
       >
         {placeholder !== undefined && (

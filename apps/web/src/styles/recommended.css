@@ -1,0 +1,93 @@
+/* Campaign periods and recommended posting times. Uses only the tokens in tokens.css. */
+
+.campaign-period {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-small);
+}
+
+/* The Paused box: the hint sits under the box, not between a label and a control. */
+.field > label.check + .hint {
+  margin: var(--sp-1) 0 0;
+}
+
+.posting-times-section {
+  margin: var(--sp-6) 0 var(--sp-4);
+}
+
+.posting-times {
+  max-width: 52rem;
+}
+
+.posting-heading {
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: var(--fs-body);
+}
+
+.window-list {
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.window-list > li {
+  margin: 0 0 var(--sp-3);
+}
+
+fieldset.posting-window {
+  margin: 0;
+  background: var(--bg-sunken);
+}
+
+fieldset.window-days {
+  margin: 0 0 var(--sp-3);
+  background: var(--bg-raised);
+}
+
+.day-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.day-checks label.check {
+  margin: 0;
+}
+
+.window-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+
+.window-times .field {
+  flex: 0 1 11rem;
+  min-width: 8rem;
+}
+
+.window-times input,
+.window-times select {
+  max-width: 100%;
+}
+
+.posting-limits {
+  max-width: 36rem;
+}
+
+.posting-group > button + .hint,
+.posting-group > .hint {
+  margin: var(--sp-2) 0 0;
+}
+
+@media (max-width: 30rem) {
+  .window-times .field {
+    flex: 1 1 100%;
+  }
+}
+
+/* Long button labels wrap instead of pushing the page sideways. */
+.posting-times button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}

@@ -6,6 +6,7 @@ import { createCampaign, listBrands, listCampaigns } from '../api/client.js';
 import { CampaignForm } from '../components/CampaignForm.js';
 import { SelectField } from '../components/fields.js';
 import { VentureNote } from '../components/VentureNote.js';
+import { CampaignPeriod } from '../components/CampaignPeriod.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { useVenture } from '../venture.js';
 
@@ -113,6 +114,11 @@ function CampaignLists({
                     {campaign.stage !== null && <> · {CAMPAIGN_STAGE_LABELS[campaign.stage]}</>}
                     {campaign.type !== '' && <> · {campaign.type}</>}
                   </p>
+                  <CampaignPeriod
+                    startDate={campaign.startDate}
+                    endDate={campaign.endDate}
+                    timeZone={venture.timezone}
+                  />
                   <CampaignCounts campaign={campaign} />
                 </li>
               ))}
@@ -197,6 +203,7 @@ function NewCampaignForm({
     <CampaignForm
       campaign={undefined}
       brands={state.data}
+      timeZone={venture.timezone}
       label="New campaign"
       submitLabel="Add campaign"
       send={async (body) => {

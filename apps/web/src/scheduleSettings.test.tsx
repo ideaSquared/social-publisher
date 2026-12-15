@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SLOT_RULES } from '@sp/contracts';
+import { DEFAULT_POSTING_TIMES } from '@sp/contracts';
 import { App } from './App.js';
 import {
   brandDto,
@@ -30,7 +30,7 @@ function workspaceRoutes(canManage = true) {
   };
 }
 
-// A Monday well in the past, so the preview always falls inside the plan.
+// A Monday well in the past, so the next days always fall inside the plan.
 const PAST_MONDAY = '2020-01-06';
 
 describe('the schedule tab', () => {
@@ -68,14 +68,14 @@ describe('the schedule tab', () => {
     });
     renderApp('/ventures/w1/schedule');
     expect(await screen.findByText('How times are worked out')).toBeInTheDocument();
-    expect(screen.getByText(/Facebook and Instagram share one slot/)).toBeInTheDocument();
+    expect(screen.getByText(/Facebook and Instagram share one set of windows/)).toBeInTheDocument();
     expect(screen.getByText(/A fixed date is never moved/)).toBeInTheDocument();
     expect(
       screen.getByText(/Europe\/London, including when the clocks change/),
     ).toBeInTheDocument();
   });
 
-  it('shows the saved settings and a preview of the next slots from the defaults', async () => {
+  it('shows the saved settings: the windows and limits of each platform', async () => {
     mockApi({
       ...workspaceRoutes(),
       'GET /workspaces/w1/schedule-settings': {
@@ -86,22 +86,49 @@ describe('the schedule tab', () => {
     renderApp('/ventures/w1/schedule');
     const form = await screen.findByRole('form', { name: 'Schedule settings' });
     expect(within(form).getByLabelText('Week 1 starts on')).toHaveValue(PAST_MONDAY);
-    expect(within(form).getByLabelText('LinkedIn: first post of the day')).toHaveValue('08:00');
-    expect(within(form).getByLabelText('LinkedIn: gap in minutes')).toHaveValue(180);
-    expect(within(form).getByLabelText('TikTok: gap in minutes')).toHaveValue(120);
-    const preview = screen.getByRole('table', { name: /The first 3 places in each platform/ });
-    const cells = within(preview)
-      .getAllByRole('cell')
-      .map((cell) => cell.textContent);
-    expect(cells).toContain('08:00, 11:00, 14:00');
-    expect(cells).toContain('12:30, 15:30, 18:30');
-    expect(cells).toContain('12:00, 15:00, 18:00');
-    expect(cells).toContain('17:00, 19:00, 21:00');
-    expect(within(preview).getAllByText('Facebook and Instagram')).toHaveLength(3);
+    const linkedin = within(form).getByRole('group', { name: 'LinkedIn' });
+    expect(
+      within(linkedin).getAllByRole('button', { name: /^Remove window \d for LinkedIn$/ }),
+    ).toHaveLength(DEFAULT_POSTING_TIMES.linkedin.windows.length);
+    expect(within(linkedin).getByLabelText('Most posts a day on one account')).toHaveValue(2);
+    expect(
+      within(linkedin).getByLabelText('Shortest gap between two posts on one account, in minutes'),
+    ).toHaveValue(240);
+    const first = within(linkedin).getByRole('group', { name: 'LinkedIn, window 1' });
+    expect(within(first).getByLabelText('From')).toHaveValue('14:00');
+    expect(within(first).getByLabelText('To')).toHaveValue('17:00');
+    expect(within(first).getByLabelText('Preference')).toHaveValue('3');
+    expect(within(first).getByLabelText('Tuesday')).toBeChecked();
+    expect(within(first).getByLabelText('Monday')).not.toBeChecked();
+    expect(within(form).getByRole('group', { name: 'Facebook and Instagram' })).toBeInTheDocument();
   });
 
-  it('updates the preview as a time is changed, before anything is saved', async () => {
-    const user = userEvent.setup();
+  it('says where the times came from', async () => {
+    const sources = {
+      defaults: /These are the defaults from published studies\./,
+      previous_settings: /made from your earlier first time and gap/,
+      saved: /These are the times you saved\./,
+    } as const;
+    for (const [timesSource, text] of Object.entries(sources)) {
+      mockApi({
+        ...workspaceRoutes(),
+        'GET /workspaces/w1/schedule-settings': {
+          status: 200,
+          body: {
+            settings: scheduleSettingsDto({
+              week1Start: PAST_MONDAY,
+              timesSource: timesSource as keyof typeof sources,
+            }),
+          },
+        },
+      });
+      const view = renderApp('/ventures/w1/schedule');
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('shows which week and weekday of the plan the next days are', async () => {
     mockApi({
       ...workspaceRoutes(),
       'GET /workspaces/w1/schedule-settings': {
@@ -110,15 +137,9 @@ describe('the schedule tab', () => {
       },
     });
     renderApp('/ventures/w1/schedule');
-    const input = await screen.findByLabelText('LinkedIn: first post of the day');
-    fireEvent.change(input, { target: { value: '09:30' } });
-    const preview = screen.getByRole('table', { name: /The first 3 places/ });
-    expect(
-      within(preview)
-        .getAllByRole('cell')
-        .map((cell) => cell.textContent),
-    ).toContain('09:30, 12:30, 15:30');
-    void user;
+    const table = await screen.findByRole('table', { name: /Which week and weekday of the plan/ });
+    expect(within(table).getAllByRole('row')).toHaveLength(4);
+    expect(within(table).getAllByText(/^Week \d+ · /)).toHaveLength(3);
   });
 
   it('saves what was entered', async () => {
@@ -140,14 +161,24 @@ describe('the schedule tab', () => {
       target: { value: '2020-02-03' },
     });
     await user.type(within(form).getByLabelText('Break length in weeks (optional)'), '2');
-    fireEvent.change(within(form).getByLabelText('X: gap in minutes'), { target: { value: '90' } });
+    const x = within(form).getByRole('group', { name: 'X' });
+    fireEvent.change(
+      within(x).getByLabelText('Shortest gap between two posts on one account, in minutes'),
+      {
+        target: { value: '90' },
+      },
+    );
     await user.click(within(form).getByRole('button', { name: 'Save schedule settings' }));
-    expect(await screen.findByText('Schedule settings saved.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Saved. No post's time was changed. Times that were already calculated, typed by hand, approved or scheduled stay as they are.",
+      ),
+    ).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
       week1Start: PAST_MONDAY,
       breakStart: '2020-02-03',
       breakWeeks: 2,
-      slots: { ...DEFAULT_SLOT_RULES, x: { firstTime: '12:30', gapMinutes: 90 } },
+      times: { ...DEFAULT_POSTING_TIMES, x: { ...DEFAULT_POSTING_TIMES.x, minGapMinutes: 90 } },
     });
   });
 
@@ -166,6 +197,7 @@ describe('the schedule tab', () => {
       target: { value: '2020-01-07' },
     });
     expect(screen.getByText('Fix the settings above to see a preview.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Saved\./)).not.toBeInTheDocument();
     await user.click(within(form).getByRole('button', { name: 'Save schedule settings' }));
     expect(await within(form).findByText('This date must be a Monday.')).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'PUT')).toBe(false);
@@ -191,5 +223,26 @@ describe('the schedule tab', () => {
     });
     await user.click(within(form).getByRole('button', { name: 'Save schedule settings' }));
     expect(await within(form).findByText('Not now.')).toBeInTheDocument();
+  });
+
+  it('shows a window problem at its field and sends nothing', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/schedule-settings': {
+        status: 200,
+        body: { settings: scheduleSettingsDto({ week1Start: PAST_MONDAY }) },
+      },
+    });
+    renderApp('/ventures/w1/schedule');
+    const form = await screen.findByRole('form', { name: 'Schedule settings' });
+    const window1 = within(form).getByRole('group', { name: 'LinkedIn, window 1' });
+    fireEvent.change(within(window1).getByLabelText('To'), { target: { value: '13:00' } });
+    await user.click(within(form).getByRole('button', { name: 'Save schedule settings' }));
+    expect(
+      await within(window1).findByText('The end time must be after the start time.'),
+    ).toBeInTheDocument();
+    expect(within(window1).getByLabelText('To')).toHaveAttribute('aria-invalid', 'true');
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -77,6 +77,39 @@ describe('the campaigns list', () => {
     expect(screen.getByRole('link', { name: 'Campaigns' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('shows the period of each campaign, or says it has no dates', async () => {
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/campaigns': {
+        status: 200,
+        body: {
+          campaigns: [
+            campaignDto({
+              id: 'c1',
+              name: 'Dated',
+              startDate: '2020-12-01',
+              endDate: '2020-12-21',
+            }),
+            campaignDto({
+              id: 'c2',
+              name: 'Old one',
+              startDate: null,
+              endDate: null,
+              statusSource: 'manual',
+            }),
+          ],
+        },
+      },
+    });
+    renderApp('/workspaces/w1/campaigns');
+    expect(
+      await screen.findByText(/^1 to 21 December 2020 \(21 days\)\. Ended \d+ days ago\.$/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('No dates set. Add a start and end date under Change campaign.'),
+    ).toBeInTheDocument();
+  });
+
   it('adds a campaign', async () => {
     const user = userEvent.setup();
     const created = campaignDto({ id: 'new', name: 'Autumn push' });
@@ -96,6 +129,11 @@ describe('the campaigns list', () => {
     expect(await screen.findByText('Main workspace has no campaigns yet.')).toBeInTheDocument();
     const form = await screen.findByRole('form', { name: 'New campaign' });
     await user.type(within(form).getByLabelText('Name'), 'Autumn push');
+    fireEvent.change(within(form).getByLabelText('Start date'), {
+      target: { value: '2099-09-01' },
+    });
+    fireEvent.change(within(form).getByLabelText('End date'), { target: { value: '2099-09-30' } });
+    await user.selectOptions(within(form).getByLabelText('Pacing'), 'Front-loaded');
     await user.selectOptions(within(form).getByLabelText('Stage'), 'Conversion');
     await user.type(within(form).getByLabelText('Goal (optional)'), 'More sign-ups');
     await user.click(within(form).getByRole('button', { name: 'Add campaign' }));
@@ -105,8 +143,11 @@ describe('the campaigns list', () => {
       name: 'Autumn push',
       stage: 'conversion',
       goal: 'More sign-ups',
-      status: 'planned',
+      startDate: '2099-09-01',
+      endDate: '2099-09-30',
+      pacing: 'front_loaded',
     });
+    expect(calls.find((call) => call.method === 'POST')?.body).not.toHaveProperty('status');
     expect(within(form).getByLabelText('Name')).toHaveValue('');
   });
 
@@ -121,7 +162,13 @@ describe('the campaigns list', () => {
     const form = await screen.findByRole('form', { name: 'New campaign' });
     await user.click(within(form).getByRole('button', { name: 'Add campaign' }));
     expect(await within(form).findByText('Enter a name for the campaign.')).toBeInTheDocument();
+    expect(within(form).getByText('Enter a start date.')).toBeInTheDocument();
+    expect(within(form).getByText('Enter an end date.')).toBeInTheDocument();
     await user.type(within(form).getByLabelText('Name'), 'Spring launch');
+    fireEvent.change(within(form).getByLabelText('Start date'), {
+      target: { value: '2099-09-01' },
+    });
+    fireEvent.change(within(form).getByLabelText('End date'), { target: { value: '2099-09-30' } });
     await user.click(within(form).getByRole('button', { name: 'Add campaign' }));
     expect(
       await within(form).findByText('This brand already has a campaign with that name.'),
@@ -190,7 +237,7 @@ describe('a campaign page', () => {
     expect(await screen.findByText('Campaign not found')).toBeInTheDocument();
   });
 
-  it('changes the campaign', async () => {
+  it('changes the campaign, and sends no status when Paused was not touched', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
       ...workspaceRoutes(),
@@ -199,14 +246,137 @@ describe('a campaign page', () => {
     });
     renderApp('/campaigns/c1');
     const form = await screen.findByRole('form', { name: 'Change campaign' });
-    await user.selectOptions(within(form).getByLabelText('Status'), 'Paused');
+    expect(within(form).getByLabelText('Start date')).toHaveValue('2099-03-01');
+    expect(within(form).getByLabelText('End date')).toHaveValue('2099-03-21');
+    await user.selectOptions(within(form).getByLabelText('Pacing'), 'Front-loaded');
     await user.click(within(form).getByRole('button', { name: 'Save campaign' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
-    expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
+    const body = calls.find((call) => call.method === 'PATCH')?.body;
+    expect(body).toMatchObject({
       name: 'Spring launch',
-      status: 'paused',
+      startDate: '2099-03-01',
+      endDate: '2099-03-21',
+      pacing: 'front_loaded',
       goal: 'Get sign-ups',
     });
+    expect(body).not.toHaveProperty('status');
+  });
+
+  it('pauses a campaign that has dates with a checkbox, not a status list', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...workspaceRoutes(),
+      'GET /campaigns/c1': { status: 200, body: { campaign: detail } },
+      'PATCH /campaigns/c1': { status: 200, body: { campaign: campaignDto() } },
+    });
+    renderApp('/workspaces/w1/campaigns/c1');
+    const form = await screen.findByRole('form', { name: 'Change campaign' });
+    expect(within(form).queryByLabelText('Status')).not.toBeInTheDocument();
+    const paused = within(form).getByRole('checkbox', { name: 'Paused' });
+    expect(paused).not.toBeChecked();
+    expect(paused).toHaveAccessibleDescription(
+      'Pausing is a note for you. It does not stop any scheduled post. The status otherwise follows the dates: planned before the start date, active during, finished after the end date.',
+    );
+    await user.click(paused);
+    await user.click(within(form).getByRole('button', { name: 'Save campaign' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({ status: 'paused' });
+  });
+
+  it('resumes a paused campaign by sending active', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...workspaceRoutes(),
+      'GET /campaigns/c1': {
+        status: 200,
+        body: { campaign: { ...detail, status: 'paused', paused: true } },
+      },
+      'PATCH /campaigns/c1': { status: 200, body: { campaign: campaignDto() } },
+    });
+    renderApp('/workspaces/w1/campaigns/c1');
+    const form = await screen.findByRole('form', { name: 'Change campaign' });
+    await user.click(within(form).getByRole('checkbox', { name: 'Paused' }));
+    await user.click(within(form).getByRole('button', { name: 'Save campaign' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({ status: 'active' });
+  });
+
+  it('shows the period and where today is in it', async () => {
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /campaigns/c1': {
+        status: 200,
+        body: { campaign: { ...detail, startDate: '2020-12-01', endDate: '2020-12-21' } },
+      },
+    });
+    renderApp('/workspaces/w1/campaigns/c1');
+    expect(
+      await screen.findByText(/^1 to 21 December 2020 \(21 days\)\. Ended \d+ days ago\.$/),
+    ).toBeInTheDocument();
+  });
+
+  describe('a campaign from before dates existed', () => {
+    const old = {
+      ...detail,
+      startDate: null,
+      endDate: null,
+      statusSource: 'manual' as const,
+      status: 'active' as const,
+    };
+
+    it('needs the dates before it can be saved, and then hides the status list', async () => {
+      const user = userEvent.setup();
+      const { calls } = mockApi({
+        ...workspaceRoutes(),
+        'GET /campaigns/c1': { status: 200, body: { campaign: old } },
+        'PATCH /campaigns/c1': { status: 200, body: { campaign: campaignDto() } },
+      });
+      renderApp('/workspaces/w1/campaigns/c1');
+      expect(
+        await screen.findByText('No dates set. Add a start and end date under Change campaign.'),
+      ).toBeInTheDocument();
+      const form = screen.getByRole('form', { name: 'Change campaign' });
+      expect(within(form).getByLabelText('Status')).toHaveValue('active');
+      await user.click(within(form).getByRole('button', { name: 'Save campaign' }));
+      expect(await within(form).findByText('Enter a start date.')).toBeInTheDocument();
+      expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
+
+      fireEvent.change(within(form).getByLabelText('Start date'), {
+        target: { value: '2099-03-10' },
+      });
+      fireEvent.change(within(form).getByLabelText('End date'), {
+        target: { value: '2099-03-01' },
+      });
+      expect(within(form).queryByLabelText('Status')).not.toBeInTheDocument();
+      await user.click(within(form).getByRole('button', { name: 'Save campaign' }));
+      expect(
+        await within(form).findByText('The end date must be on or after the start date.'),
+      ).toBeInTheDocument();
+
+      fireEvent.change(within(form).getByLabelText('End date'), {
+        target: { value: '2099-03-31' },
+      });
+      await user.click(within(form).getByRole('button', { name: 'Save campaign' }));
+      await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
+      const body = calls.find((call) => call.method === 'PATCH')?.body;
+      expect(body).toMatchObject({ startDate: '2099-03-10', endDate: '2099-03-31' });
+      expect(body).not.toHaveProperty('status');
+    });
+  });
+
+  it('names the workspace time zone under the dates and describes the chosen pacing', async () => {
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /campaigns/c1': { status: 200, body: { campaign: detail } },
+    });
+    renderApp('/workspaces/w1/campaigns/c1');
+    const form = await screen.findByRole('form', { name: 'Change campaign' });
+    expect(within(form).getByLabelText('Start date')).toHaveAccessibleDescription(
+      'The campaign runs from the start date to the end date, including both days, in Europe/London time.',
+    );
+    expect(within(form).getByLabelText('Pacing')).toHaveAccessibleDescription(
+      'Posts are spread evenly from the first day to the last.',
+    );
   });
 });
 

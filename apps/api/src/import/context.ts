@@ -3,7 +3,6 @@ import { inList } from '../db/in-list.js';
 import {
   IMPORT_CONTEXT_RECENT_DAYS,
   addDays,
-  effectiveCampaignStatus,
   plannedDateOf,
   plannedSlotOf,
   utcToZonedDate,
@@ -18,6 +17,7 @@ import type {
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { brandsOf } from './matching.js';
+import { campaignStates } from '../campaigns/service.js';
 
 const {
   campaigns,
@@ -83,6 +83,7 @@ export function readImportContext(
     .orderBy(campaigns.name)
     .all();
   const campaignNames = new Map(campaignRows.map((campaign) => [campaign.id, campaign.name]));
+  const statuses = campaignStates(db, campaignRows, now);
   const postRows = db.select().from(posts).where(inList(posts.brandId, brandIds)).all();
   const variantRows =
     postRows.length === 0
@@ -227,12 +228,7 @@ export function readImportContext(
         .filter((campaign) => campaign.brandId === brand.id)
         .map((campaign) => ({
           campaign,
-          status: effectiveCampaignStatus(
-            campaign.status,
-            campaign.startDate,
-            campaign.endDate,
-            today,
-          ),
+          status: statuses.get(campaign.id)?.state.status ?? campaign.status,
         }))
         .filter(({ status }) => status !== 'finished')
         .map(({ campaign, status }) => ({

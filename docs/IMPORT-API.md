@@ -916,7 +916,10 @@ neither (`400` otherwise); on an existing campaign one date may be sent alone, a
 the stored other one. For a campaign **with** dates, the status follows the dates (planned before the
 start, active during, finished after), so the only `status` you may send is `paused` (stop it) or
 `active` (resume it); `planned` or `finished` gets `400` with the field `status`. A campaign
-**without** dates keeps whatever status you send, and it counts as open unless it is `finished`.
+**without** dates takes its period from its posts (from the earliest to the latest date they are
+published, scheduled or planned for), and its status then follows that period in the same way; only
+a stored `paused` is kept until the period is over. A campaign without dates and with no dated post
+keeps whatever status you send, and it counts as open unless it is `finished`.
 
 Answer:
 
@@ -940,8 +943,10 @@ that cannot be matched, or belongs to another organisation, is `422`. A bad valu
 `fields`. Sending the same request again is always `unchanged`.
 
 A campaign made here shows in `GET /context` like any other: `campaigns` lists every campaign of the
-brand that is not finished, with `status` the one its dates give today, or the stored one when it has
-no dates (so a campaign without dates and status `planned` is listed as `planned`).
+brand that is not finished, with `status` the one its dates give today, or the dates of its posts
+when it has none, or the stored one when neither gives a date (so a campaign without dates whose
+posts have all gone out is finished and left out, and one with no dated post and status `planned` is
+listed as `planned`). `startDate` and `endDate` there are the campaign's own, and null without them.
 
 ## 14. External posts
 

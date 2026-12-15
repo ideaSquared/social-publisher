@@ -110,6 +110,62 @@ describe('the campaigns list', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows a period from the posts for a campaign without dates of its own', async () => {
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/campaigns': {
+        status: 200,
+        body: {
+          campaigns: [
+            campaignDto({
+              id: 'c1',
+              name: 'Imported',
+              status: 'finished',
+              startDate: null,
+              endDate: null,
+              periodSource: 'from_posts',
+              period: { startDate: '2020-11-02', endDate: '2020-11-20' },
+            }),
+          ],
+        },
+      },
+    });
+    renderApp('/campaigns');
+    expect(
+      await screen.findByText(
+        /^From its posts: 2 to 20 November 2020 \(19 days\)\. Ended \d+ days ago\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Brand: Alpha · Finished')).toBeInTheDocument();
+  });
+
+  it('says when posts are still to go out after the end date', async () => {
+    mockApi({
+      ...workspaceRoutes(),
+      'GET /workspaces/w1/campaigns': {
+        status: 200,
+        body: {
+          campaigns: [
+            campaignDto({
+              id: 'c1',
+              name: 'Ran over',
+              status: 'active',
+              startDate: '2020-11-01',
+              endDate: '2020-11-30',
+              stillToGo: 2,
+            }),
+          ],
+        },
+      },
+    });
+    renderApp('/campaigns');
+    expect(
+      await screen.findByText(
+        '2 posts are still to go out after the end date, so the campaign is active.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('adds a campaign', async () => {
     const user = userEvent.setup();
     const created = campaignDto({ id: 'new', name: 'Autumn push' });
@@ -306,7 +362,14 @@ describe('a campaign page', () => {
       ...workspaceRoutes(),
       'GET /campaigns/c1': {
         status: 200,
-        body: { campaign: { ...detail, startDate: '2020-12-01', endDate: '2020-12-21' } },
+        body: {
+          campaign: {
+            ...detail,
+            startDate: '2020-12-01',
+            endDate: '2020-12-21',
+            period: { startDate: '2020-12-01', endDate: '2020-12-21' },
+          },
+        },
       },
     });
     renderApp('/workspaces/w1/campaigns/c1');
@@ -320,6 +383,8 @@ describe('a campaign page', () => {
       ...detail,
       startDate: null,
       endDate: null,
+      periodSource: 'none' as const,
+      period: null,
       statusSource: 'manual' as const,
       status: 'active' as const,
     };
@@ -361,6 +426,84 @@ describe('a campaign page', () => {
       const body = calls.find((call) => call.method === 'PATCH')?.body;
       expect(body).toMatchObject({ startDate: '2099-03-10', endDate: '2099-03-31' });
       expect(body).not.toHaveProperty('status');
+    });
+  });
+
+  describe('a campaign with a period from its posts', () => {
+    const fromPosts = {
+      ...detail,
+      startDate: null,
+      endDate: null,
+      periodSource: 'from_posts' as const,
+      period: { startDate: '2020-11-02', endDate: '2020-11-20' },
+      status: 'finished' as const,
+    };
+
+    it('labels the dates and saves them as its own with Set these dates', async () => {
+      const user = userEvent.setup();
+      let saved = false;
+      const { calls } = mockApi({
+        ...workspaceRoutes(),
+        'GET /campaigns/c1': () => ({
+          status: 200,
+          body: {
+            campaign: saved
+              ? {
+                  ...fromPosts,
+                  startDate: '2020-11-02',
+                  endDate: '2020-11-20',
+                  periodSource: 'set',
+                }
+              : fromPosts,
+          },
+        }),
+        'PATCH /campaigns/c1': () => {
+          saved = true;
+          return { status: 200, body: { campaign: campaignDto() } };
+        },
+      });
+      renderApp('/campaigns/c1');
+      expect(
+        await screen.findByText(
+          /^From its posts: 2 to 20 November 2020 \(19 days\)\. Ended \d+ days ago\.$/,
+        ),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Set these dates' }));
+      await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
+      expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+        startDate: '2020-11-02',
+        endDate: '2020-11-20',
+      });
+      expect(
+        await screen.findByText(/^2 to 20 November 2020 \(19 days\)\. Ended \d+ days ago\.$/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Set these dates' })).not.toBeInTheDocument();
+    });
+
+    it('shows the error when the dates cannot be saved', async () => {
+      const user = userEvent.setup();
+      mockApi({
+        ...workspaceRoutes(),
+        'GET /campaigns/c1': { status: 200, body: { campaign: fromPosts } },
+        'PATCH /campaigns/c1': errorReply(400, 'validation_failed', 'Check the fields.', [
+          { path: 'endDate', message: 'A campaign can be at most 731 days long.' },
+        ]),
+      });
+      renderApp('/campaigns/c1');
+      await user.click(await screen.findByRole('button', { name: 'Set these dates' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Error: A campaign can be at most 731 days long.',
+      );
+    });
+
+    it('offers no button without permission to manage', async () => {
+      mockApi({
+        ...workspaceRoutes(false),
+        'GET /campaigns/c1': { status: 200, body: { campaign: fromPosts } },
+      });
+      renderApp('/campaigns/c1');
+      expect(await screen.findByText(/^From its posts: /)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Set these dates' })).not.toBeInTheDocument();
     });
   });
 

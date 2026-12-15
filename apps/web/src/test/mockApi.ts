@@ -289,7 +289,13 @@ export function readyItemDto(overrides: Partial<ReadyToPostItemDto> = {}): Ready
 }
 
 export function campaignDto(overrides: Partial<CampaignDto> = {}): CampaignDto {
+  const startDate = 'startDate' in overrides ? (overrides.startDate ?? null) : '2099-03-01';
+  const endDate = 'endDate' in overrides ? (overrides.endDate ?? null) : '2099-03-21';
+  const own = startDate !== null && endDate !== null;
   return {
+    periodSource: own ? 'set' : 'none',
+    period: own ? { startDate, endDate } : null,
+    stillToGo: 0,
     id: 'c1',
     workspaceId: 'w1',
     brandId: '7c1d2c3e-1111-4222-8333-444455556601',

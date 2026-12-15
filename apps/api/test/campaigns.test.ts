@@ -741,3 +741,219 @@ describe('campaign periods', () => {
     ).toBe(200);
   });
 });
+
+describe('a period from the posts', () => {
+  // Today is 15 December 2026 in London for every check here.
+  const now = new Date('2026-12-15T12:00:00.000Z');
+
+  /** A campaign with no dates of its own, as the sheet import makes them. */
+  async function undated(name: string, status: 'planned' | 'paused' = 'planned') {
+    return withDb(
+      (db) =>
+        db
+          .insert(schema.campaigns)
+          .values({ workspaceId: ids.a1, brandId: ids.one, name, status })
+          .returning({ id: schema.campaigns.id })
+          .get().id,
+    );
+  }
+
+  interface Account {
+    readonly status: 'draft' | 'scheduled' | 'published' | 'cancelled';
+    readonly at?: string;
+    readonly handledOutside?: boolean;
+  }
+
+  /** A post in the campaign with one account per entry, written straight to the database. */
+  async function addPost(
+    campaignId: string,
+    accounts: readonly Account[],
+    post: { approvalState?: 'awaiting_approval' | 'rejected'; plannedDate?: string } = {},
+  ) {
+    await withDb((db) => {
+      const row = db
+        .insert(schema.posts)
+        .values({
+          workspaceId: ids.a1,
+          organisationId: ids.orgA,
+          brandId: ids.one,
+          campaignId,
+          title: 'From the sheet',
+          approvalState: post.approvalState ?? 'not_needed',
+          plannedDate: post.plannedDate ?? null,
+        })
+        .returning({ id: schema.posts.id })
+        .get();
+      for (const account of accounts) {
+        const at = account.at === undefined ? null : new Date(account.at);
+        db.insert(schema.publicationVariants)
+          .values({
+            workspaceId: ids.a1,
+            postId: row.id,
+            socialAccountId: oneAccount,
+            status: account.status,
+            handledOutside: account.handledOutside ?? false,
+            publishedAt: account.status === 'published' ? at : null,
+            scheduledAt: account.status === 'scheduled' ? at : null,
+            plannedAt: account.status === 'draft' ? at : null,
+          })
+          .run();
+      }
+    });
+  }
+
+  const dtoOf = (campaignId: string) =>
+    withDb((db) => {
+      const campaign = findCampaign(db, campaignId);
+      if (campaign === undefined) throw new Error('No campaign');
+      return getCampaignDto(db, campaign, now);
+    });
+
+  it('is finished when every post went out before today, handled outside or not', async () => {
+    const id = await undated('Sheet: all out');
+    await addPost(id, [{ status: 'published', at: '2026-11-02T09:00:00.000Z' }]);
+    await addPost(id, [
+      { status: 'published', at: '2026-11-20T18:00:00.000Z', handledOutside: true },
+    ]);
+    expect(await dtoOf(id)).toMatchObject({
+      status: 'finished',
+      statusSource: 'dates',
+      periodSource: 'from_posts',
+      period: { startDate: '2026-11-02', endDate: '2026-11-20' },
+      startDate: null,
+      endDate: null,
+      stillToGo: 0,
+    });
+  });
+
+  it('is active with posts out in the past and posts scheduled or waiting for approval later', async () => {
+    const id = await undated('Sheet: running');
+    await addPost(id, [{ status: 'published', at: '2026-12-01T09:00:00.000Z' }]);
+    await addPost(id, [{ status: 'scheduled', at: '2026-12-20T09:00:00.000Z' }]);
+    await addPost(id, [{ status: 'draft', at: '2027-01-05T09:00:00.000Z' }], {
+      approvalState: 'awaiting_approval',
+    });
+    expect(await dtoOf(id)).toMatchObject({
+      status: 'active',
+      periodSource: 'from_posts',
+      period: { startDate: '2026-12-01', endDate: '2027-01-05' },
+    });
+  });
+
+  it('is planned when every post is still to come, counting a planned day', async () => {
+    const id = await undated('Sheet: to come');
+    await addPost(id, [{ status: 'draft' }], { plannedDate: '2027-02-01' });
+    await addPost(id, [{ status: 'draft', at: '2027-01-10T09:00:00.000Z' }], {
+      approvalState: 'awaiting_approval',
+    });
+    expect(await dtoOf(id)).toMatchObject({
+      status: 'planned',
+      periodSource: 'from_posts',
+      period: { startDate: '2027-01-10', endDate: '2027-02-01' },
+    });
+  });
+
+  it('stays planned with no dated post, and ignores rejected and cancelled ones', async () => {
+    const id = await undated('Sheet: no dates');
+    await addPost(id, [{ status: 'draft' }]);
+    await addPost(id, [{ status: 'draft', at: '2026-12-01T09:00:00.000Z' }], {
+      approvalState: 'rejected',
+      plannedDate: '2026-12-01',
+    });
+    await addPost(id, [{ status: 'cancelled' }]);
+    expect(await dtoOf(id)).toMatchObject({
+      status: 'planned',
+      statusSource: 'manual',
+      periodSource: 'none',
+      period: null,
+    });
+  });
+
+  it('keeps a pause until the period from the posts is over', async () => {
+    const running = await undated('Sheet: paused running', 'paused');
+    await addPost(running, [{ status: 'published', at: '2026-12-01T09:00:00.000Z' }]);
+    await addPost(running, [{ status: 'scheduled', at: '2026-12-20T09:00:00.000Z' }]);
+    expect(await dtoOf(running)).toMatchObject({ status: 'paused', paused: true });
+
+    const over = await undated('Sheet: paused over', 'paused');
+    await addPost(over, [{ status: 'published', at: '2026-12-01T09:00:00.000Z' }]);
+    expect(await dtoOf(over)).toMatchObject({ status: 'finished', paused: true });
+  });
+
+  it('uses the campaign own dates over the dates of its posts', async () => {
+    const campaign = await createCampaign(alice, ids.a1, ids.one, 'Set wins', {
+      startDate: '2027-03-01',
+      endDate: '2027-03-31',
+    });
+    await addPost(campaign.id, [{ status: 'published', at: '2026-11-02T09:00:00.000Z' }]);
+    expect(await dtoOf(campaign.id)).toMatchObject({
+      status: 'planned',
+      periodSource: 'set',
+      period: { startDate: '2027-03-01', endDate: '2027-03-31' },
+    });
+  });
+
+  it('stays active after its own end date while posts are still to go out', async () => {
+    const campaign = await createCampaign(alice, ids.a1, ids.one, 'Ended with posts left', {
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+    });
+    await addPost(campaign.id, [{ status: 'published', at: '2026-11-10T09:00:00.000Z' }]);
+    await addPost(campaign.id, [{ status: 'scheduled', at: '2026-12-18T09:00:00.000Z' }]);
+    // A time that was missed in the past is not still to go out.
+    await addPost(campaign.id, [{ status: 'draft', at: '2026-12-01T09:00:00.000Z' }], {
+      approvalState: 'awaiting_approval',
+    });
+    expect(await dtoOf(campaign.id)).toMatchObject({ status: 'active', stillToGo: 1 });
+
+    const done = await createCampaign(alice, ids.a1, ids.one, 'Ended and done', {
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+    });
+    await addPost(done.id, [{ status: 'published', at: '2026-11-10T09:00:00.000Z' }]);
+    expect(await dtoOf(done.id)).toMatchObject({ status: 'finished', stillToGo: 0 });
+  });
+
+  it('reads the posts of hundreds of campaigns in one list', async () => {
+    const workspace = await createWorkspace(ids.orgA, 'camp many');
+    const brand = await createBrand(workspace, 'Camp many');
+    await withDb((db) => {
+      for (let index = 0; index < 150; index += 1) {
+        const campaign = db
+          .insert(schema.campaigns)
+          .values({ workspaceId: workspace, brandId: brand, name: `Many ${index}` })
+          .returning({ id: schema.campaigns.id })
+          .get();
+        db.insert(schema.posts)
+          .values({
+            workspaceId: workspace,
+            organisationId: ids.orgA,
+            brandId: brand,
+            campaignId: campaign.id,
+            plannedDate: '2026-11-01',
+          })
+          .run();
+      }
+    });
+    const list = await withDb((db) => listCampaigns(db, workspace, undefined, now));
+    expect(list).toHaveLength(150);
+    expect(list.every((campaign) => campaign.status === 'finished')).toBe(true);
+  });
+
+  it('sets the dates from the posts as the campaign own through the API', async () => {
+    const id = await undated('Sheet: set them');
+    await addPost(id, [{ status: 'published', at: '2026-11-02T09:00:00.000Z' }]);
+    await addPost(id, [{ status: 'published', at: '2026-11-20T09:00:00.000Z' }]);
+    const before = await dtoOf(id);
+    const saved = await alice.patch(`/api/v1/campaigns/${id}`, {
+      startDate: before.period?.startDate,
+      endDate: before.period?.endDate,
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.campaign).toMatchObject({
+      startDate: '2026-11-02',
+      endDate: '2026-11-20',
+      periodSource: 'set',
+    });
+  });
+});

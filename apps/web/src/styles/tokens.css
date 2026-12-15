@@ -197,6 +197,31 @@
   --shadow-lg: none;
 }
 
+/*
+ * The login page is always navy. Some browsers resolve light-dark() where a token is declared
+ * (on :root), not where it is used, so color-scheme on the page alone is not enough there.
+ * These are the dark values of the tokens the page uses, set on the page itself.
+ */
+.login-page {
+  color-scheme: dark;
+  --bg: var(--i2-navy-900);
+  --bg-raised: var(--i2-navy-800);
+  --fg: var(--i2-ink-50);
+  --fg-body: #d8d3c5;
+  --fg-muted: #9aa1ab;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: #3f6f9e;
+  --link: var(--i2-ink-50);
+  --link-hover: var(--i2-signal-400);
+  --focus-ring: var(--i2-signal-500);
+  --danger: #d06b62;
+  --danger-bg: var(--i2-navy-800);
+  --i2-danger: #d06b62;
+  --logo-stem: #ffffff;
+  --logo-tile: var(--i2-signal-500);
+  --shadow-glow-signal: 0 0 0 6px rgba(232, 145, 26, 0.18);
+}
+
 @media (max-width: 40rem) {
   :root {
     --fs-h1: 1.625rem;

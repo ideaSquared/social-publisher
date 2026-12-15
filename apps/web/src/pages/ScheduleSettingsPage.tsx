@@ -229,28 +229,30 @@ function ScheduleForm({ initial }: { readonly initial: ScheduleSettingsDto }) {
           error={form.errors['breakWeeks']}
         />
 
-        <table className="slot-table">
-          <caption>Daily slots for each platform</caption>
-          <thead>
-            <tr>
-              <th scope="col">Platform</th>
-              <th scope="col">First post of the day</th>
-              <th scope="col">Gap before the next post, in minutes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {SLOT_GROUPS.map((group) => (
-              <SlotRow
-                key={group}
-                group={group}
-                firstTime={values.slots[group].firstTime}
-                gap={values.slots[group].gap}
-                errors={form.errors}
-                onChange={(key, value) => setSlot(group, key, value)}
-              />
-            ))}
-          </tbody>
-        </table>
+        <div className="table-scroll" role="region" aria-label="Slot rules table" tabIndex={0}>
+          <table className="slot-table">
+            <caption>Daily slots for each platform</caption>
+            <thead>
+              <tr>
+                <th scope="col">Platform</th>
+                <th scope="col">First post of the day</th>
+                <th scope="col">Gap before the next post, in minutes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {SLOT_GROUPS.map((group) => (
+                <SlotRow
+                  key={group}
+                  group={group}
+                  firstTime={values.slots[group].firstTime}
+                  gap={values.slots[group].gap}
+                  errors={form.errors}
+                  onChange={(key, value) => setSlot(group, key, value)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         {saved && <p role="status">Schedule settings saved.</p>}
         <button type="submit" className="secondary" disabled={form.pending}>
@@ -365,46 +367,48 @@ function PreviewTable({
   };
   const days = Array.from({ length: PREVIEW_DAYS }, (_, index) => addDays(today, index));
   return (
-    <table className="slot-table">
-      <caption>
-        The first {PREVIEW_PLACES} places in each platform&apos;s day, in {timeZone} time, for the
-        next {PREVIEW_DAYS} days
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Day</th>
-          <th scope="col">Plan</th>
-          <th scope="col">Platform</th>
-          <th scope="col">Times</th>
-        </tr>
-      </thead>
-      <tbody>
-        {days.flatMap((day) => {
-          const inPlan = dayInPlan(day, plan);
-          const label =
-            inPlan.kind === 'week'
-              ? `Week ${inPlan.week} · ${WEEKDAY_NAMES[inPlan.weekday - 1] ?? ''}`
-              : inPlan.kind === 'break'
-                ? 'Break'
-                : 'Before week 1';
-          return SLOT_GROUPS.map((group) => {
-            const times = Array.from({ length: PREVIEW_PLACES }, (_, position) => {
-              const wall = slotWallTime(day, plan.slots[group], position);
-              const instant = wallTimeToInstant(wall.date, wall.time, timeZone);
-              const local = utcToZonedInput(instant, timeZone);
-              return local.slice(0, 10) === day ? local.slice(11) : `${local.slice(11)} next day`;
+    <div className="table-scroll" role="region" aria-label="Slots preview table" tabIndex={0}>
+      <table className="slot-table">
+        <caption>
+          The first {PREVIEW_PLACES} places in each platform&apos;s day, in {timeZone} time, for the
+          next {PREVIEW_DAYS} days
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            <th scope="col">Plan</th>
+            <th scope="col">Platform</th>
+            <th scope="col">Times</th>
+          </tr>
+        </thead>
+        <tbody>
+          {days.flatMap((day) => {
+            const inPlan = dayInPlan(day, plan);
+            const label =
+              inPlan.kind === 'week'
+                ? `Week ${inPlan.week} · ${WEEKDAY_NAMES[inPlan.weekday - 1] ?? ''}`
+                : inPlan.kind === 'break'
+                  ? 'Break'
+                  : 'Before week 1';
+            return SLOT_GROUPS.map((group) => {
+              const times = Array.from({ length: PREVIEW_PLACES }, (_, position) => {
+                const wall = slotWallTime(day, plan.slots[group], position);
+                const instant = wallTimeToInstant(wall.date, wall.time, timeZone);
+                const local = utcToZonedInput(instant, timeZone);
+                return local.slice(0, 10) === day ? local.slice(11) : `${local.slice(11)} next day`;
+              });
+              return (
+                <tr key={`${day}-${group}`}>
+                  <th scope="row">{formatDay(day)}</th>
+                  <td>{label}</td>
+                  <td>{SLOT_GROUP_LABELS[group]}</td>
+                  <td>{inPlan.kind === 'week' ? times.join(', ') : 'No posts'}</td>
+                </tr>
+              );
             });
-            return (
-              <tr key={`${day}-${group}`}>
-                <th scope="row">{formatDay(day)}</th>
-                <td>{label}</td>
-                <td>{SLOT_GROUP_LABELS[group]}</td>
-                <td>{inPlan.kind === 'week' ? times.join(', ') : 'No posts'}</td>
-              </tr>
-            );
-          });
-        })}
-      </tbody>
-    </table>
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

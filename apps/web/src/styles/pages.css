@@ -307,3 +307,6 @@
 .accounts-table td {
   white-space: nowrap;
 }
+code {
+  overflow-wrap: anywhere;
+}

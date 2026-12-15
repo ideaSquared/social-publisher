@@ -89,8 +89,19 @@ describe('the TikTok connection on the Accounts page', () => {
     expect(await screen.findByText(/TikTok: not connected\./)).toHaveTextContent(
       'This TikTok account is not connected, so its posts are made by hand.',
     );
-    const connect = screen.getByRole('link', { name: 'Connect TikTok for TikTok @creatrgrid' });
+    const panel = screen.getByRole('region', { name: 'TikTok @creatrgrid' });
+    const connect = within(panel).getByRole('link', {
+      name: 'Connect TikTok for TikTok @creatrgrid',
+    });
     expect(connect).toHaveAttribute('href', `/api/v1/oauth/tiktok/start?accountId=${TT}`);
+    // The row offers the same step, and says why in its status.
+    const row = screen.getByRole('button', { name: 'Manage TikTok @creatrgrid' }).closest('tr');
+    expect(within(row as HTMLElement).getByText('Not connected to TikTok')).toBeVisible();
+    expect(
+      within(row as HTMLElement).getByRole('link', {
+        name: 'Connect TikTok for TikTok @creatrgrid',
+      }),
+    ).toHaveAttribute('href', `/api/v1/oauth/tiktok/start?accountId=${TT}`);
     expect(screen.queryByRole('button', { name: /Disconnect TikTok/ })).not.toBeInTheDocument();
     // TikTok has no test: it needs a video and cannot be deleted from.
     expect(screen.queryByRole('button', { name: /Test TikTok/ })).not.toBeInTheDocument();
@@ -151,7 +162,11 @@ describe('the TikTok connection on the Accounts page', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/TikTok posts stay by hand/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Connect TikTok/ })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'TikTok @creatrgrid' })).queryByRole('link', {
+        name: /Connect TikTok/,
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it('says that a stand-in TikTok is in use', async () => {
@@ -177,7 +192,11 @@ describe('the TikTok connection on the Accounts page', () => {
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
     await user.click(within(confirm).getByRole('button', { name: 'Confirm disconnect' }));
     expect(await screen.findByText(/is disconnected from TikTok/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Connect TikTok for/ })).toBeVisible();
+    expect(
+      within(screen.getByRole('region', { name: 'TikTok @creatrgrid' })).getByRole('link', {
+        name: /Connect TikTok for/,
+      }),
+    ).toBeVisible();
   });
 
   it('shows the reason when disconnecting is refused', async () => {

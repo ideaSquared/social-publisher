@@ -211,10 +211,6 @@
   scroll-margin-top: calc(var(--bar-height) + var(--sp-4));
 }
 
-.accounts-table th[scope='row'] {
-  font-weight: 600;
-}
-
 /* ---------- Search dialog ---------- */
 
 .search-dialog {
@@ -298,11 +294,6 @@
   overflow-wrap: anywhere;
 }
 
-/* One line per cell: the table scrolls inside its own region instead of wrapping tall. */
-.accounts-table th,
-.accounts-table td {
-  white-space: nowrap;
-}
 code {
   overflow-wrap: anywhere;
 }

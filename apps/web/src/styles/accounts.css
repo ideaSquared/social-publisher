@@ -1,0 +1,245 @@
+/* The Accounts page: one table per venture. Nothing here scrolls sideways. Wide containers
+   get a table; narrow ones (a phone, or a narrow window beside the sidebar) get one block per
+   account. The change is made on the width of the list, not of the window. */
+
+.accounts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-8);
+  margin: var(--sp-3) 0 var(--sp-4);
+}
+
+.accounts-actions .actions {
+  margin: 0;
+  align-items: center;
+}
+
+.actions-label {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.accounts-summary {
+  margin: 0 0 var(--sp-3);
+  font-weight: 600;
+}
+
+.list-filters {
+  align-items: center;
+}
+
+.filter-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* The chosen filter is filled and bold, so it does not rely on colour alone. */
+.filter-button[aria-pressed='true'] {
+  color: var(--btn-secondary-fg);
+  background: var(--btn-secondary-bg);
+  border-color: var(--btn-secondary-bg);
+}
+
+.accounts-groups {
+  container: accounts / inline-size;
+}
+
+.account-group {
+  margin: 0 0 var(--sp-8);
+}
+
+.account-group h2 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-h3);
+}
+
+.account-group-counts {
+  font-weight: 400;
+  color: var(--fg-muted);
+}
+
+.accounts-table {
+  width: 100%;
+  table-layout: fixed;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.accounts-table th,
+.accounts-table td {
+  padding: var(--sp-3);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+
+.accounts-table tbody tr:last-child > *,
+.accounts-table tbody tr.account-row:has(+ .account-panel-row:last-child) > * {
+  border-bottom: 0;
+}
+
+.accounts-table thead th {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.accounts-table thead th:nth-child(1) {
+  width: 27%;
+}
+.accounts-table thead th:nth-child(2) {
+  width: 14%;
+}
+.accounts-table thead th:nth-child(3) {
+  width: 26%;
+}
+.accounts-table thead th:nth-child(4) {
+  width: 15%;
+}
+.accounts-table thead th:nth-child(5) {
+  width: 18%;
+}
+
+.account-cell {
+  font-weight: 400;
+}
+
+.account-cell > span {
+  display: block;
+}
+
+.account-platform {
+  font-weight: 600;
+}
+
+.account-brand {
+  font-size: var(--fs-small);
+  color: var(--fg-muted);
+}
+
+.status-cell .status-chip {
+  white-space: normal;
+}
+
+.status-detail {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+}
+
+.row-actions button,
+.row-actions .button {
+  margin: 0 var(--sp-2) var(--sp-2) 0;
+  padding-inline: var(--sp-3);
+  white-space: normal;
+}
+
+/* A row that needs the person: a bar at its start, and the status says why in words. */
+.accounts-table tr.needs-you > * {
+  background: var(--st-failed-bg);
+}
+
+.accounts-table tr.needs-you > .account-cell {
+  box-shadow: inset 4px 0 0 var(--danger);
+}
+
+.accounts-table .account-panel-row > td {
+  padding: var(--sp-3);
+  background: var(--bg);
+}
+
+.account-panel-row .account-panel {
+  width: auto;
+  margin: 0;
+}
+
+@container accounts (max-width: 40rem) {
+  .accounts-table,
+  .accounts-table tbody,
+  .accounts-table tr,
+  .accounts-table th,
+  .accounts-table td {
+    display: block;
+  }
+
+  .accounts-table {
+    background: none;
+    border: 0;
+  }
+
+  .accounts-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .accounts-table tbody tr.account-row {
+    display: flex;
+    flex-direction: column;
+    margin: 0 0 var(--sp-3);
+    background: var(--bg-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+
+  .accounts-table tbody tr.account-row > * {
+    padding: var(--sp-1) var(--sp-3);
+    border-bottom: 0;
+  }
+
+  .accounts-table tbody tr.account-row > .account-cell {
+    order: 1;
+    padding-top: var(--sp-3);
+  }
+
+  .accounts-table tbody tr.account-row > .status-cell {
+    order: 2;
+  }
+
+  .accounts-table tbody tr.account-row > td[data-label='How it posts'] {
+    order: 3;
+  }
+
+  .accounts-table tbody tr.account-row > td[data-label='Last tested'] {
+    order: 4;
+  }
+
+  .accounts-table tbody tr.account-row > .row-actions {
+    order: 5;
+    padding-top: var(--sp-2);
+    padding-bottom: var(--sp-2);
+  }
+
+  .accounts-table [data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--fg-muted);
+  }
+
+  .accounts-table tr.needs-you > * {
+    background: none;
+  }
+
+  .accounts-table tr.needs-you {
+    background: var(--st-failed-bg);
+    box-shadow: inset 4px 0 0 var(--danger);
+  }
+
+  .accounts-table tr.needs-you > .account-cell {
+    box-shadow: none;
+  }
+
+  .accounts-table .account-panel-row > td {
+    padding: 0 0 var(--sp-3);
+    background: none;
+  }
+}

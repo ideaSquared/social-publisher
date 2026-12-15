@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { PLATFORM_RULES, formatAccountName, formatPlatformAccount } from '@sp/contracts';
-import type { AccountListItemDto, SocialAccountDto } from '@sp/contracts';
+import { PLATFORM_RULES, formatPlatformAccount } from '@sp/contracts';
+import type { AccountListItemDto, Platform, SocialAccountDto } from '@sp/contracts';
 import { listAllAccounts, tiktokStartUrl } from '../api/client.js';
-import {
-  AccountPanel,
-  AddAccountForm,
-  ConnectionChip,
-  PostedByHandChip,
-} from '../components/AccountControls.js';
-import { AccountTests, isTestable, lastTestedText } from '../components/AccountTests.js';
+import { AccountPanel, AddAccountForm, isPlatform } from '../components/AccountControls.js';
+import { AccountTests, isTestable } from '../components/AccountTests.js';
+import { AccountsList } from '../components/AccountsList.js';
 import { TiktokResultNotice } from '../components/TiktokControls.js';
 import { VentureNote } from '../components/VentureNote.js';
+import {
+  PLATFORM_ORDER,
+  STATE_FILTERS,
+  STATE_FILTER_LABELS,
+  countAccounts,
+  describeAccount,
+  groupByVenture,
+  isStateFilter,
+  matchesState,
+  summaryText,
+} from '../accountsView.js';
+import type { AccountView, StateFilter, ViewContext } from '../accountsView.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import type { Resource } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';
@@ -20,7 +28,7 @@ import { useVenture } from '../venture.js';
 
 const NEEDS_ATTENTION = 'needs_attention';
 
-/** Every social account of every venture, or of the chosen venture, in one table. */
+/** Every social account of every venture, or of the chosen venture, one table per venture. */
 export function AccountsPage() {
   useDocumentTitle('Accounts');
   const { venture } = useVenture();
@@ -39,8 +47,15 @@ function AccountsBody() {
   const workspaceId = venture?.id;
   const managesOrganisation = useManagedOrganisations().length > 0;
   const [searchParams, setSearchParams] = useSearchParams();
-  const showId = useId();
-  const status = searchParams.get('status') === NEEDS_ATTENTION ? NEEDS_ATTENTION : '';
+  const platformId = useId();
+  const connectionsId = useId();
+  const stateParam = searchParams.get('state');
+  const stateFilter: StateFilter = isStateFilter(stateParam) ? stateParam : 'all';
+  const platformParam = searchParams.get('platform');
+  const platformFilter: Platform | '' =
+    platformParam !== null && isPlatform(platformParam) ? platformParam : '';
+  // Older links (the attention counts on other pages) use ?status=needs_attention.
+  const reconnectionOnly = searchParams.get('status') === NEEDS_ATTENTION;
   const openId = searchParams.get('account') ?? undefined;
   const [adding, setAdding] = useState(searchParams.get('add') === '1');
   const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -114,8 +129,6 @@ function AccountsBody() {
     }
   }, [openId]);
 
-  const setStatus = (value: string): void => setParam('status', value);
-
   const open: AccountListItemDto | undefined =
     openId === undefined
       ? undefined
@@ -132,13 +145,37 @@ function AccountsBody() {
     }
   };
 
-  const rows =
-    state.status === 'ready' && status === NEEDS_ATTENTION
-      ? state.data.filter((account) => account.connectionStatus === 'needs_attention')
-      : state.status === 'ready'
-        ? state.data
-        : [];
-  const openInRows = open !== undefined && rows.some((account) => account.id === open.id);
+  const now = new Date();
+  const contextOf = (account: AccountListItemDto): ViewContext => ({
+    canManage: canManageWorkspace(account.workspaceId),
+    managesOrganisation,
+    now,
+  });
+  const viewOf = (account: AccountListItemDto): AccountView =>
+    describeAccount(account, contextOf(account));
+  const everyAccount: readonly AccountListItemDto[] = state.status === 'ready' ? state.data : [];
+  const counts = countAccounts(everyAccount, viewOf);
+  const filtered = stateFilter !== 'all' || platformFilter !== '' || reconnectionOnly;
+  const groups = groupByVenture(
+    everyAccount,
+    (account) =>
+      (!reconnectionOnly || account.connectionStatus === 'needs_attention') &&
+      (platformFilter === '' || account.platform === platformFilter) &&
+      matchesState(stateFilter, account, viewOf(account)),
+    (account) => viewOf(account).needsYou,
+  ).filter((group) => group.shown.length > 0);
+  const shownCount = groups.reduce((sum, group) => sum + group.shown.length, 0);
+  const platformsPresent = PLATFORM_ORDER.filter((platform) =>
+    everyAccount.some((account) => account.platform === platform),
+  );
+  const openInRows = open !== undefined && groups.some((group) => group.shown.includes(open));
+  const clearFilters = (): void => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('state');
+    next.delete('platform');
+    next.delete('status');
+    setSearchParams(next);
+  };
   const otherVenture =
     open !== undefined && venture !== undefined && open.workspaceId !== venture.id
       ? `This account is in ${open.workspaceName}, not in ${venture.name}, the venture you chose.`
@@ -173,37 +210,48 @@ function AccountsBody() {
 
   return (
     <>
-      <div className="actions">
-        {managed.length > 0 && (
+      <div className="accounts-actions">
+        <div className="actions">
+          {managed.length > 0 && (
+            <button
+              type="button"
+              ref={addButton}
+              className="secondary"
+              aria-expanded={adding}
+              onClick={() => {
+                setNotice(undefined);
+                setAdding(true);
+              }}
+            >
+              Add an account
+            </button>
+          )}
+          <Link className="button" to="/accounts/add">
+            Add accounts from a list
+          </Link>
+        </div>
+        <div className="actions connection-actions" role="group" aria-labelledby={connectionsId}>
+          <span id={connectionsId} className="actions-label">
+            Connections
+          </span>
+          {managesOrganisation && (
+            <Link className="button" to="/accounts/meta">
+              Connect Meta
+            </Link>
+          )}
           <button
             type="button"
-            ref={addButton}
-            className="secondary"
-            aria-expanded={adding}
-            onClick={() => {
-              setNotice(undefined);
-              setAdding(true);
-            }}
+            aria-expanded={tiktokOpen}
+            onClick={() => setTiktokOpen(!tiktokOpen)}
           >
-            Add an account
+            Connect TikTok
           </button>
-        )}
-        <Link className="button" to="/accounts/add">
-          Add accounts from a list
-        </Link>
-        {testable.length > 0 && (
-          <button type="button" onClick={() => setTestRequest(testable)}>
-            Test all connected accounts
-          </button>
-        )}
-        {managesOrganisation && (
-          <Link className="button" to="/accounts/meta">
-            Connect Meta
-          </Link>
-        )}
-        <button type="button" aria-expanded={tiktokOpen} onClick={() => setTiktokOpen(!tiktokOpen)}>
-          Connect TikTok
-        </button>
+          {testable.length > 0 && (
+            <button type="button" onClick={() => setTestRequest(testable)}>
+              Test all connected accounts
+            </button>
+          )}
+        </div>
       </div>
       {tiktokOpen && (
         <TiktokSetup
@@ -256,56 +304,115 @@ function AccountsBody() {
           }}
         />
       )}
-      <div className="list-filters" role="group" aria-label="Filter accounts">
-        <div className="calendar-filter">
-          <label htmlFor={showId}>Show</label>
-          <select id={showId} value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="">All accounts</option>
-            <option value={NEEDS_ATTENTION}>Reconnection needed</option>
-          </select>
-        </div>
-      </div>
+      {state.status === 'ready' && everyAccount.length > 0 && (
+        <>
+          <p className="accounts-summary">
+            {summaryText(counts)}
+            {filtered ? ` Showing ${shownCount}.` : ''}
+          </p>
+          <div className="list-filters" role="group" aria-label="Filter accounts">
+            <div className="filter-buttons" role="group" aria-label="Show">
+              {STATE_FILTERS.map((value) => {
+                const count =
+                  value === 'all'
+                    ? counts.total
+                    : value === 'needs_you'
+                      ? counts.needsYou
+                      : value === 'app'
+                        ? counts.app
+                        : counts.hand;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    className="sm filter-button"
+                    aria-pressed={stateFilter === value && !reconnectionOnly}
+                    onClick={() => {
+                      const next = new URLSearchParams(searchParams);
+                      next.delete('status');
+                      if (value === 'all') next.delete('state');
+                      else next.set('state', value);
+                      setSearchParams(next);
+                    }}
+                  >
+                    {STATE_FILTER_LABELS[value]} ({count})
+                  </button>
+                );
+              })}
+            </div>
+            <div className="calendar-filter">
+              <label htmlFor={platformId}>Platform</label>
+              <select
+                id={platformId}
+                value={platformFilter}
+                onChange={(event) => setParam('platform', event.target.value)}
+              >
+                <option value="">All platforms</option>
+                {platformsPresent.map((platform) => (
+                  <option key={platform} value={platform}>
+                    {PLATFORM_RULES[platform].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {filtered && shownCount > 0 && (
+              <button type="button" className="sm" onClick={clearFilters}>
+                Show all accounts
+              </button>
+            )}
+          </div>
+          {reconnectionOnly && (
+            <p>Showing only accounts that need reconnection, from the link you followed.</p>
+          )}
+        </>
+      )}
       {openId !== undefined && open === undefined && lookup?.id === openId && (
         <p role="status">This account does not exist, or you do not have access to it.</p>
       )}
       {!openInRows && panel}
-      <AccountTable
+      <AccountResults
         state={state}
-        rows={rows}
+        groups={groups}
+        filtered={filtered}
+        reconnectionOnly={reconnectionOnly}
+        ventureName={venture?.name}
         openId={openId}
         panel={openInRows ? panel : null}
-        ventureName={venture?.name}
-        needsAttentionOnly={status === NEEDS_ATTENTION}
-        canTest={(account) => isTestable(account, canManageWorkspace(account.workspaceId))}
+        context={contextOf}
         onTest={(account) => setTestRequest([account])}
-        onShowAll={() => setStatus('')}
+        onOpen={(id) => setParam('account', id)}
+        onClear={clearFilters}
         onToggle={(id) => setParam('account', id === openId ? undefined : id)}
       />
     </>
   );
 }
 
-function AccountTable({
+function AccountResults({
   state,
-  rows,
+  groups,
+  filtered,
+  reconnectionOnly,
+  ventureName,
   openId,
   panel,
-  ventureName,
-  needsAttentionOnly,
-  canTest,
+  context,
   onTest,
-  onShowAll,
+  onOpen,
+  onClear,
   onToggle,
 }: {
   readonly state: Resource<readonly AccountListItemDto[]>;
-  readonly rows: readonly AccountListItemDto[];
+  readonly groups: ComponentProps<typeof AccountsList>['groups'];
+  readonly filtered: boolean;
+  readonly reconnectionOnly: boolean;
+  readonly ventureName: string | undefined;
   readonly openId: string | undefined;
   readonly panel: ReactNode;
-  readonly ventureName: string | undefined;
-  readonly needsAttentionOnly: boolean;
-  readonly canTest: (account: AccountListItemDto) => boolean;
+  readonly context: (account: AccountListItemDto) => ViewContext;
   readonly onTest: (account: AccountListItemDto) => void;
-  readonly onShowAll: () => void;
+  readonly onOpen: (id: string) => void;
+  readonly onClear: () => void;
   readonly onToggle: (id: string) => void;
 }) {
   if (state.status === 'loading') return <p role="status">Loading accounts.</p>;
@@ -317,20 +424,22 @@ function AccountTable({
       </p>
     );
   }
-  const accounts = rows;
-  if (accounts.length === 0) {
+  if (groups.length === 0) {
     const where = ventureName === undefined ? 'any venture' : ventureName;
+    const none = state.data.length === 0;
     return (
       <div className="empty">
         <p>
-          {needsAttentionOnly
-            ? `No accounts need reconnection in ${where}.`
-            : ventureName === undefined
+          {none
+            ? ventureName === undefined
               ? 'There are no accounts yet.'
-              : `${ventureName} has no accounts yet.`}
+              : `${ventureName} has no accounts yet.`
+            : reconnectionOnly
+              ? `No accounts need reconnection in ${where}.`
+              : 'No accounts match these filters.'}
         </p>
-        {needsAttentionOnly && (
-          <button type="button" onClick={onShowAll}>
+        {!none && filtered && (
+          <button type="button" onClick={onClear}>
             Show all accounts
           </button>
         )}
@@ -338,130 +447,16 @@ function AccountTable({
     );
   }
   return (
-    <div className="table-scroll" role="region" aria-label="Accounts table" tabIndex={0}>
-      <table className="data-table accounts-table" role="table">
-        <thead role="rowgroup">
-          <tr role="row">
-            <th scope="col" role="columnheader">
-              Venture
-            </th>
-            <th scope="col" role="columnheader">
-              Brand
-            </th>
-            <th scope="col" role="columnheader">
-              Platform
-            </th>
-            <th scope="col" role="columnheader">
-              Account
-            </th>
-            <th scope="col" role="columnheader">
-              How it posts
-            </th>
-            <th scope="col" role="columnheader">
-              Status
-            </th>
-            <th scope="col" role="columnheader">
-              Last tested
-            </th>
-            <th scope="col" role="columnheader">
-              <span className="visually-hidden">Manage</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {accounts.map((account) => (
-            <AccountRow
-              key={account.id}
-              account={account}
-              isOpen={account.id === openId}
-              panel={account.id === openId ? panel : null}
-              canTest={canTest(account)}
-              onTest={onTest}
-              onToggle={onToggle}
-            />
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function AccountRow({
-  account,
-  isOpen,
-  panel,
-  canTest,
-  onTest,
-  onToggle,
-}: {
-  readonly account: AccountListItemDto;
-  readonly isOpen: boolean;
-  readonly panel: ReactNode;
-  readonly canTest: boolean;
-  readonly onTest: (account: AccountListItemDto) => void;
-  readonly onToggle: (id: string) => void;
-}) {
-  const name = formatAccountName(account.platform, account.handle);
-  return (
-    <>
-      <tr role="row">
-        <th scope="row" role="rowheader" data-label="Venture">
-          {account.workspaceName}
-        </th>
-        <td role="cell" data-label="Brand">
-          {account.brandName}
-        </td>
-        <td role="cell" data-label="Platform">
-          {PLATFORM_RULES[account.platform].label}
-        </td>
-        <td role="cell" data-label="Account">
-          {name}
-        </td>
-        <td role="cell" data-label="How it posts">
-          {account.publishMode === 'automatic' ? 'The app posts' : 'You post by hand'}
-        </td>
-        <td role="cell" data-label="Status">
-          {account.publishMode === 'manual' ? (
-            <PostedByHandChip />
-          ) : (
-            <ConnectionChip status={account.connectionStatus} />
-          )}
-        </td>
-        <td role="cell" data-label="Last tested">
-          {lastTestedText(account)}
-        </td>
-        <td role="cell">
-          {canTest && (
-            <>
-              <button
-                type="button"
-                id={`test-${account.id}`}
-                aria-label={`Test ${PLATFORM_RULES[account.platform].label} ${name}`}
-                onClick={() => onTest(account)}
-              >
-                Test
-              </button>{' '}
-            </>
-          )}
-          <button
-            type="button"
-            id={`manage-${account.id}`}
-            aria-expanded={isOpen}
-            aria-label={`Manage ${PLATFORM_RULES[account.platform].label} ${name}`}
-            onClick={() => onToggle(account.id)}
-          >
-            Manage
-          </button>
-        </td>
-      </tr>
-      {isOpen && panel !== null && (
-        <tr className="account-panel-row" role="row">
-          <td colSpan={8} role="cell">
-            {panel}
-          </td>
-        </tr>
-      )}
-    </>
+    <AccountsList
+      groups={groups}
+      context={context}
+      openId={openId}
+      panel={panel}
+      filtered={filtered}
+      onTest={onTest}
+      onOpen={onOpen}
+      onToggle={onToggle}
+    />
   );
 }
 

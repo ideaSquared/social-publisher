@@ -707,7 +707,9 @@ export function AccountTests({
       )}
       {visible.length > 0 && (
         <section aria-labelledby="account-tests-heading" className="test-results">
-          <h2 id="account-tests-heading">Connection tests</h2>
+          <h2 id="account-tests-heading" tabIndex={-1}>
+            Connection tests
+          </h2>
           {visible.map((test) => (
             <TestRun
               key={test.id}

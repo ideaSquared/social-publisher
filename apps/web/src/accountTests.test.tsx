@@ -218,8 +218,12 @@ describe('the confirmation before a test', () => {
   it('offers no test for an account the app does not post to, and says so', async () => {
     mockApi(routes());
     renderApp('/accounts');
-    await screen.findByRole('table');
+    await screen.findAllByRole('table');
     expect(screen.queryByRole('button', { name: /Test LinkedIn/ })).toBeNull();
+    // The row says it briefly. The panel says why.
+    const row = screen.getByRole('button', { name: /Manage LinkedIn/ }).closest('tr');
+    expect(within(row as HTMLElement).getByText('Nothing to test')).toBeVisible();
+    await userEvent.setup().click(screen.getByRole('button', { name: /Manage LinkedIn/ }));
     expect(
       screen.getByText('The app does not post here, so there is nothing to test.'),
     ).toBeVisible();
@@ -477,6 +481,16 @@ describe('a test that did not finish cleanly', () => {
       ]),
     );
     renderApp('/accounts');
+    const row = (await screen.findByRole('button', { name: /^Manage Instagram/ })).closest('tr');
+    expect(within(row as HTMLElement).getByText('Failed, 14 Dec')).toBeVisible();
+    expect(within(row as HTMLElement).getByText('Last test failed')).toBeVisible();
+    expect(
+      within(row as HTMLElement).getByText('The test post may still be on Instagram'),
+    ).toBeVisible();
+    // The full detail is in the row's panel.
+    await userEvent
+      .setup()
+      .click(within(row as HTMLElement).getByRole('button', { name: /^Manage/ }));
     expect(
       await screen.findByText(
         'Last tested: failed, 14 Dec 2026, 12:00 UTC (9 seconds). The test post may still be on the platform.',
@@ -824,10 +838,13 @@ describe('a TikTok test in progress and after it', () => {
       },
     });
     renderApp('/accounts');
+    const row = (await screen.findByRole('button', { name: /^Manage TikTok/ })).closest('tr');
     expect(
-      await screen.findByText(
-        'Last tested: passed, 14 Dec 2026, 12:00 UTC (9 seconds). The test video is still on TikTok as private. Delete it in TikTok, then say so here.',
-      ),
+      within(row as HTMLElement).getByText('Passed, test video still on TikTok'),
+    ).toBeVisible();
+    expect(within(row as HTMLElement).getByText('Test post to delete')).toBeVisible();
+    expect(
+      within(row as HTMLElement).getByRole('button', { name: /^Delete test post/ }),
     ).toBeVisible();
     const run = await screen.findByRole('region', { name: 'TikTok @ideasquared_tt' });
     await user.click(within(run).getByRole('button', { name: 'I have deleted it' }));

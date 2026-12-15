@@ -786,10 +786,11 @@ function AccountRow({
         {length > rules.captionMaxLength ? ' (over the limit)' : ''}
       </p>
       {variant.publishMode === 'manual' &&
-        post.effectiveFormat !== 'text' &&
-        post.effectiveFormat !== 'card' && (
+        !variant.handledOutside &&
+        (post.media.length >= 2 || post.video !== null) && (
           <p className="meta">
-            The app cannot store carousels or videos yet. Upload the files on the platform yourself.
+            You post this one by hand. Once approved, the{' '}
+            {post.video !== null ? 'video is' : 'images are'} ready to download on Ready to post.
           </p>
         )}
       {waiting ? (

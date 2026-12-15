@@ -316,8 +316,27 @@ attaching a post to a campaign, not saving another post. Those are offered as a 
   that needs no approval it schedules the account, with the checks of a normal save. A row the owner
   edited is stored as typed by hand. Each row is decided on its own and reported.
 - `POST /api/v1/workspaces/:id/recommended-times` answers for one post, saved or not: the
-  recommendation and alternatives for each of its accounts, worked out by running the plan of its
-  campaign so that the composer, the approval page and the campaign page agree.
+  recommendation and alternatives for each of its accounts. It first lays out the whole campaign
+  afresh; if that gives exactly the times a saved post already has, those are the answer, so a post
+  that took its times from an accepted plan is told it already has the recommended time. Otherwise
+  every time another post has is kept fixed and the post is placed around them, as a campaign plan
+  without `recalculate` would place it. A post whose planned day is outside its campaign's period is
+  offered a time inside the period; asking changes nothing.
+
+### Where recommended times are shown
+
+- **Campaign page.** A timeline of the campaign's posts by week and day across the period, a warning
+  listing each post with a time outside the period, and "Recommend times for this campaign's posts",
+  which opens the plan review (`PlanReview`): one block per account with the current time, the
+  proposed time (editable), the reason, what accepting does, any problem and the other times. The
+  owner accepts the ticked rows or discards the plan. A row whose time was edited is stored as typed
+  by hand.
+- **Composer and approval page** (`RecommendedSlots`): for a post in a campaign or with a planned
+  day, each account shows its recommended time with the reason and up to two other times. A button
+  puts a time into that account's time field. Nothing changes until a button is pressed, so a typed
+  time is never overwritten.
+- **Schedule tab.** After a save, "See what the new settings would change" opens the same review for
+  the whole workspace with `recalculate: true`.
 
 "Move to the next free slot" on approval uses the same function over the next 60 days: the nearest
 day whose window has the strongest preference, then the first free time in it.

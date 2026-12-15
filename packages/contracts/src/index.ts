@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { DISCORD_LINK_RESERVE, discordSendsVideoAsLink, videoProblems } from './video.js';
 import type { VideoAssetDto, VideoFacts } from './video.js';
 import type { PostSource } from './imports.js';
+import type { PostDraftDto } from './drafts.js';
 import { MAX_PLANNED_WEEK } from './schedule.js';
 import { isCalendarDate } from './time.js';
 
@@ -183,6 +184,8 @@ export const ERROR_CODES = [
   'invalid_content',
   'post_locked',
   'draft_limit',
+  'stale_claim',
+  'post_missing',
   'not_found',
   'conflict',
   'bad_origin',
@@ -1458,6 +1461,12 @@ export interface PostDto {
    * API always sends it.
    */
   readonly source?: PostSource;
+  /**
+   * The draft this post was built from, with what the owner needs to check it: the sources of its
+   * claims and what the builder reported. Null for a post that was not built from a draft.
+   * Optional in the type only because older fixtures omit it; the API always sends it.
+   */
+  readonly draft?: PostDraftDto | null;
   /** The generator's key for an imported post (the same as its code unless the code was changed). */
   readonly importRef?: string | null;
   /**

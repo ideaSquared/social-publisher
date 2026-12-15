@@ -3,6 +3,10 @@ import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import {
+  claimDraftsRequestSchema,
+  draftResultRequestSchema,
+  extendDraftRequestSchema,
+  importDraftListQuerySchema,
   importDraftRequestSchema,
   MEDIA_MAX_BYTES,
   MEDIA_MIME_TYPE,
@@ -18,6 +22,7 @@ import { readFilename } from '../media/routes.js';
 import { looksLikePng, pngToJpeg, PngError } from '../media/png.js';
 import { readJpegSize } from '../media/jpeg.js';
 import type { MediaStorage } from '../media/storage.js';
+import { claimDrafts, extendDraft, listDraftsForBuilder, recordResult } from '../drafts/build.js';
 import { putDraftResponse, readImportDraft, saveDraft } from '../drafts/service.js';
 import { importAuth } from './auth.js';
 import type { ImportEnv } from './auth.js';
@@ -28,6 +33,7 @@ import {
   IMPORT_JSON_MAX_BYTES,
   importMediaQuerySchema,
   importPostRequestSchema,
+  draftKeySchema,
   postKeySchema,
 } from './schema.js';
 import { readImportContext } from './context.js';
@@ -93,6 +99,9 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
 
   const keyParam = (c: Context<ImportEnv>): string =>
     parse(postKeySchema, c.req.param('key') ?? '');
+
+  const draftKeyParam = (c: Context<ImportEnv>): string =>
+    parse(draftKeySchema, c.req.param('key') ?? '');
 
   const scheduleChanged = async (): Promise<void> => {
     try {
@@ -345,7 +354,7 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
 
   router.put('/drafts/:key', async (c) => {
     const { organisationId, id: keyId } = c.get('importKey');
-    const key = keyParam(c);
+    const key = draftKeyParam(c);
     const body = parse(importDraftRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
     const result = await audited(
       c,
@@ -359,7 +368,7 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
 
   router.get('/drafts/:key', async (c) => {
     const { organisationId } = c.get('importKey');
-    const key = keyParam(c);
+    const key = draftKeyParam(c);
     const draft = await audited(
       c,
       'get_draft',
@@ -372,6 +381,62 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
       () => 'ok',
     );
     return c.json(draft);
+  });
+
+  router.get('/drafts', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const query = parse(importDraftListQuerySchema, {
+      ...(c.req.query('state') === undefined ? {} : { state: c.req.query('state') }),
+    });
+    const list = await audited(
+      c,
+      'list_drafts',
+      null,
+      () => listDraftsForBuilder(db, organisationId, query.state ?? 'queued', new Date()),
+      (done) => `${done.length}`,
+    );
+    return c.json({ drafts: list });
+  });
+
+  router.post('/drafts/claim', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const body = parse(claimDraftsRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
+    const claimed = await audited(
+      c,
+      'claim_drafts',
+      null,
+      () => claimDrafts(db, organisationId, body, new Date()),
+      (done) => `${done.length}`,
+    );
+    return c.json({ drafts: claimed });
+  });
+
+  router.post('/drafts/:key/extend', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const key = draftKeyParam(c);
+    const body = parse(extendDraftRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
+    const done = await audited(
+      c,
+      'extend_draft',
+      key,
+      () => extendDraft(db, organisationId, key, body.claimToken, new Date()),
+      () => 'extended',
+    );
+    return c.json(done);
+  });
+
+  router.post('/drafts/:key/result', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const key = draftKeyParam(c);
+    const body = parse(draftResultRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
+    const done = await audited(
+      c,
+      'draft_result',
+      key,
+      () => recordResult(db, organisationId, key, body, new Date()),
+      (result) => result.state,
+    );
+    return c.json(done);
   });
 
   // Nothing else is under /import. Answering here keeps an unknown path from reaching the

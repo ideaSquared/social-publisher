@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { DRAFT_CREATE_LIMIT, DRAFT_CREATE_WINDOW_MS, PLATFORM_RULES } from '@sp/contracts';
 import type {
   ApprovalState,
@@ -142,7 +142,7 @@ function stateAfterChange(state: DraftState): DraftState {
 }
 
 /** The fields that end a build or a claim, for any change of state away from `building`. */
-const NO_CLAIM = {
+export const NO_CLAIM = {
   claimTokenHash: null,
   claimedAt: null,
   leaseExpiresAt: null,
@@ -377,7 +377,7 @@ export function putDraftResponse(result: SaveDraftResult, key: string): PutDraft
 
 // ---------- Reading ----------
 
-interface DraftRow {
+export interface DraftRow {
   readonly draft: Draft;
   readonly brandName: string;
   readonly workspaceName: string;
@@ -386,8 +386,12 @@ interface DraftRow {
   readonly keyName: string | null;
 }
 
-function draftRows(db: Database, where: ReturnType<typeof and>): DraftRow[] {
-  return db
+export function draftRows(
+  db: Database,
+  where: ReturnType<typeof and>,
+  options: { oldestFirst?: boolean; limit?: number } = {},
+): DraftRow[] {
+  const query = db
     .select({
       draft: drafts,
       brandName: brands.name,
@@ -403,8 +407,10 @@ function draftRows(db: Database, where: ReturnType<typeof and>): DraftRow[] {
     .leftJoin(posts, eq(posts.id, drafts.postId))
     .leftJoin(importKeys, eq(importKeys.id, drafts.createdByKeyId))
     .where(where)
-    .orderBy(desc(drafts.updatedAt))
+    .orderBy(options.oldestFirst === true ? asc(drafts.createdAt) : desc(drafts.updatedAt))
+    .limit(options.limit ?? -1)
     .all();
+  return query;
 }
 
 /** One draft of the organisation, as the import API shows it. */
@@ -420,7 +426,7 @@ export function readImportDraft(
   return row === undefined ? undefined : toImportDraftDto(row);
 }
 
-function toImportDraftDto({
+export function toImportDraftDto({
   draft,
   brandName,
   campaignName,
@@ -452,6 +458,7 @@ function toImportDraftDto({
       draft.postId === null || postApprovalState === null
         ? null
         : { id: draft.postId, approvalState: postApprovalState },
+    leaseExpiresAt: draft.leaseExpiresAt?.toISOString() ?? null,
     webPath: draftWebPath(draft),
     createdAt: draft.createdAt.toISOString(),
     updatedAt: draft.updatedAt.toISOString(),

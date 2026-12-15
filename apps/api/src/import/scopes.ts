@@ -28,6 +28,10 @@ export const IMPORT_ROUTE_SCOPES: readonly ScopeRule[] = [
 
   { method: 'PUT', path: '/drafts/:key', scopes: WRITE_DRAFTS },
   { method: 'GET', path: '/drafts/:key', scopes: ALL },
+  { method: 'GET', path: '/drafts', scopes: BUILD },
+  { method: 'POST', path: '/drafts/claim', scopes: BUILD },
+  { method: 'POST', path: '/drafts/:key/extend', scopes: BUILD },
+  { method: 'POST', path: '/drafts/:key/result', scopes: BUILD },
 
   { method: 'POST', path: '/media', scopes: BUILD },
   { method: 'POST', path: '/media/video/start', scopes: BUILD },

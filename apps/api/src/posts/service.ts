@@ -12,6 +12,9 @@ import {
   variantRemoval,
 } from '@sp/contracts';
 import type {
+  DraftMessage,
+  DraftSource,
+  PostDraftDto,
   ApprovalState,
   ErrorBody,
   Platform,
@@ -51,7 +54,23 @@ import {
   recalculatePostTimes,
 } from '../schedule/service.js';
 
-const { posts, publicationVariants, socialAccounts, brands, workspaces, campaigns, users } = schema;
+const { posts, publicationVariants, socialAccounts, brands, workspaces, campaigns, users, drafts } =
+  schema;
+
+/** What a post shows of the draft it was built from. Null for a post with no draft. */
+function draftSummary(
+  draft:
+    { id: string; key: string; sources: DraftSource[]; resultMessages: DraftMessage[] } | undefined,
+): PostDraftDto | null {
+  return draft === undefined
+    ? null
+    : {
+        id: draft.id,
+        key: draft.key,
+        sources: draft.sources,
+        resultMessages: draft.resultMessages,
+      };
+}
 
 type Fields = NonNullable<ErrorBody['error']['fields']>;
 type FieldList = Array<Fields[number]>;
@@ -136,6 +155,25 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
     calendarByWorkspace.set(workspaceId, loadPlanCalendar(db, workspaceId));
   }
   const formats = new Map(rows.map((post) => [post.id, post.format]));
+  const draftByPost = new Map(
+    db
+      .select({
+        id: drafts.id,
+        key: drafts.key,
+        sources: drafts.sources,
+        resultMessages: drafts.resultMessages,
+        postId: drafts.postId,
+      })
+      .from(drafts)
+      .where(
+        inArray(
+          drafts.postId,
+          rows.map((post) => post.id),
+        ),
+      )
+      .all()
+      .map((draft) => [draft.postId, draft]),
+  );
 
   const brandNames = new Map(brandRows.map((brand) => [brand.id, brand.name]));
   const variants = new Map<string, VariantDto[]>();
@@ -202,6 +240,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       approvalNote: post.approvalNote,
       source: post.source,
       importRef: post.importRef,
+      draft: draftSummary(draftByPost.get(post.id)),
       lastImportedAt: post.lastImportedAt?.toISOString() ?? null,
       createdAt: post.createdAt.toISOString(),
       updatedAt: post.updatedAt.toISOString(),

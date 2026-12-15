@@ -133,7 +133,7 @@ describe('the scope table', () => {
       const name = `${rule.method} ${rule.path}`;
       const expected = everyone.has(name)
         ? IMPORT_KEY_SCOPES
-        : rule.path.startsWith('/drafts')
+        : name === 'PUT /drafts/:key'
           ? (['drafts', 'full'] as const)
           : (['build', 'full'] as const);
       expect(rule.scopes, name).toEqual(expected);

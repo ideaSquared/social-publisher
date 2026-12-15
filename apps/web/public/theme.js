@@ -3,11 +3,11 @@
 // With no stored choice the page follows the device setting through prefers-color-scheme.
 (function () {
   try {
-    var choice = window.localStorage.getItem('sp-theme');
+    var choice = globalThis.localStorage.getItem('sp-theme');
     if (choice === 'light' || choice === 'dark') {
-      document.documentElement.setAttribute('data-theme', choice);
+      globalThis.document.documentElement.setAttribute('data-theme', choice);
     }
-  } catch (error) {
+  } catch {
     // Storage is blocked: follow the device setting.
   }
 })();

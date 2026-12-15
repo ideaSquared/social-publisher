@@ -460,9 +460,10 @@ td {
   border-radius: var(--radius-md);
 }
 
-.publishing h4 {
+.publishing h2 {
   margin: 0 0 var(--sp-2);
-  font-size: var(--fs-body);
+  font-size: var(--fs-h4);
+  font-weight: 600;
 }
 
 .publishing p {
@@ -482,8 +483,9 @@ td {
   border-radius: var(--radius-md);
 }
 
-.failure h5 {
+.failure h3 {
   margin: 0 0 var(--sp-1);
+  font-size: var(--fs-h5);
   color: var(--danger);
 }
 

@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { createWorkspace, listWorkspaces } from '../api/client.js';
+import { createWorkspace } from '../api/client.js';
 import { SelectField } from '../components/fields.js';
 import { MetaResultNotice } from '../components/MetaResultNotice.js';
 import {
@@ -10,10 +10,11 @@ import {
   WorkspaceForm,
 } from '../components/WorkspaceForm.js';
 import { validateWith } from '../forms.js';
-import { useDocumentTitle, useResource } from '../hooks.js';
+import { useDocumentTitle } from '../hooks.js';
 import { useSession } from '../session.js';
+import { useVenture } from '../venture.js';
 import { createWorkspaceRequestSchema } from '@sp/contracts';
-import type { OrganisationDto, WorkspaceDto } from '@sp/contracts';
+import type { OrganisationDto } from '@sp/contracts';
 
 function canCreateIn(organisation: OrganisationDto): boolean {
   return organisation.role === 'owner' || organisation.role === 'admin';
@@ -24,7 +25,7 @@ function NewWorkspace({
   onCreated,
 }: {
   readonly organisations: readonly OrganisationDto[];
-  readonly onCreated: (workspace: WorkspaceDto) => void;
+  readonly onCreated: () => void;
 }) {
   const [organisationId, setOrganisationId] = useState(organisations[0]?.id ?? '');
   const [created, setCreated] = useState<string | undefined>(undefined);
@@ -32,11 +33,11 @@ function NewWorkspace({
 
   return (
     <section className="panel" aria-labelledby="new-workspace-heading">
-      <h2 id="new-workspace-heading">New workspace</h2>
-      {created !== undefined && <p role="status">Workspace “{created}” created.</p>}
+      <h2 id="new-workspace-heading">New venture</h2>
+      {created !== undefined && <p role="status">Venture “{created}” created.</p>}
       <WorkspaceForm
         initial={{ name: '', description: '', timezone: DEFAULT_TIME_ZONE, status: 'active' }}
-        submitLabel="Create workspace"
+        submitLabel="Create venture"
         resetOnSuccess
         buildRequest={(values) => {
           setCreated(undefined);
@@ -53,7 +54,7 @@ function NewWorkspace({
         }}
         send={async (data) => {
           const workspace = await createWorkspace(organisationId, data);
-          onCreated(workspace);
+          onCreated();
           setCreated(workspace.name);
         }}
       >
@@ -76,34 +77,25 @@ function NewWorkspace({
 }
 
 export function WorkspacesPage() {
-  useDocumentTitle('Workspaces');
+  useDocumentTitle('Ventures');
   const { state: session } = useSession();
-  const { state, update } = useResource(
-    useCallback((signal: AbortSignal) => listWorkspaces(signal), []),
-  );
+  const { status, ventures, refresh } = useVenture();
 
   const manageable =
     session.status === 'signed-in' ? session.session.organisations.filter(canCreateIn) : [];
 
   return (
     <>
-      <h1>Workspaces</h1>
+      <h1>Ventures</h1>
       <MetaResultNotice />
-      {state.status === 'loading' && <p role="status">Loading workspaces.</p>}
-      {state.status === 'error' && (
-        <p className="form-error" role="alert">
-          <span className="error-prefix">Error: </span>
-          {state.error.message}
-        </p>
-      )}
-      {state.status === 'ready' &&
-        (state.data.length === 0 ? (
-          <p>You do not have access to any workspaces yet.</p>
+      {status === 'ready' &&
+        (ventures.length === 0 ? (
+          <p>You do not have access to any ventures yet.</p>
         ) : (
           <ul className="item-list workspace-list">
-            {state.data.map((workspace) => (
+            {ventures.map((workspace) => (
               <li key={workspace.id}>
-                <Link to={`/workspaces/${encodeURIComponent(workspace.id)}`}>{workspace.name}</Link>
+                <Link to={`/ventures/${encodeURIComponent(workspace.id)}`}>{workspace.name}</Link>
                 <p className="meta">
                   Status: {STATUS_LABELS[workspace.status]}. Time zone: {workspace.timezone}.
                 </p>
@@ -113,15 +105,15 @@ export function WorkspacesPage() {
           </ul>
         ))}
       {(manageable.length > 0 ||
-        (state.status === 'ready' && state.data.some((workspace) => workspace.canManage))) && (
+        (status === 'ready' && ventures.some((workspace) => workspace.canManage))) && (
         <p>
-          <Link to="/add-accounts">Add accounts from a list</Link>
+          <Link to="/accounts/add">Add accounts from a list</Link>
         </p>
       )}
       {manageable.length > 0 && (
         <NewWorkspace
           organisations={manageable}
-          onCreated={(workspace) => update((previous) => [...previous, workspace])}
+          onCreated={refresh}
         />
       )}
     </>

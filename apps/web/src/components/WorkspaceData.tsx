@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext } from 'react';
 import type { ReactNode } from 'react';
-import { Link, Outlet, useParams } from 'react-router';
+import { Link, Outlet, useLocation, useParams } from 'react-router';
 import type { BrandDto, SocialAccountDto, WorkspaceDto } from '@sp/contracts';
 import { getWorkspace, listAccounts, listBrands } from '../api/client.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
@@ -32,14 +32,17 @@ export function useWorkspace(): WorkspaceContext {
  */
 export function WorkspaceProvider({
   workspaceId,
+  heading = 'Venture',
   children,
 }: {
   readonly workspaceId: string;
+  /** The page heading while the venture loads, so the heading does not change on the way. */
+  readonly heading?: string;
   readonly children: ReactNode;
 }) {
   // The key makes React start from a clean state when the venture changes.
   return (
-    <WorkspaceFrame key={workspaceId} workspaceId={workspaceId}>
+    <WorkspaceFrame key={workspaceId} workspaceId={workspaceId} heading={heading}>
       {children}
     </WorkspaceFrame>
   );
@@ -47,9 +50,11 @@ export function WorkspaceProvider({
 
 function WorkspaceFrame({
   workspaceId,
+  heading,
   children,
 }: {
   readonly workspaceId: string;
+  readonly heading: string;
   readonly children: ReactNode;
 }) {
   const { state, update } = useResource(
@@ -74,7 +79,7 @@ function WorkspaceFrame({
   if (state.status === 'loading') {
     return (
       <>
-        <h1>Venture</h1>
+        <h1>{heading}</h1>
         <p role="status">Loading venture.</p>
       </>
     );
@@ -94,7 +99,7 @@ function WorkspaceFrame({
     }
     return (
       <>
-        <h1>Venture</h1>
+        <h1>{heading}</h1>
         <p className="form-error" role="alert">
           <span className="error-prefix">Error: </span>
           {state.error.message}
@@ -125,18 +130,23 @@ export function VentureFrame() {
 
 function VentureFrameBody() {
   const { workspace } = useWorkspace();
+  const onSchedule = useLocation().pathname.replace(/\/$/, '').endsWith('/schedule');
+  const home = `/ventures/${encodeURIComponent(workspace.id)}`;
   return (
     <>
       <div className="venture-head">
         <h1>{workspace.name}</h1>
         {workspace.canManage && (
           <p className="actions">
-            <Link
-              className="button sm"
-              to={`/ventures/${encodeURIComponent(workspace.id)}/schedule`}
-            >
-              Schedule settings
-            </Link>
+            {onSchedule ? (
+              <Link className="button sm" to={home}>
+                Back to {workspace.name}
+              </Link>
+            ) : (
+              <Link className="button sm" to={`${home}/schedule`}>
+                Schedule settings
+              </Link>
+            )}
           </p>
         )}
       </div>

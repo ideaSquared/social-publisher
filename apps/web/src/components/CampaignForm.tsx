@@ -72,7 +72,10 @@ interface Props {
 
 /** The fields of a campaign, for making one and for changing one. The brand cannot change. */
 export function CampaignForm({ campaign, brands, submitLabel, label, send }: Props) {
-  const [values, setValues] = useState<Values>(() => valuesOf(campaign, brands[0]?.id ?? ''));
+  const [values, setValues] = useState<Values>(() =>
+    // A brand is chosen for the person only when the venture has exactly one.
+    valuesOf(campaign, brands.length === 1 ? (brands[0]?.id ?? '') : ''),
+  );
   const [saved, setSaved] = useState(false);
   const form = useFormState(KNOWN);
   const formRef = useFocusFirstError(form.errors);
@@ -139,6 +142,7 @@ export function CampaignForm({ campaign, brands, submitLabel, label, send }: Pro
           value={values.brandId}
           onChange={(value) => set('brandId', value)}
           options={brands.map((brand) => ({ value: brand.id, label: brand.name }))}
+          {...(brands.length === 1 ? {} : { placeholder: 'Choose a brand' })}
           error={form.errors['brandId']}
         />
       ) : (
@@ -210,7 +214,7 @@ export function CampaignForm({ campaign, brands, submitLabel, label, send }: Pro
         error={form.errors['watchFor']}
       />
       {saved && campaign !== undefined && <p role="status">Campaign saved.</p>}
-      <button type="submit" className="primary" disabled={form.pending}>
+      <button type="submit" className="secondary" disabled={form.pending}>
         {submitLabel}
       </button>
     </form>

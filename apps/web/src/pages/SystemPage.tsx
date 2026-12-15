@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { getPublishingSummary } from '../api/client.js';
 import { fetchSystemStatus } from '../api/system.js';
 import type { CheckStatus, SystemStatus } from '../api/system.js';
@@ -96,7 +97,9 @@ function PublishingSummary() {
             ))}
           </dl>
           {state.data.failed > 0 && (
-            <p>Open a workspace&apos;s Posts page to see what failed and why.</p>
+            <p>
+              <Link to="/posts?filter=failed">Show failed posts</Link> to see what failed and why.
+            </p>
           )}
         </>
       )}

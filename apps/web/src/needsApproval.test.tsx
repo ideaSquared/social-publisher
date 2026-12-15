@@ -6,6 +6,7 @@ import type { PostDto } from '@sp/contracts';
 import { App } from './App.js';
 import {
   approvalItemDto,
+  attentionReply,
   errorReply,
   mediaDto,
   mockApi,
@@ -24,19 +25,7 @@ function renderApp(path = '/needs-approval') {
 
 const session = { 'GET /auth/session': { status: 200, body: sessionDto() } };
 const summary = (awaitingApproval: number) => ({
-  'GET /publishing/summary': {
-    status: 200,
-    body: {
-      summary: {
-        scheduled: 0,
-        readyToPost: 0,
-        publishing: 0,
-        published: 0,
-        failed: 0,
-        awaitingApproval,
-      },
-    },
-  },
+  'GET /attention': attentionReply({ awaitingApproval }),
 });
 const approvals = (items: readonly unknown[], state = 'awaiting_approval') => ({
   [`GET /approvals?state=${state}`]: { status: 200, body: { items } },

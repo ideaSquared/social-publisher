@@ -221,6 +221,7 @@
 }
 
 .main-nav a,
+.tabbar a,
 .tabbar button {
   display: flex;
   align-items: center;
@@ -235,7 +236,8 @@
   border-radius: var(--radius-pill);
 }
 
-.main-nav a:hover {
+.main-nav a:hover,
+.tabbar a:hover {
   color: var(--fg);
   background: var(--nav-hover);
 }
@@ -298,6 +300,7 @@
 
 .tabbar a[aria-current='page'] {
   font-weight: 700;
+  background: var(--nav-active);
 }
 
 .tabbar .nav-count {
@@ -310,6 +313,8 @@
 /* The sheet that lists every section on a narrow screen. */
 .sheet {
   position: fixed;
+  /* The browser's modal dialog style pins both edges: free the top so it sits at the bottom. */
+  top: auto;
   right: 0;
   bottom: 0;
   left: 0;
@@ -381,15 +386,6 @@ main > h1,
   margin-bottom: var(--sp-6);
 }
 
-.section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin: 0 0 var(--sp-4);
-}
-
 .back-link {
   margin: 0 0 var(--sp-2);
   font-size: var(--fs-small);
@@ -428,12 +424,6 @@ main > h2,
   margin: var(--sp-8) 0 var(--sp-3);
 }
 
-.section-head h2,
-.venture-head + h2,
-.venture-head ~ h2:first-child {
-  margin: 0;
-}
-
 .panel {
   margin: 0 0 var(--sp-6);
   padding: var(--sp-6);
@@ -452,10 +442,6 @@ main > h2,
   font-size: var(--fs-h3);
   font-weight: 600;
   letter-spacing: -0.015em;
-}
-
-.panel-danger {
-  border-color: var(--danger);
 }
 
 @media (max-width: 40rem) {
@@ -569,8 +555,10 @@ main > h2,
   border-radius: var(--radius-lg);
 }
 
-.danger-zone > h3 {
+.danger-zone > h2 {
   margin: 0 0 var(--sp-2);
+  font-size: var(--fs-h3);
+  font-weight: 600;
   color: var(--danger);
 }
 
@@ -592,6 +580,8 @@ main > h2,
 .login-page {
   /* Always navy, in both themes. */
   color-scheme: dark;
+  max-width: none;
+  margin: 0;
   display: grid;
   place-items: center;
   min-height: 100vh;

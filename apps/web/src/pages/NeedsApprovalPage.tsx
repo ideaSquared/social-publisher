@@ -25,7 +25,9 @@ import { TextAreaField, TextField } from '../components/fields.js';
 import { UNTITLED_POST, formatDay, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { joinNames } from '../publishing.js';
-import { useReadyCount } from '../readyCount.js';
+import { useReadyCount } from '../attention.js';
+import { VentureNote } from '../components/VentureNote.js';
+import { useVenture } from '../venture.js';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
 
@@ -50,6 +52,7 @@ export function NeedsApprovalPage() {
   return (
     <>
       <h1>Needs approval</h1>
+      <VentureNote />
       <div className="calendar-views" role="group" aria-label="Show">
         <Link
           to={{ search: '' }}
@@ -72,6 +75,7 @@ export function NeedsApprovalPage() {
 
 function ApprovalList({ filter }: { readonly filter: ApprovalFilter }) {
   const { refresh } = useReadyCount();
+  const { venture } = useVenture();
   const { state, update } = useResource(
     useCallback((signal: AbortSignal) => listApprovals(filter, signal), [filter]),
   );
@@ -109,7 +113,12 @@ function ApprovalList({ filter }: { readonly filter: ApprovalFilter }) {
       </p>
     );
   }
-  const items = state.data.items;
+  // The list covers every venture. Only the chosen venture's posts are shown.
+  const items =
+    venture === undefined
+      ? state.data.items
+      : state.data.items.filter((item) => item.post.workspaceId === venture.id);
+  const where = venture === undefined ? '' : ` in ${venture.name}`;
   const done = report !== undefined && (
     <section className="panel" role="status" aria-label="What was done">
       <h2>Done</h2>
@@ -126,8 +135,8 @@ function ApprovalList({ filter }: { readonly filter: ApprovalFilter }) {
         {done}
         <p className="empty">
           {filter === 'rejected'
-            ? 'No post is rejected.'
-            : 'No post is waiting for approval. A post waits here when it is put into approval in the composer, or arrives from an import.'}
+            ? `No post is rejected${where}.`
+            : `No post is waiting for approval${where}. A post waits here when it is put into approval in the composer, or arrives from an import.`}
         </p>
       </>
     );
@@ -623,7 +632,7 @@ function PostCard({
             <>
               <button
                 type="button"
-                className="primary"
+                className="secondary"
                 disabled={pending || decided.ticked.length === 0}
                 onClick={() => void approve(false)}
               >
@@ -647,7 +656,7 @@ function PostCard({
             <>
               <button
                 type="button"
-                className="primary"
+                className="secondary"
                 disabled={pending}
                 onClick={() =>
                   void run(async () => {

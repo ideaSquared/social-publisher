@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { WorkspaceDto } from '@sp/contracts';
@@ -26,21 +34,32 @@ export interface VentureValue {
 
 const VentureContext = createContext<VentureValue | undefined>(undefined);
 
+/** Used when the browser will not give storage: the choice then lasts until the page reloads. */
+let memoryId = '';
+const listeners = new Set<() => void>();
+
+function subscribe(onChange: () => void): () => void {
+  listeners.add(onChange);
+  return () => listeners.delete(onChange);
+}
+
 function readStoredId(): string {
   try {
     return window.sessionStorage.getItem(VENTURE_STORAGE_KEY) ?? '';
   } catch {
-    return '';
+    return memoryId;
   }
 }
 
 function storeId(id: string): void {
+  memoryId = id;
   try {
     if (id === '') window.sessionStorage.removeItem(VENTURE_STORAGE_KEY);
     else window.sessionStorage.setItem(VENTURE_STORAGE_KEY, id);
   } catch {
     // The choice still applies until the page is reloaded.
   }
+  for (const listener of listeners) listener();
 }
 
 type Loaded =
@@ -58,7 +77,7 @@ export function VentureProvider({ children }: { readonly children: ReactNode }) 
   const navigate = useNavigate();
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [tick, setTick] = useState(0);
-  const [storedId, setStoredId] = useState<string>(readStoredId);
+  const storedId = useSyncExternalStore(subscribe, readStoredId, () => '');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -87,10 +106,7 @@ export function VentureProvider({ children }: { readonly children: ReactNode }) 
 
   useEffect(() => {
     if (!settled) return;
-    if (effectiveId !== storedId) {
-      storeId(effectiveId);
-      setStoredId(effectiveId);
-    }
+    if (effectiveId !== storedId) storeId(effectiveId);
     if (param !== null) {
       const next = new URLSearchParams(location.search);
       next.delete('venture');
@@ -106,10 +122,7 @@ export function VentureProvider({ children }: { readonly children: ReactNode }) 
     }
   }, [settled, effectiveId, storedId, param, location, navigate]);
 
-  const setVentureId = useCallback((id: string) => {
-    storeId(id);
-    setStoredId(id);
-  }, []);
+  const setVentureId = useCallback((id: string) => storeId(id), []);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
 
   const value = useMemo<VentureValue>(

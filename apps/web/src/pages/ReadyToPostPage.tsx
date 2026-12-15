@@ -13,7 +13,9 @@ import { getReadyToPost, markVariantPosted, toApiError, undoVariantPosted } from
 import { SelectField, TextField } from '../components/fields.js';
 import { UNTITLED_POST, formatInZone } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
-import { useReadyCount } from '../readyCount.js';
+import { useReadyCount } from '../attention.js';
+import { VentureNote } from '../components/VentureNote.js';
+import { useVenture } from '../venture.js';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
 
@@ -39,10 +41,22 @@ interface PostedItem {
  * on the platform, then ticks it off here, which marks it published.
  */
 export function ReadyToPostPage() {
+  const { venture } = useVenture();
+  // Starts again from a clean list when the venture changes.
+  return <ReadyToPost key={venture?.id ?? ''} workspaceId={venture?.id} ventureName={venture?.name} />;
+}
+
+function ReadyToPost({
+  workspaceId,
+  ventureName,
+}: {
+  readonly workspaceId: string | undefined;
+  readonly ventureName: string | undefined;
+}) {
   useDocumentTitle('Ready to post');
   const { refresh } = useReadyCount();
   const { state, update } = useResource(
-    useCallback((signal: AbortSignal) => getReadyToPost(signal), []),
+    useCallback((signal: AbortSignal) => getReadyToPost(signal, workspaceId), [workspaceId]),
   );
   const [posted, setPosted] = useState<readonly PostedItem[]>([]);
   const [undoError, setUndoError] = useState<string | undefined>(undefined);
@@ -80,6 +94,7 @@ export function ReadyToPostPage() {
   return (
     <>
       <h1>Ready to post</h1>
+      <VentureNote />
       <p>
         These posts are for accounts that are posted to by hand. Post each one on its own platform,
         then mark it as posted here. The oldest is first.
@@ -94,7 +109,7 @@ export function ReadyToPostPage() {
       {state.status === 'ready' &&
         (state.data.items.length === 0 ? (
           <p className="empty">
-            Nothing is waiting to be posted. A post for an account that is posted by hand appears
+            Nothing is waiting to be posted{ventureName === undefined ? '' : ` in ${ventureName}`}. A post for an account that is posted by hand appears
             here when its scheduled time arrives.
           </p>
         ) : (
@@ -263,7 +278,7 @@ function ReadyCard({
       <div className="post-body">
         <p className="item-name">{formatPlatformAccount(item.platform, item.handle)}</p>
         <p className="meta">
-          Brand: {item.brandName}. Workspace: {item.workspaceName}.
+          Brand: {item.brandName}. Venture: {item.workspaceName}.
         </p>
         <p className="meta">Due {formatInZone(item.scheduledAt, item.workspaceTimezone)}.</p>
         <p className="meta">
@@ -329,7 +344,7 @@ function ReadyCard({
           <div className="actions">
             <button
               type="button"
-              className="primary"
+              className="secondary"
               disabled={pending}
               onClick={() => void markPosted()}
             >

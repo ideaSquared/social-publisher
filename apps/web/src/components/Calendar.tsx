@@ -58,12 +58,11 @@ const MONTHS = [
 
 export type CalendarProps =
   | {
-      /** Every workspace the user can see, shown in the default time zone. */
+      /** Every venture the user can see, shown in the default time zone. */
       readonly kind: 'organisation';
-      readonly workspaces: readonly WorkspaceDto[];
     }
   | {
-      /** One workspace, shown in its own time zone. */
+      /** One venture, shown in its own time zone, with a filter for its brands. */
       readonly kind: 'workspace';
       readonly workspace: WorkspaceDto;
       readonly brands: readonly BrandDto[];
@@ -132,12 +131,11 @@ export function Calendar(props: CalendarProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectId = useId();
 
-  const filterParam = isWorkspace ? 'brand' : 'workspace';
+  // The venture is chosen in the top bar. Within one venture the calendar can narrow to a brand.
+  const filterParam = 'brand';
   const filterOptions: readonly { readonly id: string; readonly name: string }[] = isWorkspace
     ? props.brands
-    : props.workspaces;
-  const filterLabel = isWorkspace ? 'Brand' : 'Workspace';
-  const filterAll = isWorkspace ? 'All brands' : 'All workspaces';
+    : [];
   const rawFilter = searchParams.get(filterParam) ?? '';
   const filterValue = filterOptions.some((option) => option.id === rawFilter) ? rawFilter : '';
 
@@ -152,8 +150,8 @@ export function Calendar(props: CalendarProps) {
   const range = zonedDateRange(firstDate, lastDate, timeZone);
   const from = range.from.toISOString();
   const to = range.to.toISOString();
-  const workspaceId = isWorkspace ? props.workspace.id : filterValue;
-  const brandId = isWorkspace ? filterValue : '';
+  const workspaceId = isWorkspace ? props.workspace.id : '';
+  const brandId = filterValue;
   const requestKey = [from, to, workspaceId, brandId].join('|');
 
   const [loaded, setLoaded] = useState<Loaded | undefined>(undefined);
@@ -209,31 +207,15 @@ export function Calendar(props: CalendarProps) {
 
   const period = describePeriod(view, date, dates);
   const heading = `${period} (${timeZone})`;
-  const newPostHref = isWorkspace
-    ? `/workspaces/${encodeURIComponent(props.workspace.id)}/posts/new`
-    : undefined;
-  const canCreate = isWorkspace && props.workspace.canManage;
-
-  const Period = isWorkspace ? 'h3' : 'h2';
 
   return (
     <div className="calendar">
-      {/* The organisation page draws its own heading, so that it stays the same element
-          while the calendar loads. Replacing a heading loses a screen reader's place. */}
-      {isWorkspace && (
-        <div className="section-head">
-          <h2>Calendar</h2>
-          {canCreate && newPostHref !== undefined && (
-            <Link className="button primary" to={newPostHref}>
-              New post
-            </Link>
-          )}
-        </div>
-      )}
+      {/* The page draws its own heading, so that it stays the same element while the calendar
+          loads. Replacing a heading loses a screen reader's place. */}
       <div className="calendar-bar">
-        <Period className="calendar-period" aria-live="polite">
+        <h2 className="calendar-period" aria-live="polite">
           {heading}
-        </Period>
+        </h2>
         <div className="calendar-toolbar">
           <div className="calendar-buttons">
             <button type="button" onClick={() => change({ date: step(-1) })}>
@@ -260,25 +242,27 @@ export function Calendar(props: CalendarProps) {
               Week
             </Link>
           </div>
-          <div className="calendar-filter">
-            <label htmlFor={selectId}>{filterLabel}</label>
-            <select
-              id={selectId}
-              value={filterValue}
-              onChange={(event) =>
-                change({
-                  [filterParam]: event.target.value === '' ? undefined : event.target.value,
-                })
-              }
-            >
-              <option value="">{filterAll}</option>
-              {filterOptions.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {isWorkspace && (
+            <div className="calendar-filter">
+              <label htmlFor={selectId}>Brand</label>
+              <select
+                id={selectId}
+                value={filterValue}
+                onChange={(event) =>
+                  change({
+                    [filterParam]: event.target.value === '' ? undefined : event.target.value,
+                  })
+                }
+              >
+                <option value="">All brands</option>
+                {filterOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
       {current === undefined && <p role="status">Loading calendar.</p>}
@@ -307,7 +291,6 @@ export function Calendar(props: CalendarProps) {
             entriesByDate={entriesByDate}
             showWorkspace={!isWorkspace}
             timeZone={timeZone}
-            level={isWorkspace ? 4 : 3}
           />
         ))}
     </div>
@@ -412,17 +395,15 @@ function WeekDays({
   entriesByDate,
   showWorkspace,
   timeZone,
-  level,
 }: {
   readonly dates: readonly string[];
   readonly today: string;
   readonly entriesByDate: ReadonlyMap<string, readonly CalendarEntryDto[]>;
   readonly showWorkspace: boolean;
   readonly timeZone: string;
-  readonly level: 3 | 4;
 }) {
   const prefix = useId();
-  const DayHeading = level === 3 ? 'h3' : 'h4';
+  const DayHeading = 'h3';
   return (
     <div className="calendar-week">
       {dates.map((day) => {
@@ -527,7 +508,7 @@ function EntryLink({
     <Link
       className={`entry status-${entry.status}${awaitingApproval ? ' entry-awaiting' : ''}${detailed ? ' entry-detailed' : ''}`}
       title={summary}
-      to={`/workspaces/${encodeURIComponent(entry.workspaceId)}/posts/${encodeURIComponent(entry.postId)}`}
+      to={`/posts/${encodeURIComponent(entry.postId)}`}
     >
       {detailed && entry.imageUrl !== null && (
         <img className="entry-image" src={entry.imageUrl} alt="" />

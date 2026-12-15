@@ -27,11 +27,11 @@ import { useDocumentTitle, useResource } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';
 
 export function MetaAccountsPage() {
-  useDocumentTitle('Meta accounts');
+  useDocumentTitle('Instagram and Facebook connection');
   const organisation = useManagedOrganisations()[0];
   return (
     <>
-      <h1>Meta accounts</h1>
+      <h1>Instagram and Facebook connection</h1>
       <MetaResultNotice />
       {organisation === undefined ? (
         <p>
@@ -58,7 +58,7 @@ function MetaAccounts({ organisationId }: { readonly organisationId: string }) {
   const { state, update } = useResource(
     useCallback((signal: AbortSignal) => getMetaOverview(organisationId, signal), [organisationId]),
   );
-  if (state.status === 'loading') return <p role="status">Loading Meta accounts.</p>;
+  if (state.status === 'loading') return <p role="status">Loading the Instagram and Facebook connection.</p>;
   if (state.status === 'error') return <ErrorLine>{state.error.message}</ErrorLine>;
   const overview = state.data;
   const replace = (next: MetaOverviewDto) => update(() => next);
@@ -154,8 +154,8 @@ function LoginPanel({
     <section className="panel" aria-labelledby="meta-login-heading">
       <h2 id="meta-login-heading">Meta login</h2>
       <p>
-        One Meta login covers every Instagram account and Facebook Page below, for all workspaces.
-        Each one is assigned to a workspace and brand in its table.
+        One Meta login covers every Instagram account and Facebook Page below, for all ventures.
+        Each one is assigned to a venture and brand in its table.
       </p>
       <dl className="details">
         <dt>Status</dt>
@@ -193,7 +193,7 @@ function LoginPanel({
             <>
               <button
                 type="button"
-                className="primary"
+                className="secondary"
                 disabled={pending !== undefined}
                 onClick={() => {
                   void run('refresh');
@@ -206,7 +206,7 @@ function LoginPanel({
               </a>
             </>
           ) : (
-            <a className="button primary" href={metaStartUrl(organisationId)}>
+            <a className="button secondary" href={metaStartUrl(organisationId)}>
               {state === 'needs_attention' ? 'Reconnect Meta' : 'Connect Meta'}
             </a>
           )}
@@ -256,8 +256,8 @@ function AccountsPanel({
       ) : (
         <>
           <p className="hint">
-            Choose a workspace and brand for each account you want to publish to, then save. Use
-            &quot;Do not use&quot; for accounts that should not be used by any workspace. An account
+            Choose a venture and brand for each account you want to publish to, then save. Use
+            &quot;Do not use&quot; for accounts that should not be used by any venture. An account
             with scheduled posts cannot be moved or unassigned.
           </p>
           <div className="table-scroll">
@@ -315,7 +315,7 @@ function FacebookPagesPanel({
           {facebook.pages.length > 0 && (
             <>
               <p className="hint">
-                An assigned Page is published to by the app. Choose a workspace and brand for each
+                An assigned Page is published to by the app. Choose a venture and brand for each
                 Page you want to publish to, then save. If the brand already has a Facebook account
                 with the same name, that account is linked. Otherwise one is created. A Facebook
                 account that is not linked to a Page is posted to by hand. A Page with scheduled
@@ -495,7 +495,7 @@ function AssignmentRow<
       <td>
         <div className="assign-controls">
           <label>
-            <span className="visually-hidden">Workspace for {name}</span>
+            <span className="visually-hidden">Venture for {name}</span>
             <select
               value={workspaceId}
               disabled={pending}
@@ -505,7 +505,7 @@ function AssignmentRow<
                 setSaved(undefined);
               }}
             >
-              <option value="">Choose a workspace</option>
+              <option value="">Choose a venture</option>
               {workspaces.map((workspace) => (
                 <option key={workspace.id} value={workspace.id}>
                   {workspace.name}
@@ -534,7 +534,7 @@ function AssignmentRow<
           <div className="actions">
             <button
               type="button"
-              className="primary"
+              className="secondary"
               aria-label={`Save assignment for ${name}`}
               disabled={pending || workspaceId === '' || brandId === '' || unchanged || !available}
               onClick={() => {
@@ -549,7 +549,7 @@ function AssignmentRow<
                 aria-label={`Do not use ${name}`}
                 disabled={pending}
                 onClick={() => {
-                  void send(unassign, `${name} is not used by any workspace.`);
+                  void send(unassign, `${name} is not used by any venture.`);
                 }}
               >
                 Do not use

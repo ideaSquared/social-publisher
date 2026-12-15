@@ -40,12 +40,12 @@ export function BrandsSection({
       {brands.length > 0 && (
         <p className="hint">
           Posts can be drafted and scheduled for an account that is not connected yet. The app
-          publishes to Instagram accounts and Facebook Pages that are connected on the Meta accounts
-          page. Every other account is posted to by hand.
+          publishes to Instagram accounts and Facebook Pages that are connected on the Instagram and
+          Facebook connection page. Every other account is posted to by hand.
         </p>
       )}
       {brands.length === 0 ? (
-        <p>This workspace has no brands yet.</p>
+        <p>This venture has no brands yet.</p>
       ) : (
         <ul className="item-list">
           {brands.map((brand) => (
@@ -111,7 +111,7 @@ function AddBrandForm({
       conflict: {
         field: 'name',
         message:
-          'A brand with this name, or one that gives the same web address, already exists in this workspace. Choose a different name.',
+          'A brand with this name, or one that gives the same web address, already exists in this venture. Choose a different name.',
       },
     });
     if (saved) {
@@ -144,7 +144,7 @@ function AddBrandForm({
           onChange={setDescription}
           error={form.errors['description']}
         />
-        <button type="submit" className="primary" disabled={form.pending}>
+        <button type="submit" className="secondary" disabled={form.pending}>
           Add brand
         </button>
       </form>
@@ -319,7 +319,7 @@ function EditBrandForm({
           conflict: {
             field: 'name',
             message:
-              'A brand with this name, or one that gives the same web address, already exists in this workspace. Choose a different name.',
+              'A brand with this name, or one that gives the same web address, already exists in this venture. Choose a different name.',
           },
         });
       }}
@@ -335,7 +335,7 @@ function EditBrandForm({
         error={form.errors['description']}
       />
       <div className="actions">
-        <button type="submit" className="primary" disabled={form.pending}>
+        <button type="submit" className="secondary" disabled={form.pending}>
           Save brand
         </button>
         <button type="button" disabled={form.pending} onClick={onCancel}>

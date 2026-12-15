@@ -113,7 +113,6 @@
   /* Errors and destructive actions. */
   --danger: var(--i2-danger);
   --danger-bg: var(--st-failed-bg);
-  --danger-bg-hover: light-dark(#f6d3cf, #1a324d);
 
   /* Shadows. None in the dark theme: see the rules below. */
   --shadow-xs: 0 1px 2px rgba(8, 24, 42, 0.04);

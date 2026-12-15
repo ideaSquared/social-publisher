@@ -9,6 +9,7 @@ import {
   calendarEntryDto,
   campaignDto,
   errorReply,
+  listItem,
   mockApi,
   postDto,
   readyItemDto,
@@ -67,7 +68,7 @@ describe('the composer Details section', () => {
   it('is closed and compact for a new post, and offers the brand campaigns only', async () => {
     const user = userEvent.setup();
     mockApi(workspaceRoutes());
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     const summary = await screen.findByText('Details');
     expect(summary.closest('details')).not.toHaveAttribute('open');
     await user.click(summary);
@@ -87,7 +88,7 @@ describe('the composer Details section', () => {
       'POST /workspaces/w1/posts': { status: 201, body: { post: created } },
       'GET /posts/p1': { status: 200, body: { post: created } },
     });
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await user.click(await screen.findByText('Details'));
     await user.selectOptions(screen.getByLabelText('Campaign (optional)'), 'Spring launch');
     await user.type(screen.getByLabelText('Post code (optional)'), 'ISQ-V00');
@@ -131,7 +132,7 @@ describe('the composer Details section', () => {
         [{ path: 'postCode', message: 'Another post already uses that code.' }],
       ),
     });
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await user.click(await screen.findByText('Details'));
     await user.type(screen.getByLabelText('Post code (optional)'), 'ISQ-V00');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -158,7 +159,7 @@ describe('the composer Details section', () => {
       'GET /posts/p2': { status: 200, body: { post } },
       'PUT /posts/p2': { status: 200, body: { post } },
     });
-    renderApp('/workspaces/w1/posts/p2');
+    renderApp('/posts/p2');
     const code = await screen.findByLabelText('Post code (optional)');
     expect(code).toHaveValue('ISQ-V00');
     expect(screen.getByLabelText('Campaign (optional)')).toHaveValue(CAMPAIGN);
@@ -192,7 +193,7 @@ describe('the composer Details section', () => {
       ...workspaceRoutes(),
       'GET /posts/p3': { status: 200, body: { post } },
     });
-    renderApp('/workspaces/w1/posts/p3');
+    renderApp('/posts/p3');
     await screen.findByRole('button', { name: 'Cancel scheduled post' });
     expect(screen.queryByText('Save your changes before publishing.')).not.toBeInTheDocument();
     await user.click(screen.getByText('Details'));
@@ -205,7 +206,7 @@ describe('a carousel or video in the composer', () => {
   it('says the post is by hand, and does not ask Instagram for an image', async () => {
     const user = userEvent.setup();
     mockApi(workspaceRoutes());
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
     const group = screen.getByRole('group', { name: 'Instagram @alpha_ig' });
     expect(within(group).getByText(/Instagram posts need an image/)).toBeInTheDocument();
@@ -232,7 +233,7 @@ describe('holding a post for approval', () => {
       'POST /workspaces/w1/posts': { status: 201, body: { post: created } },
       'GET /posts/p4': { status: 200, body: { post: created } },
     });
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
     await user.click(screen.getByLabelText(/@alpha_x/));
     const group = screen.getByRole('group', { name: 'X @alpha_x' });
@@ -257,7 +258,7 @@ describe('holding a post for approval', () => {
   it('refuses a time in the past when the post is not held', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi(workspaceRoutes());
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_x/));
     const group = screen.getByRole('group', { name: 'X @alpha_x' });
     fireEvent.change(within(group).getByLabelText('Schedule for (Europe/London time)'), {
@@ -286,7 +287,7 @@ describe('holding a post for approval', () => {
       ],
     });
     mockApi({ ...workspaceRoutes(), 'GET /posts/p5': { status: 200, body: { post } } });
-    renderApp('/workspaces/w1/posts/p5');
+    renderApp('/posts/p5');
     const group = await screen.findByRole('group', { name: 'X @alpha_x' });
     expect(within(group).getByLabelText('Planned time (Europe/London time)')).toHaveValue(
       '2099-07-01T09:30',
@@ -314,7 +315,7 @@ describe('holding a post for approval', () => {
       ],
     });
     mockApi({ ...workspaceRoutes(), 'GET /posts/p6': { status: 200, body: { post } } });
-    renderApp('/workspaces/w1/posts/p6');
+    renderApp('/posts/p6');
     const group = await screen.findByRole('group', { name: 'X @alpha_x' });
     const publishing = within(group).getByRole('group', { name: 'Publishing' });
     expect(within(publishing).getByText('Planned for')).toBeInTheDocument();
@@ -331,7 +332,7 @@ describe('holding a post for approval', () => {
   it('does not post a held post now, and says why', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi(workspaceRoutes());
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     await user.click(await screen.findByLabelText(/@alpha_x/));
     await user.type(screen.getByLabelText('Caption'), 'Hello');
     await user.click(screen.getByText('Details'));
@@ -363,14 +364,14 @@ describe('the posts list', () => {
   });
   const routes = {
     ...workspaceRoutes(),
-    'GET /workspaces/w1/posts': { status: 200, body: { posts: [campaignPost, plain, waiting] } },
+    'GET /posts': { status: 200, body: { posts: [campaignPost, plain, waiting].map(listItem) } },
   };
 
   it('shows the code, format, campaign and approval state', async () => {
     mockApi(routes);
-    renderApp('/workspaces/w1/posts');
+    renderApp('/posts');
     expect(await screen.findByText('Code: ISQ-V00 · Format: Carousel')).toBeInTheDocument();
-    expect(screen.getByText('Brand: Alpha · Campaign: Spring launch')).toBeInTheDocument();
+    expect(screen.getByText('Venture: Main workspace · Brand: Alpha · Campaign: Spring launch')).toBeInTheDocument();
     expect(screen.getAllByText('Needs approval').length).toBeGreaterThan(0);
     expect(
       screen.getByText('@alpha_ig (Instagram), Draft, planned 6 Jan 2099, 09:00 (Europe/London)'),
@@ -380,7 +381,7 @@ describe('the posts list', () => {
   it('filters by campaign and by approval state', async () => {
     const user = userEvent.setup();
     mockApi(routes);
-    renderApp('/workspaces/w1/posts');
+    renderApp('/posts');
     await screen.findByRole('link', { name: 'Loose post' });
     await user.selectOptions(await screen.findByLabelText('Campaign'), 'Spring launch');
     await waitFor(() =>
@@ -392,7 +393,7 @@ describe('the posts list', () => {
       expect(screen.queryByRole('link', { name: 'In the campaign' })).not.toBeInTheDocument(),
     );
     expect(screen.getByRole('link', { name: 'Loose post' })).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Campaign'), 'All posts');
+    await user.selectOptions(screen.getByLabelText('Campaign'), 'All campaigns');
     await user.selectOptions(screen.getByLabelText('Approval'), 'awaiting_approval');
     expect(screen.queryByRole('link', { name: 'Loose post' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Waiting post' })).toBeInTheDocument();

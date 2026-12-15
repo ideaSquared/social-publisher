@@ -19,7 +19,7 @@ import { useFormState, validateWith } from '../forms.js';
 export const CONNECTION_STATUS_LABELS: Readonly<Record<ConnectionStatus, string>> = {
   not_connected: 'Not connected',
   connected: 'Connected',
-  needs_attention: 'Reconnect needed',
+  needs_attention: 'Reconnection needed',
 };
 
 const CONNECTION_CHIP_CLASS: Readonly<Record<ConnectionStatus, string>> = {
@@ -80,7 +80,7 @@ function publishModeHint(platform: Platform): string {
   if (rules.publishMode === 'either') {
     return rules.linkVia === 'webhook'
       ? ` ${rules.label} is posted to by hand until you set a webhook for the account here, after adding it.`
-      : ` ${rules.label} is posted to by hand until you link it to a Page on the Meta accounts page.`;
+      : ` ${rules.label} is posted to by hand until you link it to a Page on the Instagram and Facebook connection page.`;
   }
   return '';
 }
@@ -229,7 +229,7 @@ function AddAccountForm({
           onChange={setProfileUrl}
           error={form.errors['profileUrl']}
         />
-        <button type="submit" className="primary" disabled={form.pending}>
+        <button type="submit" className="secondary" disabled={form.pending}>
           Add account
         </button>
       </form>
@@ -266,7 +266,7 @@ function AccountItem({
   const label = PLATFORM_RULES[account.platform].label;
 
   return (
-    <li>
+    <li id={`account-${account.id}`} tabIndex={-1}>
       <p className="item-name">{name}</p>
       {account.displayName !== '' && <p>{account.displayName}</p>}
       {account.profileUrl !== null && (
@@ -310,7 +310,7 @@ function AccountItem({
             .{' '}
             {account.platform === 'instagram'
               ? 'Connect Instagram again'
-              : 'Reconnect Meta on the Meta accounts page'}{' '}
+              : 'Reconnect Meta on the Instagram and Facebook connection page'}{' '}
             to publish to this account.
           </p>
         )}

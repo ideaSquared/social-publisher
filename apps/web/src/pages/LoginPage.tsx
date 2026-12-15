@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { loginRequestSchema } from '@sp/contracts';
 import { FormError, TextField, useFocusFirstError } from '../components/fields.js';
+import { Logo } from '../components/Logo.js';
 import { useFormState, validateWith } from '../forms.js';
 import { useDocumentTitle } from '../hooks.js';
 import { useSession } from '../session.js';
@@ -49,10 +50,12 @@ export function LoginPage() {
   }
 
   return (
-    <main className="narrow">
-      <p className="app-title">Social Publisher</p>
-      <h1>Sign in</h1>
-      <form noValidate onSubmit={handleSubmit} ref={formRef}>
+    <main className="login-page">
+      <div className="login-card">
+        <Logo />
+        <p className="login-product">Social Publisher</p>
+        <h1>Sign in</h1>
+        <form noValidate onSubmit={handleSubmit} ref={formRef}>
         <FormError errors={form.errors} />
         <TextField
           label="Email address"
@@ -74,6 +77,7 @@ export function LoginPage() {
           Sign in
         </button>
       </form>
+      </div>
     </main>
   );
 }

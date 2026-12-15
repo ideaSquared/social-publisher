@@ -28,7 +28,7 @@ export function PostPreview({
   return (
     <aside className="composer-side" aria-labelledby={headingId}>
       <div className="preview-panel">
-        <h3 id={headingId}>Preview (approximate)</h3>
+        <h2 id={headingId}>Preview (approximate)</h2>
         {variant === undefined || rules === undefined ? (
           <p className="meta">Choose an account to see how its post will look.</p>
         ) : (

@@ -150,8 +150,10 @@ export function SearchDialog({ onClose }: { readonly onClose: () => void }) {
 
   const pages = useMemo(() => matchPages(text, ventures), [text, ventures]);
   const current = longEnough && remote?.text === trimmed ? remote : undefined;
-  const apiResults = current?.status === 'ready' ? current.results : [];
-  const results = useMemo(() => [...pages, ...apiResults], [pages, apiResults]);
+  const results = useMemo(
+    () => [...pages, ...(current?.status === 'ready' ? current.results : [])],
+    [pages, current],
+  );
   const activeIndex = Math.max(
     0,
     results.findIndex((result) => result.key === activeKey),

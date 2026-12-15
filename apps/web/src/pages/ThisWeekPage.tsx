@@ -172,7 +172,7 @@ function NeedsList({
     rows.push(
       <NeedsRow
         key="failed"
-        tone="problem"
+        tone="danger"
         marker={<span className="status-chip status-failed"><span className="status-dot" aria-hidden="true" />Failed</span>}
         count={counts.failed}
         label={plural(counts.failed, 'failed post', 'failed posts')}
@@ -200,7 +200,7 @@ function NeedsList({
     rows.push(
       <NeedsRow
         key="unknown"
-        tone="problem"
+        tone="warning"
         marker={<span className="status-chip status-publishing"><span className="status-dot" aria-hidden="true" />Unknown result</span>}
         count={counts.unknownResult}
         label={plural(
@@ -222,7 +222,7 @@ function NeedsList({
     rows.push(
       <NeedsRow
         key="reconnect"
-        tone="problem"
+        tone="warning"
         marker={<span className="status-chip status-publishing"><span className="status-dot" aria-hidden="true" />Reconnect</span>}
         count={counts.accountsNeedingReconnection}
         label={plural(
@@ -310,7 +310,7 @@ function NeedsRow({
   to,
   children,
 }: {
-  readonly tone: 'problem' | 'plain';
+  readonly tone: 'danger' | 'warning' | 'plain';
   readonly marker?: ReactNode;
   readonly count: number;
   readonly label: string;
@@ -320,14 +320,11 @@ function NeedsRow({
 }) {
   return (
     <li className={`needs-row needs-${tone}`}>
-      <p className="needs-count" aria-hidden="true">
-        {count}
-      </p>
       <div className="needs-body">
         <p className="needs-title">
           {marker}
           <strong>
-            {count} {label}
+            <span className="needs-count">{count}</span> {label}
           </strong>
         </p>
         {children}

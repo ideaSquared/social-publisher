@@ -8,6 +8,7 @@ import {
   accountDto,
   brandDto,
   errorReply,
+  listItem,
   mediaDto,
   mockApi,
   postDto,
@@ -62,6 +63,12 @@ function savedPost(overrides: Parameters<typeof postDto>[0] = {}) {
   return postDto({ brandId: ALPHA, ...overrides });
 }
 
+/** Opens the composer. With two brands none is chosen, so this chooses Alpha, as a person would. */
+async function renderNewPostForAlpha() {
+  renderApp('/posts/new');
+  fireEvent.change(await screen.findByLabelText('Brand'), { target: { value: ALPHA } });
+}
+
 /** A valid future time in London (the test clock is real, so use a far-off year). */
 const FUTURE_LOCAL = '2099-07-01T09:30';
 const FUTURE_UTC = '2099-07-01T08:30:00.000Z';
@@ -89,7 +96,7 @@ describe('social accounts', () => {
       'GET /workspaces/w1/brands': { status: 200, body: { brands: [brandDto()] } },
       'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [] } },
     });
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
     expect(screen.getByText(/not connected yet/)).toBeInTheDocument();
     await user.type(within(form).getByLabelText('Handle'), '@wellyboot');
@@ -115,7 +122,7 @@ describe('social accounts', () => {
       'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [] } },
       'POST /brands/b1/accounts': errorReply(409, 'conflict', 'Taken.'),
     });
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     const form = await screen.findByRole('form', { name: 'Add social account to Alpha' });
     await user.type(within(form).getByLabelText('Handle'), 'taken');
     await user.click(within(form).getByRole('button', { name: 'Add account' }));
@@ -129,7 +136,7 @@ describe('social accounts', () => {
       ...workspaceRoutes(),
       [`DELETE /accounts/${ALPHA_ACCOUNT}`]: { status: 204 },
     });
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     await user.click(await screen.findByRole('button', { name: 'Delete Instagram @alpha_ig' }));
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
@@ -138,7 +145,7 @@ describe('social accounts', () => {
 
   it('hides account controls without canManage', async () => {
     mockApi(workspaceRoutes(false));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     expect(await screen.findByText('Instagram @alpha_ig')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
@@ -149,7 +156,7 @@ describe('posts list', () => {
   it('shows the scheduled time in the workspace time zone', async () => {
     mockApi({
       ...workspaceRoutes(),
-      'GET /workspaces/w1/posts': {
+      'GET /posts': {
         status: 200,
         body: {
           posts: [
@@ -165,14 +172,14 @@ describe('posts list', () => {
               ],
             }),
             savedPost({ id: 'p2', title: '', variants: [variantDto({ id: 'v2' })] }),
-          ],
+          ].map(listItem),
         },
       },
     });
-    renderApp('/workspaces/w1/posts');
+    renderApp('/posts');
     expect(await screen.findByRole('link', { name: 'Summer sale' })).toHaveAttribute(
       'href',
-      '/workspaces/w1/posts/p1',
+      '/posts/p1',
     );
     expect(
       screen.getByText('@alpha_ig (Instagram), Scheduled, 1 Jul 2027, 10:30 (Europe/London)'),
@@ -180,23 +187,19 @@ describe('posts list', () => {
     expect(screen.getByRole('link', { name: 'Untitled post' })).toBeInTheDocument();
     expect(screen.getByText('@alpha_ig (Instagram), Draft')).toBeInTheDocument();
     expect(screen.getByAltText('Image for Summer sale')).toHaveAttribute('src', '/media/photo.jpg');
-    expect(screen.getByRole('link', { name: 'New post' })).toHaveAttribute(
-      'href',
-      '/workspaces/w1/posts/new',
-    );
+    expect(screen.getAllByText('Venture: Main workspace · Brand: Alpha')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Posts' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current');
   });
 
   it('shows "No accounts yet" for a post with no variants', async () => {
     mockApi({
       ...workspaceRoutes(),
-      'GET /workspaces/w1/posts': {
+      'GET /posts': {
         status: 200,
-        body: { posts: [savedPost({ id: 'p3', title: 'Loose idea', variants: [] })] },
+        body: { posts: [savedPost({ id: 'p3', title: 'Loose idea', variants: [] })].map(listItem) },
       },
     });
-    renderApp('/workspaces/w1/posts');
+    renderApp('/posts');
     expect(await screen.findByRole('link', { name: 'Loose idea' })).toBeInTheDocument();
     expect(screen.getByText('No accounts yet')).toBeInTheDocument();
   });
@@ -204,26 +207,25 @@ describe('posts list', () => {
   it('replaces a thumbnail that fails to load with an explanation', async () => {
     mockApi({
       ...workspaceRoutes(),
-      'GET /workspaces/w1/posts': {
+      'GET /posts': {
         status: 200,
-        body: { posts: [savedPost({ title: 'Pic', media: mediaDto() })] },
+        body: { posts: [savedPost({ title: 'Pic', media: mediaDto() })].map(listItem) },
       },
     });
-    renderApp('/workspaces/w1/posts');
+    renderApp('/posts');
     fireEvent.error(await screen.findByAltText('Image for Pic'));
     expect(screen.queryByAltText('Image for Pic')).not.toBeInTheDocument();
     expect(screen.getByText('The image was uploaded but cannot be shown.')).toBeInTheDocument();
     expect(screen.getByText(/docs\/DEPLOY\.md, section 5/)).toBeInTheDocument();
   });
 
-  it('shows an empty state and hides New post without canManage', async () => {
+  it('shows an empty state', async () => {
     mockApi({
       ...workspaceRoutes(false),
-      'GET /workspaces/w1/posts': { status: 200, body: { posts: [] } },
+      'GET /posts': { status: 200, body: { posts: [] } },
     });
-    renderApp('/workspaces/w1/posts');
-    expect(await screen.findByText('This workspace has no posts yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'New post' })).not.toBeInTheDocument();
+    renderApp('/posts');
+    expect(await screen.findByText('There are no posts yet.')).toBeInTheDocument();
   });
 });
 
@@ -231,7 +233,8 @@ describe('post composer', () => {
   it('shows only the selected brand’s accounts', async () => {
     const user = userEvent.setup();
     mockApi(workspaceRoutes());
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
+    await user.selectOptions(await screen.findByLabelText('Brand'), 'Alpha');
     expect(await screen.findByLabelText(/@alpha_ig/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/@beta_ig/)).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Brand'), 'Beta');
@@ -239,23 +242,23 @@ describe('post composer', () => {
     expect(screen.queryByLabelText(/@alpha_ig/)).not.toBeInTheDocument();
   });
 
-  it('links to the Overview page when the brand has no accounts', async () => {
+  it('links to the venture page when the brand has no accounts', async () => {
     mockApi({
       ...workspaceRoutes(),
       'GET /workspaces/w1/accounts': { status: 200, body: { accounts: [] } },
     });
-    renderApp('/workspaces/w1/posts/new');
+    await renderNewPostForAlpha();
     expect(await screen.findByText(/This brand has no social accounts/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Overview page' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'page of Main workspace' })).toHaveAttribute(
       'href',
-      '/workspaces/w1',
+      '/ventures/w1',
     );
   });
 
   it('reveals a caption fieldset for a ticked account and updates the counter', async () => {
     const user = userEvent.setup();
     mockApi(workspaceRoutes());
-    renderApp('/workspaces/w1/posts/new');
+    await renderNewPostForAlpha();
     await user.click(await screen.findByLabelText(/@alpha_ig/));
 
     const group = screen.getByRole('group', { name: 'Instagram @alpha_ig' });
@@ -274,7 +277,7 @@ describe('post composer', () => {
 
   it('says when a caption is over the limit', async () => {
     mockApi(workspaceRoutes());
-    renderApp('/workspaces/w1/posts/new');
+    await renderNewPostForAlpha();
     fireEvent.click(await screen.findByLabelText(/@alpha_ig/));
     const group = screen.getByRole('group', { name: 'Instagram @alpha_ig' });
     fireEvent.change(within(group).getByLabelText('Caption'), {
@@ -293,7 +296,7 @@ describe('post composer', () => {
       'POST /workspaces/w1/posts': { status: 201, body: { post: created } },
       'GET /posts/p8': { status: 200, body: { post: created } },
     });
-    renderApp('/workspaces/w1/posts/new');
+    await renderNewPostForAlpha();
     const sentence =
       'No accounts selected. This will be saved as a draft that is not going anywhere yet.';
     expect(await screen.findByText(sentence)).toBeInTheDocument();
@@ -322,7 +325,7 @@ describe('post composer', () => {
       'POST /workspaces/w1/posts': { status: 201, body: { post: created } },
       'GET /posts/p7': { status: 200, body: { post: created } },
     });
-    renderApp('/workspaces/w1/posts/new');
+    await renderNewPostForAlpha();
     expect(await screen.findByText(/This brand has no social accounts/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Post saved.')).toBeInTheDocument();
@@ -342,7 +345,7 @@ describe('post composer', () => {
       'POST /workspaces/w1/posts': { status: 201, body: { post: created } },
       'GET /posts/p9': { status: 200, body: { post: created } },
     });
-    renderApp('/workspaces/w1/posts/new');
+    await renderNewPostForAlpha();
     await user.type(await screen.findByLabelText('Internal title (optional)'), 'Draft one');
     await user.click(screen.getByLabelText(/@alpha_ig/));
     await user.type(screen.getByLabelText('Caption'), 'Hello');
@@ -379,7 +382,7 @@ describe('post composer', () => {
       },
       'GET /posts/p1': { status: 200, body: { post: savedPost({ variants: [] }) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
     fireEvent.change(screen.getByLabelText('Schedule for (Europe/London time)'), {
       target: { value: FUTURE_LOCAL },
@@ -401,7 +404,7 @@ describe('post composer', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: savedPost({ variants: [] }) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
     const schedule = screen.getByLabelText('Schedule for (Europe/London time)');
     fireEvent.change(schedule, { target: { value: '2020-01-01T09:00' } });
@@ -419,7 +422,7 @@ describe('post composer', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: savedPost({ variants: [] }) } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
     fireEvent.change(screen.getByLabelText('Schedule for (Europe/London time)'), {
       target: { value: '2099-03-29T01:30' },
@@ -439,7 +442,7 @@ describe('post composer', () => {
         { path: 'variants.0', message: 'The caption has 31 hashtags.' },
       ]),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
     const group = screen.getByRole('group', { name: 'Instagram @alpha_ig' });
     await user.type(within(group).getByLabelText('Caption'), 'My caption');
@@ -469,7 +472,7 @@ describe('post composer', () => {
         { path: 'mystery', message: 'Something else.' },
       ]),
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByLabelText(/@alpha_ig/));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const caption = await screen.findByLabelText('Caption');
@@ -488,7 +491,7 @@ describe('post composer', () => {
         body: { media: mediaDto({ filename: 'my photo.png' }) },
       },
     });
-    renderApp('/workspaces/w1/posts/new');
+    await renderNewPostForAlpha();
     const input = await screen.findByLabelText('Image');
     const file = new File(['png-bytes'], 'my photo.png', { type: 'image/png' });
     await user.upload(input, file);
@@ -521,7 +524,7 @@ describe('post composer', () => {
       ...workspaceRoutes(),
       'POST /workspaces/w1/media': errorReply(413, 'payload_too_large', 'Too big.'),
     });
-    renderApp('/workspaces/w1/posts/new');
+    await renderNewPostForAlpha();
     await user.type(await screen.findByLabelText('Internal title (optional)'), 'Keep me');
     await user.upload(
       screen.getByLabelText('Image'),
@@ -537,7 +540,7 @@ describe('post composer', () => {
       await vi.importActual<typeof ToJpegModule>('./media/toJpeg.js');
     vi.mocked(toJpeg).mockRejectedValue(new ImageConversionError('This file could not be read.'));
     mockApi(workspaceRoutes());
-    renderApp('/workspaces/w1/posts/new');
+    await renderNewPostForAlpha();
     await user.upload(
       await screen.findByLabelText('Image'),
       new File(['x'], 'a.png', { type: 'image/png' }),
@@ -554,7 +557,7 @@ describe('post composer', () => {
         height: 10,
       });
       mockApi({ ...workspaceRoutes(), 'POST /workspaces/w1/media': reply });
-      renderApp('/workspaces/w1/posts/new');
+      await renderNewPostForAlpha();
       await user.upload(
         await screen.findByLabelText('Image'),
         new File(['x'], 'a.png', { type: 'image/png' }),
@@ -574,7 +577,7 @@ describe('post composer', () => {
         await vi.importActual<typeof ToJpegModule>('./media/toJpeg.js');
       vi.mocked(toJpeg).mockRejectedValue(new ImageConversionError('This file could not be read.'));
       mockApi(workspaceRoutes());
-      renderApp('/workspaces/w1/posts/new');
+      await renderNewPostForAlpha();
       await user.upload(
         await screen.findByLabelText('Image'),
         new File(['x'], 'a.png', { type: 'image/png' }),
@@ -587,7 +590,7 @@ describe('post composer', () => {
       const user = userEvent.setup();
       vi.mocked(toJpeg).mockRejectedValue(new Error('canvas broke'));
       mockApi(workspaceRoutes());
-      renderApp('/workspaces/w1/posts/new');
+      await renderNewPostForAlpha();
       await user.upload(
         await screen.findByLabelText('Image'),
         new File(['x'], 'a.png', { type: 'image/png' }),
@@ -609,13 +612,13 @@ describe('post composer', () => {
 
     it('announces 403', async () => {
       expect(await tryUpload(errorReply(403, 'forbidden', 'No.'))).toHaveTextContent(
-        'You do not have permission to upload images to this workspace.',
+        'You do not have permission to upload images to this venture.',
       );
     });
 
     it('announces 404', async () => {
       expect(await tryUpload(errorReply(404, 'not_found', 'Gone.'))).toHaveTextContent(
-        'The workspace was not found, so the image could not be uploaded.',
+        'The venture was not found, so the image could not be uploaded.',
       );
     });
 
@@ -665,7 +668,7 @@ describe('post composer', () => {
             : { status: 201, body: { media: mediaDto() } };
         },
       });
-      renderApp('/workspaces/w1/posts/new');
+      await renderNewPostForAlpha();
       const input = await screen.findByLabelText('Image');
       await user.upload(input, new File(['x'], 'a.png', { type: 'image/png' }));
       await screen.findByRole('alert');
@@ -690,7 +693,7 @@ describe('post composer', () => {
 
     it('replaces an image that fails to load with an announced explanation, keeping the controls', async () => {
       openPost();
-      renderApp('/workspaces/w1/posts/p1');
+      renderApp('/posts/p1');
       fireEvent.error(await screen.findByAltText('Preview of photo.png'));
       const alert = screen.getByRole('alert');
       expect(alert).toHaveTextContent('The image was uploaded but cannot be shown.');
@@ -707,7 +710,7 @@ describe('post composer', () => {
       const { calls } = openPost({
         'PUT /posts/p1': { status: 200, body: { post: withImage() } },
       });
-      renderApp('/workspaces/w1/posts/p1');
+      renderApp('/posts/p1');
       fireEvent.error(await screen.findByAltText('Preview of photo.png'));
       await user.click(screen.getByRole('button', { name: 'Save' }));
       await screen.findByText('Post saved.');
@@ -718,7 +721,7 @@ describe('post composer', () => {
 
     it('shows the full public address as text', async () => {
       openPost();
-      renderApp('/workspaces/w1/posts/p1');
+      renderApp('/posts/p1');
       expect(await screen.findByText(address())).toBeInTheDocument();
     });
 
@@ -727,7 +730,7 @@ describe('post composer', () => {
       const { fetchMock } = openPost({
         [`GET ${address()}`]: { status: 200, text: 'x', headers: { 'content-type': 'image/jpeg' } },
       });
-      renderApp('/workspaces/w1/posts/p1');
+      renderApp('/posts/p1');
       await user.click(await screen.findByRole('button', { name: 'Check public access' }));
       expect(
         await screen.findByText(
@@ -749,7 +752,7 @@ describe('post composer', () => {
           headers: { location: 'https://x.cloudflareaccess.com' },
         },
       });
-      renderApp('/workspaces/w1/posts/p1');
+      renderApp('/posts/p1');
       await user.click(await screen.findByRole('button', { name: 'Check public access' }));
       const result = await screen.findByText(/^Not public\./);
       expect(result).toHaveTextContent('Bypass rule for /media/*');
@@ -763,7 +766,7 @@ describe('post composer', () => {
           throw new TypeError('Failed to fetch');
         },
       });
-      renderApp('/workspaces/w1/posts/p1');
+      renderApp('/posts/p1');
       await user.click(await screen.findByRole('button', { name: 'Check public access' }));
       expect(await screen.findByText('Could not check. The request failed.')).toBeInTheDocument();
     });
@@ -771,7 +774,7 @@ describe('post composer', () => {
     it('copies the address and says so', async () => {
       const user = userEvent.setup();
       openPost();
-      renderApp('/workspaces/w1/posts/p1');
+      renderApp('/posts/p1');
       await user.click(await screen.findByRole('button', { name: 'Copy address' }));
       expect(await screen.findByText('Copied')).toBeInTheDocument();
       expect(await navigator.clipboard.readText()).toBe(address());
@@ -780,7 +783,7 @@ describe('post composer', () => {
     it('says when the address could not be copied', async () => {
       const user = userEvent.setup();
       openPost();
-      renderApp('/workspaces/w1/posts/p1');
+      renderApp('/posts/p1');
       const button = await screen.findByRole('button', { name: 'Copy address' });
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
@@ -807,7 +810,7 @@ describe('post composer', () => {
       'GET /posts/p1': { status: 200, body: { post } },
       'PUT /posts/p1': { status: 200, body: { post } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     const group = await screen.findByRole('group', { name: 'Instagram @alpha_ig' });
     expect(within(group).getByText('Already live #hello')).toBeInTheDocument();
     expect(within(group).getByText('Published')).toBeInTheDocument();
@@ -841,18 +844,18 @@ describe('post composer', () => {
       ...workspaceRoutes(),
       'GET /posts/p1': { status: 200, body: { post: savedPost({ variants: [] }) } },
       'DELETE /posts/p1': { status: 204 },
-      'GET /workspaces/w1/posts': { status: 200, body: { posts: [] } },
+      'GET /posts': { status: 200, body: { posts: [] } },
     });
-    renderApp('/workspaces/w1/posts/p1');
+    renderApp('/posts/p1');
     await user.click(await screen.findByRole('button', { name: 'Delete post' }));
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
-    expect(await screen.findByText('This workspace has no posts yet.')).toBeInTheDocument();
+    expect(await screen.findByText('There are no posts yet.')).toBeInTheDocument();
   });
 
   it('does not offer the composer without canManage', async () => {
     mockApi(workspaceRoutes(false));
-    renderApp('/workspaces/w1/posts/new');
+    renderApp('/posts/new');
     expect(await screen.findByText(/do not have permission/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });

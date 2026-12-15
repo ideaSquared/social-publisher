@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router';
 import { updateWorkspaceRequestSchema } from '@sp/contracts';
 import { updateWorkspace } from '../api/client.js';
 import { BrandsSection } from '../components/BrandsSection.js';
@@ -8,12 +8,23 @@ import { useWorkspace } from '../components/WorkspaceData.js';
 import { validateWith } from '../forms.js';
 import { useDocumentTitle } from '../hooks.js';
 import { useManagedOrganisations } from '../session.js';
+import { useVenture } from '../venture.js';
 
-/** The Overview tab: workspace details, brands and their social accounts. */
+/** A venture's page: its details, brands and their social accounts. */
 export function WorkspaceDetailPage() {
   const { workspace, brands, accounts, update } = useWorkspace();
   const [saved, setSaved] = useState(false);
   useDocumentTitle(workspace.name);
+  const { refresh: refreshVentures } = useVenture();
+  const { hash } = useLocation();
+  // An address ending in #account-<id> points at one account: bring it into view.
+  useEffect(() => {
+    if (!hash.startsWith('#account-')) return;
+    const element = document.getElementById(hash.slice(1));
+    if (element === null) return;
+    if (typeof element.scrollIntoView === 'function') element.scrollIntoView({ block: 'start' });
+    element.focus();
+  }, [hash]);
   const managesOrganisation = useManagedOrganisations().some(
     (organisation) => organisation.id === workspace.organisationId,
   );
@@ -31,7 +42,7 @@ export function WorkspaceDetailPage() {
 
       {workspace.canManage && (
         <section className="panel" aria-labelledby="edit-workspace-heading">
-          <h2 id="edit-workspace-heading">Edit workspace</h2>
+          <h2 id="edit-workspace-heading">Edit venture</h2>
           {saved && <p role="status">Changes saved.</p>}
           <WorkspaceForm
             initial={{
@@ -48,6 +59,8 @@ export function WorkspaceDetailPage() {
             send={async (data) => {
               const updated = await updateWorkspace(workspace.id, data);
               update((previous) => ({ ...previous, workspace: updated }));
+              // The switcher in the top bar shows the venture's name.
+              refreshVentures();
               setSaved(true);
             }}
           />
@@ -56,15 +69,15 @@ export function WorkspaceDetailPage() {
 
       {managesOrganisation && (
         <p>
-          Instagram accounts and Facebook Pages are connected and assigned to workspaces on the{' '}
-          <Link to="/meta-accounts">Meta accounts</Link> page.
+          Instagram accounts and Facebook Pages are connected and assigned to ventures on the{' '}
+          <Link to="/accounts/meta">Instagram and Facebook connection</Link> page.
         </p>
       )}
 
       {workspace.canManage && (
         <p>
           Have a list of accounts in a spreadsheet?{' '}
-          <Link to="/add-accounts">Add accounts from a list</Link>.
+          <Link to="/accounts/add">Add accounts from a list</Link>.
         </p>
       )}
 

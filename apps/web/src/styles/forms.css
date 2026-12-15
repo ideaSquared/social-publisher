@@ -153,9 +153,9 @@ label.check:hover {
 }
 
 label.check:has(input:checked) {
-  background: var(--accent-soft);
+  background: var(--nav-active);
   color: var(--fg);
-  border-color: var(--accent-line);
+  border-color: var(--fg);
 }
 
 label.check input[type='checkbox'],
@@ -274,7 +274,7 @@ button.danger {
 
 button.danger:hover {
   color: var(--danger);
-  background: var(--danger-bg-hover);
+  background: var(--danger-bg);
   border-color: var(--danger);
 }
 

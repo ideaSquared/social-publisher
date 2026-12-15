@@ -24,7 +24,7 @@ describe('sign in', () => {
     await waitFor(() => expect(document.title).toBe('Sign in - Social Publisher'));
   });
 
-  it('shows the workspace list after a successful sign-in, at the page first asked for', async () => {
+  it('shows the venture list after a successful sign-in, at the page first asked for', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
       'GET /auth/session': signedOut,
@@ -38,9 +38,11 @@ describe('sign in', () => {
 
     expect(await screen.findByRole('link', { name: 'Main workspace' })).toHaveAttribute(
       'href',
-      '/workspaces/w1',
+      '/ventures/w1',
     );
     expect(screen.getByText(/Time zone: Europe\/London/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Ventures' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sam Example' }));
     expect(screen.getByText('Signed in as Sam Example')).toBeInTheDocument();
     expect(calls.find((call) => call.path === '/auth/login')?.body).toEqual({
       email: 'sam@example.com',
@@ -89,8 +91,8 @@ describe('sign in', () => {
   });
 });
 
-describe('workspaces', () => {
-  it('hides the New workspace form from a user who is only a member', async () => {
+describe('ventures', () => {
+  it('hides the New venture form from a user who is only a member', async () => {
     mockApi({
       'GET /auth/session': { status: 200, body: sessionDto('member') },
       'GET /workspaces': {
@@ -100,25 +102,29 @@ describe('workspaces', () => {
     });
     renderApp('/workspaces');
     await screen.findByRole('link', { name: 'Main workspace' });
-    expect(screen.queryByRole('heading', { name: 'New workspace' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Create workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'New venture' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create venture' })).not.toBeInTheDocument();
   });
 
-  it('creates a workspace and adds it to the list', async () => {
+  it('creates a venture and adds it to the list', async () => {
     const user = userEvent.setup();
     const created = workspaceDto({ id: 'w2', name: 'Second', description: '' });
+    let exists = false;
     const { calls } = mockApi({
       'GET /auth/session': { status: 200, body: sessionDto('admin') },
-      'GET /workspaces': { status: 200, body: { workspaces: [] } },
-      'POST /organisations/o1/workspaces': { status: 201, body: { workspace: created } },
+      'GET /workspaces': () => ({ status: 200, body: { workspaces: exists ? [created] : [] } }),
+      'POST /organisations/o1/workspaces': () => {
+        exists = true;
+        return { status: 201, body: { workspace: created } };
+      },
     });
     renderApp('/workspaces');
-    expect(await screen.findByText('You do not have access to any workspaces yet.')).toBeVisible();
+    expect(await screen.findByText('You do not have access to any ventures yet.')).toBeVisible();
     expect(screen.queryByLabelText('Organisation')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Time zone')).toHaveValue('Europe/London');
 
     await user.type(screen.getByLabelText('Name'), '  Second ');
-    await user.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await user.click(screen.getByRole('button', { name: 'Create venture' }));
 
     expect(await screen.findByRole('link', { name: 'Second' })).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
@@ -137,14 +143,14 @@ describe('workspaces', () => {
     });
     renderApp('/workspaces');
     await user.type(await screen.findByLabelText('Name'), 'Taken');
-    await user.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await user.click(screen.getByRole('button', { name: 'Create venture' }));
     expect(await screen.findByText(/already exists/)).toBeInTheDocument();
     expect(screen.getByLabelText('Name')).toHaveValue('Taken');
     expect(screen.getByLabelText('Name')).toHaveAccessibleDescription(/already exists/);
   });
 });
 
-describe('workspace page', () => {
+describe('venture page', () => {
   const workspaceRoutes = (canManage: boolean) => ({
     'GET /auth/session': { status: 200, body: sessionDto() },
     'GET /workspaces/w1': {
@@ -164,14 +170,14 @@ describe('workspace page', () => {
         body: { brand: brandDto({ id: 'b2', name: 'Beta', slug: 'beta' }) },
       },
     });
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     expect(await screen.findByRole('heading', { name: 'Main workspace' })).toBeInTheDocument();
     // The title is set in an effect, which can run just after the heading appears.
     await waitFor(() => expect(document.title).toBe('Main workspace - Social Publisher'));
     await user.type(screen.getByLabelText('New brand name'), 'Beta');
     await user.click(screen.getByRole('button', { name: 'Add brand' }));
 
-    const list = screen.getByRole('list');
+    const list = screen.getByRole('region', { name: 'Brands' });
     expect(await within(list).findByText('Beta')).toBeInTheDocument();
     expect(within(list).getByText('Alpha')).toBeInTheDocument();
     expect(screen.getByLabelText('New brand name')).toHaveValue('');
@@ -183,12 +189,12 @@ describe('workspace page', () => {
       ...workspaceRoutes(true),
       'DELETE /brands/b1': { status: 204 },
     });
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     await user.click(await screen.findByRole('button', { name: 'Delete Alpha' }));
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
     await waitFor(() => expect(screen.queryByText('Alpha')).not.toBeInTheDocument());
-    expect(screen.getByText('This workspace has no brands yet.')).toBeInTheDocument();
+    expect(screen.getByText('This venture has no brands yet.')).toBeInTheDocument();
   });
 
   it('renames a brand inline', async () => {
@@ -197,7 +203,7 @@ describe('workspace page', () => {
       ...workspaceRoutes(true),
       'PATCH /brands/b1': { status: 200, body: { brand: brandDto({ name: 'Alpha Two' }) } },
     });
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     await user.click(await screen.findByRole('button', { name: 'Edit Alpha' }));
     const name = screen.getByLabelText('Brand name');
     await user.clear(name);
@@ -207,9 +213,9 @@ describe('workspace page', () => {
     expect(screen.getByRole('button', { name: 'Edit Alpha Two' })).toHaveFocus();
   });
 
-  it('hides brand and workspace controls when the user cannot manage it', async () => {
+  it('hides brand and venture controls when the user cannot manage it', async () => {
     mockApi(workspaceRoutes(false));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     expect(await screen.findByText('Alpha')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
@@ -217,44 +223,34 @@ describe('workspace page', () => {
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
   });
 
-  it('shows a clear state for a workspace that does not exist', async () => {
+  it('shows a clear state for a venture that does not exist', async () => {
     mockApi({
       'GET /auth/session': { status: 200, body: sessionDto() },
       'GET /workspaces/nope': errorReply(404, 'not_found', 'Not found.'),
       'GET /workspaces/nope/brands': errorReply(404, 'not_found', 'Not found.'),
       'GET /workspaces/nope/accounts': errorReply(404, 'not_found', 'Not found.'),
     });
-    renderApp('/workspaces/nope');
-    expect(await screen.findByRole('heading', { name: 'Workspace not found' })).toBeInTheDocument();
+    renderApp('/ventures/nope');
+    expect(await screen.findByRole('heading', { name: 'Venture not found' })).toBeInTheDocument();
   });
 });
 
 describe('other routes', () => {
-  it('shows Page not found with a link to workspaces', async () => {
+  it('shows Page not found with a link to This week', async () => {
     mockApi({ 'GET /auth/session': { status: 200, body: sessionDto() } });
     renderApp('/nowhere');
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to workspaces' })).toHaveAttribute(
-      'href',
-      '/workspaces',
-    );
+    expect(screen.getByRole('link', { name: 'Go to This week' })).toHaveAttribute('href', '/');
   });
 
-  it('redirects / to the calendar', async () => {
+  it('opens on This week', async () => {
     mockApi({
       'GET /auth/session': { status: 200, body: sessionDto() },
-      'GET /workspaces': { status: 200, body: { workspaces: [] } },
       'GET /calendar': { status: 200, body: { entries: [] } },
     });
     renderApp('/');
-    const heading = await screen.findByRole('heading', { name: 'Calendar' });
-    // The title is set in an effect, which can run just after the heading appears.
-    await waitFor(() => expect(document.title).toBe('Calendar - Social Publisher'));
-    // The heading is the same element before and after the calendar loads. Replacing it
-    // would lose a screen reader's place on the page.
-    await screen.findByRole('button', { name: 'Today' });
-    expect(heading).toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { name: 'Calendar' })).toEqual([heading]);
+    expect(await screen.findByRole('heading', { level: 1, name: 'This week' })).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('This week - Social Publisher'));
   });
 
   it('signs out and returns to the login page', async () => {
@@ -265,6 +261,7 @@ describe('other routes', () => {
       'POST /auth/logout': { status: 204 },
     });
     renderApp('/workspaces');
+    await user.click(await screen.findByRole('button', { name: 'Sam Example' }));
     await user.click(await screen.findByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   });

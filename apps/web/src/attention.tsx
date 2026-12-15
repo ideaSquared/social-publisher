@@ -39,14 +39,17 @@ interface Answer {
  * changes and when `refresh()` is called. A failed read keeps the last answer.
  */
 export function AttentionProvider({ children }: { readonly children: ReactNode }) {
-  const { venture } = useVenture();
+  const { status, venture } = useVenture();
   const ventureId = venture?.id ?? '';
+  // Which venture is chosen is not known until the list of ventures has been read.
+  const ready = status !== 'loading';
   const [answer, setAnswer] = useState<Answer | undefined>(undefined);
   const [failure, setFailure] = useState<{ readonly ventureId: string; readonly error: ApiError }>();
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
 
   useEffect(() => {
+    if (!ready) return undefined;
     const controller = new AbortController();
     getAttention(ventureId === '' ? undefined : ventureId, controller.signal).then(
       (data) => {
@@ -59,7 +62,7 @@ export function AttentionProvider({ children }: { readonly children: ReactNode }
       },
     );
     return () => controller.abort();
-  }, [ventureId, tick]);
+  }, [ready, ventureId, tick]);
 
   useEffect(() => {
     const timer = setInterval(refresh, ATTENTION_REFRESH_MS);

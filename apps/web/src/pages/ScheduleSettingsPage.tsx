@@ -94,7 +94,7 @@ export function ScheduleSettingsPage() {
     return (
       <>
         <h2>Schedule</h2>
-        <p>You do not have permission to see or change this workspace&apos;s schedule.</p>
+        <p>You do not have permission to see or change this venture&apos;s schedule.</p>
       </>
     );
   }
@@ -181,7 +181,7 @@ function ScheduleForm({ initial }: { readonly initial: ScheduleSettingsDto }) {
             gets the same time on both.
           </li>
           <li>
-            Times are in this workspace&apos;s time zone, {workspace.timezone}, including when the
+            Times are in this venture&apos;s time zone, {workspace.timezone}, including when the
             clocks change. You can still change any post&apos;s time by hand.
           </li>
         </ul>
@@ -253,7 +253,7 @@ function ScheduleForm({ initial }: { readonly initial: ScheduleSettingsDto }) {
         </table>
 
         {saved && <p role="status">Schedule settings saved.</p>}
-        <button type="submit" className="primary" disabled={form.pending}>
+        <button type="submit" className="secondary" disabled={form.pending}>
           Save schedule settings
         </button>
       </form>

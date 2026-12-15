@@ -76,31 +76,34 @@ const assigned = instagramAccount({
 });
 
 describe('the Instagram accounts page', () => {
-  it('is in the menu for an organisation owner or admin, and not for a member', async () => {
+  it('is linked from the Accounts page for an organisation owner or admin, and not for a member', async () => {
     mockApi({
       'GET /auth/session': { status: 200, body: sessionDto('admin') },
       'GET /workspaces': { status: 200, body: { workspaces: [workspaceDto()] } },
+      'GET /accounts': { status: 200, body: { accounts: [] } },
     });
-    const first = renderApp('/workspaces');
-    expect(await screen.findByRole('link', { name: 'Meta accounts' })).toHaveAttribute(
-      'href',
-      '/meta-accounts',
-    );
+    const first = renderApp('/accounts');
+    expect(
+      await screen.findByRole('link', { name: 'Connect Instagram and Facebook' }),
+    ).toHaveAttribute('href', '/accounts/meta');
     first.unmount();
     mockApi({
       'GET /auth/session': { status: 200, body: sessionDto('member') },
       'GET /workspaces': { status: 200, body: { workspaces: [workspaceDto()] } },
+      'GET /accounts': { status: 200, body: { accounts: [] } },
     });
-    renderApp('/workspaces');
-    await screen.findByRole('heading', { name: 'Workspaces' });
-    expect(screen.queryByRole('link', { name: 'Meta accounts' })).not.toBeInTheDocument();
+    renderApp('/accounts');
+    await screen.findByRole('heading', { name: 'Accounts' });
+    expect(
+      screen.queryByRole('link', { name: 'Connect Instagram and Facebook' }),
+    ).not.toBeInTheDocument();
   });
 
   it('tells a member the page is not for them, without asking the API', async () => {
     const { calls } = mockApi({
       'GET /auth/session': { status: 200, body: sessionDto('member') },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     expect(await screen.findByText(/Only an organisation owner or admin/)).toBeInTheDocument();
     expect(calls.some((call) => call.path.startsWith('/organisations'))).toBe(false);
   });
@@ -110,7 +113,7 @@ describe('the Instagram accounts page', () => {
       'GET /auth/session': { status: 200, body: sessionDto() },
       [PAGE]: { status: 200, body: { overview: overview({ connection: null }) } },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     expect(await screen.findByText('Not connected')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Connect Meta' })).toHaveAttribute(
       'href',
@@ -142,7 +145,7 @@ describe('the Instagram accounts page', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     expect(await screen.findByText('Meta is connected.')).toBeInTheDocument();
     expect(screen.getByText('12 Feb 2027')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Reconnect Meta' })).toBeInTheDocument();
@@ -183,9 +186,9 @@ describe('the Instagram accounts page', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     expect(await screen.findByText(/no longer accepts this login/)).toBeInTheDocument();
-    expect(screen.getAllByText('Reconnect needed')).toHaveLength(2);
+    expect(screen.getAllByText('Reconnection needed')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Reconnect Meta' })).toHaveAttribute(
       'href',
       '/api/v1/oauth/meta/start?organisationId=o1',
@@ -206,7 +209,7 @@ describe('the Instagram accounts page', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     expect(await screen.findByText(/stored login was deleted/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Connect Meta' })).toBeInTheDocument();
     expect(screen.getByText(/Main workspace, Alpha/)).toBeInTheDocument();
@@ -224,7 +227,7 @@ describe('the Instagram accounts page', () => {
       'GET /auth/session': { status: 200, body: sessionDto() },
       [PAGE]: { status: 200, body: { overview: overview() } },
     });
-    renderApp(`/meta-accounts?meta=${result}`);
+    renderApp(`/accounts/meta?meta=${result}`);
     expect(await screen.findByText(text)).toHaveAttribute('role', role);
   });
 
@@ -235,11 +238,11 @@ describe('the Instagram accounts page', () => {
       [PAGE]: { status: 200, body: { overview: overview() } },
     };
     mockApi(routes);
-    const first = renderApp('/meta-accounts?meta=<script>');
+    const first = renderApp('/accounts/meta?meta=<script>');
     await screen.findByRole('heading', { name: 'Meta login' });
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
     first.unmount();
-    renderApp('/meta-accounts?meta=denied');
+    renderApp('/accounts/meta?meta=denied');
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/cancelled/)).not.toBeInTheDocument();
   });
@@ -249,7 +252,7 @@ describe('the Instagram accounts page', () => {
       'GET /auth/session': { status: 200, body: sessionDto() },
       'GET /workspaces': { status: 200, body: { workspaces: [workspaceDto()] } },
     });
-    renderApp('/workspaces?meta=state_invalid');
+    renderApp('/ventures?meta=state_invalid');
     expect(await screen.findByText(/not valid or had expired/)).toBeInTheDocument();
   });
 
@@ -258,7 +261,7 @@ describe('the Instagram accounts page', () => {
       'GET /auth/session': { status: 200, body: sessionDto() },
       [PAGE]: errorReply(403, 'forbidden', 'Only an organisation owner or admin can do that.'),
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     expect(await screen.findByRole('alert')).toHaveTextContent(/Only an organisation owner/);
   });
 });
@@ -294,9 +297,9 @@ describe('assigning an account', () => {
         body: { account: saved },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     const save = await screen.findByRole('button', { name: 'Save assignment for @beta_ig' });
-    const workspace = screen.getByLabelText('Workspace for @beta_ig');
+    const workspace = screen.getByLabelText('Venture for @beta_ig');
     const brand = screen.getByLabelText('Brand for @beta_ig');
     expect(brand).toBeDisabled();
     expect(save).toBeDisabled();
@@ -324,8 +327,8 @@ describe('assigning an account', () => {
   it('starts from the current assignment, and clears the brand when the workspace changes', async () => {
     const user = userEvent.setup();
     setup();
-    renderApp('/meta-accounts');
-    const workspace = await screen.findByLabelText('Workspace for @alpha_ig');
+    renderApp('/accounts/meta');
+    const workspace = await screen.findByLabelText('Venture for @alpha_ig');
     const brand = screen.getByLabelText('Brand for @alpha_ig');
     expect(workspace).toHaveValue('w1');
     expect(brand).toHaveValue('b1');
@@ -345,8 +348,8 @@ describe('assigning an account', () => {
         '@alpha_ig has 2 posts scheduled or publishing. Cancel them or wait until they have been published before you move this account.',
       ),
     });
-    renderApp('/meta-accounts');
-    await user.selectOptions(await screen.findByLabelText('Workspace for @alpha_ig'), 'w2');
+    renderApp('/accounts/meta');
+    await user.selectOptions(await screen.findByLabelText('Venture for @alpha_ig'), 'w2');
     await user.selectOptions(screen.getByLabelText('Brand for @alpha_ig'), 'Gamma');
     await user.click(screen.getByRole('button', { name: 'Save assignment for @alpha_ig' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/2 posts scheduled or publishing/);
@@ -361,9 +364,9 @@ describe('assigning an account', () => {
         body: { account: instagramAccount({ id: 'ig1', username: 'alpha_ig' }) },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.click(await screen.findByRole('button', { name: 'Do not use @alpha_ig' }));
-    expect(await screen.findByText('@alpha_ig is not used by any workspace.')).toBeInTheDocument();
+    expect(await screen.findByText('@alpha_ig is not used by any venture.')).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Do not use @alpha_ig' })).not.toBeInTheDocument();
     expect(screen.getAllByText('Not used')).toHaveLength(2);
@@ -378,7 +381,7 @@ describe('assigning an account', () => {
         '@alpha_ig has 1 post scheduled or publishing.',
       ),
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.click(await screen.findByRole('button', { name: 'Do not use @alpha_ig' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('has 1 post scheduled');
     expect(screen.getByText(/Main workspace, Alpha/)).toBeInTheDocument();
@@ -411,11 +414,11 @@ describe('refreshing and disconnecting', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.click(await screen.findByRole('button', { name: 'Refresh accounts' }));
     expect(await screen.findByText('@new_ig')).toBeInTheDocument();
     expect(screen.getByText(/No longer available from Meta since 14 Dec 2026/)).toBeInTheDocument();
-    expect(screen.getByText('Reconnect needed')).toBeInTheDocument();
+    expect(screen.getByText('Reconnection needed')).toBeInTheDocument();
     expect(calls.some((call) => call.path === '/organisations/o1/instagram/refresh')).toBe(true);
   });
 
@@ -430,7 +433,7 @@ describe('refreshing and disconnecting', () => {
         'Meta no longer accepts the login. Reconnect Meta.',
       ),
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.click(await screen.findByRole('button', { name: 'Refresh accounts' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Reconnect Meta.');
     expect(screen.getByText('@alpha_ig')).toBeInTheDocument();
@@ -468,7 +471,7 @@ describe('refreshing and disconnecting', () => {
         'Meta no longer accepts the login. Reconnect Meta.',
       ),
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.click(await screen.findByRole('button', { name: 'Refresh accounts' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Reconnect Meta.');
     expect(await screen.findByText(/Meta no longer accepts this login/)).toBeInTheDocument();
@@ -499,7 +502,7 @@ describe('refreshing and disconnecting', () => {
         },
       },
     });
-    renderApp('/meta-accounts');
+    renderApp('/accounts/meta');
     await user.click(await screen.findByRole('button', { name: 'Disconnect' }));
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
     const group = screen.getByRole('group', { name: 'Confirm disconnecting Meta' });
@@ -543,22 +546,26 @@ describe('the workspace page', () => {
 
   it('has no connect button or account picker, and links to the Instagram accounts page', async () => {
     mockApi(workspaceRoutes({}));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     await screen.findByRole('heading', { name: 'Brands' });
     expect(screen.queryByRole('link', { name: 'Connect Meta' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Instagram connection' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('form', { name: 'Choose Instagram accounts' }),
     ).not.toBeInTheDocument();
-    const [link] = screen.getAllByRole('link', { name: 'Meta accounts' });
-    expect(link).toHaveAttribute('href', '/meta-accounts');
+    expect(screen.getByRole('link', { name: 'Instagram and Facebook connection' })).toHaveAttribute(
+      'href',
+      '/accounts/meta',
+    );
   });
 
   it('does not offer the link to someone who is not an organisation owner or admin', async () => {
     mockApi(workspaceRoutes({ role: 'member', canManage: true }));
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     await screen.findByRole('heading', { name: 'Brands' });
-    expect(screen.queryByRole('link', { name: 'Meta accounts' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Instagram and Facebook connection' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows connected with its expiry date, and a connection that needs redoing', async () => {
@@ -583,10 +590,10 @@ describe('the workspace page', () => {
         ],
       }),
     );
-    renderApp('/workspaces/w1');
+    renderApp('/ventures/w1');
     expect(await screen.findByText('Connected')).toBeInTheDocument();
     expect(screen.getByText('Connection expires on 12 Feb 2027.')).toBeInTheDocument();
-    expect(screen.getByText('Reconnect needed')).toBeInTheDocument();
+    expect(screen.getByText('Reconnection needed')).toBeInTheDocument();
     expect(
       screen.getByText(/no longer accepts this connection.*expiry date: 1 Nov 2026/),
     ).toBeInTheDocument();

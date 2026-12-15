@@ -41,8 +41,10 @@ function ShellLayout() {
       firstRender.current = false;
       return;
     }
+    // An address with a hash points at something on the page, which the page focuses itself.
+    if (location.hash !== '') return;
     mainRef.current?.focus();
-  }, [location.pathname]);
+  }, [location.pathname, location.hash]);
 
   const showNewPost = !isComposerPath(location.pathname);
 

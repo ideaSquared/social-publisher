@@ -72,7 +72,10 @@ export function MainNav({
                 <Icon name={section.icon} />
                 {section.label}
                 {section.count !== undefined && count > 0 && (
-                  <CountBadge count={count} word={COUNT_WORDS[section.count]} />
+                  <>
+                    {' '}
+                    <CountBadge count={count} word={COUNT_WORDS[section.count]} />
+                  </>
                 )}
               </NavLink>
             </li>
@@ -109,7 +112,12 @@ export function TabBar() {
     <>
       <Icon name="more" />
       More
-      {moreCount > 0 && <CountBadge count={moreCount} word="need attention" />}
+      {moreCount > 0 && (
+        <>
+          {' '}
+          <CountBadge count={moreCount} word="need attention" />
+        </>
+      )}
     </>
   );
 
@@ -125,7 +133,10 @@ export function TabBar() {
                   <Icon name={section.icon} />
                   {section.label}
                   {section.count !== undefined && count > 0 && (
-                    <CountBadge count={count} word={COUNT_WORDS[section.count]} />
+                    <>
+                      {' '}
+                      <CountBadge count={count} word={COUNT_WORDS[section.count]} />
+                    </>
                   )}
                 </NavLink>
               </li>

@@ -114,6 +114,13 @@ export function toAccountDto(
     tiktok: toTiktokDto(extras.tiktok),
     youtube: toYoutubeDto(extras.youtube),
     linkedin: toLinkedinAccountDto(account, linkedinLogin, extras.linkedinPage, new Date()),
+    postiz:
+      account.platform === 'tiktok' && account.postizIntegrationId !== null
+        ? {
+            integrationId: account.postizIntegrationId,
+            channelName: account.postizChannelName ?? '',
+          }
+        : null,
     appDeletion: appDeletionOf(
       account.platform,
       extras.instagramDeleteState ?? null,

@@ -41,10 +41,16 @@ export function pollDelay(polls: number): number {
   return polls < 10 ? 1000 : 3000;
 }
 
-/** An account the app can test: it posts there, it is connected, and the person manages it. */
+/**
+ * An account the app can test: it posts there, it is connected, and the person manages it. A
+ * TikTok account that posts through Postiz is not: its test video would be public.
+ */
 export function isTestable(account: AccountListItemDto, canManage: boolean): boolean {
   return (
-    canManage && account.publishMode === 'automatic' && account.connectionStatus === 'connected'
+    canManage &&
+    account.publishMode === 'automatic' &&
+    account.connectionStatus === 'connected' &&
+    account.postiz === null
   );
 }
 

@@ -501,6 +501,19 @@ code {
   overflow-wrap: anywhere;
 }
 
+.trend-inbox {
+  margin: var(--sp-2) 0;
+}
+
+.trend-inbox ol {
+  margin: var(--sp-2) 0;
+  padding-left: 1.5rem;
+}
+
+.trend-inbox .notice p {
+  margin: var(--sp-1) 0;
+}
+
 .trend-caption {
   max-height: 9rem;
   overflow: auto;

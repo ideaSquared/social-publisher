@@ -38,6 +38,10 @@ import type {
   SetDiscordWebhookRequest,
   TiktokCreatorInfoDto,
   TiktokStatusDto,
+  PostizChannelDto,
+  PostizChannelsResponse,
+  PostizStatusDto,
+  SendToTiktokInboxResponse,
   YoutubeStatusDto,
   LinkedinOverviewDto,
   AssignMetaAccountRequest,
@@ -454,6 +458,42 @@ export async function getTiktokCreatorInfo(
     await request('GET', `/accounts/${id(accountId)}/tiktok/creator-info`, { signal }),
     'creator',
   );
+}
+
+// ---------- Postiz (publishes to TikTok for a linked TikTok account) ----------
+
+/** Whether the server has a Postiz API key. Without one nothing to do with Postiz is offered. */
+export async function getPostizStatus(signal?: AbortSignal): Promise<PostizStatusDto> {
+  return (await request('GET', '/postiz', { signal })) as PostizStatusDto;
+}
+
+/** The TikTok channels connected in Postiz. */
+export async function listPostizChannels(signal?: AbortSignal): Promise<PostizChannelDto[]> {
+  const body = (await request('GET', '/postiz/channels', { signal })) as PostizChannelsResponse;
+  return [...body.channels];
+}
+
+/** Links a TikTok account to a Postiz channel: its videos are then published through Postiz. */
+export async function linkPostiz(
+  accountId: string,
+  integrationId: string,
+): Promise<SocialAccountDto> {
+  return pick(
+    await request('PUT', `/accounts/${id(accountId)}/postiz`, { body: { integrationId } }),
+    'account',
+  );
+}
+
+/** Unlinks a TikTok account from Postiz. */
+export async function unlinkPostiz(accountId: string): Promise<SocialAccountDto> {
+  return pick(await request('DELETE', `/accounts/${id(accountId)}/postiz`), 'account');
+}
+
+/** Sends a trend's video to the account's TikTok inbox as a draft, through Postiz. */
+export async function sendToTiktokInbox(variantId: string): Promise<SendToTiktokInboxResponse> {
+  return (await request('POST', `/variants/${id(variantId)}/send-to-tiktok`, {
+    body: {},
+  })) as SendToTiktokInboxResponse;
 }
 
 // ---------- LinkedIn connection (company and showcase pages) ----------

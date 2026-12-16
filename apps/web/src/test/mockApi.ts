@@ -159,6 +159,7 @@ export function accountDto(overrides: Partial<SocialAccountDto> = {}): SocialAcc
     tiktok: null,
     youtube: null,
     linkedin: null,
+    postiz: null,
     appDeletion: 'app',
     lastTest: null,
     ...overrides,

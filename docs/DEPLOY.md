@@ -50,6 +50,7 @@ In GitHub, open the repository's **Settings > Secrets and variables > Actions** 
 | `TIKTOK_CLIENT_SECRET`   | Optional until you connect TikTok. The TikTok app's client secret: see below.                  |
 | `YOUTUBE_CLIENT_SECRET`  | Optional until you connect YouTube. The Google OAuth client's secret: see below.               |
 | `LINKEDIN_CLIENT_SECRET` | Optional until LinkedIn approves the app. The LinkedIn app's Primary Client Secret: see below. |
+| `POSTIZ_API_KEY`         | Optional. The Postiz API key, to publish to TikTok through Postiz: see below.                  |
 
 `META_APP_SECRET` is the app secret from the Meta app's **App settings > Basic**, not the
 "Instagram app secret". If the secret is set, the deploy stores it as a Worker secret, the same way
@@ -87,6 +88,13 @@ so changing it means connecting LinkedIn again (the page links stay). The Client
 `apps/api/wrangler.jsonc` (`LINKEDIN_CLIENT_ID`, empty until the app exists). Both are needed before
 LinkedIn can be connected. See [Set up LinkedIn](setup/linkedin-app.md).
 
+`POSTIZ_API_KEY` is the API key from Postiz (**Settings > Public API**). With it, a TikTok account
+linked to a Postiz channel on the Accounts page is published through Postiz, whose TikTok app TikTok
+has approved. It is stored as a Worker secret the same way, and skipped without an error when it is not
+set; nothing about Postiz is then shown, and TikTok works as before. The app never logs it. Postiz's
+address is public, in `apps/api/wrangler.jsonc` (`POSTIZ_API_URL`, Postiz's cloud by default). Changing
+the key changes nothing stored. See [Set up Postiz](setup/postiz.md).
+
 ## 3. Deploy
 
 Merge a pull request into `main`, or re-run the latest CI run on `main`. After the checks pass, CI:
@@ -95,7 +103,7 @@ Merge a pull request into `main`, or re-run the latest CI run on `main`. After t
 2. deploys through shipper (`deploy` job): checks the commit, builds the web app, uploads the Worker,
    checks `/api/v1/health` answers and rolls the Worker back if it does not, and posts the result to
    Discord;
-3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET`, `TIKTOK_CLIENT_SECRET`, `YOUTUBE_CLIENT_SECRET` and `LINKEDIN_CLIENT_SECRET` as secrets of the Worker (`worker-secrets` job).
+3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET`, `TIKTOK_CLIENT_SECRET`, `YOUTUBE_CLIENT_SECRET`, `LINKEDIN_CLIENT_SECRET` and `POSTIZ_API_KEY` as secrets of the Worker (`worker-secrets` job).
 
 You can also deploy `main` with `ship deploy social-publisher production`, roll back with
 `ship rollback social-publisher production`, and see what is live with `ship status social-publisher`.

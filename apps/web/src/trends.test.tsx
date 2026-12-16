@@ -67,6 +67,8 @@ function trendItem(overrides: Partial<TrendItemDto> = {}): TrendItemDto {
         posted: false,
         postedAt: null,
         postUrl: null,
+        postizChannel: null,
+        sentToInboxAt: null,
       },
       {
         variantId: 'v-tt',
@@ -78,6 +80,8 @@ function trendItem(overrides: Partial<TrendItemDto> = {}): TrendItemDto {
         posted: false,
         postedAt: null,
         postUrl: null,
+        postizChannel: null,
+        sentToInboxAt: null,
       },
     ],
     createdAt: '2026-12-10T10:00:00.000Z',

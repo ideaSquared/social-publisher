@@ -29,3 +29,8 @@ META_APP_SECRET=replace-with-the-meta-app-secret
 # encrypts the stored LinkedIn login. LINKEDIN_CLIENT_ID is in wrangler.jsonc. With MOCK_PUBLISHING=true
 # a stand-in LinkedIn is used and this is not needed.
 # LINKEDIN_CLIENT_SECRET=replace-with-the-linkedin-client-secret
+
+# The Postiz API key, from Postiz (Settings > Public API). Needed only to publish to TikTok through
+# Postiz. Without it nothing about Postiz is shown and TikTok works as before. POSTIZ_API_URL is in
+# wrangler.jsonc. With MOCK_PUBLISHING=true a stand-in Postiz is used and this is not needed.
+# POSTIZ_API_KEY=replace-with-the-postiz-api-key

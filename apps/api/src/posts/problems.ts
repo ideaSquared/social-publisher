@@ -11,6 +11,11 @@ import type { LinkColumns } from '../accounts/publish-mode.js';
 import type { Database, MediaAsset, SocialAccount, Transaction } from '../db/index.js';
 import { schema } from '../db/index.js';
 import type { PostContent } from '../media/post-media.js';
+import { POSTIZ_VIDEO_TYPE } from '../postiz/send.js';
+
+/** Said when a video for an account that posts through Postiz is not an MP4. */
+export const POSTIZ_MP4_ONLY_PROBLEM =
+  'This TikTok account posts through Postiz, which accepts only MP4 videos. Export the video as MP4 and add it again.';
 
 const { tiktokConnections } = schema;
 
@@ -42,7 +47,8 @@ export interface VariantToCheck {
  * post holds and how the variant would go out (the video rules apply to an account the app posts
  * to). For a TikTok account the app posts to, the settings TikTok's guidelines make the person
  * choose must be there, and they and the video are checked against what TikTok last said about
- * the account (its visibility options, its switches, the longest video it can post). Every place
+ * the account (its visibility options, its switches, the longest video it can post). A TikTok
+ * account linked to Postiz is not asked for those settings, but its video must be an MP4. Every place
  * that checks a variant before scheduling it calls this.
  */
 export function variantProblems(
@@ -58,7 +64,18 @@ export function variantProblems(
     video,
     publishMode,
   });
-  if (account.platform === 'tiktok' && publishMode === 'automatic' && video !== null) {
+  const viaPostiz = account.platform === 'tiktok' && account.postizIntegrationId !== null;
+  if (viaPostiz && publishMode === 'automatic' && content.video !== null) {
+    // Postiz publishes these. Its TikTok app chooses no visibility per post (every post is
+    // public), so the settings of the account's own TikTok login are not asked for.
+    if (content.video.video.mimeType !== POSTIZ_VIDEO_TYPE) problems.push(POSTIZ_MP4_ONLY_PROBLEM);
+  }
+  if (
+    account.platform === 'tiktok' &&
+    publishMode === 'automatic' &&
+    video !== null &&
+    !viaPostiz
+  ) {
     const creator =
       db
         .select({ facts: tiktokConnections.creatorFacts })

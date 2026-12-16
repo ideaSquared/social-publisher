@@ -57,6 +57,8 @@ export function listTrends(
   storage: MediaStorage,
   scope: WorkspaceScope,
   now: Date = new Date(),
+  /** True when Postiz is set up on the server, so a linked TikTok account can "Send to TikTok". */
+  postizConfigured = false,
 ): TrendListDto {
   if (scope.ids.length === 0) return { items: [], openCount: 0 };
   const rows = db
@@ -77,6 +79,8 @@ export function listTrends(
             platform: socialAccounts.platform,
             handle: socialAccounts.handle,
             profileUrl: socialAccounts.profileUrl,
+            postizChannel: socialAccounts.postizChannelName,
+            postizIntegrationId: socialAccounts.postizIntegrationId,
           })
           .from(publicationVariants)
           .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
@@ -84,7 +88,14 @@ export function listTrends(
           .orderBy(socialAccounts.platform, socialAccounts.handle)
           .all();
   const accountsByPost = new Map<string, TrendAccountDto[]>();
-  for (const { variant, platform, handle, profileUrl } of variantRows) {
+  for (const {
+    variant,
+    platform,
+    handle,
+    profileUrl,
+    postizChannel,
+    postizIntegrationId,
+  } of variantRows) {
     const list = accountsByPost.get(variant.postId) ?? [];
     const posted = isPosted(variant.status);
     list.push({
@@ -97,6 +108,11 @@ export function listTrends(
       posted,
       postedAt: posted ? (variant.publishedAt?.toISOString() ?? null) : null,
       postUrl: posted ? variant.externalUrl : null,
+      postizChannel:
+        postizConfigured && platform === 'tiktok' && postizIntegrationId !== null
+          ? (postizChannel ?? '')
+          : null,
+      sentToInboxAt: variant.inboxSentAt?.toISOString() ?? null,
     });
     accountsByPost.set(variant.postId, list);
   }

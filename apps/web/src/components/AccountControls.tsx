@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import {
   PLATFORMS,
   PLATFORM_RULES,
+  POSTIZ_NO_TEST_MESSAGE,
   allowedSitesText,
   createSocialAccountRequestSchema,
   formatAccountName,
@@ -31,6 +32,7 @@ import { lastTestedText } from './AccountTests.js';
 import { NextActionButton, StatusChip } from './AccountsList.js';
 import { DiscordWebhookControls } from './DiscordWebhookControls.js';
 import { TiktokControls } from './TiktokControls.js';
+import { PostizControls } from './PostizControls.js';
 import { YoutubeControls } from './YoutubeControls.js';
 import { LinkedinControls } from './LinkedinControls.js';
 import { ConfirmDelete } from './ConfirmDelete.js';
@@ -499,6 +501,14 @@ export function AccountPanel({
                 onConfigured={setLoginConfigured}
               />
             )}
+            {rules.linkVia === 'tiktok_login' && (
+              <PostizControls
+                account={account}
+                name={name}
+                canManage={editable}
+                onUpdated={onUpdated}
+              />
+            )}
             {rules.linkVia === 'youtube_login' && (
               <YoutubeControls
                 account={account}
@@ -523,7 +533,13 @@ export function AccountPanel({
           </PanelSection>
         )}
 
-        {!byHand && (
+        {!byHand && account.postiz !== null && (
+          <PanelSection title="Test">
+            <p>{POSTIZ_NO_TEST_MESSAGE}</p>
+          </PanelSection>
+        )}
+
+        {!byHand && account.postiz === null && (
           <PanelSection title="Test">
             <p>{lastTestedText(account)}</p>
             {onTest !== undefined && !confirming && (

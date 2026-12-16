@@ -353,6 +353,9 @@ export function ComposerForm({
   const location = useLocation();
   const timeZone = workspace.timezone;
   const onlyBrandId = brands.length === 1 ? (brands[0]?.id ?? '') : '';
+  /** True for a TikTok account linked to Postiz: Postiz publishes it, with no TikTok settings. */
+  const viaPostiz = (accountId: string): boolean =>
+    workspaceAccounts.find((account) => account.id === accountId)?.postiz != null;
   const modeOfVariant = (variant: VariantDto): AccountPublishMode =>
     workspaceAccounts.find((account) => account.id === variant.socialAccountId)?.publishMode ??
     variant.publishMode;
@@ -828,7 +831,8 @@ export function ComposerForm({
           account === undefined ||
           input.scheduledAt === null ||
           !('tiktok' in input) ||
-          account.platform !== 'tiktok'
+          account.platform !== 'tiktok' ||
+          viaPostiz(account.accountId)
         ) {
           return;
         }
@@ -1521,7 +1525,9 @@ export function ComposerForm({
                 editable
                   .filter(
                     ({ account }) =>
-                      account.platform === 'tiktok' && account.publishMode === 'automatic',
+                      account.platform === 'tiktok' &&
+                      account.publishMode === 'automatic' &&
+                      !viaPostiz(account.accountId),
                   )
                   .map(({ account, index }) => (
                     <TiktokSection
@@ -1539,6 +1545,22 @@ export function ComposerForm({
                       onChange={(next) => patchAccount(account.accountId, { tiktok: next })}
                       onCreator={reportTiktokCreator}
                     />
+                  ))}
+              {video !== null &&
+                editable
+                  .filter(
+                    ({ account }) =>
+                      account.platform === 'tiktok' &&
+                      account.publishMode === 'automatic' &&
+                      viaPostiz(account.accountId),
+                  )
+                  .map(({ account }) => (
+                    <div key={account.accountId} className="override tiktok-section">
+                      <p>
+                        {formatPlatformAccount('tiktok', account.handle)} posts through Postiz. The
+                        video is public to everyone, comments are on, and duet and stitch are off.
+                      </p>
+                    </div>
                   ))}
               {video !== null &&
                 editable

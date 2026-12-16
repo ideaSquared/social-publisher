@@ -3,6 +3,8 @@ import { Link } from 'react-router';
 import {
   CAROUSEL_MIN_IMAGES,
   PLATFORM_RULES,
+  TIKTOK_INBOX_DAILY_LIMIT,
+  TIKTOK_INBOX_HOURS,
   formatPlatformAccount,
   platformOpenUrl,
   platformUrlProblem,
@@ -13,6 +15,7 @@ import {
   getTrends,
   listDrafts,
   markVariantPosted,
+  sendToTiktokInbox,
   toApiError,
   undoVariantPosted,
 } from '../api/client.js';
@@ -366,8 +369,28 @@ function TrendAccountRow({
   const [urlError, setUrlError] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
+  const [sending, setSending] = useState(false);
   const rules = PLATFORM_RULES[account.platform];
   const name = formatPlatformAccount(account.platform, account.handle);
+  // A TikTok account linked to Postiz: the video goes to its TikTok inbox from here.
+  const viaPostiz =
+    account.platform === 'tiktok' && account.postizChannel !== null && item.video !== null;
+
+  async function sendToTiktok() {
+    setError(undefined);
+    setSending(true);
+    try {
+      const { sentAt } = await sendToTiktokInbox(account.variantId);
+      onChanged(
+        { ...account, sentToInboxAt: sentAt },
+        `Sent to the TikTok inbox: ${name}, ${title}.`,
+      );
+    } catch (caught) {
+      setError(toApiError(caught).message);
+    } finally {
+      setSending(false);
+    }
+  }
 
   async function copyCaption() {
     try {
@@ -467,24 +490,35 @@ function TrendAccountRow({
         </>
       ) : (
         <>
-          <div className="actions">
-            <button
-              type="button"
-              onClick={() => void copyCaption()}
-              disabled={account.caption === ''}
-              aria-label={`Copy caption for ${name}`}
-            >
-              Copy caption
-            </button>
-            <a
-              className="button"
-              href={platformOpenUrl(account.platform, account.caption, account.profileUrl)}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              Open {rules.label}
-            </a>
-          </div>
+          {viaPostiz ? (
+            <TiktokInbox
+              account={account}
+              name={name}
+              timeZone={item.workspaceTimezone}
+              sending={sending}
+              disabled={pending}
+              onSend={() => void sendToTiktok()}
+            />
+          ) : (
+            <div className="actions">
+              <button
+                type="button"
+                onClick={() => void copyCaption()}
+                disabled={account.caption === ''}
+                aria-label={`Copy caption for ${name}`}
+              >
+                Copy caption
+              </button>
+              <a
+                className="button"
+                href={platformOpenUrl(account.platform, account.caption, account.profileUrl)}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                Open {rules.label}
+              </a>
+            </div>
+          )}
           <details className="trend-address" open={urlError !== undefined}>
             <summary>Add the post’s address (optional)</summary>
             <TextField
@@ -499,7 +533,7 @@ function TrendAccountRow({
             <button
               type="button"
               className="secondary"
-              disabled={pending}
+              disabled={pending || sending}
               aria-label={`Mark as posted: ${name}`}
               onClick={() => void markPosted()}
             >
@@ -516,5 +550,72 @@ function TrendAccountRow({
         </p>
       )}
     </li>
+  );
+}
+
+/**
+ * "Send to TikTok" for a TikTok account linked to Postiz: Postiz puts the video and caption in the
+ * account's TikTok inbox as a draft. The person adds the sound and posts it in the TikTok app.
+ */
+function TiktokInbox({
+  account,
+  name,
+  timeZone,
+  sending,
+  disabled,
+  onSend,
+}: {
+  readonly account: TrendAccountDto;
+  readonly name: string;
+  readonly timeZone: string;
+  readonly sending: boolean;
+  readonly disabled: boolean;
+  readonly onSend: () => void;
+}) {
+  const sentAt = account.sentToInboxAt;
+  return (
+    <div className="trend-inbox">
+      {sentAt === null ? (
+        <p>
+          Send to TikTok puts the video and the caption in the TikTok inbox of {name} as a draft,
+          through Postiz. Then you add the sound on your phone.
+        </p>
+      ) : (
+        <div className="notice" role="note">
+          <p>Sent to the TikTok inbox at {formatWhen(sentAt, timeZone)}.</p>
+          <p>On your phone:</p>
+          <ol>
+            <li>Open TikTok.</li>
+            <li>Open the draft in your Inbox.</li>
+            <li>Tap Add sound and use the sound above.</li>
+            <li>Post it, then press Mark as posted here.</li>
+          </ol>
+          <p>
+            Finish the draft within {TIKTOK_INBOX_HOURS} hours of sending it. TikTok deletes it
+            after that.
+          </p>
+        </div>
+      )}
+      <div className="actions">
+        <button
+          type="button"
+          className="primary"
+          disabled={sending || disabled}
+          aria-label={`${sentAt === null ? 'Send to TikTok' : 'Send to TikTok again'}: ${name}`}
+          onClick={onSend}
+        >
+          {sentAt === null ? 'Send to TikTok' : 'Send to TikTok again'}
+        </button>
+      </div>
+      {sending && (
+        <p role="status">Sending the video to TikTok through Postiz. This can take a minute.</p>
+      )}
+      {sentAt !== null && (
+        <p className="meta">
+          Sending again puts another draft in the inbox. TikTok allows {TIKTOK_INBOX_DAILY_LIMIT}{' '}
+          waiting drafts per account in {TIKTOK_INBOX_HOURS} hours.
+        </p>
+      )}
+    </div>
   );
 }

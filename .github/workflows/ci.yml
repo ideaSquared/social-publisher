@@ -109,6 +109,7 @@ jobs:
       TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
       YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
       LINKEDIN_CLIENT_SECRET: ${{ secrets.LINKEDIN_CLIENT_SECRET }}
+      POSTIZ_API_KEY: ${{ secrets.POSTIZ_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -132,3 +133,6 @@ jobs:
       - name: Store the LinkedIn client secret, if one is given
         if: env.LINKEDIN_CLIENT_SECRET != ''
         run: printf '%s' "$LINKEDIN_CLIENT_SECRET" | pnpm --filter @sp/api exec wrangler secret put LINKEDIN_CLIENT_SECRET
+      - name: Store the Postiz API key, if one is given
+        if: env.POSTIZ_API_KEY != ''
+        run: printf '%s' "$POSTIZ_API_KEY" | pnpm --filter @sp/api exec wrangler secret put POSTIZ_API_KEY

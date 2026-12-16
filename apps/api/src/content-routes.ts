@@ -26,6 +26,8 @@ export interface ContentDeps {
   readonly providers: ProviderRegistry;
   /** Called after anything that changes when a variant is due, so the scheduler can re-plan. */
   readonly onScheduleChanged: () => Promise<void>;
+  /** True when Postiz is set up on the server (POSTIZ_API_KEY). Read at each request. */
+  readonly postizConfigured?: () => boolean;
 }
 
 /**
@@ -42,7 +44,7 @@ export function contentRoutes(deps: ContentDeps): Hono<AppEnv> {
   router.route('/', postRoutes(deps));
   router.route('/', calendarRoutes(deps.db, deps.storage));
   router.route('/', overviewRoutes(deps.db));
-  router.route('/', trendRoutes(deps.db, deps.storage));
+  router.route('/', trendRoutes(deps.db, deps.storage, deps.postizConfigured));
   router.route('/', campaignRoutes(deps));
   router.route('/', draftRoutes(deps));
   router.route('/', campaignSuggestionRoutes(deps));

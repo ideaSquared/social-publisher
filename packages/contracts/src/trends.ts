@@ -134,6 +134,13 @@ export interface TrendAccountDto {
   readonly postedAt: string | null;
   /** The post's address on the platform, when one was given. */
   readonly postUrl: string | null;
+  /**
+   * TikTok only: the name of the Postiz channel the account is linked to, when Postiz is set up
+   * on the server. The row then offers "Send to TikTok". Null otherwise.
+   */
+  readonly postizChannel: string | null;
+  /** When the video was last sent to the account's TikTok inbox through Postiz, or null. */
+  readonly sentToInboxAt: string | null;
 }
 
 /** One trend post on the Trends page. */

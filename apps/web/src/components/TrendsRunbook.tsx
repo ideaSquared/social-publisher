@@ -82,6 +82,26 @@ export function TrendsRunbook() {
         </li>
       </ol>
 
+      <h2>TikTok accounts that post through Postiz</h2>
+      <p>
+        If a TikTok row has a <strong>Send to TikTok</strong> button, use it instead of downloading
+        the video for that account:
+      </p>
+      <ol>
+        <li>
+          On the TikTok row, press <strong>Send to TikTok</strong>. The video and the caption go to
+          the account’s TikTok inbox as a draft.
+        </li>
+        <li>On your phone, open TikTok. Open the draft in your Inbox.</li>
+        <li>
+          Tap <strong>Add sound</strong> and use the sound under <strong>Sound to use</strong>.
+        </li>
+        <li>Post it in TikTok within 24 hours. TikTok deletes the draft after that.</li>
+        <li>
+          On this page, on the TikTok row, press <strong>Mark as posted</strong>.
+        </li>
+      </ol>
+
       <h2>If something is wrong</h2>
       <ul>
         <li>

@@ -13,6 +13,10 @@ This guide connects TikTok accounts to the app so it can **post videos** to them
 Post. It is built and tried against a stand-in TikTok only (`MOCK_PUBLISHING`). **Nothing has been sent
 to the real TikTok.** Every point marked UNVERIFIED below is where the first real post may differ.
 
+TikTok refused to approve this app for public posts. To post publicly, link each TikTok account to
+Postiz instead: see [Set up Postiz](postiz.md). A TikTok account linked to Postiz is published through
+Postiz, whether or not it is also connected here.
+
 Read these first:
 
 - TikTok has no organisation-wide login. **Each TikTok account is connected on its own**, from its

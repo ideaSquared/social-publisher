@@ -135,6 +135,24 @@ describe('validateDraftContent: video', () => {
     const content = 'Hook: Hi\nBeats:\n- a\nCaption for TikTok: Only this';
     expect(rules({ format: 'video', content, platforms: ['tiktok'] })).toEqual(['caption_missing']);
   });
+
+  it('accepts a Visuals: list as its own section, not part of the close', () => {
+    const content =
+      'Hook: Hi\nBeats:\n- a\nClose: Bye\nVisuals:\n- stock: dog on a beach\n- brand\nCaption: c';
+    expect(rules({ format: 'video', content, platforms: ['tiktok'] })).toEqual([]);
+    const parsed = parseDraftContent(content);
+    expect(parsed.sections.find((s) => s.name === 'close')?.text).toBe('Bye');
+    expect(parsed.sections.find((s) => s.name === 'visuals')?.items).toEqual([
+      'stock: dog on a beach',
+      'brand',
+    ]);
+  });
+
+  it('refuses Visuals: on anything but a video', () => {
+    expect(
+      rules({ format: 'card', content: 'Text.\nVisuals:\n- brand\nCaption: c', platforms: ['x'] }),
+    ).toEqual(['visuals_not_video']);
+  });
 });
 
 describe('validateDraftContent: carousel', () => {

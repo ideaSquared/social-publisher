@@ -343,6 +343,7 @@ export function postRoutes({
       post: getPostDto(db, storage, findPost(db, post.id) ?? post),
       scheduledAccounts: result.scheduledAccounts,
       draftAccounts: result.draftAccounts,
+      waitingForTiktok: result.waitingForTiktok,
     };
     return c.json(response);
   });

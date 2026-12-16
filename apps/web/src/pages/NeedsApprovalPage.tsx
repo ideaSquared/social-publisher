@@ -2,6 +2,8 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   PLATFORM_RULES,
+  TIKTOK_SCHEDULE_WINDOW_DAYS,
+  formatDay as formatDayWithYear,
   POST_FORMAT_LABELS,
   describePlannedSlot,
   formatAccountWithPlatform,
@@ -337,8 +339,16 @@ function ApproveWeek({
         (sum, result) => sum + result.scheduledAccounts,
         0,
       );
+      const tiktokWaiting = response.results.reduce(
+        (sum, result) => sum + result.waitingForTiktok,
+        0,
+      );
       lines.push(
-        `${approvedIds.size} ${approvedIds.size === 1 ? 'post' : 'posts'} approved, ${accountsDone} ${accountsDone === 1 ? 'account' : 'accounts'} scheduled.`,
+        `${approvedIds.size} ${approvedIds.size === 1 ? 'post' : 'posts'} approved, ${accountsDone} ${accountsDone === 1 ? 'account' : 'accounts'} scheduled.${
+          tiktokWaiting > 0
+            ? ` ${tiktokWaiting} TikTok ${tiktokWaiting === 1 ? 'account is' : 'accounts are'} more than ${TIKTOK_SCHEDULE_WINDOW_DAYS} days away and left as drafts to schedule later.`
+            : ''
+        }`,
       );
       for (const result of response.results) {
         if (result.outcome !== 'refused') continue;
@@ -523,7 +533,11 @@ function PostCard({
           response.draftAccounts > 0
             ? `, ${response.draftAccounts} left as ${response.draftAccounts === 1 ? 'a draft' : 'drafts'}`
             : ''
-        }.`,
+        }.${
+          response.waitingForTiktok.length > 0
+            ? ` ${response.waitingForTiktok.length === 1 ? 'A TikTok account is' : `${response.waitingForTiktok.length} TikTok accounts are`} more than ${TIKTOK_SCHEDULE_WINDOW_DAYS} days away, so ${response.waitingForTiktok.length === 1 ? 'it is' : 'they are'} left as ${response.waitingForTiktok.length === 1 ? 'a draft' : 'drafts'} to schedule from ${formatDayWithYear(response.waitingForTiktok.map((w) => w.canScheduleFrom).sort()[0] ?? '', true)}.`
+            : ''
+        }`,
       };
     }, 'This post cannot be approved yet:');
   }

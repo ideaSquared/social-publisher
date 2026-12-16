@@ -1,12 +1,22 @@
 import { and, eq, ne, or } from 'drizzle-orm';
 import { inList } from '../db/in-list.js';
-import { addDays, planPosts, utcToZonedDate, utcToZonedInput } from '@sp/contracts';
+import {
+  TIKTOK_SCHEDULE_WINDOW_DAYS,
+  addDays,
+  beyondTiktokWindow,
+  formatDay,
+  planPosts,
+  tiktokSchedulableFrom,
+  utcToZonedDate,
+  utcToZonedInput,
+} from '@sp/contracts';
 import type {
   ApprovalFilter,
   ApprovalItemDto,
   ApproveManyResultDto,
   ApprovePostRequest,
   ErrorBody,
+  WaitingForTiktokDto,
 } from '@sp/contracts';
 import { linkSelection } from '../accounts/publish-mode.js';
 import type { Database, Post } from '../db/index.js';
@@ -34,6 +44,7 @@ export interface ApproveResult {
   readonly postId: string;
   readonly scheduledAccounts: number;
   readonly draftAccounts: number;
+  readonly waitingForTiktok: readonly WaitingForTiktokDto[];
 }
 
 function stateMessage(post: Post): string {
@@ -59,6 +70,9 @@ function stateMessage(post: Post): string {
  * - The platform's rules are checked as when a post is saved with a time (`schedulingProblems`),
  *   with the post's format, so a carousel for Instagram needs no image.
  * - Accounts that are not ticked stay drafts, with their planned time kept.
+ * - A TikTok account whose time is more than `TIKTOK_SCHEDULE_WINDOW_DAYS` away is left a draft,
+ *   with its time kept, and the other accounts go ahead: TikTok cannot be scheduled that far
+ *   ahead. If nothing else is ticked, the request is refused and says from when it can be.
  */
 export function approvePost(db: Database, postId: string, options: ApproveOptions): ApproveResult {
   const now = options.now ?? new Date();
@@ -182,6 +196,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
 
     const problems: FieldList = [];
     const chosen: Array<{ id: string; at: Date; moved: boolean; typed: boolean }> = [];
+    const waitingForTiktok: WaitingForTiktokDto[] = [];
     for (const row of ticked) {
       const path = `variants.${row.variant.id}`;
       const typedTime = options.times?.[row.variant.id];
@@ -212,10 +227,27 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
           continue;
         }
       }
+      if (row.platform === 'tiktok' && beyondTiktokWindow(at, now)) {
+        waitingForTiktok.push({
+          variantId: row.variant.id,
+          plannedAt: at.toISOString(),
+          canScheduleFrom: utcToZonedDate(tiktokSchedulableFrom(at), timeZone),
+        });
+        continue;
+      }
       for (const message of variantProblems(tx, row, row.variant, content, post.format)) {
         problems.push({ path, message });
       }
       chosen.push({ id: row.variant.id, at, moved, typed: typedTime !== undefined });
+    }
+    if (chosen.length === 0 && problems.length === 0 && waitingForTiktok.length > 0) {
+      // Only TikTok accounts were ticked, and none is inside the window yet.
+      for (const waiting of waitingForTiktok) {
+        problems.push({
+          path: `variants.${waiting.variantId}`,
+          message: `TikTok can only be scheduled up to ${TIKTOK_SCHEDULE_WINDOW_DAYS} days ahead. This account can be scheduled from ${formatDay(waiting.canScheduleFrom, true)}.`,
+        });
+      }
     }
     if (problems.length > 0) {
       throw new HttpError(422, 'cannot_schedule', 'This post cannot be approved yet.', problems);
@@ -250,6 +282,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       postId: post.id,
       scheduledAccounts: chosen.length,
       draftAccounts: rows.length - chosen.length,
+      waitingForTiktok,
     };
   });
 }
@@ -383,11 +416,18 @@ export function approvalResultOf(
       postId,
       outcome: 'approved',
       scheduledAccounts: result.scheduledAccounts,
+      waitingForTiktok: result.waitingForTiktok.length,
       reasons: [],
     };
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
-    return { postId, outcome: 'refused', scheduledAccounts: 0, reasons: refusalReasons(error) };
+    return {
+      postId,
+      outcome: 'refused',
+      scheduledAccounts: 0,
+      waitingForTiktok: 0,
+      reasons: refusalReasons(error),
+    };
   }
 }
 

@@ -113,11 +113,18 @@ describe('To approve', () => {
         status: 200,
         body: {
           results: [
-            { postId: 'a', outcome: 'approved', scheduledAccounts: 2, reasons: [] },
+            {
+              postId: 'a',
+              outcome: 'approved',
+              scheduledAccounts: 2,
+              waitingForTiktok: 0,
+              reasons: [],
+            },
             {
               postId: 'b',
               outcome: 'refused',
               scheduledAccounts: 0,
+              waitingForTiktok: 0,
               reasons: ['The video is still processing.'],
             },
           ],
@@ -150,8 +157,20 @@ describe('To approve', () => {
         status: 200,
         body: {
           results: [
-            { postId: 'a', outcome: 'approved', scheduledAccounts: 1, reasons: [] },
-            { postId: 'b', outcome: 'approved', scheduledAccounts: 1, reasons: [] },
+            {
+              postId: 'a',
+              outcome: 'approved',
+              scheduledAccounts: 1,
+              waitingForTiktok: 0,
+              reasons: [],
+            },
+            {
+              postId: 'b',
+              outcome: 'approved',
+              scheduledAccounts: 1,
+              waitingForTiktok: 0,
+              reasons: [],
+            },
           ],
         },
       },

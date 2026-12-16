@@ -133,7 +133,15 @@ export interface QueueProblem {
   readonly text: string;
   /** True when choosing a time fixes it; false when the post itself must be edited. */
   readonly time: boolean;
+  /**
+   * True for a line that only says what will happen and does not stop approval: an account with
+   * no time, or a time that has passed, goes in the next free slot when the post is approved.
+   */
+  readonly note: boolean;
 }
+
+export const NO_TIME_NOTE = 'No time yet. It goes in the next free slot.';
+export const PAST_TIME_NOTE = 'This time has passed. It moves to the next free slot.';
 
 /** `accountProblems`, in the short words of the one-at-a-time view. */
 export function queueProblems(
@@ -146,12 +154,35 @@ export function queueProblems(
   const time = readTime(input, timeZone);
   const problems: QueueProblem[] = [];
   if ('problem' in time) {
-    problems.push({ text: input.trim() === '' ? 'Choose a time.' : time.problem, time: true });
+    problems.push(
+      input.trim() === ''
+        ? { text: NO_TIME_NOTE, time: true, note: true }
+        : { text: time.problem, time: true, note: false },
+    );
   } else if (time.at.getTime() <= now.getTime()) {
-    problems.push({ text: 'This time has passed. Choose a new time.', time: true });
+    problems.push({ text: PAST_TIME_NOTE, time: true, note: true });
   }
   const content = accountProblems(post, variant, input, timeZone, now).filter(
     (text) => text !== 'This time has passed.' && !('problem' in time && text === time.problem),
   );
-  return [...problems, ...content.map((text) => ({ text, time: false }))];
+  return [...problems, ...content.map((text) => ({ text, time: false, note: false }))];
+}
+
+/**
+ * The accounts of a post to approve. With `includeByHand` false, the accounts the person posts by
+ * hand are left out (they stay drafts and never reach Ready to post), unless every account is by
+ * hand: then all are kept, because a post must keep at least one account.
+ */
+export function accountsToApprove(
+  post: PostDto,
+  includeByHand: boolean,
+): { readonly approve: readonly VariantDto[]; readonly leftOut: readonly VariantDto[] } {
+  const drafts = post.variants.filter((variant) => variant.status === 'draft');
+  if (includeByHand) return { approve: drafts, leftOut: [] };
+  const automatic = drafts.filter((variant) => variant.publishMode === 'automatic');
+  if (automatic.length === 0) return { approve: drafts, leftOut: [] };
+  return {
+    approve: automatic,
+    leftOut: drafts.filter((variant) => variant.publishMode !== 'automatic'),
+  };
 }

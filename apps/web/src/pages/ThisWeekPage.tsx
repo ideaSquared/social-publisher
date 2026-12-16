@@ -17,6 +17,7 @@ import type { AttentionDto, AttentionVariantDto } from '@sp/contracts';
 import { listCalendar } from '../api/client.js';
 import { useAttention } from '../attention.js';
 import { RowStatus } from '../components/PostBox.js';
+import { ToApprove } from '../components/ToApprove.js';
 import { VentureNote } from '../components/VentureNote.js';
 import {
   UNTITLED_POST,
@@ -49,9 +50,12 @@ function usableWeek(value: string | null): value is string {
   return value !== null && isCalendarDate(value) && value >= '1900-01-01' && value <= '2200-12-31';
 }
 
-/** The home page: what needs the person, then what goes out this week. */
+/**
+ * The home page, the Inbox: posts to approve, then what else needs the person today, then what
+ * goes out this week.
+ */
 export function ThisWeekPage() {
-  useDocumentTitle('This week');
+  useDocumentTitle('Inbox');
   const { venture } = useVenture();
   const timeZone = venture?.timezone ?? DEFAULT_TIME_ZONE;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -72,22 +76,9 @@ export function ThisWeekPage() {
 
   return (
     <>
-      <h1>This week</h1>
+      <h1>Inbox</h1>
       <VentureNote />
-      <p className="week-range">
-        {formatDateRange(first, last)}. Times are in {timeZone}.
-      </p>
-      <div className="actions week-controls">
-        <button type="button" className="sm" onClick={() => goTo(addDays(monday, -7))}>
-          Previous week
-        </button>
-        <button type="button" className="sm" onClick={() => goTo(undefined)}>
-          This week
-        </button>
-        <button type="button" className="sm" onClick={() => goTo(addDays(monday, 7))}>
-          Next week
-        </button>
-      </div>
+      <ToApprove />
       <NeedsYou today={today} timeZone={timeZone} />
       <DraftsNote />
       <GoingOut
@@ -98,6 +89,24 @@ export function ThisWeekPage() {
         isCurrentWeek={monday === thisMonday}
         workspaceId={venture?.id}
         showVenture={venture === undefined}
+        controls={
+          <>
+            <p className="week-range">
+              {formatDateRange(first, last)}. Times are in {timeZone}.
+            </p>
+            <div className="actions week-controls">
+              <button type="button" className="sm" onClick={() => goTo(addDays(monday, -7))}>
+                Previous week
+              </button>
+              <button type="button" className="sm" onClick={() => goTo(undefined)}>
+                This week
+              </button>
+              <button type="button" className="sm" onClick={() => goTo(addDays(monday, 7))}>
+                Next week
+              </button>
+            </div>
+          </>
+        }
       />
     </>
   );
@@ -344,19 +353,18 @@ function NeedsList({
     );
   }
 
-  if (counts.awaitingApproval > 0) {
+  if ((counts.openTrends ?? 0) > 0) {
     rows.push(
       <NeedsRow
-        key="approval"
+        key="trends"
         tone="plain"
-        count={counts.awaitingApproval}
-        label={plural(counts.awaitingApproval, 'needs approval', 'need approval')}
-        linkLabel="Open Needs approval"
-        to="/needs-approval"
+        count={counts.openTrends ?? 0}
+        label={plural(counts.openTrends ?? 0, 'trend to post', 'trends to post')}
+        linkLabel="Open Trends"
+        to="/trends"
       >
         <p className="needs-detail">
-          {plural(counts.awaitingApproval, 'This post is', 'These posts are')} held until someone
-          approves {plural(counts.awaitingApproval, 'it', 'them')}.
+          Add the trending sound in the TikTok or Instagram app, post, then mark it as posted.
         </p>
       </NeedsRow>,
     );
@@ -451,7 +459,9 @@ function GoingOut({
   isCurrentWeek,
   workspaceId,
   showVenture,
+  controls,
 }: {
+  readonly controls: ReactNode;
   readonly dates: readonly string[];
   readonly today: string;
   readonly timeZone: string;
@@ -485,6 +495,7 @@ function GoingOut({
           ? 'Going out this week'
           : `Going out in the week of ${formatDayShort(first)}`}
       </h2>
+      {controls}
       {state.status === 'loading' && <p role="status">Loading this week&apos;s posts.</p>}
       {state.status === 'error' && <ErrorLine message={state.error.message} />}
       {state.status === 'ready' && (

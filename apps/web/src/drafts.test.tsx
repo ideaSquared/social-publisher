@@ -690,7 +690,7 @@ describe('editing', () => {
 describe('the menu entry and the This week line', () => {
   const link = (name: string) => screen.findByRole('link', { name });
 
-  it('puts Drafts before Needs approval, with failed plus waiting as its count', async () => {
+  it('puts Drafts after Campaigns, with failed plus waiting as its count', async () => {
     mockApi({ ...session, ...ventures, ...lists([failed, queued, building, built, rejected]) });
     renderApp('/');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
@@ -700,7 +700,7 @@ describe('the menu entry and the This week line', () => {
       .getAllByRole('link')
       .map((entry) => entry.textContent);
     expect(labels.findIndex((text) => text?.startsWith('Drafts'))).toBe(
-      labels.findIndex((text) => text?.startsWith('Needs approval')) - 1,
+      labels.findIndex((text) => text?.startsWith('Campaigns')) + 1,
     );
   });
 

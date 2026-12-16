@@ -134,7 +134,7 @@ describe('searching', () => {
         (option) => within(option).getByText(/./, { selector: '.search-option-label' }).textContent,
       ),
     ).toEqual([
-      'This week',
+      'Inbox',
       'Calendar',
       'Posts',
       'Needs approval',
@@ -364,7 +364,7 @@ describe('the helpers', () => {
   it('matches pages ignoring case and lists all of them for no text', () => {
     expect(matchPages('', []).length).toBe(13);
     expect(matchPages('SYSTEM', []).map((page) => page.to)).toEqual(['/system']);
-    expect(matchPages('x', [{ id: 'v1', name: 'Boot Camp' }])).toEqual([]);
+    expect(matchPages('zq', [{ id: 'v1', name: 'Boot Camp' }])).toEqual([]);
   });
 
   it('turns an answer into options in the order posts, campaigns, accounts', () => {

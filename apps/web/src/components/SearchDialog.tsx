@@ -22,7 +22,7 @@ export interface SearchResult {
 }
 
 const FIXED_PAGES: ReadonlyArray<{ readonly label: string; readonly to: string }> = [
-  { label: 'This week', to: '/' },
+  { label: 'Inbox', to: '/' },
   { label: 'Calendar', to: '/calendar' },
   { label: 'Posts', to: '/posts' },
   { label: 'Needs approval', to: '/needs-approval' },

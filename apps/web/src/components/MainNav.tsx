@@ -15,16 +15,16 @@ interface Section {
   readonly count?: CountKey;
 }
 
-/** The ten sections, in the order they are listed everywhere. */
+/** The ten sections, in the order they are listed everywhere: the daily work first. */
 export const SECTIONS: readonly Section[] = [
-  { to: '/', label: 'This week', icon: 'home', end: true },
-  { to: '/calendar', label: 'Calendar', icon: 'calendar' },
-  { to: '/posts', label: 'Posts', icon: 'posts' },
-  { to: '/drafts', label: 'Drafts', icon: 'drafts', count: 'drafts' },
+  { to: '/', label: 'Inbox', icon: 'home', end: true },
   { to: '/needs-approval', label: 'Needs approval', icon: 'approval', count: 'approval' },
   { to: '/ready-to-post', label: 'Ready to post', icon: 'ready', count: 'ready' },
   { to: '/trends', label: 'Trends', icon: 'trends', count: 'trends' },
+  { to: '/calendar', label: 'Calendar', icon: 'calendar' },
   { to: '/campaigns', label: 'Campaigns', icon: 'campaigns' },
+  { to: '/drafts', label: 'Drafts', icon: 'drafts', count: 'drafts' },
+  { to: '/posts', label: 'Posts', icon: 'posts' },
   { to: '/accounts', label: 'Accounts', icon: 'accounts', count: 'reconnect' },
   { to: '/ventures', label: 'Ventures', icon: 'ventures' },
 ];
@@ -98,7 +98,7 @@ export function MainNav({
 
 /** The sections the tab bar shows directly. The rest are under "More". */
 const TAB_SECTIONS = SECTIONS.filter((section) =>
-  ['/', '/calendar', '/posts', '/ready-to-post'].includes(section.to),
+  ['/', '/ready-to-post', '/trends', '/calendar'].includes(section.to),
 );
 
 /**
@@ -109,7 +109,7 @@ export function TabBar() {
   const counts = useCounts();
   const sheet = useRef<HTMLDialogElement | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
-  const moreCount = counts.approval + counts.reconnect + counts.drafts + counts.trends;
+  const moreCount = counts.approval + counts.reconnect + counts.drafts;
 
   function open() {
     sheet.current?.showModal();

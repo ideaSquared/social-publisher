@@ -54,7 +54,9 @@ export function TrendsRunbook() {
           Read <strong>Check before posting</strong>, if the trend has it.
         </li>
         <li>
-          Press <strong>Download video</strong>. Send the video to your phone.
+          On your phone, press <strong>Save video to Photos</strong>, then{' '}
+          <strong>Save Video</strong>. On a computer, press <strong>Download video</strong> and send
+          it to your phone.
         </li>
         <li>On your phone, open TikTok. Start a new post and choose the video.</li>
         <li>

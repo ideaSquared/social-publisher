@@ -1,0 +1,1 @@
+ALTER TABLE `publication_variants` ADD `awaiting_window` integer DEFAULT false NOT NULL;

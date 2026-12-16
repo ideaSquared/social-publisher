@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, lt, lte, not, or, sql } from 'drizzle-orm';
 import type { Logger } from '../logger.js';
+import { TIKTOK_SCHEDULE_WINDOW_DAYS, tiktokScheduleLimit } from '@sp/contracts';
 import type { FailureKind } from '@sp/contracts';
 import { variantIsAutomatic, variantIsManual } from '../accounts/publish-mode.js';
 import type { Database, MediaAsset, PublicationVariant } from '../db/index.js';
@@ -179,6 +180,51 @@ export function releaseTrendVariants(deps: EngineDeps): number {
     deps.logger.warn('A trend post had a time; it was put back to a draft', { variantId: id });
   }
   return released.length;
+}
+
+/**
+ * Schedules the TikTok accounts of approved posts that were approved too far ahead for TikTok
+ * (`awaitingWindow`), as soon as their planned time is inside the window. One whose time has
+ * already passed is not scheduled: it stays a draft for a person to decide, and stops waiting.
+ */
+export function scheduleAwaitingTiktok(deps: EngineDeps): number {
+  const now = clock(deps);
+  const waiting = and(
+    eq(publicationVariants.awaitingWindow, true),
+    eq(publicationVariants.status, 'draft'),
+    inArray(
+      publicationVariants.postId,
+      deps.db.select({ id: posts.id }).from(posts).where(eq(posts.approvalState, 'approved')),
+    ),
+  );
+  deps.db
+    .update(publicationVariants)
+    .set({ awaitingWindow: false, updatedAt: now })
+    .where(
+      and(
+        eq(publicationVariants.awaitingWindow, true),
+        or(isNull(publicationVariants.plannedAt), lte(publicationVariants.plannedAt, now)),
+      ),
+    )
+    .run();
+  const scheduled = deps.db
+    .update(publicationVariants)
+    .set({
+      status: 'scheduled',
+      scheduledAt: sql`${publicationVariants.plannedAt}`,
+      awaitingWindow: false,
+      updatedAt: now,
+    })
+    .where(and(waiting, lte(publicationVariants.plannedAt, tiktokScheduleLimit(now))))
+    .returning({ id: publicationVariants.id })
+    .all();
+  for (const { id } of scheduled) {
+    deps.logger.info('A TikTok account is inside the schedule window and was scheduled', {
+      variantId: id,
+      windowDays: TIKTOK_SCHEDULE_WINDOW_DAYS,
+    });
+  }
+  return scheduled.length;
 }
 
 /**
@@ -556,10 +602,17 @@ export function nextWakeTime(db: Database): Date | null {
         then max(${publicationVariants.scheduledAt}, coalesce(${publicationVariants.nextAttemptAt}, 0)) end)`,
       stale: sql<number | null>`min(case when ${publicationVariants.status} = 'publishing'
         then coalesce(${publicationVariants.publishStartedAt}, 0) + ${STALE_ATTEMPT_MS} end)`,
+      // When a TikTok account approved too far ahead comes inside TikTok's window.
+      window: sql<
+        number | null
+      >`min(case when ${publicationVariants.awaitingWindow} = 1 and ${publicationVariants.status} = 'draft' and ${publicationVariants.plannedAt} is not null
+        then ${publicationVariants.plannedAt} - ${TIKTOK_SCHEDULE_WINDOW_DAYS * 24 * 60 * 60 * 1000} end)`,
     })
     .from(publicationVariants)
     .get();
-  const times = [row?.due, row?.stale].filter((time): time is number => typeof time === 'number');
+  const times = [row?.due, row?.stale, row?.window].filter(
+    (time): time is number => typeof time === 'number',
+  );
   return times.length === 0 ? null : new Date(Math.min(...times));
 }
 
@@ -579,6 +632,7 @@ export interface TickResult {
 export async function runTick(deps: EngineDeps): Promise<TickResult> {
   const recovered = await recoverInterruptedVariants(deps);
   releaseTrendVariants(deps);
+  scheduleAwaitingTiktok(deps);
   const missed = failMissedVariants(deps);
   const ready = markManualVariantsReady(deps);
   const results: PublishResult[] = [];

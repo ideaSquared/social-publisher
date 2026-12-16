@@ -10,9 +10,14 @@ import type {
   ScheduleSettingsDto,
 } from '@sp/contracts';
 import { schema } from '../src/db/index.js';
-import { approvePost } from '../src/posts/approval.js';
+import { approvePost, unapprovePost } from '../src/posts/approval.js';
 import { silentLogger } from '../src/logger.js';
-import { findDueVariantIds, nextWakeTime, runTick } from '../src/publishing/engine.js';
+import {
+  findDueVariantIds,
+  nextWakeTime,
+  runTick,
+  scheduleAwaitingTiktok,
+} from '../src/publishing/engine.js';
 import type { EngineDeps } from '../src/publishing/engine.js';
 import { createMockProvider } from '../src/publishing/mock-provider.js';
 import type { MockProvider } from '../src/publishing/mock-provider.js';
@@ -718,11 +723,16 @@ describe('approving', () => {
     });
   });
 
-  it('refuses an account with no time at all, and one that breaks a platform rule', async () => {
+  it('puts an account with no time in the next free slot, and refuses one that breaks a platform rule', async () => {
     const noTime = await heldPost([{ account: 'linkedin' }]);
-    const missing = await alice.post(`/api/v1/posts/${noTime.id}/approve`, {});
-    expect(missing.status).toBe(422);
-    expect(missing.body.error.fields[0].message).toContain('No time is planned');
+    const placed = await withDb((db) =>
+      approvePost(db, noTime.id, { userId: aliceId, now: new Date('2099-02-01T00:00:00.000Z') }),
+    );
+    expect(placed).toMatchObject({ scheduledAccounts: 1, draftAccounts: 0 });
+    const placedVariant = variantFor(await reload(noTime.id), 'linkedin');
+    expect(placedVariant.status).toBe('scheduled');
+    // The first free LinkedIn slot from then (the window is 08:00 to 09:00 each day).
+    expect(placedVariant.scheduledAt).toMatch(/^2099-02-\d\dT08:\d\d:00\.000Z$/);
 
     const noImage = await heldPost([
       { account: 'instagram', at: '2099-10-02T12:00:00.000Z' },
@@ -1032,14 +1042,24 @@ describe('TikTok can only be scheduled 30 days ahead', () => {
   const now = new Date('2099-02-01T00:00:00.000Z');
   const approve = (postId: string, extra: Record<string, unknown> = {}) =>
     withDb((db) => approvePost(db, postId, { userId: aliceId, now, ...extra }));
+  const tick = (at: Date) =>
+    withDb((db) =>
+      scheduleAwaitingTiktok({
+        db,
+        providers: new Map(),
+        logger: silentLogger,
+        media: { publicUrl: (key) => `https://media.test/${key}`, publiclyReachable: true },
+        now: () => at,
+      }),
+    );
 
-  it('leaves a TikTok account more than 30 days away as a draft, and schedules the rest', async () => {
+  it('approves a TikTok account more than 30 days away and holds it, scheduling the rest', async () => {
     const post = await heldPost([
       { account: 'x', at: '2099-03-20T12:30:00.000Z' },
       { account: 'tiktok', at: '2099-03-20T17:00:00.000Z' },
     ]);
     const result = await approve(post.id);
-    expect(result).toMatchObject({ scheduledAccounts: 1, draftAccounts: 1 });
+    expect(result).toMatchObject({ scheduledAccounts: 1, draftAccounts: 0 });
     expect(result.waitingForTiktok).toEqual([
       {
         variantId: variantFor(post, 'tiktok').id,
@@ -1050,7 +1070,6 @@ describe('TikTok can only be scheduled 30 days ahead', () => {
     const after = await reload(post.id);
     expect(after.approvalState).toBe('approved');
     expect(variantFor(after, 'x').status).toBe('scheduled');
-    // Still a draft, and its time is kept so it can be scheduled later.
     expect(variantFor(after, 'tiktok')).toMatchObject({
       status: 'draft',
       scheduledAt: null,
@@ -1058,29 +1077,53 @@ describe('TikTok can only be scheduled 30 days ahead', () => {
     });
   });
 
-  it('schedules a TikTok account that is inside the window, 30 days exactly included', async () => {
+  it('schedules the held TikTok account once its time is inside the window, and not before', async () => {
+    const post = await heldPost([{ account: 'tiktok', at: '2099-03-20T17:00:00.000Z' }]);
+    // Approving with only TikTok ticked and far ahead still works.
+    expect(await approve(post.id)).toMatchObject({ scheduledAccounts: 0 });
+    await tick(new Date('2099-02-17T00:00:00.000Z'));
+    expect(variantFor(await reload(post.id), 'tiktok').status).toBe('draft');
+    expect(await tick(new Date('2099-02-18T17:00:00.000Z'))).toBeGreaterThanOrEqual(1);
+    expect(variantFor(await reload(post.id), 'tiktok')).toMatchObject({
+      status: 'scheduled',
+      scheduledAt: '2099-03-20T17:00:00.000Z',
+    });
+    // Nothing is scheduled twice.
+    expect(await tick(new Date('2099-02-19T00:00:00.000Z'))).toBe(0);
+  });
+
+  it('wakes the scheduler when the window opens', async () => {
+    const post = await heldPost([{ account: 'tiktok', at: '2099-04-20T17:00:00.000Z' }]);
+    await approve(post.id);
+    const wake = await withDb((db) => nextWakeTime(db));
+    expect(wake?.getTime()).toBeLessThanOrEqual(Date.parse('2099-03-21T17:00:00.000Z'));
+  });
+
+  it('does not schedule a held account after the approval is undone', async () => {
+    const post = await heldPost([{ account: 'tiktok', at: '2099-05-20T17:00:00.000Z' }]);
+    await approve(post.id);
+    await withDb((db) => unapprovePost(db, post.id));
+    await tick(new Date('2099-05-19T00:00:00.000Z'));
+    expect(variantFor(await reload(post.id), 'tiktok').status).toBe('draft');
+  });
+
+  it('schedules a TikTok account that is inside the window straight away, 30 days exactly included', async () => {
     const post = await heldPost([
       { account: 'tiktok', at: '2099-03-03T00:00:00.000Z' },
       { account: 'x', at: '2099-02-10T12:30:00.000Z' },
     ]);
     const result = await approve(post.id);
-    expect(result).toMatchObject({ scheduledAccounts: 2, draftAccounts: 0, waitingForTiktok: [] });
+    expect(result).toMatchObject({ scheduledAccounts: 2, waitingForTiktok: [] });
     expect(variantFor(await reload(post.id), 'tiktok').status).toBe('scheduled');
   });
 
-  it('refuses when only TikTok accounts are ticked and none is inside the window', async () => {
-    const post = await heldPost([
-      { account: 'x', at: '2099-02-10T12:30:00.000Z' },
-      { account: 'tiktok', at: '2099-03-20T17:00:00.000Z' },
-    ]);
-    await expect(
-      approve(post.id, { variantIds: [variantFor(post, 'tiktok').id] }),
-    ).rejects.toMatchObject({
-      status: 422,
-    });
-    const after = await reload(post.id);
-    expect(after.approvalState).toBe('awaiting_approval');
-    expect(variantFor(after, 'x').status).toBe('draft');
+  it('puts a TikTok account with no time in the next free slot inside the window', async () => {
+    const post = await heldPost([{ account: 'tiktok' }]);
+    const result = await approve(post.id);
+    expect(result).toMatchObject({ scheduledAccounts: 1, waitingForTiktok: [] });
+    const at = variantFor(await reload(post.id), 'tiktok').scheduledAt ?? '';
+    expect(Date.parse(at)).toBeGreaterThan(now.getTime());
+    expect(Date.parse(at)).toBeLessThanOrEqual(now.getTime() + 30 * 86_400_000);
   });
 
   it('does not hold back other platforms planned just as far ahead', async () => {

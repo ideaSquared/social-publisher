@@ -183,6 +183,13 @@
       "when": 1797426646145,
       "tag": "0025_add_postiz_channel",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797446544882,
+      "tag": "0026_add_awaiting_window",
+      "breakpoints": true
     }
   ]
 }

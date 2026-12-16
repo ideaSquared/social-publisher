@@ -4,7 +4,6 @@ import {
   TIKTOK_SCHEDULE_WINDOW_DAYS,
   addDays,
   beyondTiktokWindow,
-  formatDay,
   planPosts,
   tiktokSchedulableFrom,
   utcToZonedDate,
@@ -65,14 +64,15 @@ function stateMessage(post: Post): string {
  * it), and the post becomes approved. All or nothing: if any ticked account cannot be scheduled,
  * the request is refused with a reason for each and nothing changes.
  *
- * - No time, or a time in the past, is refused, unless `useNextFreeSlot` puts that account in the
- *   next free slot of its platform: inside the post's campaign dates when it has them.
+ * - An account with no time is put in the next free slot of its platform (inside the post's
+ *   campaign dates when it has them), so approving never needs a time. A time in the past is
+ *   refused, unless `useNextFreeSlot` moves it to that slot too.
  * - The platform's rules are checked as when a post is saved with a time (`schedulingProblems`),
  *   with the post's format, so a carousel for Instagram needs no image.
  * - Accounts that are not ticked stay drafts, with their planned time kept.
- * - A TikTok account whose time is more than `TIKTOK_SCHEDULE_WINDOW_DAYS` away is left a draft,
- *   with its time kept, and the other accounts go ahead: TikTok cannot be scheduled that far
- *   ahead. If nothing else is ticked, the request is refused and says from when it can be.
+ * - A TikTok account whose time is more than `TIKTOK_SCHEDULE_WINDOW_DAYS` away is approved but
+ *   not scheduled yet: it stays a draft with its time kept and `awaitingWindow` set, and the
+ *   scheduler schedules it once the time is inside the window. The other accounts go ahead.
  */
 export function approvePost(db: Database, postId: string, options: ApproveOptions): ApproveResult {
   const now = options.now ?? new Date();
@@ -134,12 +134,14 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
     // has them and they have not ended; otherwise, or when the campaign has no free slot left,
     // from today for 60 days.
     const moves = new Map<string, Date | null>();
+    // An account with no time always gets one (approving never needs a time chosen); a time in
+    // the past is only moved when asked.
     const slotRows = ticked.filter((row) => {
       const given = options.times?.[row.variant.id];
       const at = given === undefined ? row.variant.plannedAt : new Date(given);
-      return at === null || at.getTime() <= now.getTime();
+      return at === null || (options.useNextFreeSlot === true && at.getTime() <= now.getTime());
     });
-    if (options.useNextFreeSlot === true && slotRows.length > 0) {
+    if (slotRows.length > 0) {
       const today = utcToZonedDate(now, timeZone);
       const campaign =
         post.campaignId === null
@@ -195,25 +197,31 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
     }
 
     const problems: FieldList = [];
-    const chosen: Array<{ id: string; at: Date; moved: boolean; typed: boolean }> = [];
+    const chosen: Array<{
+      id: string;
+      at: Date;
+      moved: boolean;
+      typed: boolean;
+      /** TikTok too far ahead: approved, kept as a draft, scheduled by the scheduler later. */
+      awaiting: boolean;
+    }> = [];
     const waitingForTiktok: WaitingForTiktokDto[] = [];
     for (const row of ticked) {
       const path = `variants.${row.variant.id}`;
       const typedTime = options.times?.[row.variant.id];
       let at = typedTime === undefined ? row.variant.plannedAt : new Date(typedTime);
       let moved = false;
-      if (at === null && options.useNextFreeSlot !== true) {
-        problems.push({ path, message: 'No time is planned for this account. Choose a time.' });
-        continue;
-      }
       if (at === null || at.getTime() <= now.getTime()) {
         const local = at === null ? '' : utcToZonedInput(at, timeZone).replace('T', ' ');
-        if (options.useNextFreeSlot === true) {
+        if (at === null || options.useNextFreeSlot === true) {
           const free = moves.get(row.variant.id) ?? null;
-          if (free === null) {
+          if (free === null || (row.platform === 'tiktok' && beyondTiktokWindow(free, now))) {
             problems.push({
               path,
-              message: 'There is no free recommended time in the next 60 days.',
+              message:
+                row.platform === 'tiktok'
+                  ? `There is no free recommended time in the next ${TIKTOK_SCHEDULE_WINDOW_DAYS} days, which is as far ahead as TikTok can be scheduled.`
+                  : 'There is no free recommended time in the next 60 days.',
             });
             continue;
           }
@@ -227,27 +235,24 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
           continue;
         }
       }
-      if (row.platform === 'tiktok' && beyondTiktokWindow(at, now)) {
+      const awaiting = row.platform === 'tiktok' && beyondTiktokWindow(at, now);
+      if (awaiting) {
         waitingForTiktok.push({
           variantId: row.variant.id,
           plannedAt: at.toISOString(),
           canScheduleFrom: utcToZonedDate(tiktokSchedulableFrom(at), timeZone),
         });
-        continue;
       }
       for (const message of variantProblems(tx, row, row.variant, content, post.format)) {
         problems.push({ path, message });
       }
-      chosen.push({ id: row.variant.id, at, moved, typed: typedTime !== undefined });
-    }
-    if (chosen.length === 0 && problems.length === 0 && waitingForTiktok.length > 0) {
-      // Only TikTok accounts were ticked, and none is inside the window yet.
-      for (const waiting of waitingForTiktok) {
-        problems.push({
-          path: `variants.${waiting.variantId}`,
-          message: `TikTok can only be scheduled up to ${TIKTOK_SCHEDULE_WINDOW_DAYS} days ahead. This account can be scheduled from ${formatDay(waiting.canScheduleFrom, true)}.`,
-        });
-      }
+      chosen.push({
+        id: row.variant.id,
+        at,
+        moved,
+        typed: typedTime !== undefined,
+        awaiting,
+      });
     }
     if (problems.length > 0) {
       throw new HttpError(422, 'cannot_schedule', 'This post cannot be approved yet.', problems);
@@ -258,8 +263,11 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       const changed = item.moved || item.typed;
       tx.update(publicationVariants)
         .set({
-          status: 'scheduled',
-          scheduledAt: item.at,
+          // A TikTok account too far ahead stays a draft with its time; the scheduler schedules
+          // it once the time is inside TikTok's window.
+          status: item.awaiting ? 'draft' : 'scheduled',
+          scheduledAt: item.awaiting ? null : item.at,
+          awaitingWindow: item.awaiting,
           plannedAt: item.at,
           plannedAtSource: changed ? 'manual' : (previous?.plannedAtSource ?? 'manual'),
           ...FRESH_ATTEMPT,
@@ -280,7 +288,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       .run();
     return {
       postId: post.id,
-      scheduledAccounts: chosen.length,
+      scheduledAccounts: chosen.filter((item) => !item.awaiting).length,
       draftAccounts: rows.length - chosen.length,
       waitingForTiktok,
     };
@@ -372,7 +380,13 @@ export function unapprovePost(db: Database, postId: string, now = new Date()): v
       throw conflict('Part of this post has already gone out, so the approval cannot be undone.');
     }
     tx.update(publicationVariants)
-      .set({ status: 'draft', scheduledAt: null, ...FRESH_ATTEMPT, updatedAt: now })
+      .set({
+        status: 'draft',
+        scheduledAt: null,
+        awaitingWindow: false,
+        ...FRESH_ATTEMPT,
+        updatedAt: now,
+      })
       .where(
         and(
           eq(publicationVariants.postId, post.id),

@@ -346,7 +346,7 @@ function ApproveWeek({
       lines.push(
         `${approvedIds.size} ${approvedIds.size === 1 ? 'post' : 'posts'} approved, ${accountsDone} ${accountsDone === 1 ? 'account' : 'accounts'} scheduled.${
           tiktokWaiting > 0
-            ? ` ${tiktokWaiting} TikTok ${tiktokWaiting === 1 ? 'account is' : 'accounts are'} more than ${TIKTOK_SCHEDULE_WINDOW_DAYS} days away and left as drafts to schedule later.`
+            ? ` ${tiktokWaiting} TikTok ${tiktokWaiting === 1 ? 'account is' : 'accounts are'} more than ${TIKTOK_SCHEDULE_WINDOW_DAYS} days away and will be scheduled automatically once they are inside that window.`
             : ''
         }`,
       );
@@ -535,7 +535,7 @@ function PostCard({
             : ''
         }.${
           response.waitingForTiktok.length > 0
-            ? ` ${response.waitingForTiktok.length === 1 ? 'A TikTok account is' : `${response.waitingForTiktok.length} TikTok accounts are`} more than ${TIKTOK_SCHEDULE_WINDOW_DAYS} days away, so ${response.waitingForTiktok.length === 1 ? 'it is' : 'they are'} left as ${response.waitingForTiktok.length === 1 ? 'a draft' : 'drafts'} to schedule from ${formatDayWithYear(response.waitingForTiktok.map((w) => w.canScheduleFrom).sort()[0] ?? '', true)}.`
+            ? ` ${response.waitingForTiktok.length === 1 ? 'A TikTok account is' : `${response.waitingForTiktok.length} TikTok accounts are`} more than ${TIKTOK_SCHEDULE_WINDOW_DAYS} days away, so ${response.waitingForTiktok.length === 1 ? 'it is' : 'they are'} approved and will be scheduled automatically from ${formatDayWithYear(response.waitingForTiktok.map((w) => w.canScheduleFrom).sort()[0] ?? '', true)}.`
             : ''
         }`,
       };

@@ -37,6 +37,7 @@ const ROUTES: readonly (readonly [string, string])[] = [
   ['GET', '/media/video/abc'],
   ['POST', '/media/video/abc/complete'],
   ['DELETE', '/media/video/abc'],
+  ['GET', '/posts'],
   ['PUT', '/posts/ISQ-A01'],
   ['GET', '/posts/ISQ-A01'],
   ['DELETE', '/posts/ISQ-A01'],

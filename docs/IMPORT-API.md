@@ -13,7 +13,7 @@ The app's address in the examples is `https://social.ideasquared.co.uk`. All exa
 3. [`GET /whoami`](#3-get-apiv1importwhoami)
 4. [`POST /media`](#4-post-apiv1importmedia)
 5. [`PUT /posts/:key`](#5-put-apiv1importpostskey)
-6. [`GET /posts/:key`](#6-get-apiv1importpostskey)
+6. [`GET /posts/:key`](#6-get-apiv1importpostskey), and [`GET /posts`](#6a-get-apiv1importposts) (list)
 7. [`DELETE /posts/:key`](#7-delete-apiv1importpostskey)
 8. [Idempotency and state rules](#8-idempotency-and-state-rules)
 9. [Matching rules](#9-matching-rules)
@@ -66,11 +66,11 @@ so there is nothing for another website to borrow.
 
 ### Key scopes
 
-| Scope    | May call                                                                                                                                                                                                                                                                                       |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `drafts` | `GET /whoami`, `GET /context`, `PUT` and `GET /drafts/:key`. See [DRAFTS-API.md](DRAFTS-API.md). It cannot create posts.                                                                                                                                                                       |
-| `build`  | `GET /whoami`, `GET /context`, `GET /drafts/:key`, the build routes (`GET /drafts`, `POST /drafts/claim`, `/drafts/:key/extend`, `/drafts/:key/result`), and everything that builds posts: `POST /media`, the video routes, and `PUT`, `GET` and `DELETE /posts/:key`. It cannot write drafts. |
-| `full`   | Every import route, including any added later. Only a `full` key may call `PUT /campaigns` and the external post routes (sections 13 and 14), and only a `full` key may send `handledOutside` with `PUT /posts/:key` (section 5, "Already handled outside the app").                           |
+| Scope    | May call                                                                                                                                                                                                                                                                                                                    |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `drafts` | `GET /whoami`, `GET /context`, `PUT` and `GET /drafts/:key`. See [DRAFTS-API.md](DRAFTS-API.md). It cannot create posts.                                                                                                                                                                                                    |
+| `build`  | `GET /whoami`, `GET /context`, `GET /drafts/:key`, the build routes (`GET /drafts`, `POST /drafts/claim`, `/drafts/:key/extend`, `/drafts/:key/result`), and everything that builds posts: `POST /media`, the video routes, and `PUT`, `GET` and `DELETE /posts/:key`, and `GET /posts` (the list). It cannot write drafts. |
+| `full`   | Every import route, including any added later. Only a `full` key may call `PUT /campaigns` and the external post routes (sections 13 and 14), and only a `full` key may send `handledOutside` with `PUT /posts/:key` (section 5, "Already handled outside the app").                                                        |
 
 - Keys made before scopes existed are `full`, so nothing that works today stops working.
 - A request outside the key's scope is refused with `403` and `key_scope`, before the route does
@@ -518,6 +518,69 @@ The current state of an imported post.
   accounts posted by hand have the address the owner entered, or null.
 - The owner's reason for rejecting, and anything about platform ids, is not returned.
 - `404` if no imported post has that key. A post made in the app has no key and is never found.
+
+## 6a. `GET /api/v1/import/posts`
+
+Lists the organisation's imported posts, metadata only: no captions, notes, link or media. Read
+only: it changes no post and no lease. Needs a `build` or `full` key (the same as `GET /posts/:key`,
+which reads the same data); a `drafts` key gets `403` `key_scope`. Posts made in the app have no
+key and are never listed.
+
+| Query           | Meaning                                                                                                        |
+| --------------- | -------------------------------------------------------------------------------------------------------------- |
+| `brand`         | A brand name (matched as in section 9) or a brand id. An unknown or ambiguous brand is `422`.                  |
+| `status`        | `draft`, `scheduled` or `published`. Matches a post if **any** variant has that status.                        |
+| `unscheduled`   | `true`: only posts with no `scheduled` and no `published` variant. (`draft` + `published` is not unscheduled.) |
+| `approvalState` | `approved`, `awaiting_approval`, `not_needed` or `rejected`.                                                   |
+| `kind`          | `standard` or `trend`.                                                                                         |
+| `updatedSince`  | ISO 8601 time. Posts whose own or any variant's last change is at or after it.                                 |
+| `limit`         | 1 to 500. Default 100.                                                                                         |
+| `cursor`        | A `nextCursor` from the last page. Opaque: do not build one.                                                   |
+
+Filters are optional and combine (all must match). Posts come oldest first by creation time, then
+key, so paging is stable. A bad value or cursor is `400`.
+
+```bash
+curl -H "Authorization: Bearer $IMPORT_KEY" \
+  "$APP/api/v1/import/posts?unscheduled=true&brand=AdoptDontShop&limit=2"
+```
+
+```json
+{
+  "posts": [
+    {
+      "key": "ADS-V00",
+      "brand": "AdoptDontShop",
+      "title": "Meet Biscuit",
+      "postId": "6f1c0b6e-0000-4000-8000-000000000020",
+      "webPath": "/posts/6f1c0b6e-0000-4000-8000-000000000020",
+      "approvalState": "awaiting_approval",
+      "kind": "standard",
+      "trendSound": null,
+      "trendUseBy": null,
+      "lastImportedAt": "2027-01-12T09:30:00.000Z",
+      "newContentSinceRejection": false,
+      "variants": [
+        {
+          "platform": "instagram",
+          "account": "@adoptdontshop",
+          "status": "draft",
+          "plannedAt": "2027-01-19T12:00:00.000Z",
+          "scheduledAt": null,
+          "publishedAt": null,
+          "publishedUrl": null,
+          "handledOutside": false
+        }
+      ]
+    }
+  ],
+  "nextCursor": "WzE4MDAwMDAwMDAwMDAsIkFEUy1WMDAiXQ"
+}
+```
+
+Each item is the same as `GET /posts/:key`, plus `brand` and `title`. `nextCursor` is `null` on the
+last page. A post that changes between pages can appear on a later page than it would now; page
+through once and use `updatedSince` to pick up changes.
 
 ## 7. `DELETE /api/v1/import/posts/:key`
 

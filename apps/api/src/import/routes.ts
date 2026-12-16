@@ -43,6 +43,7 @@ import { brandsOf, resolveBrand } from './matching.js';
 import {
   IMPORT_JSON_MAX_BYTES,
   importMediaQuerySchema,
+  importPostListQuerySchema,
   importPostRequestSchema,
   draftKeySchema,
   postKeySchema,
@@ -51,7 +52,13 @@ import { readImportContext } from './context.js';
 import { importCampaign } from './campaigns.js';
 import { loadScheduleSettings, saveScheduleSettings } from '../schedule/service.js';
 import { deleteExternalPost, listExternalPosts, saveExternalPost } from './external-posts.js';
-import { deleteImportedPost, findImportedPost, importPost, readImportedPost } from './service.js';
+import {
+  deleteImportedPost,
+  findImportedPost,
+  importPost,
+  listImportedPosts,
+  readImportedPost,
+} from './service.js';
 
 const { organisations, socialAccounts, mediaAssets, scheduleSettings } = schema;
 
@@ -333,6 +340,19 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
     );
     if (result.response.outcome !== 'unchanged') await scheduleChanged();
     return c.json(result.response, result.status);
+  });
+
+  router.get('/posts', async (c) => {
+    const { organisationId } = c.get('importKey');
+    const query = parse(importPostListQuerySchema, c.req.query());
+    const list = await audited(
+      c,
+      'list_posts',
+      null,
+      () => listImportedPosts(db, organisationId, query),
+      (done) => `${done.posts.length}`,
+    );
+    return c.json(list);
   });
 
   router.get('/posts/:key', async (c) => {

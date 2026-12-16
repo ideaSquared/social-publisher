@@ -15,6 +15,7 @@ import { SelectField, TextField } from '../components/fields.js';
 import { ImageDownloads } from '../components/ImageDownloads.js';
 import { ResultBanner } from '../components/ResultBanner.js';
 import { StatusChip } from '../components/StatusChip.js';
+import { TrendsRunbook } from '../components/TrendsRunbook.js';
 import type { Banner } from '../components/ResultBanner.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { VideoDownloads } from '../components/VideoDownloads.js';
@@ -99,6 +100,7 @@ function Trends({
         the video, add the sound in the app, upload it there, then mark each account as posted here.
         The app does not schedule or publish them.
       </p>
+      <TrendsRunbook />
       <ResultBanner
         banner={banner}
         takeFocus={false}

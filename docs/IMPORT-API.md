@@ -993,6 +993,18 @@ when it has none, or the stored one when neither gives a date (so a campaign wit
 posts have all gone out is finished and left out, and one with no dated post and status `planned` is
 listed as `planned`). `startDate` and `endDate` there are the campaign's own, and null without them.
 
+## 13a. `GET` and `PUT /api/v1/import/schedule-settings/:workspaceId`
+
+A venture's schedule settings: week 1, the break, and the recommended windows and limits for each
+platform group. **Only a `full` key may call them** (any other scope gets `403` `key_scope`). The
+venture is a workspace id from `whoami`; another organisation's, or one that does not exist, is
+`404`.
+
+`GET` returns `{ "settings": ScheduleSettingsDto }`, as the Schedule settings page reads it.
+`PUT` takes the same body as that page (`week1Start`, a Monday; `breakStart` and `breakWeeks`;
+`times` for every platform group) and returns `{ "settings": ... }`. It is the same save: it changes
+no post's time. Invalid settings are `400` with the page's messages.
+
 ## 14. External posts
 
 An **external post** is a record of a post that is handled outside the app, for example one already

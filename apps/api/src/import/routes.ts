@@ -7,6 +7,7 @@ import {
   draftResultRequestSchema,
   extendDraftRequestSchema,
   importCampaignRequestSchema,
+  scheduleSettingsRequestSchema,
   importDraftListQuerySchema,
   externalPostKeySchema,
   externalPostListQuerySchema,
@@ -48,6 +49,7 @@ import {
 } from './schema.js';
 import { readImportContext } from './context.js';
 import { importCampaign } from './campaigns.js';
+import { loadScheduleSettings, saveScheduleSettings } from '../schedule/service.js';
 import { deleteExternalPost, listExternalPosts, saveExternalPost } from './external-posts.js';
 import { deleteImportedPost, findImportedPost, importPost, readImportedPost } from './service.js';
 
@@ -520,6 +522,46 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
       (done) => done.response.outcome,
     );
     return c.json(result.response, result.status);
+  });
+
+  // ---------- schedule settings (full keys only) ----------
+
+  /** A venture of the key's organisation, by id. Internal workspaces are not offered. */
+  const importWorkspace = (c: Context<ImportEnv>) => {
+    const workspace = db
+      .select()
+      .from(schema.workspaces)
+      .where(
+        and(
+          eq(schema.workspaces.id, c.req.param('workspaceId') ?? ''),
+          eq(schema.workspaces.organisationId, c.get('importKey').organisationId),
+          eq(schema.workspaces.isInternal, false),
+        ),
+      )
+      .get();
+    if (workspace === undefined) throw notFound('Venture not found.');
+    return workspace;
+  };
+
+  router.get('/schedule-settings/:workspaceId', (c) => {
+    const workspace = importWorkspace(c);
+    audit(c, 'get_schedule_settings', null, 'ok');
+    c.header('Cache-Control', 'no-store');
+    return c.json({ settings: loadScheduleSettings(db, workspace.id) });
+  });
+
+  /** The same save as the Schedule settings page: it changes no post's time. */
+  router.put('/schedule-settings/:workspaceId', async (c) => {
+    const workspace = importWorkspace(c);
+    const body = parse(scheduleSettingsRequestSchema, await readJson(c, IMPORT_JSON_MAX_BYTES));
+    const settings = await audited(
+      c,
+      'put_schedule_settings',
+      null,
+      () => saveScheduleSettings(db, workspace.id, body),
+      () => 'saved',
+    );
+    return c.json({ settings });
   });
 
   // ---------- external posts (full keys only) ----------

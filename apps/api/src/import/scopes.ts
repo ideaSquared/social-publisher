@@ -9,7 +9,7 @@ const ALL: readonly ImportKeyScope[] = IMPORT_KEY_SCOPES;
 const BUILD: readonly ImportKeyScope[] = ['build', 'full'];
 /** Everything that writes drafts. A `build` key is not one of these. */
 const WRITE_DRAFTS: readonly ImportKeyScope[] = ['drafts', 'full'];
-/** Routes only a `full` key may call: campaigns and external posts. */
+/** Routes only a `full` key may call: campaigns, schedule settings and external posts. */
 const FULL_ONLY: readonly ImportKeyScope[] = ['full'];
 
 interface ScopeRule {
@@ -39,6 +39,9 @@ export const IMPORT_ROUTE_SCOPES: readonly ScopeRule[] = [
   { method: 'GET', path: '/campaign-suggestions/:key', scopes: WRITE_DRAFTS },
 
   { method: 'PUT', path: '/campaigns', scopes: FULL_ONLY },
+
+  { method: 'GET', path: '/schedule-settings/:workspaceId', scopes: FULL_ONLY },
+  { method: 'PUT', path: '/schedule-settings/:workspaceId', scopes: FULL_ONLY },
 
   { method: 'PUT', path: '/external-posts/:key', scopes: FULL_ONLY },
   { method: 'DELETE', path: '/external-posts/:key', scopes: FULL_ONLY },

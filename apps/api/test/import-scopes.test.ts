@@ -42,9 +42,11 @@ const ROUTES: readonly (readonly [string, string])[] = [
   ['DELETE', '/posts/ISQ-A01'],
 ];
 
-/** Routes only a full key may call: campaigns and external posts. */
+/** Routes only a full key may call: campaigns, schedule settings and external posts. */
 const FULL_ONLY_ROUTES: readonly (readonly [string, string])[] = [
   ['PUT', '/campaigns'],
+  ['GET', '/schedule-settings/00000000-0000-4000-8000-000000000000'],
+  ['PUT', '/schedule-settings/00000000-0000-4000-8000-000000000000'],
   ['PUT', '/external-posts/ISQ-X01'],
   ['DELETE', '/external-posts/ISQ-X01'],
   ['GET', '/external-posts'],
@@ -165,6 +167,8 @@ describe('the scope table', () => {
     ]);
     const fullOnly = new Set([
       'PUT /campaigns',
+      'GET /schedule-settings/:workspaceId',
+      'PUT /schedule-settings/:workspaceId',
       'PUT /external-posts/:key',
       'DELETE /external-posts/:key',
       'GET /external-posts',

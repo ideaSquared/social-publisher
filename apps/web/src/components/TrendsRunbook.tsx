@@ -9,39 +9,40 @@ export function TrendsRunbook() {
 
       <h2>Part 1. Game-footage trends (Wellyboot Games only)</h2>
       <p>
-        These are made on your PC. They appear on this page only after you do these steps. Every
-        other trend is made by the server, by itself, within 30 minutes.
+        These are made on your PC. They wait under <strong>Being made</strong>, with the shots they
+        need, until you do these steps. Every other trend is made by the server, by itself, within
+        30 minutes.
       </p>
       <ol>
         <li>
           On your PC, open a terminal in the <code>social-generator</code> folder.
         </li>
         <li>
-          Type <code>python trend_build.py</code> and press Enter.
+          Type <code>python trend_build.py --game</code> and press Enter.
         </li>
         <li>
-          If it says <q>Nothing else to build</q> and nothing is waiting: stop. There is nothing to
-          do.
+          It opens Muck In once for each shot, records it and closes it. Do not use the PC while it
+          records.
         </li>
         <li>
-          If it says <q>waiting for footage</q>: it lists the clips it needs. Each line has a file
-          name, a length and what to film.
-        </li>
-        <li>Open Muck In.</li>
-        <li>
-          For each clip: press <kbd>Win</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> to start recording.
-          Film what the line says. Record a little longer than the length shown. Press{' '}
-          <kbd>Win</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> again to stop.
+          If it says <q>Nothing else to build</q>: stop. There is nothing to do.
         </li>
         <li>
-          Save each clip as <code>.mp4</code> with the exact file name and folder from the list, for
-          example <code>footage\WBG-V53\shot-01.mp4</code>.
+          When it finishes, the trend moves from <strong>Being made</strong> to{' '}
+          <strong>To post</strong>. Go to Part 2.
         </li>
-        <li>
-          Type <code>python trend_build.py</code> again and press Enter.
-        </li>
-        <li>Wait for it to finish. The trend now appears on this page. Go to Part 2.</li>
       </ol>
+      <p>
+        The first time only, set where the game is (two commands, in a new terminal afterwards):{' '}
+        <code>
+          setx MUCKIN_EXE &quot;B:\GameDev\game-muck-in\Builds\capture-dev\MuckIn.exe&quot;
+        </code>{' '}
+        and{' '}
+        <code>
+          setx MUCKIN_CAPTURE_SCRIPT &quot;B:\GameDev\game-muck-in\tools\capture-shot.ps1&quot;
+        </code>
+        .
+      </p>
 
       <h2>Part 2. Post a trend (every trend)</h2>
       <ol>

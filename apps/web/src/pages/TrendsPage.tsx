@@ -8,8 +8,15 @@ import {
   platformUrlProblem,
   sortTrends,
 } from '@sp/contracts';
-import type { TrendAccountDto, TrendItemDto, TrendListDto } from '@sp/contracts';
-import { getTrends, markVariantPosted, toApiError, undoVariantPosted } from '../api/client.js';
+import type { DraftDto, TrendAccountDto, TrendItemDto, TrendListDto } from '@sp/contracts';
+import {
+  getTrends,
+  listDrafts,
+  markVariantPosted,
+  toApiError,
+  undoVariantPosted,
+} from '../api/client.js';
+import { TrendDraftCard } from '../components/TrendDraftCard.js';
 import { TextField } from '../components/fields.js';
 import { ImageDownloads } from '../components/ImageDownloads.js';
 import { ResultBanner } from '../components/ResultBanner.js';
@@ -39,6 +46,22 @@ export function TrendsPage() {
   return <Trends key={venture?.id ?? ''} workspaceId={venture?.id} ventureName={venture?.name} />;
 }
 
+/**
+ * Trend drafts not made into a post yet, for the venture: ones that could not be made first, then
+ * oldest first. Rejected ones are left out; a built one is a trend post under To post.
+ */
+function beingMade(drafts: readonly DraftDto[], workspaceId: string | undefined): DraftDto[] {
+  const rank = (draft: DraftDto): number => (draft.state === 'failed' ? 0 : 1);
+  return drafts
+    .filter(
+      (draft) =>
+        draft.kind === 'trend' &&
+        (draft.state === 'queued' || draft.state === 'building' || draft.state === 'failed') &&
+        (workspaceId === undefined || draft.workspaceId === workspaceId),
+    )
+    .sort((a, b) => rank(a) - rank(b));
+}
+
 const titleOf = (item: TrendItemDto): string => (item.title === '' ? UNTITLED_POST : item.title);
 
 /** The trend with one account changed, and whether it is now done. */
@@ -66,6 +89,16 @@ function Trends({
     useCallback((signal: AbortSignal) => getTrends(signal, workspaceId), [workspaceId]),
   );
   const [banner, setBanner] = useState<Banner | undefined>(undefined);
+  const [draftVersion, setDraftVersion] = useState(0);
+  const drafts = useResource(
+    useCallback(
+      (signal: AbortSignal) => {
+        void draftVersion;
+        return listDrafts({}, signal);
+      },
+      [draftVersion],
+    ),
+  ).state;
   const h1 = useRef<HTMLHeadingElement | null>(null);
 
   function changed(item: TrendItemDto, account: TrendAccountDto, title: string) {
@@ -81,7 +114,14 @@ function Trends({
     refresh();
   }
 
+  function draftChanged(line: string) {
+    setBanner({ id: ++bannerCounter, kind: 'success', title: line });
+    setDraftVersion((current) => current + 1);
+    refresh();
+  }
+
   const items = state.status === 'ready' ? state.data.items : [];
+  const making = drafts.status === 'ready' ? beingMade(drafts.data.drafts, workspaceId) : [];
   const open = items.filter((item) => !item.done);
   const done = items.filter((item) => item.done);
 
@@ -110,6 +150,22 @@ function Trends({
           <span className="error-prefix">Error: </span>
           {state.error.message}
         </p>
+      )}
+      {making.length > 0 && (
+        <section className="trend-making" aria-labelledby="trends-making">
+          <h2 id="trends-making" className="trend-section-heading">
+            Being made ({making.length})
+          </h2>
+          <p className="meta">
+            Each appears under To post once its video is made. Nothing to do unless one could not be
+            made, or needs footage from your PC.
+          </p>
+          <ul className="plain-list" aria-label="Trends being made">
+            {making.map((draft) => (
+              <TrendDraftCard key={draft.id} draft={draft} onChanged={draftChanged} />
+            ))}
+          </ul>
+        </section>
       )}
       {state.status === 'ready' &&
         (items.length === 0 ? (

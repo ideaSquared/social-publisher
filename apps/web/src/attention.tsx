@@ -93,8 +93,10 @@ export function AttentionProvider({ children }: { readonly children: ReactNode }
     listDrafts({}, controller.signal).then(
       (list) => {
         if (controller.signal.aborted) return;
-        const own =
-          ventureId === '' ? list.drafts : list.drafts.filter((d) => d.workspaceId === ventureId);
+        // Trend drafts are counted on Trends, not here.
+        const own = list.drafts.filter(
+          (d) => d.kind !== 'trend' && (ventureId === '' || d.workspaceId === ventureId),
+        );
         setDraftAnswer({
           ventureId,
           counts: {

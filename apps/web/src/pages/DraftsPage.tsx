@@ -5,7 +5,6 @@ import {
   PLATFORM_RULES,
   POST_FORMAT_LABELS,
   describePlannedSlot,
-  draftShotsOf,
   plannedSlotOf,
 } from '@sp/contracts';
 import type { DraftDto, DraftState, UpdateDraftResponse } from '@sp/contracts';
@@ -22,6 +21,7 @@ import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { DraftEditForm } from '../components/DraftEditForm.js';
 import { TextAreaField } from '../components/fields.js';
+import { ShotList } from '../components/TrendDraftCard.js';
 import { TrendSoundValue } from '../components/TrendSoundValue.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { formatDay } from '../format.js';
@@ -113,8 +113,9 @@ export function DraftsPage() {
       <VentureNote />
       <p className="draft-intro">
         Drafts are built into posts by themselves. You only need this page when a draft could not be
-        built. Approve finished posts in <Link to="/needs-approval">Needs approval</Link>. Post
-        trends from <Link to="/trends">Trends</Link>.
+        built. Approve finished posts in <Link to="/needs-approval">Needs approval</Link>. Trends
+        are not here: they are on <Link to="/trends">Trends</Link>, from the moment they are
+        written.
       </p>
       {report.length > 0 && (
         <section className="panel" role="status" aria-label="What was done">
@@ -135,11 +136,11 @@ export function DraftsPage() {
       )}
       {state.status === 'ready' && (
         <DraftSections
-          drafts={
-            venture === undefined
-              ? state.data.drafts
-              : state.data.drafts.filter((draft) => draft.workspaceId === venture.id)
-          }
+          drafts={state.data.drafts.filter(
+            (draft) =>
+              // Trends live on the Trends page from the start, while they are being made too.
+              draft.kind !== 'trend' && (venture === undefined || draft.workspaceId === venture.id),
+          )}
           where={venture === undefined ? '' : ` in ${venture.name}`}
           reload={reload}
           done={done}
@@ -238,41 +239,6 @@ function TrendSound({ draft }: { readonly draft: DraftDto }) {
     <p className="draft-trend-sound">
       <strong>Sound to use:</strong> <TrendSoundValue sound={draft.trendSound} />
     </p>
-  );
-}
-
-/** A number of seconds as the shot list writes it: "3", "2.5". */
-function seconds(value: number): string {
-  return String(Number(value.toFixed(3)));
-}
-
-/**
- * The shots of a draft that needs game footage: what to record on the owner's PC, where
- * trend_build.py builds it (the home server's builder never takes it).
- */
-function ShotList({ draft }: { readonly draft: DraftDto }) {
-  const shots = draftShotsOf(draft.content);
-  return (
-    <div className="draft-shots" role="group" aria-label={`Shots to record for ${draft.title}`}>
-      <h4>Shots to record</h4>
-      <p className="draft-status">
-        Built on the owner&apos;s PC from Muck In footage, with trend_build.py. The home server
-        never builds it.
-      </p>
-      {shots.length === 0 ? (
-        <p className="draft-status">No shots are listed in the content script.</p>
-      ) : (
-        <ol>
-          {shots.map((shot, index) => (
-            <li key={`${index}-${shot.start}`}>
-              {seconds(shot.start)}–{seconds(shot.end)} s ({seconds(shot.end - shot.start)} s):{' '}
-              <strong>{shot.name}</strong>
-              {shot.description !== '' && <> — {shot.description}</>}
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
   );
 }
 

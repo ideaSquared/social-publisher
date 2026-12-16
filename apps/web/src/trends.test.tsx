@@ -329,7 +329,7 @@ describe('the Trends page', () => {
     expect(
       steps.getByRole('heading', { name: 'Part 2. Post a trend (every trend)' }),
     ).toBeInTheDocument();
-    expect(steps.getAllByText('python trend_build.py')).toHaveLength(2);
+    expect(steps.getByText('python trend_build.py --game')).toBeInTheDocument();
   });
 
   it('shows an error when the list cannot be read', async () => {

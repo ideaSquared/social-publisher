@@ -108,7 +108,7 @@ describe('the page', () => {
     renderApp();
     expect(await screen.findByRole('heading', { level: 1, name: 'Drafts' })).toBeInTheDocument();
     expect(screen.getByText(/Drafts are built into posts by themselves/)).toHaveTextContent(
-      'You only need this page when a draft could not be built. Approve finished posts in Needs approval. Post trends from Trends.',
+      'You only need this page when a draft could not be built. Approve finished posts in Needs approval. Trends are not here: they are on Trends, from the moment they are written.',
     );
     const headings = (await screen.findAllByRole('heading', { level: 2 })).map(
       (heading) => heading.textContent,
@@ -768,54 +768,85 @@ describe('trend drafts', () => {
     trendUseBy: '2027-01-31',
   });
 
-  it('shows a Trend tag, the sound as a link and the use-by date', async () => {
+  const noTrendPosts = { 'GET /trends': { status: 200, body: { items: [], openCount: 0 } } };
+  const making = () => screen.findByRole('list', { name: 'Trends being made' });
+
+  it('keeps trend drafts off the Drafts page', async () => {
     mockApi({ ...session, ...ventures, ...lists([trend, queued]) });
     renderApp();
-    const item = await card('Only staying for one drink');
-    expect(within(item).getByText('Trend')).toHaveClass('post-kind-tag');
-    expect(
-      within(item).getByRole('link', {
-        name: 'https://www.tiktok.com/music/original-sound-123',
-      }),
-    ).toHaveAttribute('href', 'https://www.tiktok.com/music/original-sound-123');
-    expect(within(item).getByText('Use by').nextElementSibling).toHaveTextContent(/2027/);
-    // A normal draft has none of it.
-    const other = await card('Queued one');
-    expect(within(other).queryByText('Trend')).not.toBeInTheDocument();
-    expect(within(other).queryByText('Sound to use')).not.toBeInTheDocument();
+    await card('Queued one');
+    expect(screen.queryByRole('article', { name: 'Only staying for one drink' })).toBeNull();
   });
 
-  it('shows a sound that is only a name as text, and says the planned day is not used', async () => {
+  it('shows a trend being made on Trends, with its sound link and use-by date', async () => {
     mockApi({
       ...session,
       ...ventures,
+      ...noTrendPosts,
       ...lists([
-        {
-          ...trend,
-          trendSound: 'Only one drink',
-          trendUseBy: null,
-          plannedWeek: 2,
-          plannedWeekday: 3,
-        },
+        { ...trend, trendSound: 'One drink — https://www.tiktok.com/music/original-sound-123' },
+        queued,
       ]),
     });
-    renderApp();
-    const item = await card('Only staying for one drink');
-    expect(within(item).getByText('Only one drink')).toBeInTheDocument();
-    expect(within(item).queryByRole('link', { name: 'Only one drink' })).not.toBeInTheDocument();
-    expect(within(item).getByText('No date given')).toBeInTheDocument();
-    expect(within(item).getByText(/not used for a trend/)).toBeInTheDocument();
+    renderApp('/trends');
+    const item = within(await making()).getByRole('article', {
+      name: 'Only staying for one drink',
+    });
+    expect(within(item).getByRole('link', { name: 'One drink' })).toHaveAttribute(
+      'href',
+      'https://www.tiktok.com/music/original-sound-123',
+    );
+    expect(within(item).getByText(/Use by Sun 31 Jan 2027/)).toBeInTheDocument();
+    expect(within(item).getByText('Waiting to be made')).toBeInTheDocument();
+    expect(within(item).getByText(/The server makes the video by itself/)).toBeInTheDocument();
+    // A standard draft is not a trend.
+    expect(screen.queryByRole('article', { name: 'Queued one' })).toBeNull();
   });
 
-  it('points a built trend to Trends', async () => {
+  it('says why a trend could not be made, and tries again', async () => {
+    const user = userEvent.setup();
+    let current: DraftDto[] = [
+      {
+        ...trend,
+        state: 'failed',
+        resultMessages: [{ level: 'error', rule: 'video-no-hook', detail: 'One drink' }],
+      },
+    ];
+    const { calls } = mockApi({
+      ...session,
+      ...ventures,
+      ...noTrendPosts,
+      'GET /drafts': () => ({ status: 200, body: { drafts: current } }),
+      'POST /drafts/t1/requeue': () => {
+        current = [{ ...trend, state: 'queued', revision: 2 }];
+        return { status: 200, body: { draft: current[0] } };
+      },
+    });
+    renderApp('/trends');
+    const item = within(await making()).getByRole('article', {
+      name: 'Only staying for one drink',
+    });
+    expect(within(item).getByRole('group', { name: 'Why it could not be made' })).toHaveTextContent(
+      'video-no-hook',
+    );
+    await user.click(within(item).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Waiting to be made')).toBeInTheDocument();
+    expect(calls.some((call) => call.path === '/drafts/t1/requeue')).toBe(true);
+  });
+
+  it('leaves out built and rejected trend drafts', async () => {
     mockApi({
       ...session,
       ...ventures,
-      ...lists([{ ...trend, state: 'built', postId: 'p7', postApprovalState: 'not_needed' }]),
+      ...noTrendPosts,
+      ...lists([
+        { ...trend, state: 'built', postId: 'p7', postApprovalState: 'not_needed' },
+        { ...trend, id: 't2', title: 'Rejected trend', state: 'rejected' },
+      ]),
     });
-    renderApp();
-    const item = await card('Only staying for one drink');
-    expect(within(item).getByRole('link', { name: 'Trends' })).toHaveAttribute('href', '/trends');
+    renderApp('/trends');
+    expect(await screen.findByText(/There are no trend posts/)).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Trends being made' })).toBeNull();
   });
 
   it('makes a draft a trend in the edit form, with a sound and a date', async () => {
@@ -847,36 +878,6 @@ describe('trend drafts', () => {
       trendUseBy: '2027-01-31',
     });
   });
-
-  it('sends a normal draft as standard with no sound or date', async () => {
-    const user = userEvent.setup();
-    const { calls } = mockApi({
-      ...session,
-      ...ventures,
-      ...lists([trend]),
-      ...editRoutes,
-      'PATCH /drafts/t1': {
-        status: 200,
-        body: { outcome: 'updated', draft: { ...trend, kind: 'standard' }, warnings: [] },
-      },
-    });
-    renderApp();
-    const item = await card('Only staying for one drink');
-    await user.click(within(item).getByRole('button', { name: 'Edit' }));
-    const form = await screen.findByRole('form', { name: 'Edit Only staying for one drink' });
-    expect(within(form).getByLabelText('Sound to use (optional)')).toHaveValue(
-      'https://www.tiktok.com/music/original-sound-123',
-    );
-    expect(within(form).getByLabelText('Use by (optional)')).toHaveValue('2027-01-31');
-    await user.click(within(form).getByRole('switch', { name: 'Trend' }));
-    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
-    expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
-      kind: 'standard',
-      trendSound: null,
-      trendUseBy: null,
-    });
-  });
 });
 
 describe('drafts that need game footage', () => {
@@ -891,20 +892,38 @@ describe('drafts that need game footage', () => {
       'Hook: Copy the pig.\nBeats:\n- Run\nShots:\n- 0–3 s: paddocks — the pig runs from the farmer\n- 3-4.5 s: yard\n\nCaption: Oink.',
   });
 
-  it('shows a Needs game footage tag and the shots to record', async () => {
-    mockApi({ ...session, ...ventures, ...lists([footage, draftDto({ title: 'Queued one' })]) });
-    renderApp();
-    const item = await card('Copy the pig');
-    expect(within(item).getByText('Needs game footage')).toBeInTheDocument();
-    expect(within(item).getByText('Trend')).toBeInTheDocument();
+  it('shows the shots to record on Trends, and how to make the video', async () => {
+    mockApi({
+      ...session,
+      ...ventures,
+      'GET /trends': { status: 200, body: { items: [], openCount: 0 } },
+      ...lists([footage]),
+    });
+    renderApp('/trends');
+    const list = await screen.findByRole('list', { name: 'Trends being made' });
+    const item = within(list).getByRole('article', { name: 'Copy the pig' });
     const shots = within(item).getByRole('group', { name: 'Shots to record for Copy the pig' });
+    expect(shots).toHaveTextContent('python trend_build.py --game');
     const rows = within(shots).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
       '0–3 s (3 s): paddocks — the pig runs from the farmer',
       '3–4.5 s (1.5 s): yard',
     ]);
+  });
+
+  it('shows a Needs game footage tag and the shots on a standard draft', async () => {
+    mockApi({
+      ...session,
+      ...ventures,
+      ...lists([{ ...footage, kind: 'standard' }, draftDto({ title: 'Queued one' })]),
+    });
+    renderApp();
+    const item = await card('Copy the pig');
+    expect(within(item).getByText('Needs game footage')).toBeInTheDocument();
+    expect(
+      within(item).getByRole('group', { name: 'Shots to record for Copy the pig' }),
+    ).toBeInTheDocument();
     const other = await card('Queued one');
     expect(within(other).queryByText('Needs game footage')).not.toBeInTheDocument();
-    expect(within(other).queryByRole('group', { name: /Shots to record/ })).not.toBeInTheDocument();
   });
 });

@@ -577,8 +577,9 @@ as posted. See [IMPORT-API.md](IMPORT-API.md#trends) for trend posts.
   that stays a trend (a push without `kind` keeps the post's kind). Switch the post in the app.
 - The generator renders a trend video with no music track unless the draft's `music` names one, so
   the trending sound can be added in the app. `"music": "off"` says the same out loud.
-- The owner sees a "Trend" tag, the sound and the use-by date on the Drafts page, and can switch a
-  draft to a trend and back there (`PATCH /drafts/:id` takes the three fields).
+- A trend draft is shown on the **Trends** page, under **Being made**, from the moment it is
+  written: its sound, its use-by date, its shots, and why it could not be made if it failed. It is
+  not on the Drafts page. Once built, it is a trend post under **To post**.
 
 ## 13. Drafts that need game footage
 

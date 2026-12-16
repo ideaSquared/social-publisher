@@ -118,7 +118,11 @@ function reconnectionAction(account: AccountListItemDto, ctx: ViewContext): Next
 /** Whether the app can test this account now. The same rule as the "Test" button always used. */
 function canTest(account: AccountListItemDto, ctx: ViewContext): boolean {
   return (
-    ctx.canManage && account.publishMode === 'automatic' && account.connectionStatus === 'connected'
+    ctx.canManage &&
+    account.publishMode === 'automatic' &&
+    account.connectionStatus === 'connected' &&
+    // A TikTok account that posts through Postiz is not tested: a test video would be public.
+    account.postiz === null
   );
 }
 
@@ -164,6 +168,16 @@ export function describeAccount(account: AccountListItemDto, ctx: ViewContext): 
     };
   }
 
+  // A TikTok account linked to Postiz posts through Postiz, whatever its own TikTok login says.
+  if (account.postiz !== null) {
+    return {
+      tone: 'ok',
+      label: 'Connected',
+      detail: 'Posts through Postiz',
+      needsYou: false,
+      action: undefined,
+    };
+  }
   if (account.connectionStatus === 'needs_attention') {
     return {
       tone: 'needs_you',
@@ -230,7 +244,8 @@ export function shortDate(instant: string, now: Date): string {
 export function lastTestedShort(account: AccountListItemDto, now: Date): string {
   if (account.publishMode === 'manual') return 'Nothing to test';
   const test = account.lastTest;
-  if (test === null) return 'Not tested';
+  if (test === null)
+    return account.postiz !== null ? 'Not tested (posts through Postiz)' : 'Not tested';
   if (test.status === 'queued') return 'Waiting to be tested';
   if (test.status === 'running') return 'Being tested now';
   if (test.leftForYou) {

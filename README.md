@@ -13,7 +13,8 @@ Posts for X, Facebook, LinkedIn, TikTok, YouTube and Discord accounts are planne
 same composer and calendar, but are not sent by the app unless the account is linked: a Facebook Page
 assigned on the Instagram and Facebook connection page, a Discord account with a webhook (see
 [Discord webhook](docs/setup/discord-webhook.md)), a TikTok or YouTube account connected with its
-own login (TikTok and YouTube: videos only), or a LinkedIn account linked to a company or showcase
+own login (TikTok and YouTube: videos only), a TikTok account linked to a Postiz channel (see
+[Set up Postiz](docs/setup/postiz.md)), or a LinkedIn account linked to a company or showcase
 page of the organisation's LinkedIn login is published automatically. LinkedIn needs LinkedIn to
 approve the app first (see [LinkedIn app setup](docs/setup/linkedin-app.md)); until then LinkedIn
 stays by hand and nothing changes. For every other
@@ -77,6 +78,15 @@ and consent in the composer, as TikTok's guidelines require. While TikTok has no
 every post is private to the account. Photo and text posts, and accounts not connected, stay by hand.
 TikTok cannot delete posts, so those are deleted in TikTok. Needs the Worker secret
 `TIKTOK_CLIENT_SECRET`. See [Set up the TikTok app](docs/setup/tiktok-app.md).
+
+Because TikTok did not approve the app for public posts, a TikTok account can instead publish through
+Postiz, whose TikTok app is approved. Link the account to its Postiz channel on the Accounts page
+("Publish through Postiz"). The app then uploads scheduled videos (MP4 only) to Postiz, which posts them
+publicly, and the app checks until TikTok has the video. On the Trends page "Send to TikTok" puts a
+trend video and its caption in the account's TikTok inbox as a draft, to add the sound and post it on
+the phone. A link to Postiz wins over a direct TikTok connection. Built and tested against a stand-in
+Postiz; it needs the Worker secret `POSTIZ_API_KEY`. Without it nothing about Postiz is shown. See
+[Set up Postiz](docs/setup/postiz.md).
 
 YouTube is connected one channel at a time ("Connect YouTube" on the Accounts page, signing in with
 the Google Workspace account and choosing the channel's Brand Account). The app then uploads videos
@@ -154,5 +164,6 @@ Open http://localhost:8787 and sign in.
 - [Deploying to Cloudflare](docs/DEPLOY.md)
 - [Set up the Meta app](docs/setup/meta-app.md)
 - [Set up the TikTok app](docs/setup/tiktok-app.md)
+- [Set up Postiz](docs/setup/postiz.md)
 - [Set up YouTube](docs/setup/youtube-app.md)
 - [Set up LinkedIn](docs/setup/linkedin-app.md)

@@ -8,6 +8,7 @@ import {
   MEDIA_MIME_TYPE,
   NO_API_REMOVAL_PLATFORMS,
   PLATFORM_RULES,
+  POSTIZ_NO_TEST_MESSAGE,
   TIKTOK_TEST_NO_CHECK_MESSAGE,
   TIKTOK_TEST_NO_DELETE_MESSAGE,
   TIKTOK_TEST_NO_PRIVATE_MESSAGE,
@@ -394,6 +395,10 @@ export function startAccountTests(
     const isTiktok = account.platform === 'tiktok';
     if (!automatic) {
       refuse('The app does not post here, so there is nothing to test.');
+      continue;
+    }
+    if (isTiktok && account.postizIntegrationId !== null) {
+      refuse(POSTIZ_NO_TEST_MESSAGE);
       continue;
     }
     if (account.connectionStatus !== 'connected') {

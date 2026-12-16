@@ -16,6 +16,7 @@ import { ventureColourSchema } from './ventureColours.js';
 import { youtubePostSettingsSchema } from './youtube.js';
 import type { YoutubeAccountDto, YoutubePostSettings } from './youtube.js';
 import type { LinkedinAccountDto } from './linkedin.js';
+import type { PostizAccountDto } from './postiz.js';
 import { POST_KINDS, trendSoundSchema, trendUseBySchema } from './trends.js';
 import type { PostKind } from './trends.js';
 
@@ -51,6 +52,7 @@ export * from './accountTests.js';
 export * from './tiktok.js';
 export * from './youtube.js';
 export * from './linkedin.js';
+export * from './postiz.js';
 export * from './ventureColours.js';
 export * from './trends.js';
 
@@ -280,6 +282,7 @@ export type AccountNameKind = 'handle' | 'display_name';
  * - `webhook`: an incoming webhook address is stored for it (Discord).
  * - `tiktok_login`: the account has been connected to TikTok with its own login (one login, one
  *   TikTok account, so there is no organisation-wide login as there is for Meta).
+ *   A TikTok account linked to a TikTok channel in Postiz counts as linked too (see postiz.ts).
  * - `youtube_login`: the account has been connected to YouTube with its own Google login (one login,
  *   one channel).
  * - `linkedin_login`: the account is linked to a LinkedIn page (company or showcase page) that the
@@ -453,8 +456,8 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   },
   tiktok: {
     label: 'TikTok',
-    // A TikTok account connected with its own TikTok login publishes automatically (videos only);
-    // any other TikTok account is posted by hand.
+    // A TikTok account connected with its own TikTok login, or linked to a TikTok channel in
+    // Postiz, publishes automatically (videos only); any other TikTok account is posted by hand.
     publishMode: 'either',
     linkVia: 'tiktok_login',
     captionMaxLength: 2200,
@@ -799,6 +802,12 @@ export interface SocialAccountDto {
    * Null when it is not linked (it is posted by hand), and for every other platform.
    */
   readonly linkedin: LinkedinAccountDto | null;
+  /**
+   * TikTok only: the Postiz channel the account publishes through. Null when it is not linked to
+   * one, and for every other platform. A TikTok account linked to Postiz is published through
+   * Postiz whether or not it also has its own TikTok login.
+   */
+  readonly postiz: PostizAccountDto | null;
   /**
    * Whether the app can delete a post on this account itself, as far as it knows. Instagram is
    * `unknown` until a delete has been tried, then `app` or `by_hand` (refused).

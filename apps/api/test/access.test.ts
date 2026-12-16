@@ -396,6 +396,8 @@ describe('workspaces and brands', () => {
       tiktok: { configured: true },
       youtube: { configured: true },
       linkedin: { configured: true },
+      // The stand-in Postiz has a made-up key, so Postiz counts as configured in tests.
+      postiz: { configured: true },
     });
   });
 

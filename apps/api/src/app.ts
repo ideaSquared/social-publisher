@@ -40,6 +40,9 @@ import { linkedinRoutes } from './linkedin/routes.js';
 import type { TiktokConfig } from './tiktok/config.js';
 import { tiktokOAuthRoutes } from './tiktok/oauth-routes.js';
 import { tiktokRoutes } from './tiktok/routes.js';
+import type { PostizClient } from './postiz/client.js';
+import type { ConfiguredPostiz } from './postiz/config.js';
+import { postizRoutes } from './postiz/routes.js';
 import type { Logger } from './logger.js';
 import { setupRoutes } from './setup-routes.js';
 import { workspaceRoutes } from './workspaces/routes.js';
@@ -84,6 +87,15 @@ export interface AppDeps {
     readonly access: LinkedinAccess;
     readonly mock: boolean;
   };
+  /**
+   * Postiz's client, its key and address (undefined while POSTIZ_API_KEY is not set: then nothing
+   * to do with Postiz works), and whether the stand-in Postiz is used.
+   */
+  readonly postiz: {
+    readonly client: PostizClient;
+    readonly config: () => ConfiguredPostiz | undefined;
+    readonly mock: boolean;
+  };
 }
 
 /** The whole API, mounted under /api/v1. */
@@ -115,6 +127,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         tiktok: { configured: configuredTiktok(deps.tiktok.config) !== undefined },
         youtube: { configured: configuredYoutube(deps.youtube.config) !== undefined },
         linkedin: { configured: configuredLinkedin(deps.linkedin.config) !== undefined },
+        postiz: { configured: deps.postiz.config() !== undefined },
       },
       ok ? 200 : 503,
     );
@@ -196,7 +209,10 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.use(requireUser);
   api.route('/', workspaceRoutes(deps.db));
   api.route('/', importKeyRoutes({ db: deps.db, logger: deps.logger }));
-  api.route('/', contentRoutes(deps));
+  api.route(
+    '/',
+    contentRoutes({ ...deps, postizConfigured: () => deps.postiz.config() !== undefined }),
+  );
   api.route('/', videoRoutes(deps.db, { storage: deps.videoStorage }));
   api.route(
     '/',
@@ -249,6 +265,18 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       client: deps.linkedin.client,
       access: deps.linkedin.access,
       mock: deps.linkedin.mock,
+    }),
+  );
+
+  api.route(
+    '/',
+    postizRoutes({
+      db: deps.db,
+      logger: deps.logger,
+      client: deps.postiz.client,
+      postiz: deps.postiz.config,
+      videoStorage: deps.videoStorage,
+      mock: deps.postiz.mock,
     }),
   );
 

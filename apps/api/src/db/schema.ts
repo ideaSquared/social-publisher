@@ -383,9 +383,19 @@ export const socialAccounts = sqliteTable(
      * table, and the TikTok and YouTube links have none either.
      */
     linkedinConnectionId: text('linkedin_connection_id'),
+    /**
+     * TikTok only: the ID of the TikTok channel in Postiz ("integration") this account publishes
+     * through. Its presence is what "linked" means for a TikTok account, as well as its own TikTok
+     * login, and it wins over that login: a linked account's videos go through Postiz. One Postiz
+     * channel is linked to one account at most. See docs/setup/postiz.md.
+     */
+    postizIntegrationId: text('postiz_integration_id'),
+    /** The channel's name in Postiz when it was linked. Shown on the account. */
+    postizChannelName: text('postiz_channel_name'),
     ...timestamps,
   },
   (table) => [
+    uniqueIndex('social_accounts_postiz_integration_id_unique').on(table.postizIntegrationId),
     unique('social_accounts_platform_account_id_unique').on(
       table.platform,
       table.platformAccountId,
@@ -972,6 +982,13 @@ export const publicationVariants = sqliteTable(
      * the visibility read back from YouTube, or that it kept the video private. Null otherwise.
      */
     publishNote: text('publish_note'),
+    /**
+     * Trend posts on a TikTok account linked to Postiz: when the video was last sent to the
+     * account's TikTok inbox ("Send to TikTok"), and Postiz's ID for that post. The person then
+     * finishes the draft in the TikTok app and marks the account as posted. Null otherwise.
+     */
+    inboxSentAt: time('inbox_sent_at'),
+    inboxPostizPostId: text('inbox_postiz_post_id'),
     ...timestamps,
   },
   (table) => [

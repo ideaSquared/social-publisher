@@ -23,6 +23,7 @@ export interface LinkColumns {
   readonly tiktokConnectionId: string | null;
   readonly youtubeConnectionId: string | null;
   readonly linkedinConnectionId: string | null;
+  readonly postizIntegrationId: string | null;
 }
 
 /** The same columns, for a `select`. */
@@ -32,16 +33,20 @@ export const linkSelection = {
   tiktokConnectionId: socialAccounts.tiktokConnectionId,
   youtubeConnectionId: socialAccounts.youtubeConnectionId,
   linkedinConnectionId: socialAccounts.linkedinConnectionId,
+  postizIntegrationId: socialAccounts.postizIntegrationId,
 };
 
 /**
  * An account is "linked" when it has what its platform's `linkVia` asks for: it is assigned to a
  * Meta account (Instagram, Facebook) through the organisation's login, or it has a stored
  * Discord webhook, or it has its own TikTok or YouTube login, or it is linked to a page of the
- * organisation's LinkedIn login. An expired login does not unlink it:
+ * organisation's LinkedIn login, or (TikTok) it is linked to a TikTok channel in Postiz. An
+ * expired login does not unlink it:
  * it stays linked and its posts fail as "not connected" instead of falling back to being posted
  * by hand. Only "Do not use" (Meta), removing the webhook (Discord) or disconnecting (TikTok, YouTube)
- * unlinks, as does unlinking a LinkedIn page or disconnecting LinkedIn.
+ * unlinks, as does unlinking a LinkedIn page or disconnecting LinkedIn, or unlinking Postiz. A
+ * Postiz link whose API key has been removed stays linked too, and its posts fail as "not
+ * connected".
  */
 export function isLinked(account: LinkColumns): boolean {
   return (
@@ -49,7 +54,8 @@ export function isLinked(account: LinkColumns): boolean {
     account.discordWebhookCiphertext !== null ||
     account.tiktokConnectionId !== null ||
     account.youtubeConnectionId !== null ||
-    account.linkedinConnectionId !== null
+    account.linkedinConnectionId !== null ||
+    account.postizIntegrationId !== null
   );
 }
 
@@ -62,7 +68,7 @@ export function publishModeOf(
 
 /** The same test as `isLinked`, as a database condition on `social_accounts`. */
 function linked() {
-  return sql`(${isNotNull(socialAccounts.metaConnectionId)} or ${isNotNull(socialAccounts.discordWebhookCiphertext)} or ${isNotNull(socialAccounts.tiktokConnectionId)} or ${isNotNull(socialAccounts.youtubeConnectionId)} or ${isNotNull(socialAccounts.linkedinConnectionId)})`;
+  return sql`(${isNotNull(socialAccounts.metaConnectionId)} or ${isNotNull(socialAccounts.discordWebhookCiphertext)} or ${isNotNull(socialAccounts.tiktokConnectionId)} or ${isNotNull(socialAccounts.youtubeConnectionId)} or ${isNotNull(socialAccounts.linkedinConnectionId)} or ${isNotNull(socialAccounts.postizIntegrationId)})`;
 }
 
 /**

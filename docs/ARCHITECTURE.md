@@ -1111,6 +1111,36 @@ other TikTok post, and every post to a TikTok account that is not connected, is 
 - **Mock.** With `MOCK_PUBLISHING` the real client and provider run against `tiktok/mock-tiktok.ts`
   (decision 244).
 
+### TikTok through Postiz
+
+TikTok did not approve the app's own TikTok app for public posts, so a TikTok account can instead be
+linked to a TikTok channel in Postiz, whose TikTok app is approved. Code is in `apps/api/src/postiz`
+and `apps/api/src/publishing/postiz-provider.ts`. The owner's steps are in
+[setup/postiz.md](setup/postiz.md); decisions 308 to 312 give the reasons and the sources.
+
+- **Config.** The Worker secret `POSTIZ_API_KEY` (optional) and the var `POSTIZ_API_URL` (Postiz's
+  cloud by default). Without the key nothing about Postiz is shown, no channel can be linked and the
+  provider fails a linked account's post as not connected. `postiz/config.ts` reads both.
+- **Link.** `social_accounts.postiz_integration_id` (unique) and `postiz_channel_name`. A linked
+  account is automatic in `isLinked`, `accountIsAutomatic` and `variantIsAutomatic`, needs no TikTok
+  login, and is published through Postiz even when it also has one.
+- **Client.** `postiz/client.ts`: `GET /integrations`, `POST /upload` (streamed multipart), `POST /posts`
+  and `GET /posts`, with timeouts and Zod-checked replies. `postiz/messages.ts` turns each failure into
+  plain words and a disposition (retry, rejected, not connected).
+- **Provider.** The `tiktok` provider is a router (`createTiktokRouter`): an attempt with a Postiz
+  checkpoint goes to Postiz, one with a TikTok `publishId` to the direct provider, any other by the
+  account's link. `createPostizTiktokProvider` uploads, saves `creating`, creates the post (DIRECT_POST,
+  public, fixed settings), saves `created` with Postiz's post ID and reports `in_progress`; later ticks
+  read the post's state until `PUBLISHED` or `ERROR`. A create with no answer is `uncertain`.
+- **Trends.** `POST /api/v1/variants/:id/send-to-tiktok` uploads a trend's video and creates an UPLOAD
+  post, which puts a draft in the account's TikTok inbox. It stores `publication_variants.inbox_sent_at`
+  and `inbox_postiz_post_id`; the Trends list returns them as `sentToInboxAt` with the channel's name.
+- **Routes.** `GET /api/v1/postiz` (is the key set?), `GET /api/v1/postiz/channels` (TikTok channels
+  only), `PUT` and `DELETE /api/v1/accounts/:id/postiz`.
+- **Tests.** No account test for a linked account: a test video would be public.
+- **Mock.** With `MOCK_PUBLISHING` the real client and provider run against `postiz/mock-postiz.ts`,
+  with a mock key, so Postiz counts as set up in development and tests.
+
 ## YouTube
 
 YouTube is connected **per channel** with its own Google login, like TikTok, and the app uploads

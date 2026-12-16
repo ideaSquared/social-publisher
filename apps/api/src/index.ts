@@ -41,6 +41,13 @@ import type { MockLinkedin } from './linkedin/mock-linkedin.js';
 import { createLinkedInProvider } from './publishing/linkedin-provider.js';
 import type { MockTiktok } from './tiktok/mock-tiktok.js';
 import { createTiktokProvider } from './publishing/tiktok-provider.js';
+import { createPostizTiktokProvider, createTiktokRouter } from './publishing/postiz-provider.js';
+import { createPostizClient } from './postiz/client.js';
+import { MOCK_POSTIZ_API_KEY, configuredPostiz } from './postiz/config.js';
+import type { PostizConfig } from './postiz/config.js';
+import { createMockPostiz } from './postiz/mock-postiz.js';
+import { postizLinkOf } from './postiz/send.js';
+import type { MockPostiz } from './postiz/mock-postiz.js';
 import { createFacebookProvider } from './publishing/facebook-provider.js';
 import { createInstagramProvider } from './publishing/instagram-provider.js';
 import { createMockProvider } from './publishing/mock-provider.js';
@@ -113,6 +120,14 @@ export interface Env {
    * hand. See docs/setup/linkedin-app.md.
    */
   LINKEDIN_CLIENT_SECRET?: string;
+  /**
+   * Secret, optional. The Postiz API key (Postiz: Settings, Public API). A TikTok account linked
+   * to a TikTok channel in Postiz is published through Postiz. Without it nothing to do with
+   * Postiz works and nothing is sent to Postiz. Never logged. See docs/setup/postiz.md.
+   */
+  POSTIZ_API_KEY?: string;
+  /** Public, optional. Postiz's API address, for a self-hosted Postiz. Postiz's cloud by default. */
+  POSTIZ_API_URL?: string;
 }
 
 /** The one Durable Object every request goes to. Its name never changes. */
@@ -148,6 +163,15 @@ export class AppObject extends DurableObject<Env> {
   linkedinFetch: FetchLike = (input, init) => fetch(input, init);
   /** The stand-in LinkedIn, when MOCK_PUBLISHING is on. Public so tests can inspect it. */
   readonly mockLinkedin: MockLinkedin | undefined;
+  /** What calls Postiz. Public so tests can put a fake in its place. */
+  postizFetch: FetchLike = (input, init) => fetch(input, init);
+  /** The stand-in Postiz, when MOCK_PUBLISHING is on. Public so tests can inspect it. */
+  readonly mockPostiz: MockPostiz | undefined;
+  /**
+   * Postiz's key and address, read at each use. Public so tests can switch Postiz off and on
+   * without a new Durable Object.
+   */
+  postizConfig: PostizConfig;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -181,6 +205,19 @@ export class AppObject extends DurableObject<Env> {
       const mock = this.mockLinkedin;
       this.linkedinFetch = (input, init) => mock.fetch(input, init);
     }
+    if (mocking) {
+      this.mockPostiz = createMockPostiz({ apiKey: env.POSTIZ_API_KEY || MOCK_POSTIZ_API_KEY });
+      const mock = this.mockPostiz;
+      this.postizFetch = (input, init) => mock.fetch(input, init);
+    }
+    this.postizConfig = {
+      apiKey: env.POSTIZ_API_KEY || (mocking ? MOCK_POSTIZ_API_KEY : undefined),
+      apiUrl: env.POSTIZ_API_URL,
+    };
+    const postizClient = createPostizClient({
+      fetch: (input, init) => this.postizFetch(input, init),
+    });
+    const postiz = () => configuredPostiz(this.postizConfig);
     const linkedinConfig = {
       clientId: env.LINKEDIN_CLIENT_ID || (mocking ? 'mock-linkedin-client-id' : undefined),
       clientSecret:
@@ -222,15 +259,28 @@ export class AppObject extends DurableObject<Env> {
       logger,
     });
     const providers = new Map<Platform, SocialProvider>();
+    const db = this.db;
     providers.set(
       'tiktok',
-      createTiktokProvider({
-        db: this.db,
-        client: tiktokClient,
-        access: tiktokAccess,
-        logger,
-        videoStorage,
-        ...(env.TIKTOK_UPLOAD_METHOD === 'PULL_FROM_URL' ? { uploadMethod: 'PULL_FROM_URL' } : {}),
+      createTiktokRouter({
+        direct: createTiktokProvider({
+          db,
+          client: tiktokClient,
+          access: tiktokAccess,
+          logger,
+          videoStorage,
+          ...(env.TIKTOK_UPLOAD_METHOD === 'PULL_FROM_URL'
+            ? { uploadMethod: 'PULL_FROM_URL' }
+            : {}),
+        }),
+        postiz: createPostizTiktokProvider({
+          db,
+          client: postizClient,
+          postiz,
+          videoStorage,
+          logger,
+        }),
+        linkedToPostiz: (accountId) => postizLinkOf(db, accountId) !== undefined,
       }),
     );
     providers.set(
@@ -367,6 +417,7 @@ export class AppObject extends DurableObject<Env> {
         access: linkedinAccess,
         mock: mocking,
       },
+      postiz: { client: postizClient, config: postiz, mock: mocking },
       storage,
       videoStorage,
       providers,

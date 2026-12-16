@@ -176,6 +176,13 @@
       "when": 1797377193805,
       "tag": "0024_add_draft_build_on",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797426646145,
+      "tag": "0025_add_postiz_channel",
+      "breakpoints": true
     }
   ]
 }

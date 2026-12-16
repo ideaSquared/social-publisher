@@ -6,6 +6,7 @@ import {
   isPastUseBy,
   sortTrends,
   trendSoundLink,
+  trendSoundParts,
   trendSwitchProblem,
 } from '@sp/contracts';
 import type { TrendItemDto } from '@sp/contracts';
@@ -112,6 +113,48 @@ describe('the trend rules', () => {
     );
     expect(trendSoundLink('One drink (original sound)')).toBeNull();
     expect(trendSoundLink('javascript:alert(1)')).toBeNull();
+    expect(trendSoundLink('Last Christmas — https://www.tiktok.com/music/last-1.')).toBe(
+      'https://www.tiktok.com/music/last-1',
+    );
+  });
+
+  it('splits a sound into its name and address, with a TikTok search when there is none', () => {
+    expect(trendSoundParts('Last Christmas — https://www.tiktok.com/music/last-1')).toEqual({
+      name: 'Last Christmas',
+      link: 'https://www.tiktok.com/music/last-1',
+      searchLink: null,
+    });
+    expect(trendSoundParts('Last Christmas (https://www.tiktok.com/music/last-1)')).toEqual({
+      name: 'Last Christmas',
+      link: 'https://www.tiktok.com/music/last-1',
+      searchLink: null,
+    });
+    expect(trendSoundParts('One drink (original sound)')).toEqual({
+      name: 'One drink (original sound)',
+      link: null,
+      searchLink: 'https://www.tiktok.com/search?q=One%20drink%20(original%20sound)',
+    });
+    expect(trendSoundParts(null)).toBeNull();
+    expect(trendSoundParts('  ')).toBeNull();
+  });
+
+  it('shows a named sound with its link, and a sound with no link with a TikTok search', async () => {
+    mockApi({
+      ...session,
+      ...trendList([
+        trendItem({ trendSound: 'Last Christmas — https://www.tiktok.com/music/last-1' }),
+        trendItem({ postId: 'p2', title: 'Copy the pig', trendSound: 'Pig squeal' }),
+      ]),
+    });
+    renderApp('/trends');
+    expect(await screen.findByRole('link', { name: 'Last Christmas' })).toHaveAttribute(
+      'href',
+      'https://www.tiktok.com/music/last-1',
+    );
+    expect(screen.getByRole('link', { name: 'Find Pig squeal on TikTok' })).toHaveAttribute(
+      'href',
+      'https://www.tiktok.com/search?q=Pig%20squeal',
+    );
   });
 
   it('refuses to make a trend of a post the app has sent, is sending or may have sent', () => {

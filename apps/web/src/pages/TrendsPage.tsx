@@ -7,7 +7,6 @@ import {
   platformOpenUrl,
   platformUrlProblem,
   sortTrends,
-  trendSoundLink,
 } from '@sp/contracts';
 import type { TrendAccountDto, TrendItemDto, TrendListDto } from '@sp/contracts';
 import { getTrends, markVariantPosted, toApiError, undoVariantPosted } from '../api/client.js';
@@ -15,6 +14,7 @@ import { TextField } from '../components/fields.js';
 import { ImageDownloads } from '../components/ImageDownloads.js';
 import { ResultBanner } from '../components/ResultBanner.js';
 import { StatusChip } from '../components/StatusChip.js';
+import { TrendSoundValue } from '../components/TrendSoundValue.js';
 import { TrendsRunbook } from '../components/TrendsRunbook.js';
 import type { Banner } from '../components/ResultBanner.js';
 import { VentureNote } from '../components/VentureNote.js';
@@ -172,7 +172,6 @@ function TrendCard({
 }) {
   const headingId = useId();
   const title = titleOf(item);
-  const soundLink = trendSoundLink(item.trendSound);
   return (
     <li className={`trend-card${item.pastUseBy && !item.done ? ' trend-past' : ''}`}>
       <article aria-labelledby={headingId}>
@@ -200,15 +199,7 @@ function TrendCard({
             )}
             <p className="trend-sound">
               <span className="trend-label">Sound to use</span>{' '}
-              {item.trendSound === null ? (
-                <span className="meta">Not given. Use the trend’s own sound.</span>
-              ) : soundLink !== null ? (
-                <a href={soundLink} target="_blank" rel="noreferrer noopener">
-                  {item.trendSound}
-                </a>
-              ) : (
-                <strong>{item.trendSound}</strong>
-              )}
+              <TrendSoundValue sound={item.trendSound} />
             </p>
             {item.checkNotes !== '' && (
               <p>

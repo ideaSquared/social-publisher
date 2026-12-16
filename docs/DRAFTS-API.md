@@ -547,11 +547,17 @@ as posted. See [IMPORT-API.md](IMPORT-API.md#trends) for trend posts.
   "pillar": "Stories",
   "content": "Hook: I'm only staying for one drink.\nBeats:\n- The farmer at the gate\n- Cut to 2am in the barn\nCaption: Only one drink. #farmlife",
   "kind": "trend",
-  "trendSound": "https://www.tiktok.com/music/original-sound-123",
+  "trendSound": "One drink (original sound) — https://www.tiktok.com/music/original-sound-123",
   "trendUseBy": "2027-01-31"
 }
 ```
 
+- **`trendSound` should link to the sound.** Give the sound's name, then its page:
+  `"Last Christmas (Wham!) — https://www.tiktok.com/music/Last-Christmas-6705100426040084481"`. The
+  owner taps the link on their phone, and TikTok opens on the sound with **Use this sound**. Use
+  only an address found in a public source (a `tiktok.com/music/…` page, or an Instagram
+  `instagram.com/reels/audio/…` page); never make one up. With no address, give the name exactly as
+  TikTok shows it: the app then links a TikTok search for it.
 - `kind`, `trendSound` and `trendUseBy` have the rules of the same fields on
   `PUT /import/posts/:key`. Like every draft field, one that is left out is empty: no `kind` is a
   standard draft.

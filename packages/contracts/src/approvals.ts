@@ -46,12 +46,27 @@ export interface ApprovePostResponse {
   /** How many accounts were scheduled, and how many were left as drafts. */
   readonly scheduledAccounts: number;
   readonly draftAccounts: number;
+  /**
+   * TikTok accounts left as drafts because their time is more than 30 days away, which is as far
+   * ahead as TikTok can be scheduled. Someone schedules them once they are inside the window.
+   */
+  readonly waitingForTiktok: readonly WaitingForTiktokDto[];
+}
+
+export interface WaitingForTiktokDto {
+  readonly variantId: string;
+  /** Planned time (UTC, ISO 8601). */
+  readonly plannedAt: string;
+  /** The first day it can be scheduled (workspace time zone, YYYY-MM-DD). */
+  readonly canScheduleFrom: string;
 }
 
 export interface ApproveManyResultDto {
   readonly postId: string;
   readonly outcome: 'approved' | 'refused';
   readonly scheduledAccounts: number;
+  /** TikTok accounts left as drafts until they are within TikTok's 30 day window. */
+  readonly waitingForTiktok: number;
   /** Plain reasons when refused. */
   readonly reasons: readonly string[];
 }

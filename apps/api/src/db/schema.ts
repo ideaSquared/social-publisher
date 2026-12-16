@@ -989,6 +989,12 @@ export const publicationVariants = sqliteTable(
      */
     inboxSentAt: time('inbox_sent_at'),
     inboxPostizPostId: text('inbox_postiz_post_id'),
+    /**
+     * TikTok only: the post is approved but this account's planned time is further ahead than
+     * TikTok can be scheduled, so it stays a draft with its time kept. The scheduler schedules
+     * it as soon as the time is inside the window (`TIKTOK_SCHEDULE_WINDOW_DAYS`) and clears this.
+     */
+    awaitingWindow: integer('awaiting_window', { mode: 'boolean' }).notNull().default(false),
     ...timestamps,
   },
   (table) => [

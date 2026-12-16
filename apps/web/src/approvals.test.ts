@@ -64,10 +64,10 @@ describe('what stops an account being scheduled', () => {
     expect(accountProblems(post, variant, '2099-02-01T09:00', 'Europe/London', now)).toEqual([]);
   });
 
-  it('names a missing time, a time that has passed and a platform rule', () => {
+  it('names a time that has passed and a platform rule, but not a missing time', () => {
     const variant = variantDto({ platform: 'x', handle: 'a', caption: 'x'.repeat(300) });
+    // No time is fine: the server puts the account in the next free slot.
     expect(accountProblems(post, variant, '', 'Europe/London', now)).toEqual([
-      'No time is planned. Choose a time.',
       'The caption is 300 characters. X allows 280.',
     ]);
     expect(

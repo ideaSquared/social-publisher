@@ -345,3 +345,25 @@ export const TIKTOK_DELETE_BY_HAND_MESSAGE =
 /** TikTok photo posts are not sent by the app. */
 export const TIKTOK_VIDEO_ONLY_MESSAGE =
   'The app posts only videos to TikTok. Photo and text posts are posted by hand.';
+
+// ---------- How far ahead TikTok can be scheduled ----------
+
+/** TikTok only accepts a scheduled post up to this many days from now (a rolling window). */
+export const TIKTOK_SCHEDULE_WINDOW_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The latest time a TikTok post can be scheduled for, as of `now`. */
+export function tiktokScheduleLimit(now: Date): Date {
+  return new Date(now.getTime() + TIKTOK_SCHEDULE_WINDOW_DAYS * DAY_MS);
+}
+
+/** True when `at` is further ahead than TikTok lets a post be scheduled, as of `now`. */
+export function beyondTiktokWindow(at: Date, now: Date): boolean {
+  return at.getTime() > tiktokScheduleLimit(now).getTime();
+}
+
+/** The first moment a post for `at` can be scheduled on TikTok: the window reaches it. */
+export function tiktokSchedulableFrom(at: Date): Date {
+  return new Date(at.getTime() - TIKTOK_SCHEDULE_WINDOW_DAYS * DAY_MS);
+}

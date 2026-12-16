@@ -946,6 +946,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
       youtubeSettings: write.youtubeSettings,
       plannedAt: write.plannedAt,
       plannedAtSource: write.plannedAtSource,
+      awaitingWindow: false,
       status: write.keepReady
         ? ('ready_to_post' as const)
         : write.scheduledAt === null

@@ -56,7 +56,7 @@ function item(id: string, post: Partial<PostDto> = {}, extra: { canManage?: bool
 const approved = (id: string) => ({
   [`POST /posts/${id}/approve`]: {
     status: 200,
-    body: { post: postDto({ id }), scheduledAccounts: 1, draftAccounts: 0 },
+    body: { post: postDto({ id }), scheduledAccounts: 1, draftAccounts: 0, waitingForTiktok: [] },
   },
 });
 
@@ -133,7 +133,12 @@ describe('the one-at-a-time view', () => {
           release = () =>
             resolve({
               status: 200,
-              body: { post: postDto({ id: 'a' }), scheduledAccounts: 1, draftAccounts: 0 },
+              body: {
+                post: postDto({ id: 'a' }),
+                scheduledAccounts: 1,
+                draftAccounts: 0,
+                waitingForTiktok: [],
+              },
             });
         }),
     });

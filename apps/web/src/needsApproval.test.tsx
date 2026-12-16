@@ -179,7 +179,12 @@ describe('the approval list', () => {
       ...approvals([item('a'), item('b')]),
       'POST /posts/a/approve': {
         status: 200,
-        body: { post: postDto({ id: 'a' }), scheduledAccounts: 1, draftAccounts: 1 },
+        body: {
+          post: postDto({ id: 'a' }),
+          scheduledAccounts: 1,
+          draftAccounts: 1,
+          waitingForTiktok: [],
+        },
       },
     });
     renderApp();
@@ -196,6 +201,38 @@ describe('the approval list', () => {
     });
   });
 
+  it('says which TikTok accounts were left as drafts for being too far ahead', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([item('a')]),
+      'POST /posts/a/approve': {
+        status: 200,
+        body: {
+          post: postDto({ id: 'a' }),
+          scheduledAccounts: 1,
+          draftAccounts: 1,
+          waitingForTiktok: [
+            {
+              variantId: 'a-tt',
+              plannedAt: '2099-03-20T17:00:00.000Z',
+              canScheduleFrom: '2099-02-18',
+            },
+          ],
+        },
+      },
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    await user.click(within(card).getByRole('button', { name: 'Approve' }));
+    expect(
+      await screen.findByText(
+        /A TikTok account is more than 30 days away.*from Wednesday 18 February 2099/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('sends a time that was changed by hand', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
@@ -204,7 +241,12 @@ describe('the approval list', () => {
       ...approvals([item('a')]),
       'POST /posts/a/approve': {
         status: 200,
-        body: { post: postDto({ id: 'a' }), scheduledAccounts: 2, draftAccounts: 0 },
+        body: {
+          post: postDto({ id: 'a' }),
+          scheduledAccounts: 2,
+          draftAccounts: 0,
+          waitingForTiktok: [],
+        },
       },
     });
     renderApp();
@@ -234,7 +276,12 @@ describe('the approval list', () => {
         (call.body as { useNextFreeSlot?: boolean }).useNextFreeSlot === true
           ? {
               status: 200,
-              body: { post: postDto({ id: 'a' }), scheduledAccounts: 2, draftAccounts: 0 },
+              body: {
+                post: postDto({ id: 'a' }),
+                scheduledAccounts: 2,
+                draftAccounts: 0,
+                waitingForTiktok: [],
+              },
             }
           : errorReply(422, 'cannot_schedule', 'This post cannot be approved yet.', [
               {
@@ -358,11 +405,18 @@ describe('approving a whole week', () => {
         status: 200,
         body: {
           results: [
-            { postId: 'a', outcome: 'approved', scheduledAccounts: 2, reasons: [] },
+            {
+              postId: 'a',
+              outcome: 'approved',
+              scheduledAccounts: 2,
+              waitingForTiktok: 0,
+              reasons: [],
+            },
             {
               postId: 'b',
               outcome: 'refused',
               scheduledAccounts: 0,
+              waitingForTiktok: 0,
               reasons: ['Something is wrong.'],
             },
           ],
@@ -404,7 +458,15 @@ describe('approving a whole week', () => {
       'POST /approvals/approve-many': {
         status: 200,
         body: {
-          results: [{ postId: 'a', outcome: 'approved', scheduledAccounts: 1, reasons: [] }],
+          results: [
+            {
+              postId: 'a',
+              outcome: 'approved',
+              scheduledAccounts: 1,
+              waitingForTiktok: 0,
+              reasons: [],
+            },
+          ],
         },
       },
     });

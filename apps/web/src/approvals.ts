@@ -87,8 +87,8 @@ export function readTime(
 }
 
 /**
- * What would stop this account being scheduled if the post were approved now: no time, a time
- * that has passed, or a rule of the platform. The server checks again when it is approved.
+ * What would stop this account being scheduled if the post were approved now: a time that
+ * cannot be read, a time that has passed, or a rule of the platform. The server checks again when it is approved.
  */
 export function accountProblems(
   post: PostDto,
@@ -99,8 +99,10 @@ export function accountProblems(
 ): string[] {
   const problems: string[] = [];
   const time = readTime(input, timeZone);
-  if ('problem' in time) problems.push(time.problem);
-  else if (time.at.getTime() <= now.getTime()) problems.push('This time has passed.');
+  // An empty time is not a problem: the server puts the account in the next free slot.
+  if ('problem' in time) {
+    if (input.trim() !== '') problems.push(time.problem);
+  } else if (time.at.getTime() <= now.getTime()) problems.push('This time has passed.');
   problems.push(
     ...schedulingProblems(variant.platform, { caption: variant.caption }, post.media, post.format, {
       video: post.video,

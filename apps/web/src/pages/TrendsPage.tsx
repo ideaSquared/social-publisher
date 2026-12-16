@@ -11,7 +11,7 @@ import {
 } from '@sp/contracts';
 import type { TrendAccountDto, TrendItemDto, TrendListDto } from '@sp/contracts';
 import { getTrends, markVariantPosted, toApiError, undoVariantPosted } from '../api/client.js';
-import { SelectField, TextField } from '../components/fields.js';
+import { TextField } from '../components/fields.js';
 import { ImageDownloads } from '../components/ImageDownloads.js';
 import { ResultBanner } from '../components/ResultBanner.js';
 import { StatusChip } from '../components/StatusChip.js';
@@ -25,9 +25,6 @@ import { UNTITLED_POST, formatDay, formatWhen } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
 import { useVenture } from '../venture.js';
 import { downloadName } from './ReadyToPostPage.js';
-
-/** Which trends the page shows. */
-export type TrendFilter = 'open' | 'done';
 
 let bannerCounter = 0;
 
@@ -68,7 +65,6 @@ function Trends({
   const { state, update } = useResource(
     useCallback((signal: AbortSignal) => getTrends(signal, workspaceId), [workspaceId]),
   );
-  const [filter, setFilter] = useState<TrendFilter>('open');
   const [banner, setBanner] = useState<Banner | undefined>(undefined);
   const h1 = useRef<HTMLHeadingElement | null>(null);
 
@@ -96,9 +92,8 @@ function Trends({
       </h1>
       <VentureNote />
       <p>
-        These posts use a trending sound, which only the TikTok or Instagram app can add. Download
-        the video, add the sound in the app, upload it there, then mark each account as posted here.
-        The app does not schedule or publish them.
+        For each trend: download the video, add the sound in the TikTok or Instagram app, post it,
+        then mark each account as posted here.
       </p>
       <TrendsRunbook />
       <ResultBanner
@@ -124,33 +119,17 @@ function Trends({
           </p>
         ) : (
           <>
-            <SelectField
-              label="Show"
-              value={filter}
-              onChange={(value) => setFilter(value === 'done' ? 'done' : 'open')}
-              options={[
-                { value: 'open', label: `To post (${open.length})` },
-                { value: 'done', label: `Done (${done.length})` },
-              ]}
-            />
-            {filter === 'open' ? (
-              <>
-                {open.length === 0 ? (
-                  <p className="empty">Every trend has been posted.</p>
-                ) : (
-                  <TrendList items={open} label="Trends to post" onChanged={changed} />
-                )}
-                {done.length > 0 && (
-                  <details className="trend-done">
-                    <summary>Done ({done.length})</summary>
-                    <TrendList items={done} label="Trends posted" onChanged={changed} />
-                  </details>
-                )}
-              </>
-            ) : done.length === 0 ? (
-              <p className="empty">No trend has been posted on every account yet.</p>
+            <h2 className="trend-section-heading">To post ({open.length})</h2>
+            {open.length === 0 ? (
+              <p className="empty">Every trend has been posted.</p>
             ) : (
-              <TrendList items={done} label="Trends posted" onChanged={changed} />
+              <TrendList items={open} label="Trends to post" onChanged={changed} />
+            )}
+            {done.length > 0 && (
+              <details className="trend-done">
+                <summary>Done ({done.length})</summary>
+                <TrendList items={done} label="Trends posted" onChanged={changed} />
+              </details>
             )}
           </>
         ))}
@@ -210,6 +189,15 @@ function TrendCard({
         <div className="trend-body">
           <TrendMedia item={item} title={title} />
           <div className="trend-info">
+            {item.trendUseBy !== null && (
+              <p className={item.pastUseBy && !item.done ? 'trend-useby overdue' : 'trend-useby'}>
+                {item.pastUseBy ? (
+                  <strong>Past its use-by date ({formatDay(item.trendUseBy)})</strong>
+                ) : (
+                  <>Use by {formatDay(item.trendUseBy)}</>
+                )}
+              </p>
+            )}
             <p className="trend-sound">
               <span className="trend-label">Sound to use</span>{' '}
               {item.trendSound === null ? (
@@ -222,15 +210,6 @@ function TrendCard({
                 <strong>{item.trendSound}</strong>
               )}
             </p>
-            {item.trendUseBy !== null && (
-              <p className={item.pastUseBy && !item.done ? 'trend-useby overdue' : 'trend-useby'}>
-                {item.pastUseBy ? (
-                  <strong>Past its use-by date ({formatDay(item.trendUseBy)})</strong>
-                ) : (
-                  <>Use by {formatDay(item.trendUseBy)}</>
-                )}
-              </p>
-            )}
             {item.checkNotes !== '' && (
               <p>
                 <strong>Check before posting:</strong> {item.checkNotes}
@@ -410,9 +389,12 @@ function TrendAccountRow({
           <StatusChip status="ready_to_post" label="To post" />
         )}
       </div>
-      <p className="trend-caption caption-text">
-        {account.caption === '' ? 'No caption.' : account.caption}
-      </p>
+      <details className="trend-caption-more">
+        <summary>Show caption</summary>
+        <p className="trend-caption caption-text">
+          {account.caption === '' ? 'No caption.' : account.caption}
+        </p>
+      </details>
       {account.posted ? (
         <>
           <p className="meta">
@@ -456,13 +438,16 @@ function TrendAccountRow({
               Open {rules.label}
             </a>
           </div>
-          <TextField
-            label={`Post address on ${rules.label} (optional)`}
-            hint="Paste it once it is up, if you want to keep it."
-            value={postUrl}
-            onChange={setPostUrl}
-            error={urlError}
-          />
+          <details className="trend-address" open={urlError !== undefined}>
+            <summary>Add the post’s address (optional)</summary>
+            <TextField
+              label={`Post address on ${rules.label} (optional)`}
+              hint="Paste it once it is up, if you want to keep it."
+              value={postUrl}
+              onChange={setPostUrl}
+              error={urlError}
+            />
+          </details>
           <div className="actions">
             <button
               type="button"

@@ -33,6 +33,8 @@ interface SectionDef {
   readonly heading: string;
   readonly states: readonly DraftState[];
   readonly explain: string;
+  /** Closed until asked for: nothing in it needs doing on this page. */
+  readonly folded?: boolean;
 }
 
 /** In the order the person needs them: problems first, then what is queued. */
@@ -56,12 +58,14 @@ const SECTIONS: readonly SectionDef[] = [
     states: ['built'],
     explain:
       'A post was made from each of these. Approve the post in Needs approval. A trend needs no approval: post it by hand from Trends.',
+    folded: true,
   },
   {
     id: 'rejected',
     heading: 'Rejected',
     states: ['rejected'],
     explain: 'These will not be built. Reopen one to put it back in the queue.',
+    folded: true,
   },
 ];
 
@@ -108,9 +112,9 @@ export function DraftsPage() {
       <h1>Drafts</h1>
       <VentureNote />
       <p className="draft-intro">
-        Drafts are written by the weekly task. The generator builds them into posts when you run it.
-        You approve each finished post in <Link to="/needs-approval">Needs approval</Link>. You can
-        edit or reject a draft here before it is built, but you do not have to.
+        Drafts are built into posts by themselves. You only need this page when a draft could not be
+        built. Approve finished posts in <Link to="/needs-approval">Needs approval</Link>. Post
+        trends from <Link to="/trends">Trends</Link>.
       </p>
       {report.length > 0 && (
         <section className="panel" role="status" aria-label="What was done">
@@ -168,19 +172,37 @@ function DraftSections({
       {SECTIONS.map((section) => {
         const inSection = drafts.filter((draft) => section.states.includes(draft.state));
         if (inSection.length === 0) return null;
-        return (
-          <section
-            key={section.id}
-            className="draft-section"
-            aria-labelledby={`drafts-${section.id}`}
-          >
-            <h2 id={`drafts-${section.id}`}>{section.heading}</h2>
+        const cards = (
+          <>
             <p className="meta">
               {inSection.length} {inSection.length === 1 ? 'draft' : 'drafts'}. {section.explain}
             </p>
             {inSection.map((draft) => (
               <DraftCard key={draft.id} draft={draft} reload={reload} done={done} />
             ))}
+          </>
+        );
+        return (
+          <section
+            key={section.id}
+            className="draft-section"
+            aria-labelledby={`drafts-${section.id}`}
+          >
+            {section.folded === true ? (
+              <details className="draft-section-fold">
+                <summary>
+                  <h2 id={`drafts-${section.id}`}>
+                    {section.heading} ({inSection.length})
+                  </h2>
+                </summary>
+                {cards}
+              </details>
+            ) : (
+              <>
+                <h2 id={`drafts-${section.id}`}>{section.heading}</h2>
+                {cards}
+              </>
+            )}
           </section>
         );
       })}
@@ -200,26 +222,32 @@ function plannedText(draft: DraftDto): string {
   return draft.kind === 'trend' ? `${text} (not used for a trend)` : text;
 }
 
-/** The sound and the use-by date of a trend draft. Its post goes to Trends, not to approval. */
+/** The use-by date of a trend draft. Its sound is shown on the card itself. */
 function TrendFacts({ draft }: { readonly draft: DraftDto }) {
-  const link = trendSoundLink(draft.trendSound);
   return (
     <>
-      <dt>Sound to use</dt>
-      <dd>
-        {draft.trendSound === null ? (
-          'No sound given'
-        ) : link !== null ? (
-          <a href={link} target="_blank" rel="noreferrer">
-            {draft.trendSound}
-          </a>
-        ) : (
-          draft.trendSound
-        )}
-      </dd>
       <dt>Use by</dt>
       <dd>{draft.trendUseBy === null ? 'No date given' : formatDay(draft.trendUseBy)}</dd>
     </>
+  );
+}
+
+/** The sound to use for a trend, shown on the card: it is what the owner needs when posting. */
+function TrendSound({ draft }: { readonly draft: DraftDto }) {
+  const link = trendSoundLink(draft.trendSound);
+  return (
+    <p className="draft-trend-sound">
+      <strong>Sound to use:</strong>{' '}
+      {draft.trendSound === null ? (
+        'No sound given. Use the trend’s own sound.'
+      ) : link !== null ? (
+        <a href={link} target="_blank" rel="noreferrer">
+          {draft.trendSound}
+        </a>
+      ) : (
+        draft.trendSound
+      )}
+    </p>
   );
 }
 
@@ -331,53 +359,14 @@ function DraftCard({
           {chip.label}
         </span>
       </div>
-      <dl className="draft-facts">
-        <dt>Brand</dt>
-        <dd>
-          {draft.brandName} ({draft.workspaceName})
-        </dd>
-        <dt>Format</dt>
-        <dd>{POST_FORMAT_LABELS[draft.format]}</dd>
-        <dt>Main platform</dt>
-        <dd>{platformName(draft.platform)}</dd>
-        <dt>Also post to</dt>
-        <dd>
-          {draft.alsoPostTo.length === 0
-            ? 'No other platform'
-            : draft.alsoPostTo.map(platformName).join(', ')}
-        </dd>
-        <dt>Campaign</dt>
-        <dd>{draft.campaignName ?? 'No campaign'}</dd>
-        <dt>Planned day</dt>
-        <dd>{plannedText(draft)}</dd>
-        {draft.kind === 'trend' && <TrendFacts draft={draft} />}
-        <dt>Key</dt>
-        <dd>{draft.key}</dd>
-        {draft.pillar !== '' && (
-          <>
-            <dt>Pillar</dt>
-            <dd>{draft.pillar}</dd>
-          </>
+      <p className="meta draft-summary">
+        {draft.brandName} · {[draft.platform, ...draft.alsoPostTo].map(platformName).join(', ')}
+        {draft.kind === 'trend' && draft.trendUseBy !== null && (
+          <> · Use by {formatDay(draft.trendUseBy)}</>
         )}
-        {draft.link !== null && (
-          <>
-            <dt>Link</dt>
-            <dd>
-              <a href={draft.link} target="_blank" rel="noreferrer">
-                {draft.link}
-              </a>
-            </dd>
-          </>
-        )}
-        {draft.music !== '' && (
-          <>
-            <dt>Music</dt>
-            <dd>{draft.music}</dd>
-          </>
-        )}
-      </dl>
-
-      {draft.buildOn === 'local' && <ShotList draft={draft} />}
+      </p>
+      {draft.kind === 'trend' && <TrendSound draft={draft} />}
+      {draft.buildOn === 'local' && state !== 'built' && <ShotList draft={draft} />}
 
       {state === 'building' && (
         <p className="draft-status" role="note">
@@ -436,7 +425,53 @@ function DraftCard({
       {mode === 'edit' ? (
         <DraftEditForm draft={draft} onSaved={saved} onCancel={() => choose('view')} />
       ) : (
-        <>
+        <details className="draft-more">
+          <summary>Details: script, sources and settings</summary>
+          <dl className="draft-facts">
+            <dt>Brand</dt>
+            <dd>
+              {draft.brandName} ({draft.workspaceName})
+            </dd>
+            <dt>Format</dt>
+            <dd>{POST_FORMAT_LABELS[draft.format]}</dd>
+            <dt>Main platform</dt>
+            <dd>{platformName(draft.platform)}</dd>
+            <dt>Also post to</dt>
+            <dd>
+              {draft.alsoPostTo.length === 0
+                ? 'No other platform'
+                : draft.alsoPostTo.map(platformName).join(', ')}
+            </dd>
+            <dt>Campaign</dt>
+            <dd>{draft.campaignName ?? 'No campaign'}</dd>
+            <dt>Planned day</dt>
+            <dd>{plannedText(draft)}</dd>
+            {draft.kind === 'trend' && <TrendFacts draft={draft} />}
+            <dt>Key</dt>
+            <dd>{draft.key}</dd>
+            {draft.pillar !== '' && (
+              <>
+                <dt>Pillar</dt>
+                <dd>{draft.pillar}</dd>
+              </>
+            )}
+            {draft.link !== null && (
+              <>
+                <dt>Link</dt>
+                <dd>
+                  <a href={draft.link} target="_blank" rel="noreferrer">
+                    {draft.link}
+                  </a>
+                </dd>
+              </>
+            )}
+            {draft.music !== '' && (
+              <>
+                <dt>Music</dt>
+                <dd>{draft.music}</dd>
+              </>
+            )}
+          </dl>
           <h4>Content script</h4>
           <pre
             className="draft-content"
@@ -478,7 +513,7 @@ function DraftCard({
               </table>
             </div>
           )}
-        </>
+        </details>
       )}
 
       {problem !== undefined && (

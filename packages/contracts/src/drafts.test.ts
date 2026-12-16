@@ -40,6 +40,18 @@ describe('parseDraftContent', () => {
     ]);
   });
 
+  it('reads Close as its own section, so it never runs into the caption', () => {
+    const parsed = parseDraftContent(
+      'Hook: Look\nBeats:\n- One\nCaption: Hello\nClose: Adopt, do not shop.',
+    );
+    expect(parsed.sections.map((s) => [s.name, s.text])).toEqual([
+      ['hook', 'Look'],
+      ['beats', '- One'],
+      ['caption', 'Hello'],
+      ['close', 'Adopt, do not shop.'],
+    ]);
+  });
+
   it('reads headings in any case, with or without a space after the colon', () => {
     const parsed = parseDraftContent('HOOK:Look\ncaption :   Hello');
     expect(parsed.sections.map((s) => s.name)).toEqual(['hook', 'caption']);

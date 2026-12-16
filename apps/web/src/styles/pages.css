@@ -514,6 +514,30 @@ code {
   margin-bottom: var(--sp-3);
 }
 
+.trend-caption-more > summary,
+.trend-address > summary,
+.draft-more > summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  margin: var(--sp-2) 0;
+}
+
+.draft-more {
+  margin-top: var(--sp-3);
+}
+
+.draft-section-fold > summary {
+  cursor: pointer;
+}
+
+.draft-section-fold > summary > h2 {
+  display: inline;
+}
+
+.draft-trend-sound {
+  font-size: 1.0625rem;
+}
+
 .trends-runbook {
   margin: var(--sp-3) 0 var(--sp-4);
   padding: var(--sp-3) var(--sp-4);

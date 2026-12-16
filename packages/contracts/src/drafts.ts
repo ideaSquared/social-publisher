@@ -85,8 +85,9 @@ export interface DraftContentProblem {
 }
 
 export interface DraftContentSection {
-  /** Lower case: `hook`, `beats`, `slides`, `shots`, `caption`, `stat`, `label` or `quote`. */
-  readonly name: 'hook' | 'beats' | 'slides' | 'shots' | 'caption' | 'stat' | 'label' | 'quote';
+  /** Lower case: `hook`, `beats`, `close`, `slides`, `shots`, `caption`, `stat`, `label` or `quote`. */
+  readonly name:
+    'hook' | 'beats' | 'close' | 'slides' | 'shots' | 'caption' | 'stat' | 'label' | 'quote';
   /** For `Caption for LinkedIn:`, the text after "for" ("LinkedIn"). Null for any other heading. */
   readonly platform: string | null;
   /** Everything after the heading, up to the next heading, trimmed. */
@@ -102,12 +103,12 @@ export interface ParsedDraftContent {
 }
 
 const HEADING =
-  /^\s*(hook|beats|slides|shots|caption|stat|label|quote)(?:[ \t]+for[ \t]+([^:\n]{1,40}?))?[ \t]*:[ \t]*(.*)$/i;
+  /^\s*(hook|beats|close|slides|shots|caption|stat|label|quote)(?:[ \t]+for[ \t]+([^:\n]{1,40}?))?[ \t]*:[ \t]*(.*)$/i;
 const LIST_MARKER = /^\s*(?:[-*•]|\d{1,3}[.)])[ \t]+(.*)$/;
 
 /**
- * Splits a content script into its headed sections. A heading is one of Hook, Beats, Slides,
- * Shots, Caption, Caption for <Platform>, Stat, Label or Quote at the start of a line, followed by
+ * Splits a content script into its headed sections. A heading is one of Hook, Beats, Close,
+ * Slides, Shots, Caption, Caption for <Platform>, Stat, Label or Quote at the start of a line, followed by
  * a colon. Anything else is text under the heading above it.
  */
 export function parseDraftContent(content: string): ParsedDraftContent {

@@ -59,12 +59,13 @@ describe('the page', () => {
   it('has the heading, the week and the time zone said once', async () => {
     mockApi(routes);
     renderApp('/');
-    expect(await screen.findByRole('heading', { level: 1, name: 'This week' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeInTheDocument();
     expect(
       screen.getByText('Mon 14 Dec to Sun 20 Dec 2026. Times are in Europe/London.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'This week' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('heading', { level: 2, name: 'Needs you' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page');
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(['To approve', 'Needs you', 'Going out this week']);
     expect(
       screen.getByRole('heading', { level: 2, name: 'Going out this week' }),
     ).toBeInTheDocument();
@@ -107,6 +108,7 @@ describe('Needs you', () => {
             accountsNeedingReconnection: 2,
             readyToPost: 8,
             awaitingApproval: 3,
+            openTrends: 3,
           },
           failed: [
             failedItem({ variantId: 'v1', title: 'Studio notes' }),
@@ -155,7 +157,7 @@ describe('Needs you', () => {
       '2 posts with an unknown result',
       '2 accounts need reconnection',
       '8 ready to post',
-      '3 need approval',
+      '3 trends to post',
     ]);
     // Failed: the first three are named, with the reason, then how many more.
     expect(within(section).getByRole('link', { name: 'Studio notes' })).toHaveAttribute(
@@ -195,7 +197,7 @@ describe('Needs you', () => {
       ['Show posts with an unknown result', '/posts?filter=unknown_result'],
       ['Show these accounts', '/accounts?status=needs_attention'],
       ['Open Ready to post', '/ready-to-post'],
-      ['Open Needs approval', '/needs-approval'],
+      ['Open Trends', '/trends'],
     ]);
   });
 
@@ -211,6 +213,7 @@ describe('Needs you', () => {
             accountsNeedingReconnection: 1,
             readyToPost: 1,
             awaitingApproval: 1,
+            openTrends: 1,
           },
           failed: [failedItem()],
           accountsNeedingReconnection: [
@@ -234,12 +237,9 @@ describe('Needs you', () => {
     expect(within(section).getByText(title('1 post with an unknown result'))).toBeInTheDocument();
     expect(within(section).getByText(title('1 account needs reconnection'))).toBeInTheDocument();
     expect(within(section).getByText(title('1 ready to post'))).toBeInTheDocument();
-    expect(within(section).getByText(title('1 needs approval'))).toBeInTheDocument();
+    expect(within(section).getByText(title('1 trend to post'))).toBeInTheDocument();
     expect(
       within(section).getByText('Oldest was due 13 Dec 2026 (1 day overdue).'),
-    ).toBeInTheDocument();
-    expect(
-      within(section).getByText('This post is held until someone approves it.'),
     ).toBeInTheDocument();
   });
 
@@ -281,6 +281,7 @@ describe('Needs you', () => {
             accountsNeedingReconnection: 1,
             readyToPost: 1,
             awaitingApproval: 1,
+            openTrends: 1,
           },
           failed: [failedItem()],
         }),

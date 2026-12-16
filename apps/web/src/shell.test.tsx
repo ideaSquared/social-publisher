@@ -6,14 +6,14 @@ import { SESSION, TWO_VENTURES, currentAddress, renderApp } from './test/helpers
 import { setViewportWidth } from './test/viewport.js';
 
 const SECTIONS: ReadonlyArray<readonly [string, string]> = [
-  ['This week', '/'],
-  ['Calendar', '/calendar'],
-  ['Posts', '/posts'],
-  ['Drafts', '/drafts'],
+  ['Inbox', '/'],
   ['Needs approval', '/needs-approval'],
   ['Ready to post', '/ready-to-post'],
   ['Trends', '/trends'],
+  ['Calendar', '/calendar'],
   ['Campaigns', '/campaigns'],
+  ['Drafts', '/drafts'],
+  ['Posts', '/posts'],
   ['Accounts', '/accounts'],
   ['Ventures', '/ventures'],
 ];
@@ -53,12 +53,10 @@ describe('the shell on a wide screen', () => {
       'page',
     );
     expect(within(nav).getByRole('link', { name: 'Calendar' })).not.toHaveAttribute('aria-current');
-    expect(within(nav).getByRole('link', { name: 'This week' })).not.toHaveAttribute(
-      'aria-current',
-    );
+    expect(within(nav).getByRole('link', { name: 'Inbox' })).not.toHaveAttribute('aria-current');
   });
 
-  it('puts the mark and the product name in one link to This week', async () => {
+  it('puts the mark and the product name in one link to the Inbox', async () => {
     mockApi(quietRoutes());
     renderApp('/posts');
     const home = await screen.findByRole('link', { name: 'Social Publisher, home' });
@@ -221,15 +219,12 @@ describe('the shell on a narrow screen', () => {
     expect(nav).toHaveClass('tabbar');
     const items = within(nav).getAllByRole('listitem');
     expect(items).toHaveLength(5);
-    expect(within(nav).getByRole('link', { name: 'This week' })).toHaveAttribute('href', '/');
+    expect(within(nav).getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', '/');
     expect(within(nav).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
       'href',
       '/calendar',
     );
-    expect(within(nav).getByRole('link', { name: 'Posts' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    expect(within(nav).getByRole('link', { name: /^Trends/ })).toHaveAttribute('href', '/trends');
     expect(
       await within(nav).findByRole('link', { name: 'Ready to post 8 waiting' }),
     ).toHaveAttribute('href', '/ready-to-post');

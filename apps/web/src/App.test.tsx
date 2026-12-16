@@ -295,21 +295,21 @@ describe('venture page', () => {
 });
 
 describe('other routes', () => {
-  it('shows Page not found with a link to This week', async () => {
+  it('shows Page not found with a link to the Inbox', async () => {
     mockApi({ 'GET /auth/session': { status: 200, body: sessionDto() } });
     renderApp('/nowhere');
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to This week' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Go to Inbox' })).toHaveAttribute('href', '/');
   });
 
-  it('opens on This week', async () => {
+  it('opens on the Inbox', async () => {
     mockApi({
       'GET /auth/session': { status: 200, body: sessionDto() },
       'GET /calendar': { status: 200, body: { entries: [] } },
     });
     renderApp('/');
-    expect(await screen.findByRole('heading', { level: 1, name: 'This week' })).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe('This week - Social Publisher'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Inbox - Social Publisher'));
   });
 
   it('signs out and returns to the login page', async () => {

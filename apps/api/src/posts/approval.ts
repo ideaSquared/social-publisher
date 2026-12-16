@@ -18,7 +18,7 @@ import type { MediaStorage } from '../media/storage.js';
 import { loadPostingTimes, loadTakenTimes } from '../schedule/service.js';
 import { FRESH_ATTEMPT, toPostDtos } from './service.js';
 
-const { posts, publicationVariants, socialAccounts, workspaces } = schema;
+const { campaigns, posts, publicationVariants, socialAccounts, workspaces } = schema;
 
 type FieldList = Array<NonNullable<ErrorBody['error']['fields']>[number]>;
 
@@ -54,8 +54,8 @@ function stateMessage(post: Post): string {
  * it), and the post becomes approved. All or nothing: if any ticked account cannot be scheduled,
  * the request is refused with a reason for each and nothing changes.
  *
- * - A time in the past is refused, unless `useNextFreeSlot` moves that account to the next free
- *   slot of its platform.
+ * - No time, or a time in the past, is refused, unless `useNextFreeSlot` puts that account in the
+ *   next free slot of its platform: inside the post's campaign dates when it has them.
  * - The platform's rules are checked as when a post is saved with a time (`schedulingProblems`),
  *   with the post's format, so a carousel for Instagram needs no image.
  * - Accounts that are not ticked stay drafts, with their planned time kept.
@@ -115,39 +115,68 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       ]);
     }
 
-    // "Move to the next free slot": one recommendation for the post's accounts whose time is in
-    // the past, from today for 60 days, away from every other time on those accounts.
+    // "Next free slot": one recommendation for the post's accounts with no time, or a time in the
+    // past, away from every other time on those accounts. Inside the post's campaign dates when it
+    // has them and they have not ended; otherwise, or when the campaign has no free slot left,
+    // from today for 60 days.
     const moves = new Map<string, Date | null>();
-    const pastRows = ticked.filter((row) => {
+    const slotRows = ticked.filter((row) => {
       const given = options.times?.[row.variant.id];
       const at = given === undefined ? row.variant.plannedAt : new Date(given);
-      return at !== null && at.getTime() <= now.getTime();
+      return at === null || at.getTime() <= now.getTime();
     });
-    if (options.useNextFreeSlot === true && pastRows.length > 0) {
+    if (options.useNextFreeSlot === true && slotRows.length > 0) {
       const today = utcToZonedDate(now, timeZone);
-      const planned = planPosts({
-        posts: [
-          {
-            key: post.id,
-            accounts: pastRows.map((row) => ({
-              accountId: row.variant.socialAccountId,
-              platform: row.platform,
-            })),
-            plannedDate: null,
-          },
-        ],
-        period: { startDate: today, endDate: addDays(today, NEXT_FREE_SLOT_DAYS) },
-        pacing: 'even',
-        now,
-        timeZone,
-        times: loadPostingTimes(tx, post.workspaceId),
-        taken: loadTakenTimes(tx, post.workspaceId, [post.id]),
-      })[0];
-      for (const row of pastRows) {
-        const slot = planned?.accounts.find(
-          (entry) => entry.accountId === row.variant.socialAccountId,
-        )?.slots[0];
-        moves.set(row.variant.id, slot?.at ?? null);
+      const campaign =
+        post.campaignId === null
+          ? undefined
+          : tx
+              .select({ startDate: campaigns.startDate, endDate: campaigns.endDate })
+              .from(campaigns)
+              .where(eq(campaigns.id, post.campaignId))
+              .get();
+      const periods: Array<{ startDate: string; endDate: string }> = [];
+      if (
+        campaign?.startDate !== null &&
+        campaign?.startDate !== undefined &&
+        campaign.endDate !== null &&
+        campaign.endDate >= today
+      ) {
+        periods.push({
+          startDate: campaign.startDate > today ? campaign.startDate : today,
+          endDate: campaign.endDate,
+        });
+      }
+      periods.push({ startDate: today, endDate: addDays(today, NEXT_FREE_SLOT_DAYS) });
+      const times = loadPostingTimes(tx, post.workspaceId);
+      const taken = loadTakenTimes(tx, post.workspaceId, [post.id]);
+      for (const period of periods) {
+        const open = slotRows.filter((row) => (moves.get(row.variant.id) ?? null) === null);
+        if (open.length === 0) break;
+        const planned = planPosts({
+          posts: [
+            {
+              key: post.id,
+              accounts: open.map((row) => ({
+                accountId: row.variant.socialAccountId,
+                platform: row.platform,
+              })),
+              plannedDate: null,
+            },
+          ],
+          period,
+          pacing: 'even',
+          now,
+          timeZone,
+          times,
+          taken,
+        })[0];
+        for (const row of open) {
+          const slot = planned?.accounts.find(
+            (entry) => entry.accountId === row.variant.socialAccountId,
+          )?.slots[0];
+          moves.set(row.variant.id, slot?.at ?? null);
+        }
       }
     }
 
@@ -158,12 +187,12 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       const typedTime = options.times?.[row.variant.id];
       let at = typedTime === undefined ? row.variant.plannedAt : new Date(typedTime);
       let moved = false;
-      if (at === null) {
+      if (at === null && options.useNextFreeSlot !== true) {
         problems.push({ path, message: 'No time is planned for this account. Choose a time.' });
         continue;
       }
-      if (at.getTime() <= now.getTime()) {
-        const local = utcToZonedInput(at, timeZone).replace('T', ' ');
+      if (at === null || at.getTime() <= now.getTime()) {
+        const local = at === null ? '' : utcToZonedInput(at, timeZone).replace('T', ' ');
         if (options.useNextFreeSlot === true) {
           const free = moves.get(row.variant.id) ?? null;
           if (free === null) {

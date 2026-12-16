@@ -640,6 +640,44 @@ describe('approving', () => {
     expect(variantFor(await reload(two.id), 'x').scheduledAt).toBe('2099-02-02T12:30:00.000Z');
   });
 
+  it('puts an account with no time in the next free slot when asked', async () => {
+    const post = await heldPost([{ account: 'linkedin' }]);
+    await withDb((db) =>
+      approvePost(db, post.id, {
+        userId: aliceId,
+        useNextFreeSlot: true,
+        now: new Date('2099-12-14T00:00:00.000Z'),
+      }),
+    );
+    expect(variantFor(await reload(post.id), 'linkedin')).toMatchObject({
+      status: 'scheduled',
+      scheduledAt: '2099-12-14T08:00:00.000Z',
+    });
+  });
+
+  it("uses the campaign's dates for the next free slot, and today when they have not started", async () => {
+    const made = await alice.post(`/api/v1/workspaces/${ids.ws}/campaigns`, {
+      brandId: ids.brand,
+      name: 'Spring push',
+      startDate: '2099-03-10',
+      endDate: '2099-03-31',
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const campaignId = (made.body as { campaign: { id: string } }).campaign.id;
+    const post = await heldPost([{ account: 'linkedin' }], { campaignId });
+    await withDb((db) =>
+      approvePost(db, post.id, {
+        userId: aliceId,
+        useNextFreeSlot: true,
+        now: new Date('2099-02-01T00:00:00.000Z'),
+      }),
+    );
+    // The campaign starts on Tuesday 10 March, so the slot is in its first window, not today's.
+    expect(variantFor(await reload(post.id), 'linkedin').scheduledAt).toBe(
+      '2099-03-10T08:00:00.000Z',
+    );
+  });
+
   it('says so when there is no recommended time in the next 60 days, and changes nothing', async () => {
     const post = await heldPost([{ account: 'linkedin', at: '2020-01-01T08:00:00.000Z' }]);
     const settings = {

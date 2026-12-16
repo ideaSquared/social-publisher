@@ -150,6 +150,7 @@ describe('the one-at-a-time view', () => {
       expect(calls.find((call) => call.path === '/posts/a/approve')?.body).toEqual({
         variantIds: ['a-li'],
         times: {},
+        useNextFreeSlot: true,
       }),
     );
   });
@@ -386,7 +387,7 @@ describe('keys', () => {
 });
 
 describe('what a post shows', () => {
-  it('needs a time where none is planned: the field is empty and Approve sends nothing', async () => {
+  it('approves a post with no time planned: it goes in the next free slot', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
       ...SESSION,
@@ -398,24 +399,83 @@ describe('what a post shows', () => {
     await screen.findByRole('heading', { name: 'Post a' });
     const field = screen.getByLabelText('When, LinkedIn @alpha-li');
     expect(field).toHaveValue('');
-    expect(field).toBeRequired();
-    expect(texts(document, '.queue-problem')).toEqual(['Choose a time.']);
-    await user.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Not approved. Fix the problems first.');
-    expect(field).toHaveFocus();
-    expect(calls.some((call) => call.path === '/posts/a/approve')).toBe(false);
-
-    await user.type(field, '2099-07-01T10:15');
     expect(texts(document, '.queue-problem')).toEqual([]);
+    expect(texts(document, '.queue-note')).toEqual(['No time yet. It goes in the next free slot.']);
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.path === '/posts/a/approve')?.body).toEqual({
+        variantIds: ['a-li'],
+        times: {},
+        useNextFreeSlot: true,
+      }),
+    );
+    expect(await screen.findByText('Nothing waiting for approval.')).toBeInTheDocument();
+  });
+
+  it('sends a time typed for an account', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...SESSION,
+      ...summary,
+      ...approvals([item('a', { variants: [linkedin('a-li', { plannedAt: null })] })]),
+      ...approved('a'),
+    });
+    renderApp(QUEUE);
+    await screen.findByRole('heading', { name: 'Post a' });
+    await user.type(screen.getByLabelText('When, LinkedIn @alpha-li'), '2099-07-01T10:15');
+    expect(texts(document, '.queue-note')).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     // 10:15 in London on 1 July is 09:15 UTC.
     await waitFor(() =>
       expect(calls.find((call) => call.path === '/posts/a/approve')?.body).toEqual({
         variantIds: ['a-li'],
         times: { 'a-li': '2099-07-01T09:15:00.000Z' },
+        useNextFreeSlot: true,
       }),
     );
-    expect(await screen.findByText('Nothing waiting for approval.')).toBeInTheDocument();
+  });
+
+  it('leaves out the accounts posted by hand when the switch is off, and remembers it', async () => {
+    const user = userEvent.setup();
+    window.localStorage.removeItem('sp.approve.includeByHand');
+    const { calls } = mockApi({
+      ...SESSION,
+      ...summary,
+      ...approvals([
+        item('a', {
+          variants: [
+            linkedin('a-li', { plannedAt: '2099-01-06T08:00:00.000Z', publishMode: 'automatic' }),
+            variantDto({
+              id: 'a-x',
+              platform: 'x',
+              handle: 'alpha_x',
+              status: 'draft',
+              publishMode: 'manual',
+              plannedAt: '2099-01-06T12:30:00.000Z',
+            }),
+          ],
+        }),
+      ]),
+      ...approved('a'),
+    });
+    renderApp(QUEUE);
+    await screen.findByRole('heading', { name: 'Post a' });
+    const toggle = screen.getByRole('checkbox', { name: 'Include accounts I post by hand' });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(texts(document, '.queue-note')).toEqual([
+      'Left out: you post this by hand. It stays a draft.',
+    ]);
+    expect(window.localStorage.getItem('sp.approve.includeByHand')).toBe('false');
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.path === '/posts/a/approve')?.body).toEqual({
+        variantIds: ['a-li'],
+        times: {},
+        useNextFreeSlot: true,
+      }),
+    );
+    window.localStorage.removeItem('sp.approve.includeByHand');
   });
 
   it('flags a past time and a caption over the limit in one short line each, with the fix', async () => {
@@ -440,8 +500,10 @@ describe('what a post shows', () => {
     });
     renderApp(QUEUE);
     await screen.findByRole('heading', { name: 'Post a' });
+    expect(texts(document, '.queue-note')).toEqual([
+      'This time has passed. It moves to the next free slot.',
+    ]);
     expect(texts(document, '.queue-problem')).toEqual([
-      'This time has passed. Choose a new time.',
       'The caption is 300 characters. X allows 280. Edit post',
     ]);
     // Captions differ, so the caption shown can be chosen per account.

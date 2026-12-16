@@ -16,7 +16,14 @@ import {
   toApiError,
   unapprovePost,
 } from '../api/client.js';
-import { nextInQueue, previousInQueue, queueProblems, readTime } from '../approvals.js';
+import {
+  accountsToApprove,
+  nextInQueue,
+  previousInQueue,
+  queueProblems,
+  readTime,
+} from '../approvals.js';
+import { useIncludeByHand } from '../byHand.js';
 import { useReadyCount } from '../attention.js';
 import { UNTITLED_POST } from '../format.js';
 import { useResource } from '../hooks.js';
@@ -74,6 +81,7 @@ export function ApprovalQueue() {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [showProblems, setShowProblems] = useState(false);
+  const [includeByHand, setIncludeByHand] = useIncludeByHand();
   const heading = useRef<HTMLHeadingElement | null>(null);
   const reasonField = useRef<HTMLInputElement | null>(null);
   const rejectButton = useRef<HTMLButtonElement | null>(null);
@@ -145,11 +153,12 @@ export function ApprovalQueue() {
 
   function approve(item: ApprovalItemDto): void {
     const { post } = item;
-    const drafts = post.variants.filter((variant) => variant.status === 'draft');
+    const drafts = accountsToApprove(post, includeByHand).approve;
     const now = new Date();
-    const blocked = drafts.some(
-      (variant) =>
-        queueProblems(post, variant, timeOf(item, variant), item.workspaceTimezone, now).length > 0,
+    const blocked = drafts.some((variant) =>
+      queueProblems(post, variant, timeOf(item, variant), item.workspaceTimezone, now).some(
+        (problem) => !problem.note,
+      ),
     );
     if (drafts.length === 0 || blocked) {
       setShowProblems(true);
@@ -177,6 +186,7 @@ export function ApprovalQueue() {
     const sent = approvePost(post.id, {
       variantIds: drafts.map((variant) => variant.id),
       times: typed,
+      useNextFreeSlot: true,
     }).then(
       () => {
         refresh();
@@ -313,6 +323,14 @@ export function ApprovalQueue() {
               Previous
             </button>
           )}
+          <label className="check queue-byhand">
+            <input
+              type="checkbox"
+              checked={includeByHand}
+              onChange={(event) => setIncludeByHand(event.target.checked)}
+            />
+            <span>Include accounts I post by hand</span>
+          </label>
           <Link className="button sm" to={{ search: '?view=list' }}>
             See all as a list
           </Link>
@@ -370,6 +388,7 @@ export function ApprovalQueue() {
             setTimes((existing) => ({ ...existing, [variant.id]: value }))
           }
           showProblems={showProblems}
+          includeByHand={includeByHand}
           composer={composerOf(current)}
           editState={editState(current)}
         />
@@ -514,11 +533,13 @@ function QueuePost({
   timeOf,
   onTime,
   showProblems,
+  includeByHand,
   composer,
   editState,
 }: {
   readonly item: ApprovalItemDto;
   readonly heading: RefObject<HTMLHeadingElement | null>;
+  readonly includeByHand: boolean;
   readonly timeOf: (variant: VariantDto) => string;
   readonly onTime: (variant: VariantDto, value: string) => void;
   readonly showProblems: boolean;
@@ -539,6 +560,7 @@ function QueuePost({
   );
   const outsideLater = handled.filter((variant) => !posted.includes(variant));
   const label = (variant: VariantDto) => PLATFORM_RULES[variant.platform].label;
+  const leftOut = new Set(accountsToApprove(post, includeByHand).leftOut.map((v) => v.id));
 
   return (
     <article className="queue-post" aria-labelledby={headingId}>
@@ -610,6 +632,7 @@ function QueuePost({
               time={timeOf(variant)}
               onTime={(value) => onTime(variant, value)}
               showProblems={showProblems}
+              leftOut={leftOut.has(variant.id)}
               now={now}
               composer={composer}
               editState={editState}
@@ -635,12 +658,14 @@ function QueueAccount({
   time,
   onTime,
   showProblems,
+  leftOut,
   now,
   composer,
   editState,
 }: {
   readonly item: ApprovalItemDto;
   readonly variant: VariantDto;
+  readonly leftOut: boolean;
   readonly time: string;
   readonly onTime: (value: string) => void;
   readonly showProblems: boolean;
@@ -653,13 +678,13 @@ function QueueAccount({
   const name = `${rules.label} ${formatAccountName(variant.platform, variant.handle)}`;
   const editable = variant.status === 'draft' && item.canManage;
   const problems =
-    variant.status === 'draft'
+    variant.status === 'draft' && !leftOut
       ? queueProblems(item.post, variant, time, item.workspaceTimezone, now)
       : [];
-  const timeProblem = problems.some((problem) => problem.time);
+  const timeProblem = problems.some((problem) => problem.time && !problem.note);
   const who = variant.publishMode === 'automatic' ? 'App' : 'You';
   return (
-    <li className="queue-account">
+    <li className={leftOut ? 'queue-account queue-account-left-out' : 'queue-account'}>
       <span className="queue-account-name">{name}</span>
       <span className="who-tag">
         <span className="visually-hidden">Posted by: </span>
@@ -672,18 +697,18 @@ function QueueAccount({
         <input
           id={`${id}-when`}
           type="datetime-local"
-          required
-          disabled={!editable}
+          disabled={!editable || leftOut}
           value={time}
           aria-invalid={timeProblem && (showProblems || time === '') ? true : undefined}
           aria-describedby={problems.length > 0 ? `${id}-problems` : undefined}
           onChange={(event) => onTime(event.target.value)}
         />
       </label>
+      {leftOut && <p className="queue-note">Left out: you post this by hand. It stays a draft.</p>}
       {problems.length > 0 && (
         <div className="queue-problems" id={`${id}-problems`}>
           {problems.map((problem) => (
-            <p key={problem.text} className="queue-problem">
+            <p key={problem.text} className={problem.note ? 'queue-note' : 'queue-problem'}>
               {problem.text}
               {!problem.time && (
                 <>

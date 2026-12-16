@@ -688,6 +688,23 @@
   font-weight: 600;
 }
 
+.queue-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+}
+
+.queue-account-left-out .queue-account-name,
+.queue-account-left-out .who-tag {
+  opacity: 0.6;
+}
+
+.queue-byhand {
+  width: fit-content;
+  white-space: nowrap;
+}
+
 .queue-problem::before {
   content: '';
   display: inline-block;

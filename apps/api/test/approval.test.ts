@@ -23,6 +23,7 @@ import { createMockProvider } from '../src/publishing/mock-provider.js';
 import type { MockProvider } from '../src/publishing/mock-provider.js';
 import { ContentClient } from './content-helpers.js';
 import { testTimes } from './schedule-helpers.js';
+import { storeVideo } from './video-helpers.js';
 import {
   addWorkspaceMember,
   createBrand,
@@ -1124,6 +1125,47 @@ describe('TikTok can only be scheduled 30 days ahead', () => {
     const at = variantFor(await reload(post.id), 'tiktok').scheduledAt ?? '';
     expect(Date.parse(at)).toBeGreaterThan(now.getTime());
     expect(Date.parse(at)).toBeLessThanOrEqual(now.getTime() + 30 * 86_400_000);
+  });
+
+  it('does not limit a TikTok account the app posts to itself (a video, through Postiz)', async () => {
+    const accountId = await withDb(
+      (db) =>
+        db
+          .insert(schema.socialAccounts)
+          .values({
+            workspaceId: ids.ws,
+            brandId: ids.brand,
+            platform: 'tiktok',
+            handle: 'appr_tt_postiz',
+            postizIntegrationId: `appr-channel-${crypto.randomUUID()}`,
+            postizChannelName: 'Channel',
+            connectionStatus: 'connected',
+          })
+          .returning({ id: schema.socialAccounts.id })
+          .get().id,
+    );
+    const video = await storeVideo(ids.ws, { bytes: new Uint8Array(300_000).fill(5) });
+    const created = await alice.post(`/api/v1/workspaces/${ids.ws}/posts`, {
+      brandId: ids.brand,
+      title: 'Automated TikTok',
+      videoAssetId: video.id,
+      holdForApproval: true,
+      variants: [
+        {
+          socialAccountId: accountId,
+          caption: 'A caption',
+          scheduledAt: '2099-06-20T17:00:00.000Z',
+        },
+      ],
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const post = created.body.post as PostDto;
+    const result = await approve(post.id);
+    expect(result).toMatchObject({ scheduledAccounts: 1, waitingForTiktok: [] });
+    expect((await reload(post.id)).variants[0]).toMatchObject({
+      status: 'scheduled',
+      scheduledAt: '2099-06-20T17:00:00.000Z',
+    });
   });
 
   it('does not hold back other platforms planned just as far ahead', async () => {

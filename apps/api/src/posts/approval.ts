@@ -17,7 +17,7 @@ import type {
   ErrorBody,
   WaitingForTiktokDto,
 } from '@sp/contracts';
-import { linkSelection } from '../accounts/publish-mode.js';
+import { linkSelection, variantModeOf } from '../accounts/publish-mode.js';
 import type { Database, Post } from '../db/index.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, notFound } from '../http/errors.js';
@@ -70,7 +70,8 @@ function stateMessage(post: Post): string {
  * - The platform's rules are checked as when a post is saved with a time (`schedulingProblems`),
  *   with the post's format, so a carousel for Instagram needs no image.
  * - Accounts that are not ticked stay drafts, with their planned time kept.
- * - A TikTok account whose time is more than `TIKTOK_SCHEDULE_WINDOW_DAYS` away is approved but
+ * - A TikTok account posted by hand whose time is more than `TIKTOK_SCHEDULE_WINDOW_DAYS` away
+ *   (TikTok's limit on scheduling in its own app; accounts the app posts to have none) is approved but
  *   not scheduled yet: it stays a draft with its time kept and `awaitingWindow` set, and the
  *   scheduler schedules it once the time is inside the window. The other accounts go ahead.
  */
@@ -99,6 +100,20 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       .all();
     const timeZone = workspace?.timezone ?? 'Europe/London';
     const content = loadPostContent(tx, [post.id]).get(post.id) ?? emptyContent;
+
+    // TikTok's 30 day limit is on scheduling by hand in TikTok. An account the app posts to
+    // itself (through Postiz or its own login) is sent at its time, so it has no such limit.
+    const byHandTiktok = (row: (typeof rows)[number]): boolean =>
+      row.platform === 'tiktok' &&
+      variantModeOf(
+        row,
+        post.format,
+        content.images.length,
+        null,
+        content.video !== null,
+        row.variant.handledOutside,
+        post.kind === 'trend',
+      ) === 'manual';
 
     const eligible = rows.filter((row) => row.variant.status === 'draft');
     let ticked = eligible;
@@ -215,13 +230,12 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
         const local = at === null ? '' : utcToZonedInput(at, timeZone).replace('T', ' ');
         if (at === null || options.useNextFreeSlot === true) {
           const free = moves.get(row.variant.id) ?? null;
-          if (free === null || (row.platform === 'tiktok' && beyondTiktokWindow(free, now))) {
+          if (free === null || (byHandTiktok(row) && beyondTiktokWindow(free, now))) {
             problems.push({
               path,
-              message:
-                row.platform === 'tiktok'
-                  ? `There is no free recommended time in the next ${TIKTOK_SCHEDULE_WINDOW_DAYS} days, which is as far ahead as TikTok can be scheduled.`
-                  : 'There is no free recommended time in the next 60 days.',
+              message: byHandTiktok(row)
+                ? `There is no free recommended time in the next ${TIKTOK_SCHEDULE_WINDOW_DAYS} days, which is as far ahead as TikTok can be scheduled.`
+                : 'There is no free recommended time in the next 60 days.',
             });
             continue;
           }
@@ -235,7 +249,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
           continue;
         }
       }
-      const awaiting = row.platform === 'tiktok' && beyondTiktokWindow(at, now);
+      const awaiting = byHandTiktok(row) && beyondTiktokWindow(at, now);
       if (awaiting) {
         waitingForTiktok.push({
           variantId: row.variant.id,

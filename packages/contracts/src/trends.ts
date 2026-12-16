@@ -72,11 +72,51 @@ export function isPastUseBy(useBy: string | null, today: string): boolean {
   return useBy !== null && useBy < today;
 }
 
-/** The sound as a link, when it is an https or http address. Null when it is only a name. */
+const SOUND_URL = /https?:\/\/[^\s/?#]+\.[^\s]*/i;
+
+/**
+ * The sound's address: the first https or http address in it, so "Last Christmas — https://…"
+ * links too. Trailing punctuation is not part of it. Null when the sound is only a name.
+ */
 export function trendSoundLink(sound: string | null): string | null {
   if (sound === null) return null;
-  const text = sound.trim();
-  return /^https?:\/\/[^\s/?#]+\.[^\s]*$/i.test(text) ? text : null;
+  const match = SOUND_URL.exec(sound);
+  if (match === null) return null;
+  const link = match[0].replace(/[).,;:!?\]'"’”]+$/, '');
+  return link.length > 0 ? link : null;
+}
+
+/** What the page shows for a trend's sound: its name, its address, and a search when it has none. */
+export interface TrendSoundParts {
+  /** The sound's name, without its address. Empty when the sound is only an address. */
+  readonly name: string;
+  /** The sound's own page, when the sound gives one. */
+  readonly link: string | null;
+  /** A TikTok search for the name, when the sound gives no address. */
+  readonly searchLink: string | null;
+}
+
+export function trendSoundParts(sound: string | null): TrendSoundParts | null {
+  if (sound === null || sound.trim() === '') return null;
+  const link = trendSoundLink(sound);
+  // With the address taken out, what is left around it ("Name — ", "Name ()") is not the name.
+  const name =
+    link === null
+      ? sound.trim()
+      : sound
+          .replace(SOUND_URL, '')
+          .replace(/\(\s*\)|\[\s*\]/gu, '')
+          .replace(/[\s—–|:,([-]+$/u, '')
+          .replace(/^[\s—–|:,)\]-]+/u, '')
+          .trim();
+  return {
+    name,
+    link,
+    searchLink:
+      link === null && name !== ''
+        ? `https://www.tiktok.com/search?q=${encodeURIComponent(name)}`
+        : null,
+  };
 }
 
 /** One account of a trend post. */

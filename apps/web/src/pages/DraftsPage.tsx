@@ -7,7 +7,6 @@ import {
   describePlannedSlot,
   draftShotsOf,
   plannedSlotOf,
-  trendSoundLink,
 } from '@sp/contracts';
 import type { DraftDto, DraftState, UpdateDraftResponse } from '@sp/contracts';
 import {
@@ -23,6 +22,7 @@ import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { DraftEditForm } from '../components/DraftEditForm.js';
 import { TextAreaField } from '../components/fields.js';
+import { TrendSoundValue } from '../components/TrendSoundValue.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { formatDay } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
@@ -234,19 +234,9 @@ function TrendFacts({ draft }: { readonly draft: DraftDto }) {
 
 /** The sound to use for a trend, shown on the card: it is what the owner needs when posting. */
 function TrendSound({ draft }: { readonly draft: DraftDto }) {
-  const link = trendSoundLink(draft.trendSound);
   return (
     <p className="draft-trend-sound">
-      <strong>Sound to use:</strong>{' '}
-      {draft.trendSound === null ? (
-        'No sound given. Use the trend’s own sound.'
-      ) : link !== null ? (
-        <a href={link} target="_blank" rel="noreferrer">
-          {draft.trendSound}
-        </a>
-      ) : (
-        draft.trendSound
-      )}
+      <strong>Sound to use:</strong> <TrendSoundValue sound={draft.trendSound} />
     </p>
   );
 }

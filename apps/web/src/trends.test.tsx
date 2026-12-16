@@ -271,6 +271,24 @@ describe('the Trends page', () => {
     expect(within(posted).getAllByRole('heading', { level: 2 })).toHaveLength(2);
   });
 
+  it('has a step-by-step runbook, closed until asked for', async () => {
+    mockApi({ ...session, ...trendList([]) });
+    renderApp('/trends');
+    const summary = await screen.findByText('Step by step: how to post a trend');
+    const runbook = summary.closest('details') as HTMLElement;
+    expect(runbook).not.toHaveAttribute('open');
+    await userEvent.click(summary);
+    expect(runbook).toHaveAttribute('open');
+    const steps = within(runbook);
+    expect(
+      steps.getByRole('heading', { name: 'Part 1. Game-footage trends (Wellyboot Games only)' }),
+    ).toBeInTheDocument();
+    expect(
+      steps.getByRole('heading', { name: 'Part 2. Post a trend (every trend)' }),
+    ).toBeInTheDocument();
+    expect(steps.getAllByText('python trend_build.py')).toHaveLength(2);
+  });
+
   it('shows an error when the list cannot be read', async () => {
     mockApi({
       ...session,

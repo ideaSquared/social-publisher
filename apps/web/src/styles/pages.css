@@ -514,6 +514,27 @@ code {
   margin-bottom: var(--sp-3);
 }
 
+.trends-runbook {
+  margin: var(--sp-3) 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.trends-runbook > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.trends-runbook h2 {
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: 1.125rem;
+}
+
+.trends-runbook li {
+  margin-bottom: var(--sp-2);
+}
+
 .post-kind-tag {
   display: inline-block;
   margin-left: var(--sp-2);

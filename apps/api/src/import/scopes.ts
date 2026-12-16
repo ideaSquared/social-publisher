@@ -55,6 +55,7 @@ export const IMPORT_ROUTE_SCOPES: readonly ScopeRule[] = [
   { method: 'DELETE', path: '/media/video/:uploadId', scopes: BUILD },
 
   { method: 'PUT', path: '/posts/:key', scopes: BUILD },
+  { method: 'GET', path: '/posts', scopes: BUILD },
   { method: 'GET', path: '/posts/:key', scopes: BUILD },
   { method: 'DELETE', path: '/posts/:key', scopes: BUILD },
 ];

@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, gt, gte, inArray, notExists, or, sql } from 'drizzle-orm';
 import {
   CAROUSEL_MIN_IMAGES,
   PLATFORM_RULES,
@@ -30,9 +30,9 @@ import { resolveHandledOutside } from './handled.js';
 import { assertNotExternalKey } from './external-posts.js';
 import { findOrCreateCampaign, matchVariants, resolveBrand } from './matching.js';
 import type { VariantMatch } from './matching.js';
-import type { ImportPostRequest } from './schema.js';
+import type { ImportPostListQuery, ImportPostRequest } from './schema.js';
 
-const { drafts, posts, publicationVariants, socialAccounts } = schema;
+const { brands, drafts, posts, publicationVariants, socialAccounts } = schema;
 
 export type ImportOutcome = 'created' | 'updated' | 'unchanged' | 'reopened_for_approval';
 
@@ -794,4 +794,119 @@ export function deleteImportedPost(db: Database, post: Post, key: string): void 
   }
   const removed = db.delete(posts).where(eq(posts.id, post.id)).returning({ id: posts.id }).all();
   if (removed.length === 0) throw notFound('No post has that key.');
+}
+
+export interface ImportedPostListItem extends ImportedPostState {
+  readonly brand: string;
+  readonly title: string;
+}
+
+export interface ImportedPostList {
+  readonly posts: readonly ImportedPostListItem[];
+  readonly nextCursor: string | null;
+}
+
+const encodeCursor = (createdAt: Date, key: string): string =>
+  btoa(JSON.stringify([createdAt.getTime(), key]))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '');
+
+function decodeCursor(cursor: string): { createdAt: Date; key: string } {
+  try {
+    const parsed: unknown = JSON.parse(atob(cursor.replaceAll('-', '+').replaceAll('_', '/')));
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === 'number' &&
+      Number.isFinite(parsed[0]) &&
+      typeof parsed[1] === 'string'
+    ) {
+      return { createdAt: new Date(parsed[0]), key: parsed[1] };
+    }
+  } catch {
+    // Falls through to the refusal below.
+  }
+  throw invalid([
+    { path: 'cursor', message: 'That cursor is not valid. Use a nextCursor as given.' },
+  ]);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The organisation's imported posts, metadata only (no caption, notes or media), by creation time
+ * then key. Read only. A page is `limit` posts; `nextCursor` is set when there are more.
+ */
+export function listImportedPosts(
+  db: Database,
+  organisationId: string,
+  query: ImportPostListQuery,
+): ImportedPostList {
+  const brandId =
+    query.brand === undefined
+      ? undefined
+      : resolveBrand(
+          db,
+          organisationId,
+          UUID.test(query.brand) ? { brandId: query.brand.toLowerCase() } : { brand: query.brand },
+        ).brand.id;
+  const variantsOf = (...conditions: (ReturnType<typeof eq> | undefined)[]) =>
+    db
+      .select({ one: sql`1` })
+      .from(publicationVariants)
+      .where(and(eq(publicationVariants.postId, posts.id), ...conditions));
+  const since = query.updatedSince === undefined ? undefined : new Date(query.updatedSince);
+  const after = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
+
+  const rows = db
+    .select({ post: posts, brandName: brands.name })
+    .from(posts)
+    .innerJoin(brands, eq(brands.id, posts.brandId))
+    .where(
+      and(
+        eq(posts.organisationId, organisationId),
+        sql`${posts.importRef} is not null`,
+        brandId === undefined ? undefined : eq(posts.brandId, brandId),
+        query.approvalState === undefined
+          ? undefined
+          : eq(posts.approvalState, query.approvalState),
+        query.kind === undefined ? undefined : eq(posts.kind, query.kind),
+        query.status === undefined
+          ? undefined
+          : exists(variantsOf(eq(publicationVariants.status, query.status))),
+        query.unscheduled === true
+          ? notExists(variantsOf(inArray(publicationVariants.status, ['scheduled', 'published'])))
+          : undefined,
+        since === undefined
+          ? undefined
+          : or(
+              gte(posts.updatedAt, since),
+              exists(variantsOf(gte(publicationVariants.updatedAt, since))),
+            ),
+        after === undefined
+          ? undefined
+          : or(
+              gt(posts.createdAt, after.createdAt),
+              and(eq(posts.createdAt, after.createdAt), gt(posts.importRef, after.key)),
+            ),
+      ),
+    )
+    .orderBy(asc(posts.createdAt), asc(posts.importRef))
+    .limit(query.limit + 1)
+    .all();
+
+  const page = rows.slice(0, query.limit);
+  const last = page.at(-1);
+  return {
+    posts: page.map(({ post, brandName }) => ({
+      ...readImportedPost(db, post, post.importRef ?? ''),
+      brand: brandName,
+      title: post.title,
+    })),
+    nextCursor:
+      rows.length > query.limit && last !== undefined
+        ? encodeCursor(last.post.createdAt, last.post.importRef ?? '')
+        : null,
+  };
 }

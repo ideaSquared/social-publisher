@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  APPROVAL_STATES,
   CAPTION_MAX_LENGTH,
   MEDIA_MAX_PER_POST,
   MAX_PLANNED_WEEK,
@@ -226,3 +227,37 @@ export const importMediaQuerySchema = z
     path: ['brand'],
     message: 'Send either brand (a name) or brandId, not both and not neither.',
   });
+
+export const IMPORT_POST_LIST_DEFAULT_LIMIT = 100;
+export const IMPORT_POST_LIST_MAX_LIMIT = 500;
+
+/** Query parameters of `GET /import/posts`. Every filter is optional and they combine (AND). */
+export const importPostListQuerySchema = z
+  .object({
+    /** A brand's name (matched like everywhere else in this API) or its id. */
+    brand: z.string().trim().min(1).max(200).optional(),
+    /** Matches a post when any of its variants has this status. */
+    status: z.enum(['draft', 'scheduled', 'published']).optional(),
+    /** `true`: only posts with no scheduled and no published variant. */
+    unscheduled: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
+    approvalState: z.enum(APPROVAL_STATES).optional(),
+    kind: z.enum(POST_KINDS).optional(),
+    updatedSince: z.iso
+      .datetime({
+        offset: true,
+        message: 'Enter the time as an ISO 8601 date and time, such as 2026-11-30T12:00:00Z.',
+      })
+      .optional(),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(IMPORT_POST_LIST_MAX_LIMIT)
+      .default(IMPORT_POST_LIST_DEFAULT_LIMIT),
+    cursor: z.string().min(1).max(300).optional(),
+  })
+  .strict();
+export type ImportPostListQuery = z.infer<typeof importPostListQuerySchema>;

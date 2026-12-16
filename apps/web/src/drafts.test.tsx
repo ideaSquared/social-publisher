@@ -107,13 +107,33 @@ describe('the page', () => {
     mockApi({ ...session, ...ventures, ...lists([rejected, built, building, queued, failed]) });
     renderApp();
     expect(await screen.findByRole('heading', { level: 1, name: 'Drafts' })).toBeInTheDocument();
-    expect(screen.getByText(/Drafts are written by the weekly task/)).toHaveTextContent(
-      'The generator builds them into posts when you run it. You approve each finished post in Needs approval. You can edit or reject a draft here before it is built, but you do not have to.',
+    expect(screen.getByText(/Drafts are built into posts by themselves/)).toHaveTextContent(
+      'You only need this page when a draft could not be built. Approve finished posts in Needs approval. Post trends from Trends.',
     );
     const headings = (await screen.findAllByRole('heading', { level: 2 })).map(
       (heading) => heading.textContent,
     );
-    expect(headings).toEqual(['Could not be built', 'Waiting to be built', 'Built', 'Rejected']);
+    expect(headings).toEqual([
+      'Could not be built',
+      'Waiting to be built',
+      'Built (1)',
+      'Rejected (1)',
+    ]);
+  });
+
+  it('folds Built and Rejected, and keeps the script and sources under Details', async () => {
+    const user = userEvent.setup();
+    mockApi({ ...session, ...ventures, ...lists([built, failed]) });
+    renderApp();
+    const item = await card('Failed one');
+    expect(within(item).getByText('Details: script, sources and settings')).toBeVisible();
+    expect(within(item).getByText('Content script')).not.toBeVisible();
+    await user.click(within(item).getByText('Details: script, sources and settings'));
+    expect(within(item).getByText('Content script')).toBeVisible();
+    const builtHeading = screen.getByRole('heading', { level: 2, name: 'Built (1)' });
+    expect(within(await card('Built one')).getByRole('heading', { level: 3 })).not.toBeVisible();
+    await user.click(builtHeading);
+    expect(within(await card('Built one')).getByRole('heading', { level: 3 })).toBeVisible();
   });
 
   it('hides a section with no drafts', async () => {
@@ -257,6 +277,9 @@ describe('the page', () => {
       ...lists([rejected, { ...rejected, id: 'r2', title: 'Rejected two', rejectedNote: null }]),
     });
     renderApp();
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('heading', { level: 2, name: 'Rejected (2)' }));
     expect(within(await card('Rejected one')).getByText('Reason given: Wrong tone.')).toBeVisible();
     expect(within(await card('Rejected two')).getByText('No reason was given.')).toBeVisible();
   });
@@ -315,7 +338,7 @@ describe('the actions', () => {
     const group = within(item).getByRole('group', { name: 'Confirm rejecting Queued one' });
     await user.type(within(group).getByLabelText('Reason (optional)'), 'Not now.');
     await user.click(within(group).getByRole('button', { name: 'Reject draft' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'Rejected' })).toBeVisible();
+    await user.click(await screen.findByRole('heading', { level: 2, name: 'Rejected (1)' }));
     expect(calls.find((call) => call.path === '/drafts/q1/reject')?.body).toEqual({
       note: 'Not now.',
     });

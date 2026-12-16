@@ -266,7 +266,7 @@ describe('the Trends page', () => {
     await user.click(screen.getByRole('button', { name: 'Mark as posted: Instagram @wellyboot' }));
     expect(await screen.findByText('Done (2)', { selector: 'summary' })).toBeInTheDocument();
     expect(screen.getByText('Every trend has been posted.')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Show'), 'done');
+    await user.click(screen.getByText('Done (2)', { selector: 'summary' }));
     const posted = screen.getByRole('list', { name: 'Trends posted' });
     expect(within(posted).getAllByRole('heading', { level: 2 })).toHaveLength(2);
   });

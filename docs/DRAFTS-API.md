@@ -227,6 +227,7 @@ the heading above it. A list item starts with `-`, `*`, a bullet, or a number fo
 | `Stat:` and `Label:`    | A card's big figure and what it measures.                       |
 | `Quote:`                | A card's quotation.                                             |
 | `Shots:`                | A list: one item for each shot of game footage in a video.      |
+| `Visuals:`              | A list: the picture or clip behind each scene of a video.       |
 
 What each format needs. Every problem is reported at once, so you can fix them together.
 
@@ -254,6 +255,23 @@ What each format needs. Every problem is reported at once, so you can fix them t
     (path `buildOn`).
 
   `Shots:` is never put on screen. The `Hook:`, `Beats:` and `Caption:` rules of a video still apply.
+
+- **Visuals:** optional, only for a video ("Only a video can have "Visuals:". ..."). One list item
+  per scene, in order: the hook first, then each beat (the close is the brand's end card). Each item
+  is `stock: <words to search for>` (commercially licensed stock from Pixabay), `file: <name>` (a
+  photo, clip or folder in the generator's `media/<Brand>/` library) or `brand` (no picture). A scene
+  with no item gets the next file from the brand's library. Never put on screen.
+
+**Writing a video that gets watched.** The generator shows the hook all at once from the first
+frame, then each beat word by word over its own picture, cutting on the music's beat. The
+generator's claims check warns when these are broken:
+
+- Hook: at most 10 words. A claim, a question or a surprise that makes someone stop. Not a title,
+  not the brand's name.
+- Beats: at most 5, each at most 10 words (about 6 is best). One idea each, building to the close.
+- Visuals: say what should be seen for each line, concretely (`stock: muddy wellies in a farmyard`,
+  not `stock: farming`). Never stock pictures of real people's faces for a claim about them, and
+  never a stock animal presented as one that is up for adoption.
 
 ```text
 Hook: Copy the pig.

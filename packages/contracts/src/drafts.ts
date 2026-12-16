@@ -78,6 +78,7 @@ export interface DraftContentProblem {
     | 'text_missing'
     | 'instagram_text'
     | 'shots_not_video'
+    | 'visuals_not_video'
     | 'shots_missing'
     | 'shot_invalid'
     | 'shots_need_local';
@@ -87,7 +88,16 @@ export interface DraftContentProblem {
 export interface DraftContentSection {
   /** Lower case: `hook`, `beats`, `close`, `slides`, `shots`, `caption`, `stat`, `label` or `quote`. */
   readonly name:
-    'hook' | 'beats' | 'close' | 'slides' | 'shots' | 'caption' | 'stat' | 'label' | 'quote';
+    | 'hook'
+    | 'beats'
+    | 'close'
+    | 'slides'
+    | 'shots'
+    | 'visuals'
+    | 'caption'
+    | 'stat'
+    | 'label'
+    | 'quote';
   /** For `Caption for LinkedIn:`, the text after "for" ("LinkedIn"). Null for any other heading. */
   readonly platform: string | null;
   /** Everything after the heading, up to the next heading, trimmed. */
@@ -103,12 +113,12 @@ export interface ParsedDraftContent {
 }
 
 const HEADING =
-  /^\s*(hook|beats|close|slides|shots|caption|stat|label|quote)(?:[ \t]+for[ \t]+([^:\n]{1,40}?))?[ \t]*:[ \t]*(.*)$/i;
+  /^\s*(hook|beats|close|slides|shots|visuals|caption|stat|label|quote)(?:[ \t]+for[ \t]+([^:\n]{1,40}?))?[ \t]*:[ \t]*(.*)$/i;
 const LIST_MARKER = /^\s*(?:[-*•]|\d{1,3}[.)])[ \t]+(.*)$/;
 
 /**
  * Splits a content script into its headed sections. A heading is one of Hook, Beats, Close,
- * Slides, Shots, Caption, Caption for <Platform>, Stat, Label or Quote at the start of a line, followed by
+ * Slides, Shots, Visuals, Caption, Caption for <Platform>, Stat, Label or Quote at the start of a line, followed by
  * a colon. Anything else is text under the heading above it.
  */
 export function parseDraftContent(content: string): ParsedDraftContent {
@@ -236,6 +246,8 @@ export interface DraftContentInput {
  * - A draft for Instagram is never `text`, because Instagram posts need a picture or video.
  * - `Shots:` (a video that needs game footage): only for a video, at least one item, each
  *   "start–end s: shot name — what happens", and the draft's `buildOn` must be `local`.
+ * - `Visuals:` (the pictures behind a video, one line per scene: `stock: <search>`, `file: <name>`
+ *   or `brand`): only for a video. The generator reads it; it is never posted.
  */
 export function validateDraftContent(input: DraftContentInput): DraftContentProblem[] {
   const problems: DraftContentProblem[] = [];
@@ -296,6 +308,13 @@ export function validateDraftContent(input: DraftContentInput): DraftContentProb
     if ((input.buildOn ?? 'any') !== 'local') {
       problems.push({ rule: 'shots_need_local', message: SHOTS_NEED_LOCAL_MESSAGE });
     }
+  }
+
+  if (first('visuals') !== undefined && format !== 'video') {
+    problems.push({
+      rule: 'visuals_not_video',
+      message: 'Only a video can have "Visuals:". Take the list out, or make the draft a video.',
+    });
   }
 
   switch (format) {

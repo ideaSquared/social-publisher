@@ -46,7 +46,7 @@ Write 3 to 5 drafts per brand for the coming week (12 to 20 drafts) into Social 
 4. Each draft (DRAFTS-API.md sections 3 and 4):
    - key: brand prefix (ISQ, ADS, CG, WBG), a letter (C carousel, V video, T card, L LinkedIn text, X X text) and the next unused number for that prefix and letter in codes, e.g. CG-C20.
    - brand, title (never published), format (text, card, carousel or video), platform and alsoPostTo (only platforms the brand has; Instagram and Facebook always together; Instagram never with text), campaign, pillar.
-   - content in the content script: video = Hook:, Beats: list, Caption:; carousel = Slides: list and Caption:; card = text, Quote: or Stat: with Label:, and Caption:; text = the words. X captions under 280 characters. A link on its own line.
+   - content in the content script: video = Hook: (at most 10 words that stop the scroll: a claim, question or surprise, never a title), Beats: list (at most 5, each at most 10 words), Close:, Visuals: list (one per scene, hook first: "stock: <concrete thing to see>", or "brand" for none), Caption:; carousel = Slides: list and Caption:; card = text, Quote: or Stat: with Label:, and Caption:; text = the words. X captions under 280 characters. A link on its own line.
    - plannedDate (YYYY-MM-DD) in the coming week, at most one per brand per day, never in the past.
    - checkNotes: one or two short lines: only what the owner must check before approving. Not the sources.
    - sources: one { claim, source } per factual claim (Changelog row number or page address).

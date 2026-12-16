@@ -1,4 +1,5 @@
 import type { ReadyToPostVideoDto, VideoAssetDto } from '@sp/contracts';
+import { SaveToPhotos } from './SaveToPhotos.js';
 
 /** The file name of a downloaded video: the original name, with the right extension. */
 export function videoDownloadName(filename: string, mimeType: string): string {
@@ -14,7 +15,7 @@ export function coverDownloadName(filename: string): string {
 
 /**
  * Download links for the video of a post, and its cover, for an account the video is posted to by
- * hand. Put them inside a row of buttons. The addresses are the app's own (`/media/...`), so the browser saves the files and does
+ * hand, and "Save video to Photos" where the browser can share files (an iPhone). Put them inside a row of buttons. The addresses are the app's own (`/media/...`), so the browser saves the files and does
  * not play them, and the server answers byte ranges.
  */
 export function VideoDownloads({
@@ -27,6 +28,16 @@ export function VideoDownloads({
 }) {
   return (
     <>
+      <SaveToPhotos
+        label="Save video to Photos"
+        files={[
+          {
+            url: video.url,
+            name: videoDownloadName(video.filename, video.mimeType),
+            type: video.mimeType === 'video/quicktime' ? 'video/quicktime' : 'video/mp4',
+          },
+        ]}
+      />
       <a
         className="button"
         href={video.url}

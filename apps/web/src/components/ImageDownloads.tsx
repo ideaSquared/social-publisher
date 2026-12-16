@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { buildZip } from '../media/zip.js';
+import { SaveToPhotos } from './SaveToPhotos.js';
 
 export interface DownloadableImage {
   readonly url: string;
@@ -87,6 +88,14 @@ export function ImageDownloads({
         ))}
       </ol>
       <div className="actions">
+        <SaveToPhotos
+          label={images.length === 1 ? 'Save image to Photos' : 'Save images to Photos'}
+          files={images.map((image, index) => ({
+            url: image.url,
+            name: numberedName(index, images.length, image.filename),
+            type: 'image/jpeg',
+          }))}
+        />
         <button type="button" disabled={state === 'working'} onClick={() => void downloadAll()}>
           Download all as a zip
         </button>

@@ -220,6 +220,7 @@ the heading above it. A list item starts with `-`, `*`, a bullet, or a number fo
 | ----------------------- | --------------------------------------------------------------- |
 | `Hook:`                 | The opening of a video.                                         |
 | `Beats:`                | A list: what happens in a video.                                |
+| `Close:`                | The last words on screen in a video, such as a call to action.  |
 | `Slides:`               | A list: one item for each slide of a carousel.                  |
 | `Caption:`              | The words to post.                                              |
 | `Caption for LinkedIn:` | The words to post on that platform instead of the main caption. |
@@ -230,6 +231,8 @@ the heading above it. A list item starts with `-`, `*`, a bullet, or a number fo
 What each format needs. Every problem is reported at once, so you can fix them together.
 
 - **video:** a `Hook:`, a `Beats:` list with at least one item, and a `Caption:`.
+  `Close:` is optional. Without it, the video's last frame says "Follow along.", so write one for
+  every video that is not a trend. Leave it out of a trend: its last beat is the punchline.
 - **carousel:** a `Slides:` list with at least one slide, each with something to say, and a
   `Caption:`. A leading `Slide 3:` label is allowed and does not count as the slide's words.
 - **card:** text before the first heading, or a `Quote:`, or a `Stat:` with a `Label:`; and a

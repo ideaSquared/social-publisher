@@ -310,6 +310,7 @@ export function importPost(
       platform: match.platform,
       accountId: match.account?.id ?? null,
       caption: match.caption,
+      youtube: match.youtube,
     })),
     handledOutside: handled.hashEntries,
     trend: { kind: request.kind, sound: request.trendSound, useBy: request.trendUseBy },
@@ -442,6 +443,7 @@ export function importPost(
                 caption: previousByAccount.get(match.account.id)?.handledOutside
                   ? (previousByAccount.get(match.account.id)?.caption ?? match.caption)
                   : match.caption,
+                ...(match.youtube === undefined ? {} : { youtube: match.youtube }),
                 // A time typed by hand in the approval page is kept when only the words change.
                 scheduledAt: keepTimes ? (manualTimes.get(match.account.id) ?? null) : null,
               },

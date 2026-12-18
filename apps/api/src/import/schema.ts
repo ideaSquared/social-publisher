@@ -8,10 +8,13 @@ import {
   POST_CODE_PATTERN,
   POST_FORMATS,
   POST_KINDS,
+  YOUTUBE_DEFAULT_CATEGORY_ID,
   isCalendarDate,
   trendSoundSchema,
   trendUseBySchema,
   matchPlatform,
+  youtubePostSettingsSchema,
+  youtubeTagsProblem,
 } from '@sp/contracts';
 import type { Platform } from '@sp/contracts';
 
@@ -36,6 +39,23 @@ export const draftKeySchema = postKeySchema.refine((value) => value.toLowerCase(
   message: 'That key is reserved. Choose another.',
 });
 
+/**
+ * A YouTube video's title, tags and the rest. Made for kids must be sent: the sender states the
+ * owner's answer, and the app never fills one in (decisions 270 and 313).
+ */
+const youtubeVariantSchema = youtubePostSettingsSchema
+  .extend({
+    visibility: youtubePostSettingsSchema.shape.visibility.default('public'),
+    categoryId: youtubePostSettingsSchema.shape.categoryId.default(YOUTUBE_DEFAULT_CATEGORY_ID),
+    tags: youtubePostSettingsSchema.shape.tags.default([]),
+    notifySubscribers: youtubePostSettingsSchema.shape.notifySubscribers.default(true),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const problem = youtubeTagsProblem(value.tags);
+    if (problem !== null) context.addIssue({ code: 'custom', path: ['tags'], message: problem });
+  });
+
 const variantSchema = z
   .object({
     /** As the sheet writes it: "Instagram", "X", "Twitter", "LinkedIn". */
@@ -43,6 +63,8 @@ const variantSchema = z
     caption: z.string().min(1).max(CAPTION_MAX_LENGTH),
     /** The account's name, when the brand has more than one on the platform. */
     account: z.string().trim().min(1).max(100).optional(),
+    /** YouTube only. Left out, the variant keeps the settings it has. */
+    youtube: youtubeVariantSchema.optional(),
   })
   .strict();
 
@@ -204,6 +226,12 @@ export const importPostRequestSchema = z
           code: 'custom',
           path: ['variants', index, 'platform'],
           message: `"${variant.platform}" is not a platform this app knows.`,
+        });
+      } else if (variant.youtube !== undefined && matchPlatform(variant.platform) !== 'youtube') {
+        context.addIssue({
+          code: 'custom',
+          path: ['variants', index, 'youtube'],
+          message: 'Only a YouTube variant can have youtube settings.',
         });
       }
     });

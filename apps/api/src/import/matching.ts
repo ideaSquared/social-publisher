@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { PLATFORM_RULES, formatAccountName, matchKey, normaliseAccountName } from '@sp/contracts';
-import type { Platform } from '@sp/contracts';
+import type { Platform, YoutubePostSettings } from '@sp/contracts';
 import type { Brand, Campaign, SocialAccount, Transaction, Workspace } from '../db/index.js';
 import type { Database } from '../db/index.js';
 import { schema } from '../db/index.js';
@@ -99,6 +99,8 @@ export interface VariantMatch {
   /** What the caller sent for `account`, if anything. */
   readonly requestedAccount: string | undefined;
   readonly caption: string;
+  /** The YouTube settings sent, if any. */
+  readonly youtube: YoutubePostSettings | undefined;
   /** The account the variant goes to, or undefined when it was skipped. */
   readonly account: SocialAccount | undefined;
   /** Why it was skipped. Null when it was matched. */
@@ -134,6 +136,7 @@ export function matchVariants(
       platform,
       requestedAccount: variant.account,
       caption: variant.caption,
+      youtube: variant.youtube,
     };
     if (own.length === 0) {
       return {

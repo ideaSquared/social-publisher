@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { PostFormat, PostKind } from '@sp/contracts';
+import type { PostFormat, PostKind, YoutubePostSettings } from '@sp/contracts';
 
 /** Everything an import says about a post, after names have been matched to records. */
 export interface HashedContent {
@@ -28,6 +28,8 @@ export interface HashedContent {
     readonly platform: string;
     readonly accountId: string | null;
     readonly caption: string;
+    /** Hashed only when sent, so every variant without it keeps its hash. */
+    readonly youtube?: YoutubePostSettings | undefined;
   }>;
   /**
    * Accounts the sender says were already posted or scheduled on the platform itself: platform,
@@ -68,7 +70,23 @@ const VERSION = 'import-content-v1';
  */
 export function contentHashOf(content: HashedContent): string {
   const variants = [...content.variants]
-    .map((variant) => [variant.platform, variant.accountId, variant.caption] as const)
+    .map(({ platform, accountId, caption, youtube }) => [
+      platform,
+      accountId,
+      caption,
+      ...(youtube === undefined
+        ? []
+        : [
+            [
+              youtube.title,
+              youtube.visibility,
+              youtube.madeForKids,
+              youtube.categoryId,
+              youtube.tags,
+              youtube.notifySubscribers,
+            ],
+          ]),
+    ])
     .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   const canonical = JSON.stringify([
     VERSION,

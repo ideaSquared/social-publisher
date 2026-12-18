@@ -269,7 +269,7 @@ The body describes the **whole** post. A field left out is empty, not "unchanged
 | `mediaAssetId`                  | no           | One image, as before. Send this or `mediaAssetIds`, not both (`400`). A list of one is the same post.                                                                                                                                                                                                                                                                                                                                |
 | `videoAssetId`                  | no           | The post's video: the `mediaAssetId` from `POST /media/video/<uploadId>/complete` (or the `reused` answer of `start`), for the same workspace as the post. **A post has images or a video, not both**: sending this with `mediaAssetId` or a non-empty `mediaAssetIds` is `400`. A video id in an image field is `400` ("That file is a video, not an image"), and an image id here is `400` ("That file is an image, not a video"). |
 | `coverMediaAssetId`             | no           | The video's cover image: an id from `POST /media`, same workspace. Only with `videoAssetId` (`400` otherwise). Left out: the cover the video was started with, if it had one. `null`: no cover. A video id is `400`.                                                                                                                                                                                                                 |
-| `variants`                      | yes          | 1 to 20 items, each `{ "platform", "caption", "account"? }`. Unknown fields are refused anywhere in the body.                                                                                                                                                                                                                                                                                                                        |
+| `variants`                      | yes          | 1 to 20 items, each `{ "platform", "caption", "account"?, "youtube"? }`. Unknown fields are refused anywhere in the body.                                                                                                                                                                                                                                                                                                            |
 | `handledOutside`                | no           | 0 to 20 items, each `{ "platform", "at", "account"? }`: accounts already posted, or scheduled, on the platform itself. `full` key only. See "Already handled outside the app" below.                                                                                                                                                                                                                                                 |
 | `kind`                          | no           | `"trend"` or `"standard"`. A trend is posted by hand from the Trends page with the platform's trending sound. Left out: the post keeps the kind it has (a new post is standard). See "Trends" below.                                                                                                                                                                                                                                 |
 | `trendSound`                    | no           | The sound or trend to use: a name or a link, up to 500 characters. Left out: kept. `null` or `""`: cleared.                                                                                                                                                                                                                                                                                                                          |
@@ -280,6 +280,31 @@ Variant: `platform` is a name as the sheet writes it (`Instagram`, `Facebook`, `
 characters. A caption longer than its platform allows is **not refused**: the response has a
 warning, and the owner sees the same problem when approving. `account` is only needed when the brand
 has more than one account on the platform.
+
+`youtube` is for a `YouTube` variant only (`400` on any other). `caption` is the video's
+description. Left out, the variant keeps the settings it has. Sent, it replaces them all:
+
+```json
+{
+  "platform": "YouTube",
+  "caption": "The description.",
+  "youtube": {
+    "title": "5 puppy farm red flags to spot before you buy",
+    "tags": ["puppy farm", "lucys law"],
+    "madeForKids": false
+  }
+}
+```
+
+- `title`: required, 1 to 100 characters, no `<` or `>`.
+- `madeForKids`: required, `true` or `false`. YouTube needs an answer and the app never guesses
+  one, so send the owner's.
+- `tags`: up to 30, each up to 100 characters, 500 in all. Default none.
+- `categoryId`: YouTube's category number, from the composer's list. Default `"22"` (People & Blogs).
+- `visibility`: `public` (default), `unlisted` or `private`.
+- `notifySubscribers`: default `true`.
+
+It is part of the fingerprint only when sent, so posts pushed before it existed are unchanged.
 
 Times: each variant's planned time is worked out by the app from the workspace's posting times
 and the post's date, or its week and weekday. You do not send times.

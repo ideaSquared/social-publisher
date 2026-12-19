@@ -86,7 +86,9 @@ describe('the Ready to post page', () => {
     mockApi({ ...session, ...summary(0), ...list([]) });
     renderApp('/ready-to-post');
     expect(await screen.findByRole('heading', { name: 'Ready to post' })).toBeInTheDocument();
-    expect(await screen.findByText(/Nothing to post by hand in the next 14 days/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Nothing to post by hand in the next 14 days/),
+    ).toBeInTheDocument();
   });
 
   it('shows an error when the list cannot be loaded', async () => {
@@ -195,7 +197,9 @@ describe('the Ready to post page', () => {
     });
     renderApp('/ready-to-post');
     await user.click(await screen.findByRole('button', { name: 'Mark as posted' }));
-    expect(await screen.findByText(/Nothing to post by hand in the next 14 days/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Nothing to post by hand in the next 14 days/),
+    ).toBeInTheDocument();
     expect(calls.find((call) => call.path === '/variants/v-old/mark-posted')?.body).toEqual({
       postUrl: null,
     });

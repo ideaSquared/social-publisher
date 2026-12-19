@@ -69,8 +69,7 @@ const { posts, publicationVariants, socialAccounts, brands, workspaces, campaign
 /** What a post shows of the draft it was built from. Null for a post with no draft. */
 function draftSummary(
   draft:
-    | { id: string; key: string; sources: DraftSource[]; resultMessages: DraftMessage[] }
-    | undefined,
+    { id: string; key: string; sources: DraftSource[]; resultMessages: DraftMessage[] } | undefined,
 ): PostDraftDto | null {
   return draft === undefined
     ? null

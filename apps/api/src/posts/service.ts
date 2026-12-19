@@ -1531,6 +1531,8 @@ export function listReadyToPost(
           and(
             eq(publicationVariants.status, 'scheduled'),
             lte(publicationVariants.scheduledAt, horizon),
+            // The app posts a linked account's itself, so only the ones it will not post.
+            variantIsManual(db),
           ),
         ),
         // A trend is posted from the Trends page.

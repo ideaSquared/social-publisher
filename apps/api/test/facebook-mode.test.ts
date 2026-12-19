@@ -335,6 +335,16 @@ describe('what the API and web app are told', () => {
     expect((await post(unlinked.postId)).variants[0]?.publishMode).toBe('manual');
   });
 
+  it('lists a coming Facebook post only while its account is unlinked', async () => {
+    const tomorrow = new Date(Date.now() + 24 * HOUR);
+    const linked = await make({ linked: true, values: { scheduledAt: tomorrow } });
+    const unlinked = await make({ linked: false, values: { scheduledAt: tomorrow } });
+    const list = (await alice.get('/api/v1/ready-to-post')).body as ReadyToPostDto;
+    const listed = list.items.map((entry) => entry.variantId);
+    expect(listed).toContain(unlinked.variantId);
+    expect(listed).not.toContain(linked.variantId);
+  });
+
   it('lists a ready Facebook item and lets it be ticked off, even if the account was linked since', async () => {
     const item = await make({ linked: false, values: { status: 'ready_to_post' } });
     const list = (await alice.get('/api/v1/ready-to-post')).body as ReadyToPostDto;

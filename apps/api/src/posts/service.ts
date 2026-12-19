@@ -92,6 +92,10 @@ type FieldList = Array<Fields[number]>;
 const isLocked = (variant: PublicationVariant): boolean =>
   LOCKED_VARIANT_STATUSES.includes(variant.status) || variant.processingStartedAt !== null;
 
+/** Marked as posted by the owner: a post the app published itself has the platform's ID. */
+export const isPostedByHand = (variant: PublicationVariant): boolean =>
+  variant.status === 'published' && !variant.handledOutside && variant.externalPostId === null;
+
 /** Values that forget everything about earlier publishing attempts. */
 export const FRESH_ATTEMPT = {
   failureReason: null,
@@ -393,6 +397,8 @@ export function getPostDto(db: Database, storage: MediaStorage, post: Post): Pos
 // ---------- Writing ----------
 
 export interface SaveContext {
+  /** An import: an account the owner posted by hand is a record, and does not lock the post. */
+  readonly byHandIsRecord?: boolean;
   readonly workspaceId: string;
   /** Who made the change. Null for an import, which has no signed-in user. */
   readonly userId: string | null;
@@ -694,7 +700,13 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
 
   // An account recorded as handled outside the app does not stop the post's images changing or
   // the post being held for approval: nothing the app does can reach that account's post.
-  const hasLocked = current.some((variant) => isLocked(variant) && !variant.handledOutside);
+  // Nor, for an import, does one the owner posted by hand (decision 314).
+  const hasLocked = current.some(
+    (variant) =>
+      isLocked(variant) &&
+      !variant.handledOutside &&
+      !(context.byHandIsRecord === true && isPostedByHand(variant)),
+  );
   if (hasLocked && existing !== undefined) {
     const stored = postMediaIds(tx, existing.id);
     if (video !== null || storedVideo !== null) {

@@ -235,7 +235,7 @@ describe('LinkedIn on the Accounts page', () => {
         name: 'Connect LinkedIn for LinkedIn @creatrgrid',
       }),
     ).toHaveAttribute('href', '/accounts/linkedin');
-    const panel = screen.getByRole('dialog', { name: 'LinkedIn @creatrgrid' });
+    const panel = await screen.findByRole('dialog', { name: 'LinkedIn @creatrgrid' });
     expect(within(panel).getByText('Not linked to a LinkedIn page.')).toBeVisible();
     expect(
       within(panel).getByRole('link', { name: 'Connect LinkedIn for LinkedIn @creatrgrid' }),

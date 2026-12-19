@@ -240,15 +240,22 @@ describe('ready to post, over the API', () => {
   it('lists what is waiting, oldest first, with what is needed to post it', async () => {
     const newer = await readyItem({ scheduledAt: at(-HOUR), caption: 'Newer' });
     const older = await readyItem({ scheduledAt: at(-5 * HOUR), caption: 'Older' });
-    await variant('x', { status: 'scheduled', scheduledAt: at(HOUR) });
+    const fromNow = (offsetMs: number): Date => new Date(Date.now() + offsetMs);
+    const soon = await variant('x', { status: 'scheduled', scheduledAt: fromNow(HOUR) });
+    // Further off than 14 days: not listed yet.
+    await variant('x', { status: 'scheduled', scheduledAt: fromNow(15 * 24 * HOUR) });
     await variant('instagram', { status: 'ready_to_post' });
 
     const response = await alice.get('/api/v1/ready-to-post');
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     const body = response.body as ReadyToPostDto;
-    expect(body.count).toBe(2);
-    expect(body.items.map((item) => item.variantId)).toEqual([older.variantId, newer.variantId]);
+    expect(body.count).toBe(3);
+    expect(body.items.map((item) => item.variantId)).toEqual([
+      older.variantId,
+      newer.variantId,
+      soon.variantId,
+    ]);
     expect(body.items[0]).toMatchObject({
       platform: 'x',
       caption: 'Older',
@@ -340,15 +347,24 @@ describe('ready to post, over the API', () => {
     }
   });
 
-  it('only marks a variant that is ready to post', async () => {
-    const scheduled = await variant('x', { status: 'scheduled', scheduledAt: at(HOUR) });
+  it('marks a scheduled variant early, and undo puts it back to scheduled', async () => {
+    const { variantId } = await variant('x', {
+      status: 'scheduled',
+      scheduledAt: new Date(Date.now() + HOUR),
+    });
+    expect((await alice.post(`/api/v1/variants/${variantId}/mark-posted`, {})).status).toBe(200);
+    expect((await read(variantId)).status).toBe('published');
+    expect((await alice.post(`/api/v1/variants/${variantId}/undo-posted`, {})).status).toBe(200);
+    expect((await read(variantId)).status).toBe('scheduled');
+  });
+
+  it('only marks a variant that is ready to post or scheduled', async () => {
     const draft = await variant('x', { status: 'draft', scheduledAt: null });
     const instagram = await variant('instagram', { status: 'ready_to_post' });
-    for (const { variantId } of [scheduled, draft, instagram]) {
+    for (const { variantId } of [draft, instagram]) {
       const response = await alice.post(`/api/v1/variants/${variantId}/mark-posted`, {});
       expect(response.status).toBe(409);
     }
-    expect((await read(scheduled.variantId)).status).toBe('scheduled');
     expect((await read(draft.variantId)).status).toBe('draft');
     expect((await read(instagram.variantId)).status).toBe('ready_to_post');
   });

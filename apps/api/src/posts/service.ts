@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, isNull, ne, not, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
 import { inList } from '../db/in-list.js';
 import {
   LOCKED_VARIANT_STATUSES,
@@ -1326,7 +1326,7 @@ export function markPosted(
         eq(publicationVariants.id, variantId),
         trend
           ? inList(publicationVariants.status, ['draft', 'ready_to_post'])
-          : eq(publicationVariants.status, 'ready_to_post'),
+          : inList(publicationVariants.status, ['ready_to_post', 'scheduled']),
       ),
     )
     .returning({ id: publicationVariants.id })
@@ -1344,7 +1344,10 @@ export function markPosted(
 export function undoPosted(db: Database, variantId: string, now = new Date()): void {
   const { trend } = platformPostedByHand(db, variantId);
   const handled = db
-    .select({ handledOutside: publicationVariants.handledOutside })
+    .select({
+      handledOutside: publicationVariants.handledOutside,
+      scheduledAt: publicationVariants.scheduledAt,
+    })
     .from(publicationVariants)
     .where(eq(publicationVariants.id, variantId))
     .get();
@@ -1352,10 +1355,12 @@ export function undoPosted(db: Database, variantId: string, now = new Date()): v
     undoHandledOutside(db, variantId, now);
     return;
   }
+  // Posted ahead of its time: it goes back to waiting for that time.
+  const early = handled?.scheduledAt != null && handled.scheduledAt.getTime() > now.getTime();
   const changed = db
     .update(publicationVariants)
     .set({
-      status: trend ? 'draft' : 'ready_to_post',
+      status: trend ? 'draft' : early ? 'scheduled' : 'ready_to_post',
       ...(trend ? { handledOutside: false, scheduledAt: null, plannedAt: null } : {}),
       publishedAt: null,
       externalUrl: null,
@@ -1480,12 +1485,20 @@ export function loadDownloads(
   };
 }
 
-/** What is waiting to be posted by hand in the given workspaces, oldest first. */
+/** How far ahead the Ready to post list looks for scheduled posts that are made by hand. */
+export const READY_TO_POST_DAYS = 14;
+
+/**
+ * Everything to post by hand in the given workspaces, oldest first: what is due now or overdue,
+ * and what is scheduled in the next 14 days.
+ */
 export function listReadyToPost(
   db: Database,
   storage: MediaStorage,
   workspaceIds: readonly string[],
+  now: Date = new Date(),
 ): ReadyToPostItemDto[] {
+  const horizon = new Date(now.getTime() + READY_TO_POST_DAYS * 24 * 60 * 60 * 1000);
   if (workspaceIds.length === 0) return [];
   const rows = db
     .select({
@@ -1513,7 +1526,13 @@ export function listReadyToPost(
     .where(
       and(
         inList(publicationVariants.workspaceId, [...workspaceIds]),
-        eq(publicationVariants.status, 'ready_to_post'),
+        or(
+          eq(publicationVariants.status, 'ready_to_post'),
+          and(
+            eq(publicationVariants.status, 'scheduled'),
+            lte(publicationVariants.scheduledAt, horizon),
+          ),
+        ),
         // A trend is posted from the Trends page.
         ne(posts.kind, 'trend'),
         // An account on a platform that can be posted by hand, or a post that is by hand on any.

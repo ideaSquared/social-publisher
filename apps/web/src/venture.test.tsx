@@ -118,7 +118,7 @@ describe('the venture switcher', () => {
     });
     renderApp(`/ready-to-post?venture=${ADS}`);
     expect(
-      await screen.findByText(/Nothing is waiting to be posted in AdoptDontShop\./),
+      await screen.findByText(/Nothing to post by hand in the next 14 days in AdoptDontShop\./),
     ).toBeInTheDocument();
   });
 

@@ -52,7 +52,7 @@ export function downloadName(filename: string): string {
 let bannerCounter = 0;
 
 /**
- * Posts for accounts that are posted to by hand, whose time has come. The person posts each
+ * Posts for accounts that are posted to by hand, due now or in the next 14 days. The person posts each
  * on the platform, then ticks it off here, which marks it published.
  */
 export function ReadyToPostPage() {
@@ -181,8 +181,8 @@ function ReadyToPost({
       </h1>
       <VentureNote />
       <p>
-        These posts are for accounts that are posted to by hand. Post each one on its own platform,
-        then mark it as posted here. The oldest is first.
+        Everything in the next 14 days that you need to post by hand. Post each one on its own
+        platform, then mark it as posted here. The oldest is first.
       </p>
       <ResultBanner
         banner={banner === undefined ? undefined : { ...banner, children: bannerUndo }}
@@ -202,9 +202,9 @@ function ReadyToPost({
       {state.status === 'ready' &&
         (state.data.items.length === 0 ? (
           <p className="empty">
-            Nothing is waiting to be posted{ventureName === undefined ? '' : ` in ${ventureName}`}.
-            A post for an account that is posted by hand appears here when its scheduled time
-            arrives.
+            Nothing to post by hand in the next 14 days
+            {ventureName === undefined ? '' : ` in ${ventureName}`}. A post for an account that is
+            posted by hand appears here up to 14 days before its scheduled time.
           </p>
         ) : (
           <ReadyList

@@ -22,7 +22,7 @@ import { HttpError, conflict, invalid, isUniqueViolation, notFound } from '../ht
 import { assetProblem, findWorkspaceAssets } from '../media/post-media.js';
 import { variantModeOf } from '../accounts/publish-mode.js';
 import { videoFactsOf } from '../posts/problems.js';
-import { FRESH_ATTEMPT, savePostIn } from '../posts/service.js';
+import { FRESH_ATTEMPT, isPostedByHand, savePostIn } from '../posts/service.js';
 import { loadPlanCalendar, plannedDayOf, recalculatePostTimes } from '../schedule/service.js';
 import { contentHashOf } from './content-hash.js';
 import type { HashedContent } from './content-hash.js';
@@ -192,7 +192,10 @@ function onlyTheDayIsNew(
  * - same fingerprint as last time: nothing changes, whatever state it is in.
  * - waiting for approval, or rejected: updated in place (a rejected post stays rejected).
  * - approved, or scheduled without approval: updated and sent back to approval, its times cleared.
- * - any account published, publishing, uncertain or deleted from its platform: refused (409).
+ * - any account published, publishing, uncertain or deleted from its platform: refused (409),
+ *   except one the owner posted by hand while other accounts are still to go out.
+ * - an account scheduled outside the app for a time still ahead, which the app can post itself and
+ *   the push does not list: taken back, waiting for approval (decision 314).
  * - made in the composer, with the same code: refused (409), and left alone.
  *
  * A push for the key of a trend draft that leaves `kind` out is a trend (`withDraftTrend`).
@@ -347,6 +350,8 @@ export function importPost(
   let dayOnly = false;
   let before: ApprovalState = 'awaiting_approval';
   let previousVariants: PublicationVariant[] = [];
+  /** Accounts scheduled outside the app that this push gives back to the app (decision 314). */
+  let takenBack: PublicationVariant[] = [];
   if (existing === undefined) {
     outcome = 'created';
   } else {
@@ -361,9 +366,27 @@ export function importPost(
       .from(publicationVariants)
       .where(eq(publicationVariants.postId, existing.id))
       .all();
-    if (existing.contentHash === hash) {
+    const publishedByApp = previousVariants.some(
+      (variant) =>
+        !variant.handledOutside && !isPostedByHand(variant) && reachedPlatform(variant) !== null,
+    );
+    if (!trend && !publishedByApp) {
+      takenBack = previousVariants.filter((variant) => {
+        const account = chosen.find((m) => m.account?.id === variant.socialAccountId)?.account;
+        return (
+          account !== undefined &&
+          variant.handledOutside &&
+          variant.status === 'published' &&
+          variant.publishedAt !== null &&
+          variant.publishedAt.getTime() > now.getTime() &&
+          !handled.targets.has(account.id) &&
+          variantModeOf(account, format, media.length, null, video !== null) === 'automatic'
+        );
+      });
+    }
+    if (existing.contentHash === hash && takenBack.length === 0) {
       outcome = 'unchanged';
-    } else if (onlyTheDayIsNew(existing, hashed, calendar, newDay)) {
+    } else if (takenBack.length === 0 && onlyTheDayIsNew(existing, hashed, calendar, newDay)) {
       outcome = 'updated';
       dayOnly = true;
     } else {
@@ -380,9 +403,20 @@ export function importPost(
           );
         }
       }
+      // An account the owner posted by hand is a finished record. It does not stop new content for
+      // the accounts that are still to go out; with none left, the post has gone out.
+      const someStillToGo = chosen.some((match) => {
+        const previous = previousVariants.find((v) => v.socialAccountId === match.account?.id);
+        return (
+          previous === undefined ||
+          takenBack.includes(previous) ||
+          reachedPlatform(previous) === null
+        );
+      });
       for (const variant of previousVariants) {
         // An account recorded as handled outside the app is not one the app published.
         if (variant.handledOutside) continue;
+        if (!trend && someStillToGo && isPostedByHand(variant)) continue;
         const reason = reachedPlatform(variant);
         if (reason !== null) {
           throw conflict(
@@ -420,7 +454,19 @@ export function importPost(
         .filter((variant) => variant.plannedAtSource === 'manual' && variant.plannedAt !== null)
         .map((variant) => [variant.socialAccountId, variant.plannedAt?.toISOString() ?? null]),
     );
-    const previousByAccount = new Map(previousVariants.map((v) => [v.socialAccountId, v]));
+    const previousByAccount = new Map(
+      previousVariants.map((v) => [
+        v.socialAccountId,
+        takenBack.includes(v) ? { ...v, handledOutside: false, status: 'draft' as const } : v,
+      ]),
+    );
+    /** A record of a post that is out already: the save leaves it as it is. */
+    const recordOf = (accountId: string): PublicationVariant | undefined => {
+      const previous = previousByAccount.get(accountId);
+      return previous !== undefined && (previous.handledOutside || isPostedByHand(previous))
+        ? previous
+        : undefined;
+    };
     const isHandled = (accountId: string): boolean =>
       handled.targets.has(accountId) || previousByAccount.get(accountId)?.handledOutside === true;
     const allHandled = chosen.every(
@@ -438,14 +484,15 @@ export function importPost(
           : [
               {
                 socialAccountId: match.account.id,
-                // An account already handled outside the app is a record, not content: the save
-                // leaves it as it is (its caption is brought up to date below).
-                caption: previousByAccount.get(match.account.id)?.handledOutside
-                  ? (previousByAccount.get(match.account.id)?.caption ?? match.caption)
-                  : match.caption,
+                // An account handled outside the app, or posted by hand, is a record, not
+                // content: the save leaves it as it is (the caption of one handled outside is
+                // brought up to date below).
+                caption: recordOf(match.account.id)?.caption ?? match.caption,
                 ...(match.youtube === undefined ? {} : { youtube: match.youtube }),
                 // A time typed by hand in the approval page is kept when only the words change.
-                scheduledAt: keepTimes ? (manualTimes.get(match.account.id) ?? null) : null,
+                scheduledAt:
+                  recordOf(match.account.id)?.scheduledAt?.toISOString() ??
+                  (keepTimes ? (manualTimes.get(match.account.id) ?? null) : null),
               },
             ],
       ),
@@ -473,10 +520,16 @@ export function importPost(
       post = db.transaction((tx) => {
         const campaign =
           request.campaign == null ? null : findOrCreateCampaign(tx, brand, request.campaign);
+        for (const variant of takenBack) {
+          tx.update(publicationVariants)
+            .set({ status: 'draft', handledOutside: false, publishedAt: null, updatedAt: now })
+            .where(eq(publicationVariants.id, variant.id))
+            .run();
+        }
         const saved = savePostIn(
           tx,
           { ...saveBody, campaignId: campaign?.id ?? null },
-          { workspaceId: workspace.id, userId: null, existing, now },
+          { workspaceId: workspace.id, userId: null, existing, now, byHandIsRecord: !trend },
         );
         // Record the accounts that were handled outside the app. The app never publishes them:
         // status `published` with no platform ID is the by-hand "posted" record, and the flag
@@ -643,6 +696,18 @@ export function importPost(
         post.lastImportedAt.getTime() > post.approvalDecidedAt.getTime()
       : false;
 
+  const takenBackNote =
+    takenBack.length === 0
+      ? ''
+      : ` ${[
+          ...new Set(
+            stored
+              .filter((row) => takenBack.some((variant) => variant.id === row.variant.id))
+              .map((row) => PLATFORM_RULES[row.platform].label),
+          ),
+        ].join(
+          ' and ',
+        )} had been scheduled outside the app; once approved, the app posts there instead. Delete any copy still scheduled on the platform first, or it goes out twice.`;
   const outsideNote = ((): string => {
     if (handledCount === 0) return '';
     if (everyAccountHandled) {
@@ -695,7 +760,7 @@ export function importPost(
       approvalState: post.approvalState,
       kind: post.kind,
       newContentSinceRejection: newContent,
-      message: `${message}${outsideNote}`,
+      message: `${message}${takenBackNote}${outsideNote}`,
       variants,
       warnings,
     },

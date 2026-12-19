@@ -444,8 +444,10 @@ time.
   `key_scope`, and nothing is changed. An empty list is allowed and says nothing.
 - Each variant in the response has `handledOutsideAt` (UTC, or `null`), and `GET /posts/:key` has
   `handledOutside` for each account.
-- The owner can take an account back in the app with "Undo" on the post page. It returns to the post
-  as a draft, and the post waits for approval (section 8).
+- An account recorded for a time still ahead goes back to the app when a later push leaves it out of
+  the list, if the app can post to it itself (section 8). The owner can also take any account back
+  with "Undo" on the post page. Either way it returns to the post as a draft, and the post waits for
+  approval.
 
 ### Response
 
@@ -635,14 +637,14 @@ An edit the owner made in the app is not undone by pushing the same content agai
 
 When the content has changed, by the post's state:
 
-| The post with this key is...                                                                    | What happens                                                                                                                                                                         |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| not there                                                                                       | **`created`**, waiting for approval, `201`. If a post made in the app already has this code: `409`, and that post is left alone.                                                     |
-| waiting for approval                                                                            | **`updated`** in place. A time the owner typed in the approval page is kept.                                                                                                         |
-| rejected                                                                                        | **`updated`** in place. It stays rejected, with the owner's reason. The response and `GET` say `newContentSinceRejection: true`. The owner reopens it to bring it back to the list.  |
-| approved, or scheduled without approval, and nothing has gone out                               | **`reopened_for_approval`**: the content is replaced, the post goes back to waiting for approval, the owner's approval is cleared and its schedule is removed. The response says so. |
-| any account published, publishing, deleted from its platform, or failed with an unknown outcome | **`409`**, with a plain reason. The post is not changed. Changes to a post that has gone out are made by hand in the app.                                                            |
-| in a different brand from the one you now send                                                  | **`409`**. Delete it first if the brand really changed.                                                                                                                              |
+| The post with this key is...                                                                                                           | What happens                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| not there                                                                                                                              | **`created`**, waiting for approval, `201`. If a post made in the app already has this code: `409`, and that post is left alone.                                                     |
+| waiting for approval                                                                                                                   | **`updated`** in place. A time the owner typed in the approval page is kept.                                                                                                         |
+| rejected                                                                                                                               | **`updated`** in place. It stays rejected, with the owner's reason. The response and `GET` say `newContentSinceRejection: true`. The owner reopens it to bring it back to the list.  |
+| approved, or scheduled without approval, and nothing has gone out                                                                      | **`reopened_for_approval`**: the content is replaced, the post goes back to waiting for approval, the owner's approval is cleared and its schedule is removed. The response says so. |
+| any account published, publishing, deleted from its platform, or failed with an unknown outcome (but see below for one posted by hand) | **`409`**, with a plain reason. The post is not changed. Changes to a post that has gone out are made by hand in the app.                                                            |
+| in a different brand from the one you now send                                                                                         | **`409`**. Delete it first if the brand really changed.                                                                                                                              |
 
 #### Only the planned day is new
 
@@ -663,14 +665,14 @@ An account recorded as handled outside the app is not "published by the app", so
 the `409` above, and it never blocks changes to the post's other accounts. Its own rules, by what
 the account is now and what the push says about it:
 
-| The account is now...                                              | The push lists it                                                                                                                           | The push does not list it                                                                                          |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| not there yet (new post, or a new account on the post)             | Recorded at `at`.                                                                                                                           | A normal variant: approval, scheduling and publishing as before.                                                   |
-| a draft, scheduled or failed (clearly, not `uncertain`) by the app | **Moved** to handled outside, at `at`. Its schedule is removed. The post is `reopened_for_approval` if it was approved.                     | Unchanged.                                                                                                         |
-| published, publishing, deleted, or failed `uncertain`, by the app  | **`409`**: "... its LinkedIn account has already been published, so it cannot be recorded as handled outside the app ...". Nothing changes. | As the existing rule: `409` when the content changed, no-op when it did not.                                       |
-| marked "posted" by the owner in the app (by hand)                  | `409`, as the row above.                                                                                                                    | As the existing rule.                                                                                              |
-| already handled outside                                            | Same `at` and caption: no change. A new `at`, or a new caption, is written (it is a record of the sheet).                                   | **Stays handled outside.** Removing "Yes" from the sheet never makes the app post it. Only "Undo" in the app does. |
-| handled outside, then marked deleted from its platform             | Left as it is (deleted).                                                                                                                    | Left as it is.                                                                                                     |
+| The account is now...                                              | The push lists it                                                                                                                           | The push does not list it                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| not there yet (new post, or a new account on the post)             | Recorded at `at`.                                                                                                                           | A normal variant: approval, scheduling and publishing as before.                                                                                                                                                                              |
+| a draft, scheduled or failed (clearly, not `uncertain`) by the app | **Moved** to handled outside, at `at`. Its schedule is removed. The post is `reopened_for_approval` if it was approved.                     | Unchanged.                                                                                                                                                                                                                                    |
+| published, publishing, deleted, or failed `uncertain`, by the app  | **`409`**: "... its LinkedIn account has already been published, so it cannot be recorded as handled outside the app ...". Nothing changes. | As the existing rule: `409` when the content changed, no-op when it did not.                                                                                                                                                                  |
+| marked "posted" by the owner in the app (by hand)                  | `409`, as the row above.                                                                                                                    | Left as it is, caption and all, while another account of the post is still to go out: that one gets the new content. With none left: `409`.                                                                                                   |
+| already handled outside                                            | Same `at` and caption: no change. A new `at`, or a new caption, is written (it is a record of the sheet).                                   | **Taken back** if its time is still ahead, the app posts to the account itself, and the app has published no other account of the post: a draft, waiting for approval, even when the content is the same. Otherwise it stays handled outside. |
+| handled outside, then marked deleted from its platform             | Left as it is (deleted).                                                                                                                    | Left as it is.                                                                                                                                                                                                                                |
 
 - The fingerprint includes the `handledOutside` list (platform, account as named, time), but only
   when the list is not empty, so every fingerprint made before this existed is the same. Sending
@@ -682,7 +684,10 @@ the account is now and what the push says about it:
 - When every account is handled outside, the post's `approvalState` is `not_needed` whatever it was.
   When one stops being, because a new variant is added or "Undo" is used, the post is
   `awaiting_approval` and the owner decides, as for any new post.
-- The post's images may change while the only locked accounts are ones handled outside.
+- The post's images may change while the only locked accounts are ones handled outside or posted by
+  hand.
+- When an account is taken back, the response's `message` says to delete any copy still scheduled on
+  the platform. The app cannot see that copy, so approving while it is there posts twice.
 
 A post made in the app (the composer) has no import key. It is never matched, changed, read or
 deleted by these routes, even if its code equals your key: `PUT` answers `409`, and `GET` and

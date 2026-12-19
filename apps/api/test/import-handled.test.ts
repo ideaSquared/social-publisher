@@ -607,6 +607,115 @@ describe('sending it again', () => {
     expect(blocked.body.error.message).toMatch(/one of its accounts has already been published/);
   });
 
+  it('takes back an account scheduled outside for a time still ahead, for the owner to approve', async () => {
+    const key = nextKey();
+    const listed = body({
+      handledOutside: [
+        { platform: 'Instagram', at: FUTURE },
+        { platform: 'LinkedIn', at: FUTURE },
+      ],
+    });
+    await put(key, listed);
+    const response = await put(key, body({ title: 'A new version' }));
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.approvalState).toBe('awaiting_approval');
+    expect(response.body.message).toMatch(/Instagram had been scheduled outside the app/);
+    const taken = await byPlatform(key, 'instagram');
+    expect(taken).toMatchObject({ status: 'draft', handledOutside: false, publishedAt: null });
+    expect(taken.plannedAt).not.toBeNull();
+    // The app cannot post to an account that is not linked, so that one stays recorded.
+    expect(await byPlatform(key, 'linkedin')).toMatchObject({
+      status: 'published',
+      handledOutside: true,
+    });
+    // Nothing goes out until the owner approves.
+    await run((deps) => runTick(deps), new Date('2100-01-01T00:00:00Z'));
+    expect(instagram.published).toEqual([]);
+    // Sending the same thing again changes nothing.
+    expect((await put(key, body({ title: 'A new version' }))).body.outcome).toBe('unchanged');
+  });
+
+  it('takes it back when every account was handled outside, or only the list is left out', async () => {
+    const key = nextKey();
+    const payload = {
+      brand: 'Handled Brand',
+      title: 'Both on Meta',
+      plannedWeek: 40,
+      plannedWeekday: 2,
+      variants: [
+        { platform: 'Instagram', caption: 'One.' },
+        { platform: 'Facebook', caption: 'One.' },
+      ],
+    };
+    await put(key, {
+      ...payload,
+      handledOutside: [
+        { platform: 'Instagram', at: FUTURE },
+        { platform: 'Facebook', at: FUTURE },
+      ],
+    });
+    expect((await dbPost(key))?.approvalState).toBe('not_needed');
+    const response = await put(key, payload);
+    expect(response.body.outcome).toBe('reopened_for_approval');
+    expect((await dbPost(key))?.approvalState).toBe('awaiting_approval');
+    expect((await variantsOf(key)).every((v) => v.status === 'draft' && !v.handledOutside)).toBe(
+      true,
+    );
+  });
+
+  it('takes it back from content recorded before, without a change to the content', async () => {
+    const key = nextKey();
+    await put(key, body());
+    const variant = await byPlatform(key, 'instagram');
+    await withDb((db) => {
+      db.update(schema.publicationVariants)
+        .set({ status: 'published', handledOutside: true, publishedAt: new Date(FUTURE) })
+        .where(eq(schema.publicationVariants.id, variant.id))
+        .run();
+    });
+    expect((await put(key, body())).body.outcome).not.toBe('unchanged');
+    expect(await byPlatform(key, 'instagram')).toMatchObject({
+      status: 'draft',
+      handledOutside: false,
+    });
+  });
+
+  it('accepts new content when one account was posted by hand, and leaves that one alone', async () => {
+    const key = nextKey();
+    await put(key, body({ handledOutside: [{ platform: 'Instagram', at: FUTURE }] }));
+    const x = await byPlatform(key, 'x');
+    const scheduledAt = new Date('2099-03-02T18:00:00Z');
+    await withDb((db) => {
+      db.update(schema.publicationVariants)
+        .set({ status: 'published', publishedAt: new Date(PAST_MS), scheduledAt })
+        .where(eq(schema.publicationVariants.id, x.id))
+        .run();
+      db.update(schema.posts)
+        .set({ approvalState: 'approved' })
+        .where(eq(schema.posts.id, x.postId))
+        .run();
+    });
+    const response = await put(
+      key,
+      body({
+        title: 'New video',
+        variants: [
+          { platform: 'Instagram', caption: 'New.' },
+          { platform: 'LinkedIn', caption: 'New.' },
+          { platform: 'X', caption: 'New.' },
+        ],
+      }),
+    );
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.outcome).toBe('reopened_for_approval');
+    expect(await byPlatform(key, 'instagram')).toMatchObject({ status: 'draft', caption: 'New.' });
+    expect(await byPlatform(key, 'x')).toMatchObject({
+      status: 'published',
+      caption: 'An X caption.',
+      scheduledAt,
+    });
+  });
+
   it('keeps an account recorded when it is later left out of the list, and never posts it', async () => {
     const key = nextKey();
     await put(key, body({ handledOutside: [{ platform: 'Instagram', at: PAST }] }));

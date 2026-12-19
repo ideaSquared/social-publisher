@@ -81,7 +81,7 @@ describe('the Postiz link on the Accounts page', () => {
     renderApp(`/accounts?account=${TT}`);
     const panel = await screen.findByRole('dialog', { name: 'TikTok @creatrgrid' });
     expect(
-      within(panel).getByRole('heading', { name: 'Publish through Postiz' }),
+      await within(panel).findByRole('heading', { name: 'Publish through Postiz' }),
     ).toBeInTheDocument();
     const select = await within(panel).findByLabelText('Publish through Postiz');
     expect(

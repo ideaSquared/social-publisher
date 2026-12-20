@@ -34,6 +34,7 @@ import { joinNames } from '../publishing.js';
 import { slotAccountsOf } from '../recommendedSlotsInput.js';
 import { useVenture } from '../venture.js';
 import { ApprovalQueue } from './ApprovalQueue.js';
+import { DeletionRequests } from './DeletionRequests.js';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
 
@@ -51,10 +52,14 @@ interface CardNotice {
 /**
  * The "Needs approval" page. By default one post at a time (`ApprovalQueue`); `?view=list` shows
  * every post by week and day, with "Approve all in this week", and `?state=rejected` the rejected
- * posts.
+ * posts. Deletions the generator asked for are listed first, when there are any.
  */
 export function NeedsApprovalPage() {
   const [searchParams] = useSearchParams();
+  const { deletionCount } = useReadyCount();
+  // Once shown it stays, so what was done can still be read when the last request is decided.
+  const [showDeletions, setShowDeletions] = useState(false);
+  if (deletionCount > 0 && !showDeletions) setShowDeletions(true);
   const filter: ApprovalFilter =
     searchParams.get('state') === 'rejected' ? 'rejected' : 'awaiting_approval';
   const list = filter === 'rejected' || searchParams.get('view') === 'list';
@@ -63,6 +68,7 @@ export function NeedsApprovalPage() {
     return (
       <>
         <h1 className="visually-hidden">Needs approval</h1>
+        {showDeletions && <DeletionRequests />}
         <ApprovalQueue />
       </>
     );
@@ -87,6 +93,7 @@ export function NeedsApprovalPage() {
           Rejected
         </Link>
       </div>
+      {showDeletions && <DeletionRequests />}
       <ApprovalList key={filter} filter={filter} />
     </>
   );

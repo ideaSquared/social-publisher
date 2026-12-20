@@ -5,6 +5,7 @@ import {
   approveManyRequestSchema,
   approvePostRequestSchema,
   deleteFromAccountsRequestSchema,
+  deletionDecisionRequestSchema,
   markPostedRequestSchema,
   publishNowRequestSchema,
   publishPostNowRequestSchema,
@@ -21,6 +22,8 @@ import type {
   CheckPresenceResponse,
   DeleteFromAccountsResponse,
   DeleteFromPlatformResponse,
+  DeletionDecisionResponse,
+  DeletionDecisionResultDto,
   MarkDeletedResponse,
   PostListDto,
   PublishPostNowResponse,
@@ -46,6 +49,7 @@ import {
   reopenPost,
   unapprovePost,
 } from './approval.js';
+import { decideDeletion } from './deletion-requests.js';
 import {
   cancelVariant,
   findPost,
@@ -313,8 +317,9 @@ export function postRoutes({
 
   /** Posts that need a decision, in every workspace the user can see. */
   router.get('/approvals', (c) => {
+    const state = c.req.query('state');
     const filter: ApprovalFilter =
-      c.req.query('state') === 'rejected' ? 'rejected' : 'awaiting_approval';
+      state === 'rejected' || state === 'deletion_requested' ? state : 'awaiting_approval';
     const accessible = listAccessibleWorkspaces(db, currentUser(c).id);
     const body: ApprovalListDto = {
       items: listApprovals(
@@ -373,6 +378,38 @@ export function postRoutes({
     unapprovePost(db, post.id);
     await scheduleChanged();
     return c.json({ post: getPostDto(db, storage, findPost(db, post.id) ?? post) });
+  });
+
+  /**
+   * Decides posts an import key asked to delete. Each is decided on its own: one that cannot be
+   * deleted is reported and the rest go ahead.
+   */
+  router.post('/approvals/deletion-requests', async (c) => {
+    const { decision, postIds } = await parseBody(deletionDecisionRequestSchema, c);
+    const userId = currentUser(c).id;
+    const results = [...new Set(postIds)].map((postId): DeletionDecisionResultDto => {
+      try {
+        const post = findPost(db, postId);
+        const access =
+          post === undefined ? undefined : getWorkspaceAccess(db, userId, post.workspaceId);
+        if (post === undefined || access === undefined) throw notFound('Post not found.');
+        if (!access.canManage) throw forbidden('You cannot delete posts in this workspace.');
+        decideDeletion(db, postId, decision);
+        logger.info('Deletion request decided', {
+          postId,
+          postKey: post.importRef,
+          decision,
+          userId,
+        });
+        return { postId, outcome: decision === 'delete' ? 'deleted' : 'kept', reason: null };
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error;
+        return { postId, outcome: 'refused', reason: error.message };
+      }
+    });
+    if (results.some((result) => result.outcome === 'deleted')) await scheduleChanged();
+    const response: DeletionDecisionResponse = { results };
+    return c.json(response);
   });
 
   /**

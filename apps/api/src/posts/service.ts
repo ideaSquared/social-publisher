@@ -260,6 +260,7 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
         post.approvalDecidedBy === null ? null : (deciderNames.get(post.approvalDecidedBy) ?? null),
       approvalDecidedAt: post.approvalDecidedAt?.toISOString() ?? null,
       approvalNote: post.approvalNote,
+      deletionRequestedAt: post.deletionRequestedAt?.toISOString() ?? null,
       source: post.source,
       importRef: post.importRef,
       draft: draftSummary(draftByPost.get(post.id)),

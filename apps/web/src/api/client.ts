@@ -60,6 +60,8 @@ import type {
   UpdateDraftRequest,
   UpdateDraftResponse,
   CreateSocialAccountRequest,
+  DeletionDecisionRequest,
+  DeletionDecisionResponse,
   DeleteFromAccountsResponse,
   DeleteFromPlatformResponse,
   ErrorCode,
@@ -911,6 +913,15 @@ export async function unapprovePost(postId: string): Promise<PostDto> {
 
 export async function approveMany(body: ApproveManyRequest): Promise<ApproveManyResponse> {
   return (await request('POST', '/approvals/approve-many', { body })) as ApproveManyResponse;
+}
+
+/** Confirms or drops deletions the generator asked for. */
+export async function decideDeletions(
+  body: DeletionDecisionRequest,
+): Promise<DeletionDecisionResponse> {
+  return (await request('POST', '/approvals/deletion-requests', {
+    body,
+  })) as DeletionDecisionResponse;
 }
 
 // ---------- Drafts ----------

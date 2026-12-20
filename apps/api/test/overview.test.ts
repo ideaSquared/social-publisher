@@ -428,6 +428,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: 3,
       readyToPost: 2,
       awaitingApproval: 1,
+      deletionRequests: 0,
       testPostsLeftLive: 0,
       openTrends: 0,
     });
@@ -512,6 +513,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: 1,
       readyToPost: 1,
       awaitingApproval: 1,
+      deletionRequests: 0,
       testPostsLeftLive: 0,
       openTrends: 0,
     });
@@ -523,6 +525,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: 2,
       readyToPost: 1,
       awaitingApproval: 0,
+      deletionRequests: 0,
       testPostsLeftLive: 0,
       openTrends: 0,
     });
@@ -543,6 +546,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: ATTENTION_LIST_LIMIT + 5,
       readyToPost: 0,
       awaitingApproval: 0,
+      deletionRequests: 0,
       testPostsLeftLive: 0,
       openTrends: 0,
     });
@@ -562,6 +566,7 @@ describe('GET /attention', () => {
       accountsNeedingReconnection: 1,
       readyToPost: 1,
       awaitingApproval: 1,
+      deletionRequests: 0,
       testPostsLeftLive: 0,
       openTrends: 0,
     });

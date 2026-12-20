@@ -854,6 +854,11 @@ export const posts = sqliteTable(
     /** When imported content last arrived: the post was created, or its content changed. */
     lastImportedAt: time('last_imported_at'),
     /**
+     * When an import key asked to delete the post and a person has to confirm it. The post is
+     * untouched, and still goes out at its time, until someone signed in decides.
+     */
+    deletionRequestedAt: time('deletion_requested_at'),
+    /**
      * `trend` for a post that needs a platform's trending sound, which only the platform's own app
      * can add. It is never approved, scheduled or published by the app: every variant is by hand
      * (`variantModeOf` and its SQL twin), and it is posted from the Trends page. See trends/.

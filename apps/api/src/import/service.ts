@@ -17,6 +17,7 @@ import {
 } from '@sp/contracts';
 import type { ApprovalState, Platform, PostKind, SavePostRequest } from '@sp/contracts';
 import type { Database, MediaAsset, Post, PublicationVariant } from '../db/index.js';
+import { accountGoneOut } from '../posts/deletion-requests.js';
 import { schema } from '../db/index.js';
 import { HttpError, conflict, invalid, isUniqueViolation, notFound } from '../http/errors.js';
 import { assetProblem, findWorkspaceAssets } from '../media/post-media.js';
@@ -567,6 +568,8 @@ export function importPost(
             importRef: existing?.importRef ?? key,
             contentHash: hash,
             lastImportedAt: now,
+            // New content means the post is wanted again.
+            deletionRequestedAt: null,
             ...(allHandled
               ? {
                   approvalState: 'not_needed' as const,
@@ -789,6 +792,8 @@ export interface ImportedPostState {
   readonly trendSound: string | null;
   readonly trendUseBy: string | null;
   readonly lastImportedAt: string | null;
+  /** Set while a deletion this key asked for waits for a person to confirm it. */
+  readonly deletionRequestedAt: string | null;
   readonly newContentSinceRejection: boolean;
   readonly variants: readonly ImportedVariantState[];
 }
@@ -815,6 +820,7 @@ export function readImportedPost(db: Database, post: Post, key: string): Importe
     trendSound: post.trendSound,
     trendUseBy: post.trendUseBy,
     lastImportedAt: post.lastImportedAt?.toISOString() ?? null,
+    deletionRequestedAt: post.deletionRequestedAt?.toISOString() ?? null,
     newContentSinceRejection:
       post.approvalState === 'rejected' &&
       post.lastImportedAt !== null &&
@@ -834,33 +840,44 @@ export function readImportedPost(db: Database, post: Post, key: string): Importe
 }
 
 /**
- * Removes an imported post the owner has not approved and nothing has been scheduled for.
- * Anything else is a 409 with the reason: withdrawing a post that is scheduled or published is
- * the owner's decision, made in the app.
+ * Withdraws an imported post.
+ *
+ * - Not approved and nothing scheduled: deleted.
+ * - Approved, scheduled or ready to post: a key cannot undo the owner's decision by itself, so
+ *   this only records the request. The post stays as it is until a person confirms the deletion on
+ *   Needs approval (`decideDeletion`). Asking again keeps the first request.
+ * - Any account that has gone out, may have, or failed: a 409. That is for the owner, in the app.
  */
-export function deleteImportedPost(db: Database, post: Post, key: string): void {
-  if (post.approvalState === 'approved') {
-    throw conflict(`The post ${key} has been approved, so it can only be removed in the app.`);
-  }
+export function withdrawImportedPost(
+  db: Database,
+  post: Post,
+  key: string,
+  now: Date,
+): 'deleted' | 'deletion_requested' {
   const variants = db
     .select()
     .from(publicationVariants)
     .where(eq(publicationVariants.postId, post.id))
     .all();
-  // An account recorded as handled outside the app is only a record: the app has done nothing.
-  const inUse = variants.find(
-    (variant) => !variant.handledOutside && !['draft', 'cancelled'].includes(variant.status),
-  );
-  if (inUse !== undefined) {
+  const goneOut = accountGoneOut(variants);
+  if (goneOut !== undefined) {
     throw conflict(
-      `The post ${key} has an account that is ${inUse.status.replace('_', ' ')}, so it can only be removed in the app.`,
+      `The post ${key} has an account that is ${goneOut.status.replace('_', ' ')}, so it can only be removed in the app.`,
     );
   }
-  if (!isHeldForApproval(post.approvalState) && variants.some((v) => v.scheduledAt !== null)) {
-    throw conflict(`The post ${key} has a scheduled time, so it can only be removed in the app.`);
+  const needsPerson =
+    post.approvalState === 'approved' ||
+    variants.some((v) => !v.handledOutside && ['scheduled', 'ready_to_post'].includes(v.status)) ||
+    (!isHeldForApproval(post.approvalState) && variants.some((v) => v.scheduledAt !== null));
+  if (needsPerson) {
+    if (post.deletionRequestedAt === null) {
+      db.update(posts).set({ deletionRequestedAt: now }).where(eq(posts.id, post.id)).run();
+    }
+    return 'deletion_requested';
   }
   const removed = db.delete(posts).where(eq(posts.id, post.id)).returning({ id: posts.id }).all();
   if (removed.length === 0) throw notFound('No post has that key.');
+  return 'deleted';
 }
 
 export interface ImportedPostListItem extends ImportedPostState {

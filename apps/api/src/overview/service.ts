@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { inList } from '../db/in-list.js';
 import type { SQLWrapper } from 'drizzle-orm';
 import {
@@ -187,6 +187,18 @@ function linkedinLoginEnding(db: Database, scope: WorkspaceScope, now: Date): st
   return ends[0] ?? null;
 }
 
+function countDeletionRequests(db: Database, workspaceIds: readonly string[]): number {
+  return (
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(posts)
+      .where(
+        and(inList(posts.workspaceId, [...workspaceIds]), isNotNull(posts.deletionRequestedAt)),
+      )
+      .get()?.count ?? 0
+  );
+}
+
 /** What needs the person in the given workspaces. Counts are exact; the lists are capped. */
 export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto {
   if (scope.ids.length === 0) {
@@ -197,6 +209,7 @@ export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto 
         accountsNeedingReconnection: 0,
         readyToPost: 0,
         awaitingApproval: 0,
+        deletionRequests: 0,
         testPostsLeftLive: 0,
         openTrends: 0,
       },
@@ -230,6 +243,7 @@ export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto 
       accountsNeedingReconnection: reconnect.length,
       readyToPost: summary.readyToPost,
       awaitingApproval: summary.awaitingApproval,
+      deletionRequests: countDeletionRequests(db, scope.ids),
       testPostsLeftLive: leftLive.length,
       openTrends: countOpenTrends(db, scope.ids),
     },

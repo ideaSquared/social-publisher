@@ -28,12 +28,6 @@ platform. See "Posts made by hand" in [Architecture](docs/ARCHITECTURE.md).
 on it that can be posted now: Instagram accounts are published at once and accounts on the other
 platforms become ready to post by hand. See "Save and post now" in [Architecture](docs/ARCHITECTURE.md).
 
-Trend posts (a TikTok or Reels trend that needs the platform's own trending sound, which only the
-TikTok or Instagram app can add) are kept out of approval and scheduling. Switch on "Trend" on a
-post (or send `"kind": "trend"` to the import API) and it appears under "Trends": download the video,
-add the sound in the app, upload it there, then mark each account as posted. The app never schedules
-or publishes a trend. See "Trends" in [Architecture](docs/ARCHITECTURE.md).
-
 A published post can be deleted from the app. On Facebook Pages and Discord the app deletes it. On
 Instagram the app tries, which Meta allows only once the permission `instagram_manage_contents` has
 been added to the login configuration (see [Meta app setup](docs/setup/meta-app.md)); if Instagram
@@ -82,9 +76,7 @@ TikTok cannot delete posts, so those are deleted in TikTok. Needs the Worker sec
 Because TikTok did not approve the app for public posts, a TikTok account can instead publish through
 Postiz, whose TikTok app is approved. Link the account to its Postiz channel on the Accounts page
 ("Publish through Postiz"). The app then uploads scheduled videos (MP4 only) to Postiz, which posts them
-publicly, and the app checks until TikTok has the video. On the Trends page "Send to TikTok" puts a
-trend video and its caption in the account's TikTok inbox as a draft, to add the sound and post it on
-the phone. A link to Postiz wins over a direct TikTok connection. Built and tested against a stand-in
+publicly, and the app checks until TikTok has the video. A link to Postiz wins over a direct TikTok connection. Built and tested against a stand-in
 Postiz; it needs the Worker secret `POSTIZ_API_KEY`. Without it nothing about Postiz is shown. See
 [Set up Postiz](docs/setup/postiz.md).
 

@@ -2,12 +2,7 @@ import { env } from 'cloudflare:workers';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { POSTIZ_NO_TEST_MESSAGE, POSTIZ_NOT_CONFIGURED_MESSAGE } from '@sp/contracts';
-import type {
-  PostDto,
-  PostizChannelsResponse,
-  SocialAccountDto,
-  TrendListDto,
-} from '@sp/contracts';
+import type { PostDto, PostizChannelsResponse, SocialAccountDto } from '@sp/contracts';
 import {
   accountIsAutomatic,
   publishModeOf,
@@ -20,12 +15,7 @@ import type { Database } from '../src/db/index.js';
 import { silentLogger } from '../src/logger.js';
 import { createR2VideoStorage } from '../src/media/video-storage.js';
 import type { FetchLike } from '../src/meta/graph.js';
-import {
-  createPostBody,
-  createPostizClient,
-  postizErrorText,
-  tiktokSettingsBody,
-} from '../src/postiz/client.js';
+import { createPostBody, createPostizClient, postizErrorText } from '../src/postiz/client.js';
 import {
   DEFAULT_POSTIZ_API_URL,
   MOCK_POSTIZ_API_KEY,
@@ -34,7 +24,7 @@ import {
 import { explainPostizError, explainPostizFailure } from '../src/postiz/messages.js';
 import { createMockPostiz } from '../src/postiz/mock-postiz.js';
 import type { MockPostiz } from '../src/postiz/mock-postiz.js';
-import { DIRECT_POST_OPTIONS, INBOX_OPTIONS } from '../src/postiz/send.js';
+import { DIRECT_POST_OPTIONS } from '../src/postiz/send.js';
 import {
   MAX_PROCESSING_MS,
   publishVariant,
@@ -136,7 +126,7 @@ const channelId = (): string => `test-channel-${crypto.randomUUID()}`;
 async function videoPost(
   accountId: string,
   caption: string,
-  options: { kind?: 'trend'; mimeType?: string; scheduledAt?: string | null } = {},
+  options: { mimeType?: string; scheduledAt?: string | null } = {},
 ): Promise<{ post: PostDto; variantId: string }> {
   const bytes = new Uint8Array(300_000).fill(5);
   const video = await storeVideo(ids.ws, {
@@ -154,7 +144,6 @@ async function videoPost(
         scheduledAt: options.scheduledAt === undefined ? FUTURE : options.scheduledAt,
       },
     ],
-    ...(options.kind === undefined ? {} : { kind: options.kind }),
   });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const post = created.body.post as PostDto;
@@ -381,13 +370,12 @@ describe('the Postiz client', () => {
         },
       ],
     });
-    expect(tiktokSettingsBody(INBOX_OPTIONS)['content_posting_method']).toBe('UPLOAD');
     expect(
       createPostBody({
         integrationId: 'c1',
         content: '',
         media: { id: 'm', path: 'p' },
-        options: INBOX_OPTIONS,
+        options: DIRECT_POST_OPTIONS,
         date: NOW,
       })['type'],
     ).toBe('now');
@@ -1075,138 +1063,5 @@ describe('publishing a scheduled TikTok video through Postiz', () => {
     await router.publish(request('other', { via: 'postiz', postizPostId: 'p' }));
     await router.recover(request('linked', null));
     expect(seen).toEqual(['postiz', 'direct', 'direct', 'postiz', 'postiz']);
-  });
-});
-
-// ---------- Send to TikTok (trends) ----------
-
-describe('Send to TikTok on the Trends page', () => {
-  const trends = async (): Promise<TrendListDto> =>
-    (await owner.get(`/api/v1/trends?workspaceId=${ids.ws}`)).body as TrendListDto;
-
-  it('sends the video and caption to the TikTok inbox as a draft and keeps the time', async () => {
-    const account = await tiktokAccount(null);
-    const linked = await owner.put(`/api/v1/accounts/${account}/postiz`, {
-      integrationId: 'mock-postiz-tiktok-1',
-    });
-    expect(linked.status).toBe(200);
-    try {
-      const { post, variantId } = await videoPost(account, 'Trend caption #fyp', {
-        kind: 'trend',
-        scheduledAt: null,
-      });
-      let row = (await trends()).items
-        .find((item) => item.postId === post.id)
-        ?.accounts.find((item) => item.variantId === variantId);
-      expect(row?.postizChannel).toBe('TikTok channel one');
-      expect(row?.sentToInboxAt).toBeNull();
-
-      const before = await inApp((app) => app.mockPostiz?.posts().length ?? 0);
-      const sent = await owner.post(`/api/v1/variants/${variantId}/send-to-tiktok`);
-      expect(sent.status, JSON.stringify(sent.body)).toBe(200);
-      expect(typeof sent.body.sentAt).toBe('string');
-
-      const made = await inApp((app) => app.mockPostiz?.posts() ?? []);
-      expect(made).toHaveLength(before + 1);
-      const inbox = made[made.length - 1];
-      expect(inbox).toMatchObject({
-        integrationId: 'mock-postiz-tiktok-1',
-        content: 'Trend caption #fyp',
-        type: 'now',
-      });
-      expect(inbox?.settings['content_posting_method']).toBe('UPLOAD');
-
-      row = (await trends()).items
-        .find((item) => item.postId === post.id)
-        ?.accounts.find((item) => item.variantId === variantId);
-      expect(row?.sentToInboxAt).toBe(sent.body.sentAt);
-      // Sending does not post it: the person marks it as posted after finishing it in TikTok.
-      expect(row?.posted).toBe(false);
-      const stored = await rowOf(variantId);
-      expect(stored?.status).toBe('draft');
-      expect(stored?.inboxPostizPostId).toBe(inbox?.id);
-
-      // It can be sent again.
-      const again = await owner.post(`/api/v1/variants/${variantId}/send-to-tiktok`);
-      expect(again.status).toBe(200);
-
-      // Not once it is marked as posted.
-      expect((await owner.post(`/api/v1/variants/${variantId}/mark-posted`, {})).status).toBe(200);
-      const after = await owner.post(`/api/v1/variants/${variantId}/send-to-tiktok`);
-      expect(after.status).toBe(409);
-      expect(after.body.error.message).toBe('This account is already marked as posted.');
-    } finally {
-      await withDb((db) => {
-        db.update(schema.socialAccounts)
-          .set({ postizIntegrationId: null })
-          .where(eq(schema.socialAccounts.id, account))
-          .run();
-      });
-    }
-  });
-
-  it('is refused for a post that is not a trend and for an account not linked to Postiz', async () => {
-    const linked = await tiktokAccount(channelId());
-    const unlinked = await tiktokAccount(null);
-    const standard = await videoPost(linked, 'Standard');
-    const notTrend = await owner.post(`/api/v1/variants/${standard.variantId}/send-to-tiktok`);
-    expect(notTrend.status).toBe(409);
-    expect(notTrend.body.error.message).toBe(
-      'Only trend posts are sent to the TikTok inbox. Other posts are scheduled.',
-    );
-
-    const trend = await videoPost(unlinked, 'Trend', { kind: 'trend', scheduledAt: null });
-    const notLinked = await owner.post(`/api/v1/variants/${trend.variantId}/send-to-tiktok`);
-    expect(notLinked.status).toBe(409);
-    expect(notLinked.body.error.message).toBe(
-      'This account is not linked to a Postiz channel. Link it on the Accounts page first.',
-    );
-    const row = (await trends()).items
-      .find((item) => item.postId === trend.post.id)
-      ?.accounts.find((item) => item.variantId === trend.variantId);
-    expect(row?.postizChannel).toBeNull();
-  });
-
-  it('is not offered, and refused, while Postiz is not set up', async () => {
-    const account = await tiktokAccount(channelId());
-    const trend = await videoPost(account, 'Trend without key', {
-      kind: 'trend',
-      scheduledAt: null,
-    });
-    await setAppKey(undefined);
-    try {
-      const row = (await trends()).items
-        .find((item) => item.postId === trend.post.id)
-        ?.accounts.find((item) => item.variantId === trend.variantId);
-      expect(row?.postizChannel).toBeNull();
-      const refused = await owner.post(`/api/v1/variants/${trend.variantId}/send-to-tiktok`);
-      expect(refused.status).toBe(409);
-      expect(refused.body.error.message).toBe(POSTIZ_NOT_CONFIGURED_MESSAGE);
-    } finally {
-      await setAppKey(MOCK_POSTIZ_API_KEY);
-    }
-  });
-
-  it('says in words when Postiz refuses the post', async () => {
-    const account = await tiktokAccount('mock-postiz-tiktok-2');
-    try {
-      const trend = await videoPost(account, 'Refused [postiz-create:400]', {
-        kind: 'trend',
-        scheduledAt: null,
-      });
-      const refused = await owner.post(`/api/v1/variants/${trend.variantId}/send-to-tiktok`);
-      expect(refused.status).toBe(409);
-      expect(refused.body.error.message).toBe(
-        'Postiz refused to create the post (HTTP 400). Nothing was posted. Postiz said: Refused by the mock',
-      );
-      expect((await rowOf(trend.variantId))?.inboxSentAt).toBeNull();
-    } finally {
-      await withDb((db) => {
-        db.update(schema.socialAccounts)
-          .set({ postizIntegrationId: null })
-          .where(eq(schema.socialAccounts.id, account))
-          .run();
-      });
-    }
   });
 });

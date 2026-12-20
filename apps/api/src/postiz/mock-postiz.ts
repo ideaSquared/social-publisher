@@ -14,9 +14,6 @@
  *   [postiz-error:<text>]      ends ERROR with that text as the error
  *   [postiz-create:<status>]   creating the post is refused with that HTTP status
  *   [postiz-norelease]         ends PUBLISHED without a releaseURL
- *
- * A post sent with `content_posting_method: "UPLOAD"` is PUBLISHED at once, with no address, as
- * Postiz reports it: the video is only in the TikTok inbox.
  */
 import type { FetchLike } from '../meta/graph.js';
 import { MOCK_POSTIZ_API_KEY } from './config.js';
@@ -160,9 +157,8 @@ export function createMockPostiz(
 
   function toListed(post: MockPostizPost): Record<string, unknown> {
     const channel = MOCK_POSTIZ_CHANNELS.find((item) => item.id === post.integrationId);
-    const inbox = post.settings['content_posting_method'] === 'UPLOAD';
     const release =
-      post.state === 'PUBLISHED' && !inbox && !post.content.includes('[postiz-norelease]')
+      post.state === 'PUBLISHED' && !post.content.includes('[postiz-norelease]')
         ? `https://www.tiktok.com/@${channel?.profile ?? 'someone'}/video/7${post.id.replace(/\D/g, '').padStart(18, '0')}`
         : undefined;
     const error = /\[postiz-error:([^\]]*)\]/.exec(post.content)?.[1];
@@ -271,7 +267,7 @@ export function createMockPostiz(
         settings: { ...settings },
         type: String(body['type'] ?? ''),
         publishDate: clock().toISOString(),
-        state: settings['content_posting_method'] === 'UPLOAD' ? 'PUBLISHED' : 'QUEUE',
+        state: 'QUEUE',
         looks: 0,
       };
       posts.push(post);

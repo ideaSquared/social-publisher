@@ -35,7 +35,6 @@ import {
   TIKTOK_SETTINGS_MISSING_MESSAGE,
   EMPTY_TIKTOK_DRAFT,
   tiktokScheduleProblems,
-  trendSwitchProblem,
 } from '@sp/contracts';
 import type {
   AccountPublishMode,
@@ -117,7 +116,6 @@ import { SharedCaption } from './SharedCaption.js';
 import { SharedTime } from './SharedTime.js';
 import type { TimeMode } from './SharedTime.js';
 import { StatusSection } from './StatusSection.js';
-import { TrendSection } from './TrendSection.js';
 import { TiktokSection } from './TiktokSection.js';
 import { YoutubeSection } from './YoutubeSection.js';
 import { summarisePost } from './summary.js';
@@ -224,8 +222,6 @@ function knownKeys(count: number): string[] {
     'mediaAssetIds',
     'videoAssetId',
     'coverMediaAssetId',
-    'trendSound',
-    'trendUseBy',
     ...DETAILS_ERROR_KEYS,
   ];
   for (let index = 0; index < count; index += 1) {
@@ -445,16 +441,7 @@ export function ComposerForm({
   const form = useFormState(knownKeys(accounts.length));
   const formRef = useRef<HTMLFormElement | null>(null);
 
-  const trend = details.trend;
-  const held = details.hold && !trend;
-  // Set when a switch to or from a trend is confirmed: the form is saved once it shows the switch.
-  const [switchSaves, setSwitchSaves] = useState(0);
-  const savedSwitches = useRef(0);
-  useEffect(() => {
-    if (switchSaves === savedSwitches.current) return;
-    savedSwitches.current = switchSaves;
-    formRef.current?.requestSubmit();
-  }, [switchSaves]);
+  const held = details.hold;
   const sharedSchedule = timeMode === 'set' ? sharedTime : '';
   const format: PostFormat | null = details.format === '' ? null : details.format;
   const brandAccounts = workspaceAccounts.filter((account) => account.brandId === brandId);
@@ -815,7 +802,6 @@ export function ComposerForm({
         timeZone,
         now,
         planning: held,
-        trend,
         hasVideo: video !== null,
         postTitle: title,
         toUtc: zonedInputToUtc,
@@ -921,10 +907,6 @@ export function ComposerForm({
 
   function askPostNow() {
     setBanner(undefined);
-    if (trend) {
-      setBanner(failure('A trend post is not posted by the app. Post it by hand from Trends.'));
-      return;
-    }
     if (details.hold) {
       setBanner(
         failure(
@@ -1094,13 +1076,11 @@ export function ComposerForm({
     })
     .map(({ account }) => formatPlatformAccount(account.platform, account.handle));
 
-  const action = trend
-    ? { label: 'Save trend', note: 'Nothing is scheduled. Post it by hand from Trends.' }
-    : mainAction(
-        editable.map(({ account }) => scheduleOf(account, sharedSchedule).trim() !== ''),
-        held,
-        accounts.length - editable.length,
-      );
+  const action = mainAction(
+    editable.map(({ account }) => scheduleOf(account, sharedSchedule).trim() !== ''),
+    held,
+    accounts.length - editable.length,
+  );
   const previewAccount =
     accounts.find((account) => account.accountId === activeAccountId) ?? accounts[0];
   const previewVariant =
@@ -1288,27 +1268,6 @@ export function ComposerForm({
             fieldKey="title"
           />
 
-          <TrendSection
-            value={details}
-            savedTrend={serverPost?.kind === 'trend'}
-            isNew={post === undefined}
-            switchProblem={
-              serverPost === undefined
-                ? null
-                : trendSwitchProblem(
-                    serverPost.variants.map((variant) => ({
-                      status: variant.status,
-                      externalPostId: variant.externalPostId,
-                      failureKind: variant.failureKind,
-                    })),
-                  )
-            }
-            errors={errors}
-            busy={formBusy}
-            onChange={(patch) => setDetails((current) => ({ ...current, ...patch }))}
-            onSwitchConfirmed={() => setSwitchSaves((count) => count + 1)}
-          />
-
           <AccountPicker
             brandId={brandId}
             brandAccounts={brandAccounts}
@@ -1394,117 +1353,113 @@ export function ComposerForm({
                 error={sharedCaptionError}
                 onChange={setSharedCaption}
               />
-              {!trend && (
-                <SharedTime
-                  mode={timeMode}
-                  value={sharedTime}
-                  timeZone={timeZone}
-                  held={held}
-                  error={sharedTimeError}
-                  onMode={setTimeMode}
-                  onChange={setSharedTime}
-                  byHandNames={editable
-                    .filter(
-                      ({ account }) =>
-                        variantPublishMode(
-                          account.publishMode,
-                          format,
-                          account.platform,
-                          media.length,
-                          hasVideo,
-                        ) === 'manual' &&
-                        !formatIsByHand(format, media.length) &&
-                        !(
-                          media.length >= CAROUSEL_MIN_IMAGES &&
-                          !PLATFORM_RULES[account.platform].multiImagePublishing
-                        ) &&
-                        !(hasVideo && !PLATFORM_RULES[account.platform].videoPublishing),
-                    )
-                    .map(({ account }) =>
-                      formatAccountWithPlatform(account.platform, account.handle),
-                    )}
-                  formatNotice={
-                    !hasVideo && formatIsByHand(format, media.length)
-                      ? byHandFormatNotice(format)
-                      : null
-                  }
-                  imageNotes={
-                    hasVideo
-                      ? [
-                          ...new Set(
-                            editable
-                              .filter(
-                                ({ account }) =>
-                                  !PLATFORM_RULES[account.platform].videoPublishing ||
-                                  unlinkedLinkedin(account),
-                              )
-                              .map(({ account }) => videoByHandNotice(account.platform)),
-                          ),
-                        ]
+              <SharedTime
+                mode={timeMode}
+                value={sharedTime}
+                timeZone={timeZone}
+                held={held}
+                error={sharedTimeError}
+                onMode={setTimeMode}
+                onChange={setSharedTime}
+                byHandNames={editable
+                  .filter(
+                    ({ account }) =>
+                      variantPublishMode(
+                        account.publishMode,
+                        format,
+                        account.platform,
+                        media.length,
+                        hasVideo,
+                      ) === 'manual' &&
+                      !formatIsByHand(format, media.length) &&
+                      !(
+                        media.length >= CAROUSEL_MIN_IMAGES &&
+                        !PLATFORM_RULES[account.platform].multiImagePublishing
+                      ) &&
+                      !(hasVideo && !PLATFORM_RULES[account.platform].videoPublishing),
+                  )
+                  .map(({ account }) =>
+                    formatAccountWithPlatform(account.platform, account.handle),
+                  )}
+                formatNotice={
+                  !hasVideo && formatIsByHand(format, media.length)
+                    ? byHandFormatNotice(format)
+                    : null
+                }
+                imageNotes={
+                  hasVideo
+                    ? [
+                        ...new Set(
+                          editable
+                            .filter(
+                              ({ account }) =>
+                                !PLATFORM_RULES[account.platform].videoPublishing ||
+                                unlinkedLinkedin(account),
+                            )
+                            .map(({ account }) => videoByHandNotice(account.platform)),
+                        ),
+                      ]
+                    : !hasVideo &&
+                        editable.some(
+                          ({ account }) =>
+                            account.platform === 'tiktok' && account.publishMode === 'automatic',
+                        )
+                      ? [TIKTOK_VIDEO_ONLY_MESSAGE]
                       : !hasVideo &&
                           editable.some(
                             ({ account }) =>
-                              account.platform === 'tiktok' && account.publishMode === 'automatic',
+                              account.platform === 'youtube' && account.publishMode === 'automatic',
                           )
-                        ? [TIKTOK_VIDEO_ONLY_MESSAGE]
-                        : !hasVideo &&
-                            editable.some(
-                              ({ account }) =>
-                                account.platform === 'youtube' &&
-                                account.publishMode === 'automatic',
-                            )
-                          ? [YOUTUBE_VIDEO_ONLY_MESSAGE]
-                          : media.length >= CAROUSEL_MIN_IMAGES &&
-                              !formatIsByHand(format, media.length)
-                            ? [
-                                ...new Set(
-                                  editable
-                                    .filter(
-                                      ({ account }) =>
-                                        !PLATFORM_RULES[account.platform].multiImagePublishing ||
-                                        unlinkedLinkedin(account),
-                                    )
-                                    .map(({ account }) => multiImageByHandNotice(account.platform)),
-                                ),
-                              ]
-                            : []
-                  }
-                >
-                  <RecommendedSlots
-                    workspaceId={workspace.id}
-                    timeZone={timeZone}
-                    postId={serverPost?.id}
-                    {...planFieldsOf(details, initialDetails, serverPost?.plannedOn ?? null)}
-                    accounts={slotAccountsOf(
-                      editable.map(({ account }) => ({
-                        accountId: account.accountId,
-                        platform: account.platform,
-                        handle: account.handle,
-                        schedule: scheduleOf(account, sharedSchedule),
-                      })),
-                      timeZone,
-                    )}
-                    canManage={workspace.canManage}
-                    headingLevel={post === undefined ? 2 : 3}
-                    onUse={(accountId, at, appliesToAll) => {
-                      const input = utcToZonedInput(at, timeZone);
-                      if (appliesToAll) {
-                        setTimeMode('set');
-                        setSharedTime(input);
-                        setAccounts((current) =>
-                          current.map((account) =>
-                            isEditable(account) ? { ...account, ownSchedule: null } : account,
-                          ),
-                        );
-                      } else {
-                        patchAccount(accountId, { ownSchedule: input });
-                      }
-                    }}
-                  />
-                </SharedTime>
-              )}
+                        ? [YOUTUBE_VIDEO_ONLY_MESSAGE]
+                        : media.length >= CAROUSEL_MIN_IMAGES &&
+                            !formatIsByHand(format, media.length)
+                          ? [
+                              ...new Set(
+                                editable
+                                  .filter(
+                                    ({ account }) =>
+                                      !PLATFORM_RULES[account.platform].multiImagePublishing ||
+                                      unlinkedLinkedin(account),
+                                  )
+                                  .map(({ account }) => multiImageByHandNotice(account.platform)),
+                              ),
+                            ]
+                          : []
+                }
+              >
+                <RecommendedSlots
+                  workspaceId={workspace.id}
+                  timeZone={timeZone}
+                  postId={serverPost?.id}
+                  {...planFieldsOf(details, initialDetails, serverPost?.plannedOn ?? null)}
+                  accounts={slotAccountsOf(
+                    editable.map(({ account }) => ({
+                      accountId: account.accountId,
+                      platform: account.platform,
+                      handle: account.handle,
+                      schedule: scheduleOf(account, sharedSchedule),
+                    })),
+                    timeZone,
+                  )}
+                  canManage={workspace.canManage}
+                  headingLevel={post === undefined ? 2 : 3}
+                  onUse={(accountId, at, appliesToAll) => {
+                    const input = utcToZonedInput(at, timeZone);
+                    if (appliesToAll) {
+                      setTimeMode('set');
+                      setSharedTime(input);
+                      setAccounts((current) =>
+                        current.map((account) =>
+                          isEditable(account) ? { ...account, ownSchedule: null } : account,
+                        ),
+                      );
+                    } else {
+                      patchAccount(accountId, { ownSchedule: input });
+                    }
+                  }}
+                />
+              </SharedTime>
               <AccountOverrides
-                noTimes={trend}
                 entries={editable}
                 sharedCaption={sharedCaption}
                 sharedSchedule={sharedSchedule}
@@ -1619,24 +1574,15 @@ export function ComposerForm({
                 <button type="submit" className="primary" disabled={formBusy}>
                   {action.label}
                 </button>
-                {!trend && (
-                  <button
-                    type="button"
-                    ref={postNowButton}
-                    disabled={formBusy}
-                    onClick={askPostNow}
-                  >
-                    Save and post now
-                  </button>
-                )}
+                <button type="button" ref={postNowButton} disabled={formBusy} onClick={askPostNow}>
+                  Save and post now
+                </button>
               </div>
               {action.note !== null && <p className="meta">{action.note}</p>}
-              {!trend && (
-                <p className="hint">
-                  Save and post now saves the post, then posts to every account that can be posted
-                  now, without waiting for its time.
-                </p>
-              )}
+              <p className="hint">
+                Save and post now saves the post, then posts to every account that can be posted
+                now, without waiting for its time.
+              </p>
             </div>
           ) : (
             <ConfirmAction

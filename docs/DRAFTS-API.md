@@ -25,8 +25,6 @@ All paths are under `/api/v1/import`, and every request carries an import key, a
 9. [Limits](#9-limits)
 10. [An example in shell](#10-an-example-in-shell)
 11. [Suggesting a campaign](#11-suggesting-a-campaign)
-12. [Trend drafts](#12-trend-drafts)
-13. [Drafts that need game footage](#13-drafts-that-need-game-footage)
 
 ## 1. Which key to use
 
@@ -92,10 +90,7 @@ What to read before writing a draft, so it fits what is already there. Every sco
           "platforms": ["instagram"],
           "plannedDate": "2027-03-04",
           "kind": "post",
-          "state": "awaiting_approval",
-          "postKind": "standard",
-          "trendSound": null,
-          "trendUseBy": null
+          "state": "awaiting_approval"
         }
       ],
       "codes": ["EX-001", "EX-012"]
@@ -119,11 +114,6 @@ What to read before writing a draft, so it fits what is already there. Every sco
   as taken, but it is not in the app's posts. It is recent when its `plannedDate` is in the window,
   or, with no date, when it was recorded in the last 28 days. `plannedDate` is null when the item has no plan, or when its plan is a week
   and weekday and the venture has no week 1 start.
-- In `recent`, `postKind` is `trend` for a trend post or a trend draft and `standard` otherwise
-  (always for an external post), with the trend's `trendSound` and `trendUseBy` (null when not
-  set). Read them so the same trend is not drafted twice.
-- In `recent`, `buildOn` is `local` for a draft that needs game footage from the owner's PC and
-  `any` otherwise (always for a post or an external post).
 - `codes` is every post code, draft key and external post key already used for the brand, so you can choose the next
   number that is free.
 - `scheduleWeek1Start` is the Monday that week 1 starts on, or null when the owner has not set the
@@ -137,26 +127,22 @@ the post built from the draft. `Content-Type: application/json`, at most 256 KiB
 
 Unknown fields are refused. The body describes the whole draft: a field you leave out is empty.
 
-| Field                              | Rules                                                                                                    |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `brand` or `brandId`               | One of them. The name is matched as in [IMPORT-API.md](IMPORT-API.md#9-matching-rules).                  |
-| `title`                            | 1 to 120 characters. Never published.                                                                    |
-| `format`                           | `text`, `card`, `carousel` or `video`.                                                                   |
-| `platform`                         | The main platform, as the sheet writes it: `Instagram`, `X`, `LinkedIn`.                                 |
-| `alsoPostTo`                       | Optional list of other platforms. The main platform is ignored if it is repeated here.                   |
-| `campaign`                         | Optional. The name of a campaign that **already exists** for the brand. A draft never makes one.         |
-| `pillar`                           | Optional, up to 100 characters.                                                                          |
-| `content`                          | 1 to 20,000 characters. See [the content script](#4-the-content-script).                                 |
-| `checkNotes`                       | Optional, up to 5,000 characters: what the owner should check before approving.                          |
-| `link`                             | Optional `https` address, up to 500 characters.                                                          |
-| `plannedWeek` and `plannedWeekday` | Both, or neither. 1 to 7 for the weekday, 1 for Monday.                                                  |
-| `plannedDate`                      | `YYYY-MM-DD`. Use this or a week and weekday, not both.                                                  |
-| `music`                            | Optional, up to 200 characters.                                                                          |
-| `sources`                          | Optional, up to 30 of `{ "claim", "source" }`, each up to 500 characters.                                |
-| `kind`                             | Optional. `"trend"` or `"standard"` (left out: `standard`). See [trend drafts](#12-trend-drafts).        |
-| `trendSound`                       | Optional. The sound or trend to use: a name or a link, up to 500 characters. `""` is none.               |
-| `trendUseBy`                       | Optional. `YYYY-MM-DD`: the last day the trend is worth posting.                                         |
-| `buildOn`                          | Optional. `"local"` or `"any"` (left out: `any`). See [game footage](#13-drafts-that-need-game-footage). |
+| Field                              | Rules                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `brand` or `brandId`               | One of them. The name is matched as in [IMPORT-API.md](IMPORT-API.md#9-matching-rules).          |
+| `title`                            | 1 to 120 characters. Never published.                                                            |
+| `format`                           | `text`, `card`, `carousel` or `video`.                                                           |
+| `platform`                         | The main platform, as the sheet writes it: `Instagram`, `X`, `LinkedIn`.                         |
+| `alsoPostTo`                       | Optional list of other platforms. The main platform is ignored if it is repeated here.           |
+| `campaign`                         | Optional. The name of a campaign that **already exists** for the brand. A draft never makes one. |
+| `pillar`                           | Optional, up to 100 characters.                                                                  |
+| `content`                          | 1 to 20,000 characters. See [the content script](#4-the-content-script).                         |
+| `checkNotes`                       | Optional, up to 5,000 characters: what the owner should check before approving.                  |
+| `link`                             | Optional `https` address, up to 500 characters.                                                  |
+| `plannedWeek` and `plannedWeekday` | Both, or neither. 1 to 7 for the weekday, 1 for Monday.                                          |
+| `plannedDate`                      | `YYYY-MM-DD`. Use this or a week and weekday, not both.                                          |
+| `music`                            | Optional, up to 200 characters.                                                                  |
+| `sources`                          | Optional, up to 30 of `{ "claim", "source" }`, each up to 500 characters.                        |
 
 ```json
 {
@@ -198,10 +184,6 @@ The answer:
   - the planned date has already passed ("The planned date 2027-01-05 has already passed. The draft
     was kept as it is."), judged by the date in the venture's time zone.
 
-  - a trend draft with a planned day ("A trend is posted by hand from Trends and is never
-    scheduled, so its planned day is kept but not used."). A trend never gets the two date
-    warnings above.
-
   A planned week and weekday count as a date only when the venture has a week 1 start. None of
   these refuses the draft.
 
@@ -226,14 +208,13 @@ the heading above it. A list item starts with `-`, `*`, a bullet, or a number fo
 | `Caption for LinkedIn:` | The words to post on that platform instead of the main caption. |
 | `Stat:` and `Label:`    | A card's big figure and what it measures.                       |
 | `Quote:`                | A card's quotation.                                             |
-| `Shots:`                | A list: one item for each shot of game footage in a video.      |
 | `Visuals:`              | A list: the picture or clip behind each scene of a video.       |
 
 What each format needs. Every problem is reported at once, so you can fix them together.
 
 - **video:** a `Hook:`, a `Beats:` list with at least one item, and a `Caption:`.
   `Close:` is optional. Without it, the video's last frame says "Follow along.", so write one for
-  every video that is not a trend. Leave it out of a trend: its last beat is the punchline.
+  every video.
 - **carousel:** a `Slides:` list with at least one slide, each with something to say, and a
   `Caption:`. A leading `Slide 3:` label is allowed and does not count as the slide's words.
 - **card:** text before the first heading, or a `Quote:`, or a `Stat:` with a `Label:`; and a
@@ -241,21 +222,6 @@ What each format needs. Every problem is reported at once, so you can fix them t
 - **text:** some text.
 - A draft whose `platform` or `alsoPostTo` includes Instagram cannot be `text`, because Instagram
   needs a picture or a video.
-- **Shots:** for a video acted out with footage from the owner's game (see
-  [section 13](#13-drafts-that-need-game-footage)). One list item per shot, in order:
-  `start–end s: shot name — what happens`, for example `- 0–3 s: paddocks — the pig wallows`. The
-  times are seconds from the start of the video; the dash between them may be `-`, `–` or `—`, and
-  the `s` may be left out. The shot name is one of the game's named camera shots (letters, digits,
-  `-` and `_`; see [the known shots](#the-games-shots)); what happens follows `—`, `–` or `-` and
-  may be left out. A shot lasts more than 0 and at most 60 seconds. Rules:
-  - only a `video` may have `Shots:` ("Only a video can have "Shots:". ...");
-  - the list needs at least one item, and each must read as a shot;
-  - a draft with `Shots:` must have `"buildOn": "local"`. Otherwise it is refused with the message
-    `A draft with "Shots:" needs game footage from the owner's PC, so set buildOn to "local".`
-    (path `buildOn`).
-
-  `Shots:` is never put on screen. The `Hook:`, `Beats:` and `Caption:` rules of a video still apply.
-
 - **Visuals:** optional, only for a video ("Only a video can have "Visuals:". ..."). One list item
   per scene, in order: the hook first, then each beat (the close is the brand's end card). Each item
   is `stock: <words to search for>` (commercially licensed stock from Pixabay), `file: <name>` (a
@@ -278,15 +244,11 @@ Hook: Copy the pig.
 Beats:
 - Me at 9am
 - Me at 2am
-Shots:
-- 0–3 s: paddocks — the pig runs from the farmer
-- 3–5 s: yard — the farmer falls in the mud
 Caption: Copy the pig. #muckin #indiegame
 ```
 
 Content that does not fit is refused with `422` and `invalid_content`, and nothing is saved. The
-answer has one entry in `fields` for each problem, all with the path `content` except the
-`buildOn` one above.
+answer has one entry in `fields` for each problem, all with the path `content`.
 
 ## 5. `GET /api/v1/import/drafts/:key`
 
@@ -315,9 +277,7 @@ sent with what was kept (`brand` and `campaign` are names), and then:
 
 plus every field above (`brand`, `brandId`, `title`, `format`, `platform`, `alsoPostTo`, `campaign`,
 `pillar`, `content`, `checkNotes`, `link`, `plannedWeek`, `plannedWeekday`, `plannedDate`, `music`,
-`sources`, `kind`, `trendSound`, `trendUseBy`, `buildOn`). `kind` is always there (`standard` when it
-was left out), and so is `buildOn` (`any` when it was left out); `trendSound` and `trendUseBy` are
-null when not set. `post` is null until a post has been built. `404` when no draft has that key.
+`sources`). `post` is null until a post has been built. `404` when no draft has that key.
 
 ## 6. States and what writing again does
 
@@ -360,12 +320,10 @@ claimed. It changes nothing. A draft in `GET /drafts/:key` and in this list has 
 ### `POST /drafts/claim`
 
 Takes drafts to build. Body, all optional:
-`{ "limit": 10, "builder": "laptop", "keys": ["EX-013"], "buildOn": "any" }`.
+`{ "limit": 10, "builder": "laptop", "keys": ["EX-013"] }`.
 `limit` is 1 to 20 (10 if left out). `builder` is up to 100 characters, shown to the owner. `keys`
-is up to 20 keys: take only those, and only if they can be claimed. `buildOn` is `any` (the
-default) or `local`: take only drafts with that `buildOn`. A builder that sends nothing gets
-exactly what it got before, except drafts that need game footage, which only a claim with
-`"buildOn": "local"` takes (the owner's PC; [section 13](#13-drafts-that-need-game-footage)).
+is up to 20 keys: take only those, and only if they can be claimed. `buildOn` from an
+older builder is accepted only as `"any"`, and ignored.
 
 It takes drafts that are `queued`, or `building` with a claim that has run out, oldest first. Each
 becomes `building`, with a claim that lasts 30 minutes and a new `claimToken`. The token is shown
@@ -388,18 +346,13 @@ here once and the app keeps only a hash of it. Two claims never get the same dra
       "campaign": "Spring launch",
       "content": "Slides:\n1. ...",
       "plannedWeek": 3,
-      "plannedWeekday": 2,
-      "kind": "standard",
-      "trendSound": null,
-      "trendUseBy": null,
-      "buildOn": "any"
+      "plannedWeekday": 2
     }
   ]
 }
 ```
 
-The list has every field of `GET /drafts/:key`, so the builder sees `kind`, `trendSound` and
-`trendUseBy` and can send them on the post ([section 12](#12-trend-drafts)). If nothing can be claimed, `drafts` is empty.
+The list has every field of `GET /drafts/:key`. If nothing can be claimed, `drafts` is empty.
 
 ### `POST /drafts/:key/extend`
 
@@ -425,8 +378,7 @@ detail }` (rule up to 100 characters, detail up to 1,000). The owner sees them.
 - **`built`** needs the post to exist already: send it with `PUT /posts/:key` first. If no
   imported post has the draft's key, the answer is `422` and `post_missing`, and the claim stays
   valid, so the builder can send the post and try again. The post is linked to the draft, and the
-  draft becomes `built`. The post waits for the owner's approval as usual, unless it is a trend
-  ([section 12](#12-trend-drafts)).
+  draft becomes `built`. The post waits for the owner's approval as usual.
 - **`failed`** makes the draft `failed`, with the messages. Nothing is linked.
 - Answer: `{ "key", "state", "revision", "post": { "id", "approvalState" } | null }`.
 - **A claim that is no longer held** gets `409` and `stale_claim`, and nothing changes. A claim is
@@ -546,113 +498,3 @@ a waiting suggestion, and the outcomes above, are not creations.
 Returns the suggestion as stored, with `state` (`suggested`, `approved` or `dismissed`), the brand,
 the fields, `reason`, `sources`, and `campaign` (the name of the campaign it became, once approved).
 `404` if no suggestion has the key. Use it to see whether the owner has decided.
-
-## 12. Trend drafts
-
-A trend (a TikTok or Reels trend such as "I'm only staying for one drink") needs the platform's own
-trending sound, which only the TikTok or Instagram app can add. A draft with `"kind": "trend"`
-builds a post that goes straight to the **Trends** page: it is never approved, scheduled or
-published by the app. Someone downloads it there, adds the sound in the app and marks each account
-as posted. See [IMPORT-API.md](IMPORT-API.md#trends) for trend posts.
-
-```json
-{
-  "brand": "Wellyboot Games",
-  "title": "I'm only staying for one drink",
-  "format": "video",
-  "platform": "Instagram",
-  "alsoPostTo": ["TikTok"],
-  "pillar": "Stories",
-  "content": "Hook: I'm only staying for one drink.\nBeats:\n- The farmer at the gate\n- Cut to 2am in the barn\nCaption: Only one drink. #farmlife",
-  "kind": "trend",
-  "trendSound": "One drink (original sound) — https://www.tiktok.com/music/original-sound-123",
-  "trendUseBy": "2027-01-31"
-}
-```
-
-- **`trendSound` should link to the sound.** Give the sound's name, then its page:
-  `"Last Christmas (Wham!) — https://www.tiktok.com/music/Last-Christmas-6705100426040084481"`. The
-  owner taps the link on their phone, and TikTok opens on the sound with **Use this sound**. Use
-  only an address found in a public source (a `tiktok.com/music/…` page, or an Instagram
-  `instagram.com/reels/audio/…` page); never make one up. With no address, give the name exactly as
-  TikTok shows it: the app then links a TikTok search for it.
-- `kind`, `trendSound` and `trendUseBy` have the rules of the same fields on
-  `PUT /import/posts/:key`. Like every draft field, one that is left out is empty: no `kind` is a
-  standard draft.
-- A trend needs no planned day. One that is given is kept, with a warning that it is not used, and
-  the warnings about campaign dates and passed dates are not given.
-- They are part of the draft's content, so changing them is `updated` with a new revision. They
-  count only when set, so a draft written before trend drafts, and every standard draft, keeps its
-  revision when written again.
-- **The built post is a trend.** The builder should send `kind`, `trendSound` and `trendUseBy` from
-  the claimed draft on its `PUT /posts/:key`. If it leaves `kind` out (a builder from before trend
-  drafts), the app takes all three from the trend draft with the same key, so the post is a trend
-  either way, with the same fingerprint. A `kind` that the builder does send is taken as it is. A
-  standard draft never changes the kind of its post, so the owner's own switch of a post to a
-  trend is not undone by a rebuild.
-- `POST /drafts/:key/result` is unchanged. The post it links has `approvalState` `not_needed`.
-- A trend draft whose post was built, and that is then changed back to `standard`, rebuilds a post
-  that stays a trend (a push without `kind` keeps the post's kind). Switch the post in the app.
-- The generator renders a trend video with no music track unless the draft's `music` names one, so
-  the trending sound can be added in the app. `"music": "off"` says the same out loud.
-- A trend draft is shown on the **Trends** page, under **Being made**, from the moment it is
-  written: its sound, its use-by date, its shots, and why it could not be made if it failed. It is
-  not on the Drafts page. Once built, it is a trend post under **To post**.
-
-## 13. Drafts that need game footage
-
-Some trends are acted out with footage from the owner's game (Wellyboot Games: Muck In). That
-footage can only be made on the owner's Windows PC, so the home server's builder, which runs every
-30 minutes with no game and no GPU, must never take such a draft. Mark it with
-`"buildOn": "local"` and list its shots under `Shots:` ([section 4](#4-the-content-script)).
-
-```json
-{
-  "brand": "Wellyboot Games",
-  "title": "Copy the pig",
-  "format": "video",
-  "platform": "TikTok",
-  "alsoPostTo": ["Instagram"],
-  "content": "Hook: Copy the pig.\nBeats:\n- Me at 9am\n- Me at 2am\nShots:\n- 0–3 s: paddocks — the pig runs from the farmer\n- 3–5 s: yard — the farmer falls in the mud\nCaption: Copy the pig. #muckin",
-  "kind": "trend",
-  "trendSound": "https://www.tiktok.com/music/copy-the-pig-1",
-  "trendUseBy": "2027-01-31",
-  "buildOn": "local"
-}
-```
-
-- `buildOn` is `any` (left out) or `local`. A draft with `Shots:` must be `local`; a `local` draft
-  may leave `Shots:` out, but the PC's builder then has nothing to record and reports it as failed.
-- `buildOn` is part of the draft's content: changing it is `updated` with a new revision. `any`
-  counts only when it is not the default, so every draft written before this field keeps its
-  revision.
-- **Claims.** `POST /drafts/claim` takes only drafts whose `buildOn` is the one asked for, `any`
-  when the claim leaves it out. So a builder that sends nothing never takes a `local` draft, even by
-  its key; the PC's builder (`trend_build.py` in the generator) claims with `"buildOn": "local"`.
-  `GET /drafts?state=queued` lists both kinds, with `buildOn`, so each builder can see what waits.
-- A `local` draft that waits for footage stays `queued`. A claim that the PC's builder lets run out
-  is offered again after 30 minutes, as for any draft.
-- The Drafts page shows a **Needs game footage** tag and the shots to record.
-- The PC's builder records each shot with the game's capture mode, for the shot's length rounded
-  up to whole seconds (at least 1), then cuts it to the exact length.
-
-### The game's shots
-
-The shot name says which camera move Muck In's capture mode plays. The app checks only that it is
-letters, digits, `-` and `_`, because the list lives in the game, which may add more
-(`StreamingAssets/Shots/<name>.json`). The shots the game knows today:
-
-| Name       | What the camera does                      |
-| ---------- | ----------------------------------------- |
-| `overview` | A high sweep across the farm.             |
-| `fields`   | A low track along the crops.              |
-| `orchard`  | A low dolly past the strawberry beds.     |
-| `yard`     | An arc round the windmill, barn and silo. |
-| `paddocks` | A low drift along the pig pen and wallow. |
-| `shop`     | A pass in front of the seed shop.         |
-
-A name the game does not know is not refused here; the capture on the PC fails with "Capture
-failed: ..." and the draft waits until its shot name is fixed.
-
-- Usually it is also a trend ([section 12](#12-trend-drafts)): the video has no music, and the
-  trending sound is added in TikTok.

@@ -353,23 +353,6 @@ function NeedsList({
     );
   }
 
-  if ((counts.openTrends ?? 0) > 0) {
-    rows.push(
-      <NeedsRow
-        key="trends"
-        tone="plain"
-        count={counts.openTrends ?? 0}
-        label={plural(counts.openTrends ?? 0, 'trend to post', 'trends to post')}
-        linkLabel="Open Trends"
-        to="/trends"
-      >
-        <p className="needs-detail">
-          Add the trending sound in the TikTok or Instagram app, post, then mark it as posted.
-        </p>
-      </NeedsRow>,
-    );
-  }
-
   if (rows.length === 0) {
     return (
       <p className="empty">

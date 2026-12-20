@@ -247,23 +247,6 @@
   justify-content: space-between;
 }
 
-/* A draft's tags (Trend, Needs game footage) sit beside the title; the state chip stays at the end. */
-.draft-head > .draft-tags {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-right: auto;
-}
-
-.draft-tags > .post-kind-tag {
-  margin-left: 0;
-}
-
-.draft-shots > ol {
-  margin: var(--sp-1) 0 var(--sp-3);
-  padding-left: var(--sp-5);
-}
-
 .draft-head > h3 {
   margin: 0;
   font-size: var(--fs-body);

@@ -1132,9 +1132,6 @@ and `apps/api/src/publishing/postiz-provider.ts`. The owner's steps are in
   account's link. `createPostizTiktokProvider` uploads, saves `creating`, creates the post (DIRECT_POST,
   public, fixed settings), saves `created` with Postiz's post ID and reports `in_progress`; later ticks
   read the post's state until `PUBLISHED` or `ERROR`. A create with no answer is `uncertain`.
-- **Trends.** `POST /api/v1/variants/:id/send-to-tiktok` uploads a trend's video and creates an UPLOAD
-  post, which puts a draft in the account's TikTok inbox. It stores `publication_variants.inbox_sent_at`
-  and `inbox_postiz_post_id`; the Trends list returns them as `sentToInboxAt` with the channel's name.
 - **Routes.** `GET /api/v1/postiz` (is the key set?), `GET /api/v1/postiz/channels` (TikTok channels
   only), `PUT` and `DELETE /api/v1/accounts/:id/postiz`.
 - **Tests.** No account test for a linked account: a test video would be public.
@@ -1446,7 +1443,7 @@ when any account is by hand. `public/robots.txt` allows Meta's fetcher to read `
 
 The web app is React with react-router. Everything below is in `apps/web/src`.
 
-**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button, and on the one-at-a-time view of `/needs-approval`, where Approve is) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the sections are a sidebar (Inbox, Needs approval, Ready to post, Trends, Calendar, Campaigns, Drafts, Posts, Accounts, Ventures). Below that they are a bottom tab bar (Inbox, Ready to post, Trends, Calendar, More); "More" opens a sheet with every section and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
+**Shell.** `components/Shell.tsx` draws a skip link, a sticky 56px top bar and the page. The top bar holds the mark and "Social Publisher" as one link to `/`, the venture switcher, the search button, the "New post" link (hidden on `/posts/new` and `/posts/:postId`, where the composer's own Save is the one signal-coloured button, and on the one-at-a-time view of `/needs-approval`, where Approve is) and the user menu (who is signed in, the theme choice, a link to System, Sign out). From 64rem wide the sections are a sidebar (Inbox, Needs approval, Ready to post, Calendar, Campaigns, Drafts, Posts, Accounts, Ventures). Below that they are a bottom tab bar (Inbox, Ready to post, Calendar, Posts, More); "More" opens a sheet with every section and System. Only one `Main` navigation is rendered at a time (`useMediaQuery`). After moving to another page focus moves to `<main>`, unless the address has a hash.
 
 **Routes.** All inside the shell, after sign-in.
 
@@ -1657,70 +1654,6 @@ opened, the check notes and the link. An overdue row says "Overdue by N days" or
 (`overdueText`). After Mark as posted the row leaves the list, a banner says what was marked and
 lists everything marked in the visit with Undo (`POST /variants/:id/undo-posted`), the counts
 refresh, and focus moves to the next row's first button (or to the banner when none is left).
-
-### Trends
-
-A trend post (TikTok or Reels trend, such as "I'm only staying for one drink") needs the platform's
-own trending sound, which only the TikTok or Instagram app can add: no API attaches one. So a trend
-is never approved, scheduled or published by the app. Someone downloads it from `/trends`
-(`pages/TrendsPage.tsx`), adds the sound in the app, uploads it there and marks each account as
-posted.
-
-- **Model.** `posts.kind` (`standard` or `trend`, default `standard`), `posts.trend_sound` (text, a
-  name or a link) and `posts.trend_use_by` (`YYYY-MM-DD`), migration `0022_add_trend_posts`
-  (additive; no data is changed, the owner switches posts himself).
-- **Kept away from the engine.** `variantModeOf` (new last argument `trend`) and its SQL twin
-  `postIsByHandForVariant` say `manual` for every variant of a trend post, so `variantIsAutomatic`
-  never includes one: it is never due (`findDueVariantIds`), never claimed (`publishVariant`) and
-  never missed (`failMissedVariants`). The app never gives one a time: `savePostIn` ignores the times
-  sent for a trend and writes its accounts as drafts with no scheduled or planned time. Should a row
-  get a time anyway, `markManualVariantsReady` leaves trend posts out (so it never reaches Ready to
-  post) and `releaseTrendVariants`, the first step of `runTick` after recovery, puts any scheduled
-  or ready variant of a trend back to a draft with no time. `publishNow` refuses a trend
-  (`TREND_NOT_PUBLISHED`) and `publishPostNow` skips every account of one. `trends.test.ts` proves
-  it with corrupted rows, as `import-handled.test.ts` does for handled accounts.
-- **Approval.** A trend is always `not_needed`: `savePostIn` ignores `holdForApproval` for one,
-  `approvePost` refuses anything not awaiting approval, and `listApprovals` also leaves trends out.
-- **Posted.** The by-hand "marked as posted" record: `POST /variants/:id/mark-posted` accepts a
-  trend's `draft` variant (it has no time, so it is never `ready_to_post`), with the optional
-  address checked as for Ready to post, and sets `published` with no `external_post_id`.
-  `undo-posted` returns it to a `draft` with no time (also for an account recorded as handled
-  outside the app); the post stays a trend that needs no approval.
-- **Where it shows.** Only on Trends, plus the Posts list (with a "Trend" tag) and search. Ready to
-  post (`listReadyToPost`), the Calendar and Needs approval leave trends out. "Needs you" and the
-  attention counts are unchanged; `AttentionCountsDto.openTrends` (trend posts not posted on every
-  account, `countOpenTrends`) is only the number beside Trends in the navigation.
-- **The list.** `GET /trends?workspaceId=` (`trends/service.ts`) answers every trend post in scope
-  (at most 300, ids read with `inList`) with its video and cover or images (the same download
-  addresses as Ready to post, `loadDownloads`), each account's own caption and whether it is
-  posted. `pastUseBy` is worked out in each venture's own zone. The order (`sortTrends` in the
-  contracts) is open trends newest first, then open ones past their use-by date, then done ones.
-  A post is done when it has accounts and every one is posted (or marked deleted).
-- **The page.** One card per trend: title (a link to the post), venture and brand, the player and
-  Download video and cover (or the images, and Download all as a zip for several), the sound shown
-  large (a link when it is an address, `trendSoundLink`), "Use by <date>" or "Past its use-by date
-  (<date>)", check notes, and one box per account with its caption, Copy caption, Open <platform>,
-  the optional post address and Mark as posted (or, once posted, the time, a link to the post and
-  Undo). "Show" chooses To post (with a collapsed Done section under it) or Done. The venture is the
-  top-bar switcher. No button on the page is signal-coloured.
-- **Switching.** The composer has a Trend switch (`composer/TrendSection.tsx`) with the sound and
-  use-by fields. On a saved post it asks first (`MAKE_TREND_CONFIRMATION`: "This post leaves the
-  approval queue and the schedule. Someone posts it by hand from Trends.") and saves at once. For a
-  trend the composer hides the shared time, the own times, the approval box and "Save and post
-  now", and the main button is "Save trend". `savePostIn` applies the rules: becoming a trend is
-  refused while any variant was published by the app (it holds a platform id, also once deleted),
-  is publishing or processing, or failed `uncertain` (`trendSwitchProblem`, shared with the web,
-  which disables the switch with the reason). Accounts posted by hand, or handled outside the app,
-  stay posted. Every other account becomes a draft with no time and the post `not_needed`. Going
-  back to a normal post sets it to `awaiting_approval` (planned times are worked out again as for
-  any held post), and is refused while an account is marked as posted.
-- **Import.** `PUT /import/posts/:key` takes `kind`, `trendSound` and `trendUseBy`; left out, each
-  keeps what the post has, so the owner's switch is not undone by the next push. They are in the
-  content hash only when a push sets one (`kind: "trend"`, a sound or a date), so no standard
-  post's hash changes. A push that leaves `kind` out for the key of a trend draft is a trend
-  (`withDraftTrend`, see Drafts > Trend drafts).
-- **Not done.** The Posts list has no selection, so there is no bulk "Make trend"; the owner switches
-  posts one at a time.
 
 ### Needs approval
 
@@ -1950,48 +1883,6 @@ the web app uses.
   lists and Needs approval all have it. It is optional in the type, like `source`.
 - **Content check.** `validateDraftContent` and `parseDraftContent` are pure and in
   `packages/contracts/src/drafts.ts`, with the request schemas, so the web edit form can use them.
-- **Trend drafts.** `drafts.kind` (`standard` or `trend`, default `standard`), `drafts.trend_sound`
-  and `drafts.trend_use_by`, migration `0023_add_draft_trends` (additive). The request fields reuse
-  `POST_KINDS`, `trendSoundSchema` and `trendUseBySchema` from `trends.ts`, so a draft accepts what
-  `PUT /import/posts/:key` accepts. Left out, `kind` is `standard` (a draft write is the whole
-  draft). They are in `contentHashOf` only when set (`draftTrendIsSet`: kind `trend`, or a sound or
-  date), so no existing draft changes hash or revision. A trend skips `dateWarnings` and gets
-  `TREND_SLOT_IGNORED_WARNING` instead when it has a planned day, which is kept. They are in
-  `ImportDraftDto` (so in `GET /import/drafts/:key`, the builder list and the claim payload),
-  `DraftDto` and `PATCH /drafts/:id`, and the context's `recent` items carry `postKind`,
-  `trendSound` and `trendUseBy` for posts and drafts (the item's own `kind` is already
-  `post`/`draft`/`external`). **The built post becomes a trend in two consistent ways:** the
-  generator sends `kind`, `trendSound` and `trendUseBy` from the claimed draft on its
-  `PUT /import/posts/:key`, and `importPost` itself runs the push through `withDraftTrend` first:
-  when the push leaves `kind` out and a draft with the same key (ignoring case) is a trend, the
-  push is taken as `kind: "trend"` with the draft's sound and date where the push leaves them out.
-  So a builder from before trend drafts still makes a trend, and both builders give the same
-  request and the same post hash. A `kind` the push sends wins, and a standard draft changes
-  nothing, so the owner's own switch of a post to a trend is not undone by a rebuild. The switch
-  goes through `savePostIn` like any import (trend rules, `trendSwitchProblem`), and
-  `recordResult` is unchanged: the linked post is `not_needed` and on Trends. The Drafts page shows
-  a "Trend" tag beside the title, "Sound to use" (a link when it is an address) and "Use by", says
-  a planned day is "not used for a trend", and points a built trend to Trends; the edit form has a
-  Trend switch with the two fields (a standard draft is sent with neither).
-- **Drafts that need game footage.** `drafts.build_on` (`any` or `local`, default `any`), migration
-  `0024_add_draft_build_on` (additive). `local` means only the owner's PC can build it: Wellyboot
-  Games trends acted out with footage from Muck In, which the home-server builder (every 30 minutes,
-  no game, no GPU) cannot make. `claimDrafts` adds `eq(drafts.buildOn, request.buildOn ?? 'any')`
-  to the claimable filter, and `claimDraftsRequestSchema` defaults `buildOn` to `any`, so a builder
-  that sends nothing (the home server's `pull.py`) never takes a `local` draft, even by key; the PC's
-  `trend_build.py` claims with `buildOn: "local"`. The shots are a `Shots:` section of the content
-  script, one item per shot, `start–end s: shot name — what happens` (`parseShot`, `draftShotsOf`
-  in `packages/contracts/src/drafts.ts`). `validateDraftContent` takes `buildOn` and refuses
-  `Shots:` on a format other than video, an empty or unreadable list, and a list on a draft that is
-  not `local` (`SHOTS_NEED_LOCAL_MESSAGE`, field path `buildOn`). The shot name is checked only as
-  letters, digits, `-` and `_`: the list of named camera shots lives in the game
-  (`KNOWN_GAME_SHOTS` holds today's six, for documentation). `buildOn` enters `contentHashOf` only
-  when it is `local`, so no existing draft changes hash or revision. It is in `ImportDraftDto`
-  (`GET /import/drafts/:key`, the builder list, the claim), `DraftDto`, `PATCH /drafts/:id`
-  (kept by `requestFromPatch` when left out) and the context's `recent` items (`any` for posts and
-  external posts). The Drafts page shows a "Needs game footage" tag beside the title (with "Trend"
-  in one `.draft-tags` group) and the shots to record. A `local` draft whose footage is missing is
-  not failed: the PC's builder leaves it waiting (unclaimed, or its claim runs out).
 
 ### The owner's API
 

@@ -9,7 +9,6 @@ const SECTIONS: ReadonlyArray<readonly [string, string]> = [
   ['Inbox', '/'],
   ['Needs approval', '/needs-approval'],
   ['Ready to post', '/ready-to-post'],
-  ['Trends', '/trends'],
   ['Calendar', '/calendar'],
   ['Campaigns', '/campaigns'],
   ['Drafts', '/drafts'],
@@ -224,7 +223,7 @@ describe('the shell on a narrow screen', () => {
       'href',
       '/calendar',
     );
-    expect(within(nav).getByRole('link', { name: /^Trends/ })).toHaveAttribute('href', '/trends');
+    expect(within(nav).getByRole('link', { name: 'Posts' })).toHaveAttribute('href', '/posts');
     expect(
       await within(nav).findByRole('link', { name: 'Ready to post 8 waiting' }),
     ).toHaveAttribute('href', '/ready-to-post');
@@ -247,7 +246,7 @@ describe('the shell on a narrow screen', () => {
     const labels = within(sheet)
       .getAllByRole('link')
       .map((link) => link.textContent);
-    expect(labels.slice(0, 10)).toEqual(
+    expect(labels.slice(0, 9)).toEqual(
       SECTIONS.map(([label]) => label).map((label) => expect.stringContaining(label)),
     );
     expect(within(sheet).getByRole('link', { name: 'System' })).toHaveAttribute('href', '/system');

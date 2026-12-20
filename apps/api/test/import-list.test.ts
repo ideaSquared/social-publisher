@@ -143,7 +143,6 @@ describe('GET /posts', () => {
       brand: 'List Alpha',
       title: 'Post A',
       approvalState: 'awaiting_approval',
-      kind: 'standard',
     });
     expect(body.posts[0]?.variants).toHaveLength(2);
     expect(Object.keys(body.posts[0]?.variants[0] ?? {}).sort()).toEqual(
@@ -167,7 +166,7 @@ describe('GET /posts', () => {
     const same = new Date('2031-01-01T00:00:00Z');
     await setPost('Post-C', { createdAt: same });
     await setPost('Post-B', { createdAt: same });
-    expect(keysOf(await list('?kind=standard&updatedSince=2000-01-01T00:00:00Z'))).toEqual([
+    expect(keysOf(await list('?updatedSince=2000-01-01T00:00:00Z'))).toEqual([
       'Post-A',
       'Post-D',
       'Post-E',
@@ -215,7 +214,7 @@ describe('GET /posts', () => {
       '?limit=x',
       '?status=failed',
       '?approvalState=nope',
-      '?kind=odd',
+      '?kind=trend',
       '?updatedSince=yesterday',
       '?unscheduled=maybe',
     ]) {
@@ -250,16 +249,14 @@ describe('GET /posts', () => {
     expect(keysOf(await list('?unscheduled=true&brand=List%20Alpha'))).toEqual(['Post-E']);
   });
 
-  it('filters by approvalState and kind', async () => {
+  it('filters by approvalState', async () => {
     await setPost('Post-B', { approvalState: 'approved' });
     await setPost('Post-C', { approvalState: 'rejected' });
-    await setPost('Post-D', { kind: 'trend', approvalState: 'not_needed' });
+    await setPost('Post-D', { approvalState: 'not_needed' });
     expect(keysOf(await list('?approvalState=approved'))).toEqual(['Post-B']);
     expect(keysOf(await list('?approvalState=rejected'))).toEqual(['Post-C']);
     expect(keysOf(await list('?approvalState=not_needed'))).toEqual(['Post-D']);
     expect(keysOf(await list('?approvalState=awaiting_approval'))).toEqual(['Post-A', 'Post-E']);
-    expect(keysOf(await list('?kind=trend'))).toEqual(['Post-D']);
-    expect(keysOf(await list('?kind=standard'))).toHaveLength(4);
   });
 
   it('filters by updatedSince, and combines filters', async () => {
@@ -275,7 +272,9 @@ describe('GET /posts', () => {
     });
     expect(keysOf(await list('?updatedSince=2040-01-01T00:00:00Z'))).toEqual(['Post-E']);
     expect(keysOf(await list('?updatedSince=2040-01-01T00:00:00%2B00:00'))).toEqual(['Post-E']);
-    expect(keysOf(await list('?updatedSince=2040-01-01T00:00:00Z&kind=trend'))).toEqual([]);
+    expect(keysOf(await list('?updatedSince=2040-01-01T00:00:00Z&approvalState=approved'))).toEqual(
+      [],
+    );
     expect(
       keysOf(
         await list(

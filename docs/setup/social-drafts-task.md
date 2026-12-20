@@ -40,7 +40,7 @@ Write 3 to 5 drafts per brand for the coming week (15 to 25 drafts, Personal inc
 - Never invent a campaign: campaign must be one listed for that brand in GET /context, or left out. If a brand needs a campaign that does not exist, use PUT /api/v1/import/campaign-suggestions/<key> (DRAFTS-API.md section 11) at most once per brand per run, and never repeat a suggested or dismissed name.
 
 ## LinkedIn coverage
-- LinkedIn is the audience for builders, founders, studios, partners and B2B buyers. For every ideaSquared, AdoptDontShop, CreatrGrid and Wellyboot Games draft in text, card or carousel format that is about shipping, building, a lesson, a launch or a how-it-works, add LinkedIn to alsoPostTo if the brand has a LinkedIn account in GET /context. Skip it for pure entertainment, trend, sound or meme posts and for video that only works on TikTok or Reels.
+- LinkedIn is the audience for builders, founders, studios, partners and B2B buyers. For every ideaSquared, AdoptDontShop, CreatrGrid and Wellyboot Games draft in text, card or carousel format that is about shipping, building, a lesson, a launch or a how-it-works, add LinkedIn to alsoPostTo if the brand has a LinkedIn account in GET /context. Skip it for pure entertainment, sound or meme posts and for video that only works on TikTok or Reels.
 - Where the LinkedIn version needs different words, add "Caption for LinkedIn:" (longer, plain, no hashtag pile, at most 3 hashtags, link on its own line). Otherwise reuse the main caption.
 - Every week at least half of each brand's drafts that have LinkedIn available should include it. Say in the report which brands have no LinkedIn account.
 
@@ -64,9 +64,9 @@ Write 3 to 5 drafts per brand for the coming week (15 to 25 drafts, Personal inc
    - plannedDate (YYYY-MM-DD) in the coming week, at most one per brand per day, never in the past.
    - checkNotes: one or two short lines: only what the owner must check before approving. Not the sources.
    - sources: one { claim, source } per factual claim (Changelog row number or page address).
-   - Trends: if a draft rides a current TikTok or Reels trend or sound, put the sound's name (and a link if you have one) in music, start the title with "Trend: ", and put "Trend: switch this post to Trend in the app; the sound is added by hand." in checkNotes. Only use trends you can confirm from a public source this week, and name it in sources.
+   - Trends: do not write drafts for TikTok or Reels trends or trending sounds. The owner films and posts those by hand, outside the app.
 5. Read each draft back with GET /api/v1/import/drafts/<key> and keep the warnings.
 
 ## Report
-A table: brand, drafts written (keys), platforms, and how many include LinkedIn. Then anything flagged: API warnings, rows skipped for missing public wording, campaign suggestions made, trend drafts, and brands with nothing new. End with: "Run python pull.py in social-generator to build these, then approve them in Needs approval."
+A table: brand, drafts written (keys), platforms, and how many include LinkedIn. Then anything flagged: API warnings, rows skipped for missing public wording, campaign suggestions made, and brands with nothing new. End with: "Run python pull.py in social-generator to build these, then approve them in Needs approval."
 ```

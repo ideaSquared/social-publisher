@@ -64,7 +64,6 @@ function loadRows(db: Database, where: ReturnType<typeof eq>): Row[] {
       ...linkSelection,
       connectionStatus: socialAccounts.connectionStatus,
       format: posts.format,
-      kind: posts.kind,
     })
     .from(publicationVariants)
     .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
@@ -73,7 +72,7 @@ function loadRows(db: Database, where: ReturnType<typeof eq>): Row[] {
     .orderBy(socialAccounts.platform, socialAccounts.handle)
     .all();
   const mediaByPost = loadPostMedia(db, [...new Set(found.map((row) => row.variant.postId))]);
-  return found.map(({ variant, platform, handle, connectionStatus, format, kind, ...link }) => ({
+  return found.map(({ variant, platform, handle, connectionStatus, format, ...link }) => ({
     variant,
     platform,
     handle,
@@ -90,7 +89,6 @@ function loadRows(db: Database, where: ReturnType<typeof eq>): Row[] {
         variant.externalPostId,
         false,
         false,
-        kind === 'trend',
       ),
       variant.externalPostId,
     ),

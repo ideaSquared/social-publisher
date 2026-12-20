@@ -24,7 +24,6 @@ import { loginEndsAt } from '../linkedin/access.js';
 import { schema } from '../db/index.js';
 import { summarisePublishing } from '../posts/routes.js';
 import { captionPreview } from '../text.js';
-import { countOpenTrends } from '../trends/service.js';
 import type { WorkspaceScope } from './scope.js';
 
 const {
@@ -211,7 +210,6 @@ export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto 
         awaitingApproval: 0,
         deletionRequests: 0,
         testPostsLeftLive: 0,
-        openTrends: 0,
       },
       failed: [],
       unknownResult: [],
@@ -245,7 +243,6 @@ export function getAttention(db: Database, scope: WorkspaceScope): AttentionDto 
       awaitingApproval: summary.awaitingApproval,
       deletionRequests: countDeletionRequests(db, scope.ids),
       testPostsLeftLive: leftLive.length,
-      openTrends: countOpenTrends(db, scope.ids),
     },
     failed: listAttentionVariants(db, scope.ids, failedCondition, scope.names),
     unknownResult: listAttentionVariants(db, scope.ids, unknownResultCondition, scope.names),

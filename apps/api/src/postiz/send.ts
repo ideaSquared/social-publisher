@@ -1,7 +1,6 @@
 /**
  * Sending one stored video to a TikTok channel in Postiz: upload it to Postiz (TikTok takes only
- * media Postiz holds), then create the post. Used by scheduled publishing (`DIRECT_POST`) and by
- * "Send to TikTok" on the Trends page (`UPLOAD`, to the TikTok inbox).
+ * media Postiz holds), then create the post. Used by scheduled publishing (`DIRECT_POST`).
  */
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/index.js';
@@ -88,20 +87,6 @@ export async function uploadVideo(
  */
 export const DIRECT_POST_OPTIONS: TiktokPostOptions = {
   method: 'DIRECT_POST',
-  privacy: 'PUBLIC_TO_EVERYONE',
-  allowComment: true,
-  allowDuet: false,
-  allowStitch: false,
-  brandOrganic: false,
-  brandContent: false,
-};
-
-/**
- * The settings of a video sent to the TikTok inbox. Postiz requires every field; TikTok keeps only
- * the caption and discards the rest, as the person chooses them in the TikTok app.
- */
-export const INBOX_OPTIONS: TiktokPostOptions = {
-  method: 'UPLOAD',
   privacy: 'PUBLIC_TO_EVERYONE',
   allowComment: true,
   allowDuet: false,

@@ -44,11 +44,6 @@ export interface AttentionCountsDto {
   readonly deletionRequests?: number;
   /** Test posts that may still be on a platform because deleting them failed. */
   readonly testPostsLeftLive: number;
-  /**
-   * Trend posts not yet marked as posted on every account (the Trends page). Not part of "Needs
-   * you". Optional in the type only because older fixtures omit it; the API always sends it.
-   */
-  readonly openTrends?: number;
 }
 
 /** One account of one post that failed, or whose result is unknown. */

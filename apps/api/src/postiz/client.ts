@@ -68,17 +68,13 @@ export interface PostizUploadFile {
   open(): Promise<ReadableStream<Uint8Array> | null>;
 }
 
-/**
- * `DIRECT_POST` publishes. `UPLOAD` does not: it puts the video in the account's TikTok inbox as a
- * draft that the person finishes in the TikTok app within 24 hours, and Postiz still reports the
- * post as published. https://docs.postiz.com/public-api/providers/tiktok
- */
-export type TiktokPostingMethod = 'DIRECT_POST' | 'UPLOAD';
+/** https://docs.postiz.com/public-api/providers/tiktok */
+export type TiktokPostingMethod = 'DIRECT_POST';
 
 export type TiktokPrivacy =
   'PUBLIC_TO_EVERYONE' | 'MUTUAL_FOLLOW_FRIENDS' | 'FOLLOWER_OF_CREATOR' | 'SELF_ONLY';
 
-/** The TikTok settings of one post. Postiz requires every one of these, also for `UPLOAD`. */
+/** The TikTok settings of one post. Postiz requires every one of these. */
 export interface TiktokPostOptions {
   readonly method: TiktokPostingMethod;
   readonly privacy: TiktokPrivacy;

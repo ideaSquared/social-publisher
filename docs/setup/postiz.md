@@ -81,24 +81,10 @@ change the link while a post to that account is scheduled or publishing.
    public.
 5. If it shows **Failed**, the reason is on the post. Postiz's own words are after "Postiz said:".
 
-## Trends: Send to TikTok
-
-For a trend post, a TikTok account linked to Postiz shows **Send to TikTok** on the Trends page
-instead of **Copy caption** and **Open TikTok**.
-
-1. Press **Send to TikTok**. Postiz puts the video and the caption in the account's TikTok inbox as a
-   draft. Nothing is published yet.
-2. On your phone: open TikTok, open the draft in your Inbox, tap **Add sound** and use the trend's
-   sound, then post it.
-3. In the app, press **Mark as posted**.
-
-Finish the draft within 24 hours of sending it. TikTok deletes it after that. You can send it again;
-TikTok allows 5 waiting drafts per account in 24 hours.
-
 ## Limits
 
 - Postiz allows 100 new posts per hour on its cloud (90 when you run it yourself). Each scheduled
-  video and each Send to TikTok is one. If Postiz says there were too many, the app tries again
+  video is one. If Postiz says there were too many, the app tries again
   15 minutes later.
 - Postiz takes request bodies up to 50 MB when creating a post. The video is uploaded separately
   first.

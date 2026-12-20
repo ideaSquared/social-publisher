@@ -112,18 +112,16 @@ export function variantModeOf(
   externalPostId: string | null = null,
   hasVideo = false,
   handledOutside = false,
-  trend = false,
 ): AccountPublishMode {
-  // Recorded as posted on the platform itself, or a trend post (it needs the platform's own
-  // trending sound): by hand, whatever the account is.
-  if (handledOutside || trend) return 'manual';
+  // Recorded as posted on the platform itself: by hand, whatever the account is.
+  if (handledOutside) return 'manual';
   if (externalPostId !== null) return publishModeOf(account);
   return variantPublishMode(publishModeOf(account), format, account.platform, imageCount, hasVideo);
 }
 
 /**
  * The same rule as `variantPublishMode`'s override, as a database condition on
- * `publication_variants`: the post is a trend, or its format or images mean the app has nothing
+ * `publication_variants`: the post's format or images mean the app has nothing
  * it can send to this variant's platform. Written as correlated sub-selects, so it can be used in any query
  * on `publication_variants`, including an `update`.
  */
@@ -148,11 +146,10 @@ function postIsByHandForVariant() {
     videoOnlyPlatforms.map((name) => sql`${name}`),
     sql`, `,
   );
-  const trend = sql`exists (select 1 from ${posts} where ${posts.id} = ${publicationVariants.postId} and ${posts.kind} = 'trend')`;
   // The same rules as `variantModeOf`, in the same order: a variant recorded as handled outside
-  // the app, or of a trend post, is by hand; a stored video is by hand unless the platform can
+  // the app is by hand; a stored video is by hand unless the platform can
   // send one, and only then do the video-only, format and image rules apply.
-  return sql`(${publicationVariants.handledOutside} = 1 or ${trend} or (case
+  return sql`(${publicationVariants.handledOutside} = 1 or (case
     when ${hasVideo} then ${platform} not in (${videoOk})
     else (${platform} in (${videoOnly})
       or ${format} = 'video'

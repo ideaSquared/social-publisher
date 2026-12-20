@@ -1,4 +1,4 @@
-import { and, eq, ne, or } from 'drizzle-orm';
+import { and, eq, isNotNull, ne, or } from 'drizzle-orm';
 import { inList } from '../db/in-list.js';
 import {
   TIKTOK_SCHEDULE_WINDOW_DAYS,
@@ -484,9 +484,13 @@ export function listApprovals(
           posts.workspaceId,
           workspaces_.map((workspace) => workspace.id),
         ),
-        eq(posts.approvalState, state),
-        // A trend never needs approval; it is posted by hand from Trends.
-        ne(posts.kind, 'trend'),
+        ...(state === 'deletion_requested'
+          ? [isNotNull(posts.deletionRequestedAt)]
+          : [
+              eq(posts.approvalState, state),
+              // A trend never needs approval; it is posted by hand from Trends.
+              ne(posts.kind, 'trend'),
+            ]),
       ),
     )
     .all();

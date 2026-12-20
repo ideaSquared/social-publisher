@@ -31,6 +31,7 @@ export type WorkspaceScopeQuery = z.infer<typeof workspaceScopeQuerySchema>;
  * - `accountsNeedingReconnection`: social accounts whose connection status is `needs_attention`.
  * - `readyToPost`: variants waiting to be posted by hand (the "Ready to post" list).
  * - `awaitingApproval`: posts (not accounts) waiting for approval.
+ * - `deletionRequests`: posts the generator asked to delete, waiting for a person to confirm.
  * - `testPostsLeftLive`: connection tests whose test post may still be on the platform.
  */
 export interface AttentionCountsDto {
@@ -39,6 +40,8 @@ export interface AttentionCountsDto {
   readonly accountsNeedingReconnection: number;
   readonly readyToPost: number;
   readonly awaitingApproval: number;
+  /** Optional in the type only because older fixtures omit it; the API always sends it. */
+  readonly deletionRequests?: number;
   /** Test posts that may still be on a platform because deleting them failed. */
   readonly testPostsLeftLive: number;
   /**

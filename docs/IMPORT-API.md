@@ -522,6 +522,7 @@ The current state of an imported post.
   "webPath": "/posts/6f1c0b6e-0000-4000-8000-000000000020",
   "approvalState": "approved",
   "lastImportedAt": "2027-01-12T09:30:00.000Z",
+  "deletionRequestedAt": null,
   "newContentSinceRejection": false,
   "variants": [
     {
@@ -611,15 +612,34 @@ through once and use `updatedSince` to pick up changes.
 
 ## 7. `DELETE /api/v1/import/posts/:key`
 
-Withdraws a row you removed from your plan. Only a post that was imported, is **not approved**, and
-has nothing scheduled or published.
+Withdraws a row you removed from your plan. An imported post that is **not approved** and has nothing
+scheduled or published is deleted at once (`200`):
 
 ```json
 { "outcome": "deleted", "key": "EXA-V00", "postId": "6f1c0b6e-0000-4000-8000-000000000020" }
 ```
 
-`409` with a plain reason if the post is approved, or any account is scheduled, ready, publishing,
-published or failed. An account recorded as handled outside the app (section 5) does not stop a
+If the post is approved, or an account is scheduled or ready to post, a key cannot delete it alone.
+The answer is `202` and the deletion waits for a person:
+
+```json
+{
+  "outcome": "deletion_requested",
+  "key": "EXA-V00",
+  "postId": "6f1c0b6e-0000-4000-8000-000000000020",
+  "message": "This post is approved or scheduled, so it was not deleted. ..."
+}
+```
+
+- **Nothing changes until someone decides.** The post stays approved and still goes out at its time.
+- Someone signed in who can manage the workspace ticks it under **Needs approval**, "Deletions to
+  confirm", and confirms, or keeps it. No import key can confirm. Asking again changes nothing.
+- `GET /posts/:key` gives `deletionRequestedAt` while it waits: null again if it was kept, and `404`
+  once it is deleted.
+- Pushing new content for the key drops the request.
+- A deletion is refused if an account has gone out in the meantime.
+
+`409` with a plain reason if any account is publishing, published or failed. An account recorded as handled outside the app (section 5) does not stop a
 delete: it is only a record, and the app has done nothing for it. `404` if there is no imported post with that key. After a delete, the key can
 be used again to create a new post.
 

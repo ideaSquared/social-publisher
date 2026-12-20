@@ -1,0 +1,1 @@
+ALTER TABLE `posts` ADD `deletion_requested_at` integer;

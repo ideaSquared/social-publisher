@@ -53,11 +53,11 @@ import { importCampaign } from './campaigns.js';
 import { loadScheduleSettings, saveScheduleSettings } from '../schedule/service.js';
 import { deleteExternalPost, listExternalPosts, saveExternalPost } from './external-posts.js';
 import {
-  deleteImportedPost,
   findImportedPost,
   importPost,
   listImportedPosts,
   readImportedPost,
+  withdrawImportedPost,
 } from './service.js';
 
 const { organisations, socialAccounts, mediaAssets, scheduleSettings } = schema;
@@ -375,19 +375,28 @@ export function importRoutes(deps: ImportRouteDeps): Hono<ImportEnv> {
   router.delete('/posts/:key', async (c) => {
     const { organisationId } = c.get('importKey');
     const key = keyParam(c);
-    const postId = await audited(
+    const { postId, outcome } = await audited(
       c,
       'delete_post',
       key,
       () => {
         const post = findImportedPost(db, organisationId, key);
         if (post === undefined) throw notFound('No imported post has that key.');
-        deleteImportedPost(db, post, key);
-        return post.id;
+        return { postId: post.id, outcome: withdrawImportedPost(db, post, key, new Date()) };
       },
-      () => 'deleted',
+      (done) => done.outcome,
     );
-    return c.json({ outcome: 'deleted', key, postId });
+    if (outcome === 'deleted') return c.json({ outcome, key, postId });
+    return c.json(
+      {
+        outcome,
+        key,
+        postId,
+        message:
+          'This post is approved or scheduled, so it was not deleted. It stays as it is, and still goes out at its time, until someone confirms the deletion in the app under Needs approval.',
+      },
+      202,
+    );
   });
 
   // ---------- context ----------

@@ -1305,16 +1305,18 @@ describe('withdrawing a post', () => {
     expect((await del('ISQ-D02')).status).toBe(200);
   });
 
-  it('refuses a post that has been approved', async () => {
-    const created = await put('ISQ-D03', body({}, 10, 3));
-    await alice.post(`/api/v1/posts/${created.body.postId}/approve`, {});
-    const response = await del('ISQ-D03');
-    expect(response.status).toBe(409);
-    expect(response.body.error.message).toMatch(/approved/);
-    expect((await get('ISQ-D03')).status).toBe(200);
-  });
+  it.each(['scheduled', 'ready_to_post'] as const)(
+    'only asks to delete a post with an account that is %s',
+    async (status) => {
+      const postKey = `ISQ-D1-${status}`;
+      const created = await put(postKey, body({}, 11, 1));
+      await setVariantStatus(created.body.postId, status);
+      expect((await del(postKey)).status).toBe(202);
+      expect((await get(postKey)).status).toBe(200);
+    },
+  );
 
-  it.each(['scheduled', 'ready_to_post', 'publishing', 'published', 'failed'] as const)(
+  it.each(['publishing', 'published', 'failed'] as const)(
     'refuses a post with an account that is %s',
     async (status) => {
       const postKey = `ISQ-D1-${status}`;
@@ -1328,6 +1330,111 @@ describe('withdrawing a post', () => {
 
   it('answers 404 for a key that is not there', async () => {
     expect((await del('ISQ-D99')).status).toBe(404);
+  });
+});
+
+describe('deleting an approved post needs a person too', () => {
+  const decide = (decision: 'delete' | 'keep', postIds: readonly string[], who: Client = alice) =>
+    who.post('/api/v1/approvals/deletion-requests', { decision, postIds });
+  const requested = async (): Promise<string[]> =>
+    (
+      (await alice.get('/api/v1/approvals?state=deletion_requested')).body as ApprovalListDto
+    ).items.map((item) => item.post.id);
+  /** An approved post the key has asked to delete. */
+  async function asked(postKey: string, weekday: number): Promise<string> {
+    const { postId } = (await put(postKey, body({}, 12, weekday))).body;
+    expect((await alice.post(`/api/v1/posts/${postId}/approve`, {})).status).toBe(200);
+    expect((await del(postKey)).status).toBe(202);
+    return postId;
+  }
+
+  it('records the request and leaves the post approved and scheduled', async () => {
+    const { postId } = (await put('ISQ-DR01', body({}, 12, 1))).body;
+    await alice.post(`/api/v1/posts/${postId}/approve`, {});
+    const before = await dbVariants(postId);
+    const response = await del('ISQ-DR01');
+    expect(response.status).toBe(202);
+    expect(response.body).toMatchObject({
+      outcome: 'deletion_requested',
+      key: 'ISQ-DR01',
+      postId,
+      message: expect.stringContaining('Needs approval'),
+    });
+    const state = (await get('ISQ-DR01')).body;
+    expect(state.approvalState).toBe('approved');
+    expect(state.deletionRequestedAt).not.toBeNull();
+    expect(await dbVariants(postId)).toEqual(before);
+    expect(await requested()).toContain(postId);
+
+    // Asking again is not a confirmation.
+    expect((await del('ISQ-DR01')).status).toBe(202);
+    expect((await get('ISQ-DR01')).body.deletionRequestedAt).toBe(state.deletionRequestedAt);
+  });
+
+  it('cannot be confirmed with the import key', async () => {
+    const postId = await asked('ISQ-DR02', 2);
+    const path = '/approvals/deletion-requests';
+    const payload = { decision: 'delete', postIds: [postId] };
+    expect((await importCall('POST', path, { key, body: payload })).status).toBe(404);
+    const anonymous = await new Client().post(`/api/v1${path}`, payload);
+    expect(anonymous.status).toBe(401);
+    expect((await get('ISQ-DR02')).status).toBe(200);
+  });
+
+  it('is deleted once a person confirms, and the key can be used again', async () => {
+    const postId = await asked('ISQ-DR03', 3);
+    const response = await decide('delete', [postId]);
+    expect(response.body.results).toEqual([{ postId, outcome: 'deleted', reason: null }]);
+    expect((await get('ISQ-DR03')).status).toBe(404);
+    expect(await dbVariants(postId)).toEqual([]);
+    expect((await put('ISQ-DR03', body({}, 12, 3))).body.outcome).toBe('created');
+  });
+
+  it('is left as it was when a person keeps it', async () => {
+    const postId = await asked('ISQ-DR04', 4);
+    expect((await decide('keep', [postId])).body.results[0].outcome).toBe('kept');
+    expect((await get('ISQ-DR04')).body).toMatchObject({
+      approvalState: 'approved',
+      deletionRequestedAt: null,
+    });
+    expect(await requested()).not.toContain(postId);
+  });
+
+  it('refuses a post nobody asked to delete, and still decides the others', async () => {
+    const other = (await put('ISQ-DR05', body({}, 12, 5))).body.postId;
+    const postId = await asked('ISQ-DR06', 6);
+    const { results } = (await decide('delete', [other, postId])).body;
+    expect(results.map((result: { outcome: string }) => result.outcome)).toEqual([
+      'refused',
+      'deleted',
+    ]);
+    expect((await get('ISQ-DR05')).status).toBe(200);
+  });
+
+  it('refuses a post that has gone out since the request', async () => {
+    const postId = await asked('ISQ-DR07', 7);
+    await setVariantStatus(postId, 'published', { publishedAt: new Date() });
+    const { results } = (await decide('delete', [postId])).body;
+    expect(results[0]).toMatchObject({ outcome: 'refused' });
+    expect(results[0].reason).toMatch(/gone out/);
+    expect((await get('ISQ-DR07')).status).toBe(200);
+  });
+
+  it('is dropped when new content is pushed', async () => {
+    const postId = await asked('ISQ-DR08', 1);
+    await put('ISQ-DR08', body({ title: 'The remake' }, 12, 1));
+    expect((await get('ISQ-DR08')).body.deletionRequestedAt).toBeNull();
+    expect((await decide('delete', [postId])).body.results[0].outcome).toBe('refused');
+  });
+
+  it('cannot be decided by someone in another organisation', async () => {
+    const postId = await asked('ISQ-DR09', 2);
+    const olly = await new Client().signIn('imp_olly@example.test');
+    expect((await decide('delete', [postId], olly)).body.results[0]).toMatchObject({
+      outcome: 'refused',
+      reason: 'Post not found.',
+    });
+    expect((await get('ISQ-DR09')).status).toBe(200);
   });
 });
 

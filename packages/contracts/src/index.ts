@@ -1621,6 +1621,11 @@ export interface PostDto {
   /** The reason given when it was rejected. */
   readonly approvalNote: string | null;
   /**
+   * When the generator asked for the post to be deleted, while nobody has decided. Optional in the
+   * type only because older fixtures omit it; the API always sends it.
+   */
+  readonly deletionRequestedAt?: string | null;
+  /**
    * Where the post came from. Optional in the type only because older fixtures omit it; the
    * API always sends it.
    */

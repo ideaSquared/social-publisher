@@ -84,7 +84,29 @@ export interface ApprovalItemDto {
   readonly canManage: boolean;
 }
 
-export type ApprovalFilter = Extract<ApprovalState, 'awaiting_approval' | 'rejected'>;
+export type ApprovalFilter =
+  Extract<ApprovalState, 'awaiting_approval' | 'rejected'> | 'deletion_requested';
+
+/**
+ * Decides posts the generator asked to delete: `delete` removes them from the app for good, `keep`
+ * drops the request and leaves the post as it is. Each is decided on its own.
+ */
+export const deletionDecisionRequestSchema = z.object({
+  decision: z.enum(['delete', 'keep']),
+  postIds: z.array(z.uuid()).min(1).max(100),
+});
+export type DeletionDecisionRequest = z.infer<typeof deletionDecisionRequestSchema>;
+
+export interface DeletionDecisionResultDto {
+  readonly postId: string;
+  readonly outcome: 'deleted' | 'kept' | 'refused';
+  /** Why it was refused, in plain words. Null otherwise. */
+  readonly reason: string | null;
+}
+
+export interface DeletionDecisionResponse {
+  readonly results: readonly DeletionDecisionResultDto[];
+}
 
 export interface ApprovalListDto {
   readonly items: readonly ApprovalItemDto[];

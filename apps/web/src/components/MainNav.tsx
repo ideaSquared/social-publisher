@@ -38,9 +38,10 @@ const COUNT_WORDS: Readonly<Record<CountKey, string>> = {
 };
 
 function useCounts(): Readonly<Record<CountKey, number>> {
-  const { count, approvalCount, reconnectCount, draftCount, trendCount } = useReadyCount();
+  const { count, approvalCount, deletionCount, reconnectCount, draftCount, trendCount } =
+    useReadyCount();
   return {
-    approval: approvalCount,
+    approval: approvalCount + deletionCount,
     ready: count,
     reconnect: reconnectCount,
     drafts: draftCount,

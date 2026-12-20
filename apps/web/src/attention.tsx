@@ -137,6 +137,8 @@ export function useAttention(): AttentionValue {
 export function useReadyCount(): {
   readonly count: number;
   readonly approvalCount: number;
+  /** Posts the generator asked to delete, waiting for a person to confirm. */
+  readonly deletionCount: number;
   readonly reconnectCount: number;
   /** Drafts that could not be built plus drafts waiting to be built. */
   readonly draftCount: number;
@@ -148,6 +150,7 @@ export function useReadyCount(): {
   return {
     count: attention?.counts.readyToPost ?? 0,
     approvalCount: attention?.counts.awaitingApproval ?? 0,
+    deletionCount: attention?.counts.deletionRequests ?? 0,
     reconnectCount: attention?.counts.accountsNeedingReconnection ?? 0,
     draftCount: drafts.failed + drafts.waiting,
     trendCount: attention?.counts.openTrends ?? 0,

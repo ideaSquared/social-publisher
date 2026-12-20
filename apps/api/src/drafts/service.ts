@@ -11,14 +11,12 @@ import {
 } from '@sp/contracts';
 import type {
   ApprovalState,
-  DraftBuildOn,
   DraftDto,
   DraftOutcome,
   DraftState,
   ImportDraftDto,
   ImportDraftRequest,
   Platform,
-  PostKind,
   PutDraftResponse,
   UpdateDraftRequest,
 } from '@sp/contracts';
@@ -63,10 +61,6 @@ function contentHashOf(content: {
   plannedDate: string | null;
   music: string;
   sources: ReadonlyArray<{ claim: string; source: string }>;
-  kind: PostKind;
-  trendSound: string | null;
-  trendUseBy: string | null;
-  buildOn: DraftBuildOn;
 }): string {
   return createHash('sha256')
     .update(
@@ -87,30 +81,10 @@ function contentHashOf(content: {
         content.plannedDate,
         content.music,
         content.sources.map((source) => [source.claim, source.source]),
-        // Only when set, so every draft written before trends, and every standard one, keeps
-        // its hash and its revision.
-        ...(draftTrendIsSet(content)
-          ? [['trend', content.kind, content.trendSound, content.trendUseBy]]
-          : []),
-        // The same for a draft that needs the owner's PC: `any` adds nothing.
-        ...(content.buildOn === 'any' ? [] : [['buildOn', content.buildOn]]),
       ]),
     )
     .digest('hex');
 }
-
-/** True when a draft says anything about trends that is not the default. */
-export function draftTrendIsSet(content: {
-  readonly kind: PostKind;
-  readonly trendSound: string | null;
-  readonly trendUseBy: string | null;
-}): boolean {
-  return content.kind === 'trend' || content.trendSound !== null || content.trendUseBy !== null;
-}
-
-/** Said when a trend draft has a planned day: trends are posted by hand, never scheduled. */
-export const TREND_SLOT_IGNORED_WARNING =
-  'A trend is posted by hand from Trends and is never scheduled, so its planned day is kept but not used.';
 
 /** Where a draft's content came from: the generator (with its key) or the owner in the app. */
 export type DraftWriter =
@@ -279,22 +253,17 @@ export function saveDraft(
   const main: Platform = request.platform;
   const alsoPostTo = [...new Set(request.alsoPostTo ?? [])].filter((platform) => platform !== main);
   const platforms: Platform[] = [main, ...alsoPostTo];
-  const buildOn: DraftBuildOn = request.buildOn ?? 'any';
   const problems = validateDraftContent({
     format: request.format,
     content: request.content,
     platforms,
-    buildOn,
   });
   if (problems.length > 0) {
     throw new HttpError(
       422,
       'invalid_content',
       'The content does not fit its format.',
-      problems.map((problem) => ({
-        path: problem.rule === 'shots_need_local' ? 'buildOn' : 'content',
-        message: problem.message,
-      })),
+      problems.map((problem) => ({ path: 'content', message: problem.message })),
     );
   }
 
@@ -309,18 +278,12 @@ export function saveDraft(
       (platform) =>
         `${brand.name} has no ${PLATFORM_RULES[platform].label} account, so nothing can be posted there until one is added.`,
     );
-  const kind: PostKind = request.kind ?? 'standard';
   const slot = {
     plannedWeek: request.plannedWeek ?? null,
     plannedWeekday: request.plannedWeekday ?? null,
     plannedDate: request.plannedDate ?? null,
   };
-  if (kind === 'trend') {
-    // The date warnings are about scheduling, which a trend never has.
-    if (plannedSlotOf(slot) !== null) warnings.push(TREND_SLOT_IGNORED_WARNING);
-  } else {
-    warnings.push(...dateWarnings({ db, workspace, now, campaign: campaignRow, slot }));
-  }
+  warnings.push(...dateWarnings({ db, workspace, now, campaign: campaignRow, slot }));
 
   const fields = {
     brandId: brand.id,
@@ -337,10 +300,6 @@ export function saveDraft(
     ...slot,
     music: request.music ?? '',
     sources: request.sources ?? [],
-    kind,
-    trendSound: request.trendSound ?? null,
-    trendUseBy: request.trendUseBy ?? null,
-    buildOn,
   };
   const hash = contentHashOf(fields);
 
@@ -566,10 +525,6 @@ export function toImportDraftDto({
     plannedDate: draft.plannedDate,
     music: draft.music,
     sources: draft.sources,
-    kind: draft.kind,
-    trendSound: draft.trendSound,
-    trendUseBy: draft.trendUseBy,
-    buildOn: draft.buildOn,
     resultMessages: draft.resultMessages,
     rejectedNote: draft.rejectedNote,
     post:
@@ -609,10 +564,6 @@ function toDraftDto(row: DraftRow, canManage: boolean): DraftDto {
     plannedDate: draft.plannedDate,
     music: draft.music,
     sources: draft.sources,
-    kind: draft.kind,
-    trendSound: draft.trendSound,
-    trendUseBy: draft.trendUseBy,
-    buildOn: draft.buildOn,
     resultMessages: draft.resultMessages,
     rejectedNote: draft.rejectedNote,
     postId: draft.postId,
@@ -782,9 +733,5 @@ export function requestFromPatch(
     plannedDate: slotGiven ? (patch.plannedDate ?? null) : draft.plannedDate,
     music: patch.music ?? draft.music,
     sources: patch.sources ?? draft.sources,
-    kind: patch.kind ?? draft.kind,
-    trendSound: patch.trendSound !== undefined ? patch.trendSound : draft.trendSound,
-    trendUseBy: patch.trendUseBy !== undefined ? patch.trendUseBy : draft.trendUseBy,
-    buildOn: patch.buildOn ?? draft.buildOn,
   };
 }

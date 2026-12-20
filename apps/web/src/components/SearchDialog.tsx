@@ -27,7 +27,6 @@ const FIXED_PAGES: ReadonlyArray<{ readonly label: string; readonly to: string }
   { label: 'Posts', to: '/posts' },
   { label: 'Needs approval', to: '/needs-approval' },
   { label: 'Ready to post', to: '/ready-to-post' },
-  { label: 'Trends', to: '/trends' },
   { label: 'Campaigns', to: '/campaigns' },
   { label: 'Accounts', to: '/accounts' },
   { label: 'Ventures', to: '/ventures' },

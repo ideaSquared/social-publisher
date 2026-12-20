@@ -15,7 +15,7 @@ import {
   isHeldForApproval,
   multiImageByHandNotice,
 } from '@sp/contracts';
-import type { ApprovalState, Platform, PostKind, SavePostRequest } from '@sp/contracts';
+import type { ApprovalState, Platform, SavePostRequest } from '@sp/contracts';
 import type { Database, MediaAsset, Post, PublicationVariant } from '../db/index.js';
 import { accountGoneOut } from '../posts/deletion-requests.js';
 import { schema } from '../db/index.js';
@@ -33,7 +33,7 @@ import { findOrCreateCampaign, matchVariants, resolveBrand } from './matching.js
 import type { VariantMatch } from './matching.js';
 import type { ImportPostListQuery, ImportPostRequest } from './schema.js';
 
-const { brands, drafts, posts, publicationVariants, socialAccounts } = schema;
+const { brands, posts, publicationVariants, socialAccounts } = schema;
 
 export type ImportOutcome = 'created' | 'updated' | 'unchanged' | 'reopened_for_approval';
 
@@ -63,8 +63,6 @@ export interface ImportPostResponse {
   /** Where to review the post in the web app. */
   readonly webPath: string;
   readonly approvalState: ApprovalState;
-  /** `trend` for a post that is posted by hand from the Trends page. */
-  readonly kind: PostKind;
   /** True when the post was rejected and has now received new content. It stays rejected. */
   readonly newContentSinceRejection: boolean;
   /** One plain sentence saying what happened. */
@@ -95,37 +93,6 @@ export function findImportedPost(
       and(eq(posts.organisationId, organisationId), sql`lower(${posts.importRef}) = lower(${key})`),
     )
     .get();
-}
-
-/**
- * The push as it is meant when it is the post built from a trend draft: a post's key is its
- * draft's key, so a push for the key of a draft whose kind is `trend` is a trend. Only when the
- * push leaves `kind` out (a builder from before trend drafts); the sound and the use-by date it
- * leaves out come from the draft too. A push that sends `kind` is taken as it is, and a standard
- * draft changes nothing, so the owner's own switch of a post to a trend is never undone here.
- * A builder that sends the draft's fields itself gives the same request, and so the same hash.
- */
-export function withDraftTrend(
-  db: Database,
-  organisationId: string,
-  key: string,
-  request: ImportPostRequest,
-): ImportPostRequest {
-  if (request.kind !== undefined) return request;
-  const draft = db
-    .select({ kind: drafts.kind, trendSound: drafts.trendSound, trendUseBy: drafts.trendUseBy })
-    .from(drafts)
-    .where(
-      and(eq(drafts.organisationId, organisationId), sql`lower(${drafts.key}) = lower(${key})`),
-    )
-    .get();
-  if (draft === undefined || draft.kind !== 'trend') return request;
-  return {
-    ...request,
-    kind: 'trend',
-    trendSound: request.trendSound === undefined ? draft.trendSound : request.trendSound,
-    trendUseBy: request.trendUseBy === undefined ? draft.trendUseBy : request.trendUseBy,
-  };
 }
 
 /** A variant in one of these states has reached, or may have reached, a platform. */
@@ -199,17 +166,14 @@ function onlyTheDayIsNew(
  *   the push does not list: taken back, waiting for approval (decision 314).
  * - made in the composer, with the same code: refused (409), and left alone.
  *
- * A push for the key of a trend draft that leaves `kind` out is a trend (`withDraftTrend`).
- *
  * Everything is one transaction, so a refusal part-way leaves nothing behind.
  */
 export function importPost(
   ctx: ImportContext,
   key: string,
-  pushed: ImportPostRequest,
+  request: ImportPostRequest,
 ): { readonly status: 200 | 201; readonly response: ImportPostResponse } {
   const { db, organisationId, now } = ctx;
-  const request = withDraftTrend(db, organisationId, key, pushed);
   const { brand, workspace } = resolveBrand(db, organisationId, request);
   const matches = matchVariants(db, brand, request.variants);
   const chosen = matches.filter((match) => match.account !== undefined);
@@ -317,7 +281,6 @@ export function importPost(
       youtube: match.youtube,
     })),
     handledOutside: handled.hashEntries,
-    trend: { kind: request.kind, sound: request.trendSound, useBy: request.trendUseBy },
   };
   const hash = contentHashOf(hashed);
   const calendar = loadPlanCalendar(db, workspace.id);
@@ -342,9 +305,6 @@ export function importPost(
       );
     }
   }
-
-  // A push that leaves `kind` out keeps the post's kind, so the owner's switch is not undone.
-  const trend = (request.kind ?? existing?.kind ?? 'standard') === 'trend';
 
   let outcome: ImportOutcome;
   /** True when the push only gives the post its planned day (decision 273): nothing else changes. */
@@ -371,7 +331,7 @@ export function importPost(
       (variant) =>
         !variant.handledOutside && !isPostedByHand(variant) && reachedPlatform(variant) !== null,
     );
-    if (!trend && !publishedByApp) {
+    if (!publishedByApp) {
       takenBack = previousVariants.filter((variant) => {
         const account = chosen.find((m) => m.account?.id === variant.socialAccountId)?.account;
         return (
@@ -417,7 +377,7 @@ export function importPost(
       for (const variant of previousVariants) {
         // An account recorded as handled outside the app is not one the app published.
         if (variant.handledOutside) continue;
-        if (!trend && someStillToGo && isPostedByHand(variant)) continue;
+        if (someStillToGo && isPostedByHand(variant)) continue;
         const reason = reachedPlatform(variant);
         if (reason !== null) {
           throw conflict(
@@ -426,7 +386,7 @@ export function importPost(
         }
       }
       outcome =
-        trend || before === 'awaiting_approval' || before === 'rejected'
+        before === 'awaiting_approval' || before === 'rejected'
           ? 'updated'
           : 'reopened_for_approval';
     }
@@ -506,16 +466,12 @@ export function importPost(
       plannedWeekday: request.plannedWeekday ?? null,
       plannedDate: request.plannedDate ?? null,
       // A rejected post stays rejected: leaving this out keeps its state and its reason.
-      // A post whose every account is handled outside the app has nothing to approve, and nor
-      // has a trend (the save ignores this for one).
+      // A post whose every account is handled outside the app has nothing to approve.
       holdForApproval: allHandled
         ? false
         : before === 'rejected' && outcome === 'updated'
           ? undefined
           : true,
-      ...(request.kind === undefined ? {} : { kind: request.kind }),
-      ...(request.trendSound === undefined ? {} : { trendSound: request.trendSound }),
-      ...(request.trendUseBy === undefined ? {} : { trendUseBy: request.trendUseBy }),
     };
     try {
       post = db.transaction((tx) => {
@@ -530,7 +486,7 @@ export function importPost(
         const saved = savePostIn(
           tx,
           { ...saveBody, campaignId: campaign?.id ?? null },
-          { workspaceId: workspace.id, userId: null, existing, now, byHandIsRecord: !trend },
+          { workspaceId: workspace.id, userId: null, existing, now, byHandIsRecord: true },
         );
         // Record the accounts that were handled outside the app. The app never publishes them:
         // status `published` with no platform ID is the by-hand "posted" record, and the flag
@@ -664,7 +620,7 @@ export function importPost(
   const everyAccountHandled = stored.length > 0 && handledCount === stored.length;
   const plannedSlot = plannedSlotOf(post);
   const plannedDay = plannedDayOf(post, calendar);
-  if (everyAccountHandled || post.kind === 'trend') {
+  if (everyAccountHandled) {
     // Nothing is planned for a post the app will not post, so no schedule advice applies.
   } else if (plannedSlot === null) {
     warnings.push(
@@ -681,12 +637,7 @@ export function importPost(
       `The planned day, ${formatDay(plannedDay, true)}, is in the past, so no times were worked out. The owner chooses a time when approving.`,
     );
   }
-  if (
-    video === null &&
-    !everyAccountHandled &&
-    post.kind !== 'trend' &&
-    formatIsByHand(format, media.length)
-  ) {
+  if (video === null && !everyAccountHandled && formatIsByHand(format, media.length)) {
     warnings.push(
       `The format is ${format}. ${byHandFormatNotice(format)} The caption and time are only a reminder.`,
     );
@@ -722,15 +673,6 @@ export function importPost(
   })();
   const message = ((): string => {
     const state = describeState(post.approvalState);
-    if (post.kind === 'trend') {
-      const trendNote =
-        'It is a trend: it needs no approval and the app does not post it. Someone posts it by hand from Trends.';
-      return outcome === 'created'
-        ? `Created. ${trendNote}`
-        : outcome === 'unchanged'
-          ? `Nothing changed. ${trendNote}`
-          : `Updated. ${trendNote}`;
-    }
     switch (outcome) {
       case 'created':
         return everyAccountHandled ? 'Created.' : `Created. The post is ${state}.`;
@@ -761,7 +703,6 @@ export function importPost(
       postId: post.id,
       webPath: webPathOf(post),
       approvalState: post.approvalState,
-      kind: post.kind,
       newContentSinceRejection: newContent,
       message: `${message}${takenBackNote}${outsideNote}`,
       variants,
@@ -788,9 +729,6 @@ export interface ImportedPostState {
   readonly postId: string;
   readonly webPath: string;
   readonly approvalState: ApprovalState;
-  readonly kind: PostKind;
-  readonly trendSound: string | null;
-  readonly trendUseBy: string | null;
   readonly lastImportedAt: string | null;
   /** Set while a deletion this key asked for waits for a person to confirm it. */
   readonly deletionRequestedAt: string | null;
@@ -816,9 +754,6 @@ export function readImportedPost(db: Database, post: Post, key: string): Importe
     postId: post.id,
     webPath: webPathOf(post),
     approvalState: post.approvalState,
-    kind: post.kind,
-    trendSound: post.trendSound,
-    trendUseBy: post.trendUseBy,
     lastImportedAt: post.lastImportedAt?.toISOString() ?? null,
     deletionRequestedAt: post.deletionRequestedAt?.toISOString() ?? null,
     newContentSinceRejection:
@@ -955,7 +890,6 @@ export function listImportedPosts(
         query.approvalState === undefined
           ? undefined
           : eq(posts.approvalState, query.approvalState),
-        query.kind === undefined ? undefined : eq(posts.kind, query.kind),
         query.status === undefined
           ? undefined
           : exists(variantsOf(eq(publicationVariants.status, query.status))),

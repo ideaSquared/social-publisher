@@ -41,7 +41,6 @@ import type {
   PostizChannelDto,
   PostizChannelsResponse,
   PostizStatusDto,
-  SendToTiktokInboxResponse,
   YoutubeStatusDto,
   LinkedinOverviewDto,
   AssignMetaAccountRequest,
@@ -80,7 +79,6 @@ import type {
   PublishPostNowResponse,
   PublishingSummaryDto,
   ReadyToPostDto,
-  TrendListDto,
   SavePostRequest,
   SearchResultsDto,
   SessionDto,
@@ -491,13 +489,6 @@ export async function unlinkPostiz(accountId: string): Promise<SocialAccountDto>
   return pick(await request('DELETE', `/accounts/${id(accountId)}/postiz`), 'account');
 }
 
-/** Sends a trend's video to the account's TikTok inbox as a draft, through Postiz. */
-export async function sendToTiktokInbox(variantId: string): Promise<SendToTiktokInboxResponse> {
-  return (await request('POST', `/variants/${id(variantId)}/send-to-tiktok`, {
-    body: {},
-  })) as SendToTiktokInboxResponse;
-}
-
 // ---------- LinkedIn connection (company and showcase pages) ----------
 
 /**
@@ -694,14 +685,7 @@ export async function getReadyToPost(
   return { items: pick(body, 'items'), count: pick(body, 'count') };
 }
 
-/** The trend posts of one venture, or every venture: the Trends page. */
-export async function getTrends(signal?: AbortSignal, workspaceId?: string): Promise<TrendListDto> {
-  const query = workspaceId === undefined ? '' : `?workspaceId=${id(workspaceId)}`;
-  const body = await request('GET', `/trends${query}`, { signal });
-  return { items: pick(body, 'items'), openCount: pick(body, 'openCount') };
-}
-
-/** Records that a ready-to-post variant, or an account of a trend, has been posted by hand. */
+/** Records that a ready-to-post variant has been posted by hand. */
 export async function markVariantPosted(
   variantId: string,
   body: MarkPostedRequest,

@@ -16,8 +16,6 @@ import type { ImportContextSuggestion } from './campaignSuggestions.js';
 import { matchPlatform } from './bulkAccounts.js';
 import { MAX_PLANNED_WEEK } from './schedule.js';
 import { isCalendarDate } from './time.js';
-import { POST_KINDS, trendSoundSchema, trendUseBySchema } from './trends.js';
-import type { PostKind } from './trends.js';
 
 /** Where a draft is. See docs/DRAFTS-API.md. */
 export const DRAFT_STATES = ['queued', 'building', 'built', 'failed', 'rejected'] as const;
@@ -47,21 +45,6 @@ export const DRAFT_CREATE_LIMIT = 20;
 /** How long the limit looks back. */
 export const DRAFT_CREATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Which builder can build a draft. `any`: any computer (the home server's builder). `local`: only
- * the owner's PC, because the draft needs game footage (a trend acted out in Muck In). A claim
- * takes only the drafts of the kind it asks for; the default is `any`.
- */
-export const DRAFT_BUILD_ON = ['any', 'local'] as const;
-export type DraftBuildOn = (typeof DRAFT_BUILD_ON)[number];
-
-/** The longest one shot of a `Shots:` list may be, in seconds. */
-export const DRAFT_SHOT_MAX_SECONDS = 60;
-
-/** Said when a draft has a `Shots:` list but any computer could claim it. */
-export const SHOTS_NEED_LOCAL_MESSAGE =
-  'A draft with "Shots:" needs game footage from the owner\'s PC, so set buildOn to "local".';
-
 // ---------- Content script ----------
 
 /** One thing wrong with a content script. `rule` is stable, for code; `message` is for people. */
@@ -77,27 +60,14 @@ export interface DraftContentProblem {
     | 'card_text_missing'
     | 'text_missing'
     | 'instagram_text'
-    | 'shots_not_video'
-    | 'visuals_not_video'
-    | 'shots_missing'
-    | 'shot_invalid'
-    | 'shots_need_local';
+    | 'visuals_not_video';
   readonly message: string;
 }
 
 export interface DraftContentSection {
-  /** Lower case: `hook`, `beats`, `close`, `slides`, `shots`, `caption`, `stat`, `label` or `quote`. */
+  /** Lower case: `hook`, `beats`, `close`, `slides`, `caption`, `stat`, `label` or `quote`. */
   readonly name:
-    | 'hook'
-    | 'beats'
-    | 'close'
-    | 'slides'
-    | 'shots'
-    | 'visuals'
-    | 'caption'
-    | 'stat'
-    | 'label'
-    | 'quote';
+    'hook' | 'beats' | 'close' | 'slides' | 'visuals' | 'caption' | 'stat' | 'label' | 'quote';
   /** For `Caption for LinkedIn:`, the text after "for" ("LinkedIn"). Null for any other heading. */
   readonly platform: string | null;
   /** Everything after the heading, up to the next heading, trimmed. */
@@ -113,12 +83,12 @@ export interface ParsedDraftContent {
 }
 
 const HEADING =
-  /^\s*(hook|beats|close|slides|shots|visuals|caption|stat|label|quote)(?:[ \t]+for[ \t]+([^:\n]{1,40}?))?[ \t]*:[ \t]*(.*)$/i;
+  /^\s*(hook|beats|close|slides|visuals|caption|stat|label|quote)(?:[ \t]+for[ \t]+([^:\n]{1,40}?))?[ \t]*:[ \t]*(.*)$/i;
 const LIST_MARKER = /^\s*(?:[-*•]|\d{1,3}[.)])[ \t]+(.*)$/;
 
 /**
  * Splits a content script into its headed sections. A heading is one of Hook, Beats, Close,
- * Slides, Shots, Visuals, Caption, Caption for <Platform>, Stat, Label or Quote at the start of a line, followed by
+ * Slides, Visuals, Caption, Caption for <Platform>, Stat, Label or Quote at the start of a line, followed by
  * a colon. Anything else is text under the heading above it.
  */
 export function parseDraftContent(content: string): ParsedDraftContent {
@@ -172,67 +142,11 @@ export function slideBody(item: string): string {
   return item.replace(SLIDE_LABEL, '').trim();
 }
 
-/**
- * One shot of a video that needs game footage: from `start` to `end` seconds of the video, the
- * game's named camera shot (`paddocks`) and what happens in it.
- */
-export interface DraftShot {
-  readonly start: number;
-  readonly end: number;
-  /** The game's shot name. Checked only loosely here: the list lives in the game. */
-  readonly name: string;
-  /** What happens, or empty. */
-  readonly description: string;
-}
-
-/**
- * The game's named shots known when this was written (Muck In's capture mode). The game may know
- * more (`StreamingAssets/Shots/<name>.json`), so a draft is not refused for another name.
- */
-export const KNOWN_GAME_SHOTS = [
-  'overview',
-  'fields',
-  'orchard',
-  'yard',
-  'paddocks',
-  'shop',
-] as const;
-
-/**
- * "0–3 s: paddocks — the pig wallows". The range dash may be -, – or —, and the "s" is optional.
- * The shot name is letters, digits, - and _; what happens follows a — or –, or " - ".
- */
-const SHOT_ITEM =
-  /^(\d{1,4}(?:\.\d{1,3})?)\s*(?:s\s*)?[-–—]\s*(\d{1,4}(?:\.\d{1,3})?)\s*s?\s*:\s*([A-Za-z0-9_-]{1,60})(?:\s*(?:[–—]|\s-)\s*([\s\S]*))?$/i;
-
-/** One `Shots:` item as a shot, or null when it does not read as one (or ends before it starts). */
-export function parseShot(item: string): DraftShot | null {
-  const match = SHOT_ITEM.exec(item.trim());
-  if (match === null) return null;
-  const start = Number(match[1]);
-  const end = Number(match[2]);
-  if (!(end > start) || end - start > DRAFT_SHOT_MAX_SECONDS) return null;
-  return {
-    start,
-    end,
-    name: match[3] ?? '',
-    description: (match[4] ?? '').replace(/\s+/g, ' ').trim(),
-  };
-}
-
-/** The shots of a content script, in order, leaving out items that do not read as shots. */
-export function draftShotsOf(content: string): DraftShot[] {
-  const section = parseDraftContent(content).sections.find((entry) => entry.name === 'shots');
-  return (section?.items ?? []).map(parseShot).filter((shot): shot is DraftShot => shot !== null);
-}
-
 export interface DraftContentInput {
   readonly format: PostFormat;
   readonly content: string;
   /** The platforms the draft goes to: the main platform and `alsoPostTo`. */
   readonly platforms: readonly Platform[];
-  /** Which builder may build it. Left out: `any`. A `Shots:` list needs `local`. */
-  readonly buildOn?: DraftBuildOn | undefined;
 }
 
 /**
@@ -244,8 +158,6 @@ export interface DraftContentInput {
  * - card: text before the first heading, or a `Quote:`, or a `Stat:` with a `Label:`; and a `Caption:`.
  * - text: some text.
  * - A draft for Instagram is never `text`, because Instagram posts need a picture or video.
- * - `Shots:` (a video that needs game footage): only for a video, at least one item, each
- *   "start–end s: shot name — what happens", and the draft's `buildOn` must be `local`.
  * - `Visuals:` (the pictures behind a video, one line per scene: `stock: <search>`, `file: <name>`
  *   or `brand`): only for a video. The generator reads it; it is never posted.
  */
@@ -281,34 +193,6 @@ export function validateDraftContent(input: DraftContentInput): DraftContentProb
       });
     }
   };
-
-  const shots = first('shots');
-  if (shots !== undefined) {
-    if (format !== 'video') {
-      problems.push({
-        rule: 'shots_not_video',
-        message: 'Only a video can have "Shots:". Take the list out, or make the draft a video.',
-      });
-    } else if (shots.items.length === 0) {
-      problems.push({
-        rule: 'shots_missing',
-        message:
-          'Add each shot under "Shots:" on its own line starting with "-", for example "- 0–3 s: paddocks — the pig wallows".',
-      });
-    } else {
-      shots.items.forEach((item, index) => {
-        if (parseShot(item) === null) {
-          problems.push({
-            rule: 'shot_invalid',
-            message: `Shot ${index + 1} must read "start–end s: shot name — what happens", for example "0–3 s: paddocks — the pig wallows", with a shot name of letters, digits, - and _, and last more than 0 and at most ${DRAFT_SHOT_MAX_SECONDS} seconds.`,
-          });
-        }
-      });
-    }
-    if ((input.buildOn ?? 'any') !== 'local') {
-      problems.push({ rule: 'shots_need_local', message: SHOTS_NEED_LOCAL_MESSAGE });
-    }
-  }
 
   if (first('visuals') !== undefined && format !== 'video') {
     problems.push({
@@ -458,21 +342,6 @@ const draftFields = {
     .optional(),
   music: z.string().trim().max(DRAFT_MUSIC_MAX_LENGTH).optional(),
   sources: z.array(draftSourceSchema).max(DRAFT_SOURCES_MAX).optional(),
-  /**
-   * `trend` for a post that is posted by hand from the Trends page with the platform's trending
-   * sound: the post built from the draft is never approved, scheduled or published by the app.
-   * Left out: `standard`. The same schemas as the import post fields.
-   */
-  kind: z.enum(POST_KINDS).optional(),
-  /** The sound or trend to use: a name or a link. Empty is none. */
-  trendSound: trendSoundSchema.optional(),
-  /** The last day the trend is worth posting, YYYY-MM-DD. */
-  trendUseBy: trendUseBySchema.optional(),
-  /**
-   * `local` for a draft only the owner's PC can build (it needs game footage); left out: `any`.
-   * A draft with a `Shots:` list must be `local`.
-   */
-  buildOn: z.enum(DRAFT_BUILD_ON).optional(),
 };
 
 /** The planned slot rule, as for import posts: a week and weekday, or a date, not both. */
@@ -542,10 +411,6 @@ export const updateDraftRequestSchema = z
     plannedDate: draftFields.plannedDate,
     music: draftFields.music,
     sources: draftFields.sources,
-    kind: draftFields.kind,
-    trendSound: draftFields.trendSound,
-    trendUseBy: draftFields.trendUseBy,
-    buildOn: draftFields.buildOn,
   })
   .strict()
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
@@ -611,14 +476,6 @@ export interface ImportDraftDto {
   readonly plannedDate: string | null;
   readonly music: string;
   readonly sources: readonly DraftSource[];
-  /** `trend` when the built post is to be posted by hand from Trends; else `standard`. */
-  readonly kind: PostKind;
-  /** The sound or trend to use, for a trend. Null for none. */
-  readonly trendSound: string | null;
-  /** The last day the trend is worth posting, "YYYY-MM-DD", or null. */
-  readonly trendUseBy: string | null;
-  /** `local` when only the owner's PC can build it (it needs game footage); else `any`. */
-  readonly buildOn: DraftBuildOn;
   /** What the builder reported. Empty until a build has finished. */
   readonly resultMessages: readonly DraftMessage[];
   /** Why the owner rejected the draft, if they said. */
@@ -664,14 +521,6 @@ export interface DraftDto {
   readonly plannedDate: string | null;
   readonly music: string;
   readonly sources: readonly DraftSource[];
-  /** `trend` when the built post is to be posted by hand from Trends; else `standard`. */
-  readonly kind: PostKind;
-  /** The sound or trend to use, for a trend. Null for none. */
-  readonly trendSound: string | null;
-  /** The last day the trend is worth posting, "YYYY-MM-DD", or null. */
-  readonly trendUseBy: string | null;
-  /** `local` when only the owner's PC can build it (it needs game footage); else `any`. */
-  readonly buildOn: DraftBuildOn;
   readonly resultMessages: readonly DraftMessage[];
   readonly rejectedNote: string | null;
   /** The post built from the draft. The web app links to `/posts/<postId>`. */
@@ -740,14 +589,6 @@ export interface ImportContextItem {
   readonly kind: 'post' | 'draft' | 'external';
   /** A post's approval state, or a draft's state. `external` for an external post. */
   readonly state: string;
-  /** `trend` for a trend post or a trend draft; `standard` otherwise (always for an external post). */
-  readonly postKind: PostKind;
-  /** A trend's sound or trend to use, or null. */
-  readonly trendSound: string | null;
-  /** A trend's use-by date, or null. */
-  readonly trendUseBy: string | null;
-  /** `local` for a draft that needs game footage from the owner's PC; `any` otherwise (always for a post). */
-  readonly buildOn: DraftBuildOn;
 }
 
 export interface ImportContextBrand {
@@ -802,11 +643,8 @@ export const claimDraftsRequestSchema = z
     builder: z.string().trim().min(1).max(100).optional(),
     /** Take only these keys, and only if they can be claimed. */
     keys: z.array(z.string().trim().min(1).max(40)).max(DRAFT_CLAIM_MAX).optional(),
-    /**
-     * Take only drafts for this kind of builder. `any` (the default, so a builder that sends
-     * nothing never gets a draft that needs game footage) or `local` (the owner's PC).
-     */
-    buildOn: z.enum(DRAFT_BUILD_ON).default('any'),
+    /** Ignored. Builders from before decision 316 still send it, always as `any`. */
+    buildOn: z.literal('any').optional(),
   })
   .strict();
 export type ClaimDraftsRequest = z.input<typeof claimDraftsRequestSchema>;

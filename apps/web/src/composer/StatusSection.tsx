@@ -55,13 +55,6 @@ export function StatusSection({
           </>
         )}
       </p>
-      {post.kind === 'trend' && (
-        <p>
-          This is a trend post. The app does not schedule or publish it. Post it by hand from{' '}
-          <Link to="/trends">Trends</Link>: download it, add the sound in the app, upload it, then
-          mark each account as posted.
-        </p>
-      )}
       <p className="meta">All times are {timeZone} time.</p>
       <p className="meta" aria-live="polite">
         {checking ?? ''}

@@ -415,18 +415,7 @@ function PostItem({
       <div className="post-body">
         <p className="item-name">
           <Link to={`/posts/${encodeURIComponent(post.id)}`}>{title}</Link>
-          {post.kind === 'trend' && (
-            <>
-              {' '}
-              <span className="post-kind-tag">Trend</span>
-            </>
-          )}
         </p>
-        {post.kind === 'trend' && (
-          <p className="meta">
-            Posted by hand from <Link to="/trends">Trends</Link>.
-          </p>
-        )}
         <p className="meta">
           {showVenture && <>Venture: {post.workspaceName} · </>}
           Brand: {post.brandName}

@@ -7,11 +7,8 @@ import {
   POST_CODE_MAX_LENGTH,
   POST_CODE_PATTERN,
   POST_FORMATS,
-  POST_KINDS,
   YOUTUBE_DEFAULT_CATEGORY_ID,
   isCalendarDate,
-  trendSoundSchema,
-  trendUseBySchema,
   matchPlatform,
   youtubePostSettingsSchema,
   youtubeTagsProblem,
@@ -151,16 +148,6 @@ export const importPostRequestSchema = z
      * additive: a push without it behaves as before. See docs/IMPORT-API.md.
      */
     handledOutside: z.array(handledOutsideSchema).max(HANDLED_OUTSIDE_LIMIT).optional(),
-    /**
-     * `trend`: the post is posted by hand from the Trends page with the platform's trending
-     * sound, never approved, scheduled or published by the app. Left out, the post keeps the kind
-     * it has (a new post is `standard`), so the owner's own switch in the app is not undone.
-     */
-    kind: z.enum(POST_KINDS).optional(),
-    /** The sound or trend to use: a name or a link. Left out keeps it; null or "" clears it. */
-    trendSound: trendSoundSchema.optional(),
-    /** The last day the trend is worth posting, YYYY-MM-DD. Left out keeps it; null clears it. */
-    trendUseBy: trendUseBySchema.optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -272,7 +259,6 @@ export const importPostListQuerySchema = z
       .transform((value) => value === 'true')
       .optional(),
     approvalState: z.enum(APPROVAL_STATES).optional(),
-    kind: z.enum(POST_KINDS).optional(),
     updatedSince: z.iso
       .datetime({
         offset: true,

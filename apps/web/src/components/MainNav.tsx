@@ -5,7 +5,7 @@ import { useReadyCount } from '../attention.js';
 import { Icon } from './Icons.js';
 import type { IconName } from './Icons.js';
 
-type CountKey = 'approval' | 'ready' | 'reconnect' | 'drafts' | 'trends';
+type CountKey = 'approval' | 'ready' | 'reconnect' | 'drafts';
 
 interface Section {
   readonly to: string;
@@ -15,12 +15,11 @@ interface Section {
   readonly count?: CountKey;
 }
 
-/** The ten sections, in the order they are listed everywhere: the daily work first. */
+/** The nine sections, in the order they are listed everywhere: the daily work first. */
 export const SECTIONS: readonly Section[] = [
   { to: '/', label: 'Inbox', icon: 'home', end: true },
   { to: '/needs-approval', label: 'Needs approval', icon: 'approval', count: 'approval' },
   { to: '/ready-to-post', label: 'Ready to post', icon: 'ready', count: 'ready' },
-  { to: '/trends', label: 'Trends', icon: 'trends', count: 'trends' },
   { to: '/calendar', label: 'Calendar', icon: 'calendar' },
   { to: '/campaigns', label: 'Campaigns', icon: 'campaigns' },
   { to: '/drafts', label: 'Drafts', icon: 'drafts', count: 'drafts' },
@@ -34,18 +33,15 @@ const COUNT_WORDS: Readonly<Record<CountKey, string>> = {
   ready: 'waiting',
   reconnect: 'need reconnection',
   drafts: 'waiting or failed',
-  trends: 'to post',
 };
 
 function useCounts(): Readonly<Record<CountKey, number>> {
-  const { count, approvalCount, deletionCount, reconnectCount, draftCount, trendCount } =
-    useReadyCount();
+  const { count, approvalCount, deletionCount, reconnectCount, draftCount } = useReadyCount();
   return {
     approval: approvalCount + deletionCount,
     ready: count,
     reconnect: reconnectCount,
     drafts: draftCount,
-    trends: trendCount,
   };
 }
 
@@ -99,7 +95,7 @@ export function MainNav({
 
 /** The sections the tab bar shows directly. The rest are under "More". */
 const TAB_SECTIONS = SECTIONS.filter((section) =>
-  ['/', '/ready-to-post', '/trends', '/calendar'].includes(section.to),
+  ['/', '/ready-to-post', '/calendar', '/posts'].includes(section.to),
 );
 
 /**

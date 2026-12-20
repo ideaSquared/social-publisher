@@ -21,8 +21,6 @@ import { ConfirmAction } from '../components/ConfirmAction.js';
 import { ConfirmDelete } from '../components/ConfirmDelete.js';
 import { DraftEditForm } from '../components/DraftEditForm.js';
 import { TextAreaField } from '../components/fields.js';
-import { ShotList } from '../components/TrendDraftCard.js';
-import { TrendSoundValue } from '../components/TrendSoundValue.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { formatDay } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
@@ -56,8 +54,7 @@ const SECTIONS: readonly SectionDef[] = [
     id: 'built',
     heading: 'Built',
     states: ['built'],
-    explain:
-      'A post was made from each of these. Approve the post in Needs approval. A trend needs no approval: post it by hand from Trends.',
+    explain: 'A post was made from each of these. Approve the post in Needs approval.',
     folded: true,
   },
   {
@@ -113,9 +110,7 @@ export function DraftsPage() {
       <VentureNote />
       <p className="draft-intro">
         Drafts are built into posts by themselves. You only need this page when a draft could not be
-        built. Approve finished posts in <Link to="/needs-approval">Needs approval</Link>. Trends
-        are not here: they are on <Link to="/trends">Trends</Link>, from the moment they are
-        written.
+        built. Approve finished posts in <Link to="/needs-approval">Needs approval</Link>.
       </p>
       {report.length > 0 && (
         <section className="panel" role="status" aria-label="What was done">
@@ -137,9 +132,7 @@ export function DraftsPage() {
       {state.status === 'ready' && (
         <DraftSections
           drafts={state.data.drafts.filter(
-            (draft) =>
-              // Trends live on the Trends page from the start, while they are being made too.
-              draft.kind !== 'trend' && (venture === undefined || draft.workspaceId === venture.id),
+            (draft) => venture === undefined || draft.workspaceId === venture.id,
           )}
           where={venture === undefined ? '' : ` in ${venture.name}`}
           reload={reload}
@@ -218,28 +211,7 @@ function platformName(platform: DraftDto['platform']): string {
 function plannedText(draft: DraftDto): string {
   const slot = plannedSlotOf(draft);
   if (slot === null) return 'No planned day';
-  const text = slot.kind === 'date' ? formatDay(slot.date) : describePlannedSlot(slot);
-  // A trend is posted by hand and never scheduled, so its planned day is kept but not used.
-  return draft.kind === 'trend' ? `${text} (not used for a trend)` : text;
-}
-
-/** The use-by date of a trend draft. Its sound is shown on the card itself. */
-function TrendFacts({ draft }: { readonly draft: DraftDto }) {
-  return (
-    <>
-      <dt>Use by</dt>
-      <dd>{draft.trendUseBy === null ? 'No date given' : formatDay(draft.trendUseBy)}</dd>
-    </>
-  );
-}
-
-/** The sound to use for a trend, shown on the card: it is what the owner needs when posting. */
-function TrendSound({ draft }: { readonly draft: DraftDto }) {
-  return (
-    <p className="draft-trend-sound">
-      <strong>Sound to use:</strong> <TrendSoundValue sound={draft.trendSound} />
-    </p>
-  );
+  return slot.kind === 'date' ? formatDay(slot.date) : describePlannedSlot(slot);
 }
 
 type Mode = 'view' | 'edit' | 'reject' | 'delete';
@@ -304,12 +276,6 @@ function DraftCard({
     <article className="approval-card draft-card" id={draft.id} aria-labelledby={headingId}>
       <div className="draft-head">
         <h3 id={headingId}>{draft.title}</h3>
-        {(draft.kind === 'trend' || draft.buildOn === 'local') && (
-          <span className="draft-tags">
-            {draft.kind === 'trend' && <span className="post-kind-tag">Trend</span>}
-            {draft.buildOn === 'local' && <span className="post-kind-tag">Needs game footage</span>}
-          </span>
-        )}
         <span className={`status-chip ${chip.cls}`}>
           <span className="status-dot" aria-hidden="true" />
           {chip.label}
@@ -317,13 +283,7 @@ function DraftCard({
       </div>
       <p className="meta draft-summary">
         {draft.brandName} · {[draft.platform, ...draft.alsoPostTo].map(platformName).join(', ')}
-        {draft.kind === 'trend' && draft.trendUseBy !== null && (
-          <> · Use by {formatDay(draft.trendUseBy)}</>
-        )}
       </p>
-      {draft.kind === 'trend' && <TrendSound draft={draft} />}
-      {draft.buildOn === 'local' && state !== 'built' && <ShotList draft={draft} />}
-
       {state === 'building' && (
         <p className="draft-status" role="note">
           This draft is being built now.
@@ -340,11 +300,6 @@ function DraftCard({
                 {draft.postApprovalState !== null &&
                   ` (${APPROVAL_STATE_LABELS[draft.postApprovalState]})`}
               </Link>
-              {draft.kind === 'trend' && (
-                <>
-                  . Post it by hand from <Link to="/trends">Trends</Link>.
-                </>
-              )}
             </>
           ) : (
             'The post has not been linked to this draft yet.'
@@ -402,7 +357,6 @@ function DraftCard({
             <dd>{draft.campaignName ?? 'No campaign'}</dd>
             <dt>Planned day</dt>
             <dd>{plannedText(draft)}</dd>
-            {draft.kind === 'trend' && <TrendFacts draft={draft} />}
             <dt>Key</dt>
             <dd>{draft.key}</dd>
             {draft.pillar !== '' && (

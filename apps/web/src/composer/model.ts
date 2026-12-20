@@ -252,8 +252,6 @@ export function buildVariantInputs(
     readonly timeZone: string;
     readonly now: number;
     readonly planning: boolean;
-    /** True for a trend post: it is never given a time, so every time is left out. */
-    readonly trend?: boolean;
     /** True when the post has a stored video: only then does the app post to TikTok. */
     readonly hasVideo?: boolean;
     /** The post's own title, the default YouTube title. */
@@ -272,7 +270,7 @@ export function buildVariantInputs(
         scheduledAt: fixed.scheduledAt,
       };
     }
-    const schedule = options.trend === true ? '' : scheduleOf(account, shared.schedule);
+    const schedule = scheduleOf(account, shared.schedule);
     let scheduledAt: string | null = null;
     if (schedule.trim() !== '') {
       const key = `variants.${index}.scheduledAt`;

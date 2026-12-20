@@ -5,12 +5,7 @@ import {
   formatAccountName,
   linkPostizRequestSchema,
 } from '@sp/contracts';
-import type {
-  PostizChannelDto,
-  PostizChannelsResponse,
-  PostizStatusDto,
-  SendToTiktokInboxResponse,
-} from '@sp/contracts';
+import type { PostizChannelDto, PostizChannelsResponse, PostizStatusDto } from '@sp/contracts';
 import { getAccountDto } from '../accounts/routes.js';
 import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
@@ -26,7 +21,6 @@ import {
   uuidParam,
 } from '../http/errors.js';
 import type { Logger } from '../logger.js';
-import { loadPostContent } from '../media/post-media.js';
 import type { VideoStorage } from '../media/video-storage.js';
 import { AssignmentRefused, refuseWhileActive } from '../meta/assignment.js';
 import { getWorkspaceAccess } from '../workspaces/access.js';
@@ -34,15 +28,7 @@ import type { PostizClient, PostizIntegration } from './client.js';
 import type { ConfiguredPostiz } from './config.js';
 import { explainPostizFailure } from './messages.js';
 import type { Explained } from './messages.js';
-import {
-  INBOX_OPTIONS,
-  POSTIZ_MP4_ONLY_MESSAGE,
-  POSTIZ_VIDEO_TYPE,
-  TIKTOK_CAPTION_MAX,
-  uploadVideo,
-} from './send.js';
-
-const { socialAccounts, publicationVariants, posts } = schema;
+const { socialAccounts } = schema;
 
 export interface PostizRoutesDeps {
   readonly db: Database;
@@ -73,7 +59,7 @@ const toChannelDto = (integration: PostizIntegration): PostizChannelDto => ({
 
 /**
  * Mounted behind `requireUser`: whether Postiz is set up, its TikTok channels, linking a TikTok
- * account to one and unlinking it, and "Send to TikTok" for a trend.
+ * account to one, and unlinking it.
  */
 export function postizRoutes(deps: PostizRoutesDeps): Hono<AppEnv> {
   const { db, logger } = deps;
@@ -193,90 +179,6 @@ export function postizRoutes(deps: PostizRoutesDeps): Hono<AppEnv> {
       account: formatAccountName(account.platform, account.handle),
     });
     return c.json({ account: getAccountDto(db, account.id) });
-  });
-
-  /**
-   * "Send to TikTok" on the Trends page: the trend's video goes to the account's TikTok inbox as a
-   * draft (`content_posting_method: "UPLOAD"`), with the account's caption. The person adds the
-   * trending sound and posts it in the TikTok app, then marks the account as posted here. Nothing
-   * is published and the variant's status does not change; only the time it was sent is kept.
-   */
-  router.post('/variants/:variantId/send-to-tiktok', async (c) => {
-    const variantId = uuidParam(c, 'variantId');
-    const row = db
-      .select({ variant: publicationVariants, post: posts, account: socialAccounts })
-      .from(publicationVariants)
-      .innerJoin(posts, eq(posts.id, publicationVariants.postId))
-      .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
-      .where(eq(publicationVariants.id, variantId))
-      .get();
-    const access =
-      row === undefined
-        ? undefined
-        : getWorkspaceAccess(db, currentUser(c).id, row.post.workspaceId);
-    if (row === undefined || access === undefined) throw notFound('Post not found.');
-    if (!access.canManage) throw forbidden('You cannot send this post.');
-    const { variant, post, account } = row;
-    if (post.kind !== 'trend') {
-      throw conflict('Only trend posts are sent to the TikTok inbox. Other posts are scheduled.');
-    }
-    if (account.platform !== 'tiktok' || account.postizIntegrationId === null) {
-      throw conflict(
-        'This account is not linked to a Postiz channel. Link it on the Accounts page first.',
-      );
-    }
-    if (variant.status === 'published' || variant.status === 'deleted') {
-      throw conflict('This account is already marked as posted.');
-    }
-    const postiz = configured();
-    const video = loadPostContent(db, [post.id]).get(post.id)?.video ?? null;
-    if (video === null) {
-      throw conflict('This trend has no video. Only videos can be sent to the TikTok inbox.');
-    }
-    if (video.video.mimeType !== POSTIZ_VIDEO_TYPE) throw conflict(POSTIZ_MP4_ONLY_MESSAGE);
-    if (variant.caption.length > TIKTOK_CAPTION_MAX) {
-      throw conflict(
-        `The caption is ${variant.caption.length} characters long. TikTok allows ${TIKTOK_CAPTION_MAX}. Shorten it on the post's page.`,
-      );
-    }
-
-    const uploaded = await uploadVideo(deps, postiz, video.video);
-    if (uploaded.kind === 'missing') {
-      throw conflict('The stored video could not be read, so nothing was sent.');
-    }
-    if (uploaded.kind === 'failed') {
-      throw asHttpError(explainPostizFailure(uploaded.failure, 'upload'));
-    }
-    const sentAt = now();
-    const created = await deps.client.createTiktokPost(postiz, {
-      integrationId: account.postizIntegrationId,
-      content: variant.caption,
-      media: uploaded.media,
-      options: INBOX_OPTIONS,
-      date: sentAt,
-    });
-    if (!created.ok) {
-      const failure = created.failure;
-      logger.warn('Postiz refused to send a trend to the TikTok inbox', {
-        variantId,
-        status: failure.kind === 'api' ? failure.httpStatus : failure.kind,
-      });
-      if (failure.kind === 'unreachable' || failure.kind === 'unexpected') {
-        throw new HttpError(
-          502,
-          'internal_error',
-          'Postiz did not confirm the request. The video may or may not be in the TikTok inbox. Check the inbox in the TikTok app before sending it again.',
-        );
-      }
-      throw asHttpError(explainPostizFailure(failure, 'post'));
-    }
-    db.update(publicationVariants)
-      .set({ inboxSentAt: sentAt, inboxPostizPostId: created.data.postId, updatedAt: sentAt })
-      .where(eq(publicationVariants.id, variant.id))
-      .run();
-    logger.info('Trend sent to the TikTok inbox through Postiz', { variantId });
-    const body: SendToTiktokInboxResponse = { sentAt: sentAt.toISOString() };
-    return c.json(body);
   });
 
   return router;

@@ -17,8 +17,6 @@ import { youtubePostSettingsSchema } from './youtube.js';
 import type { YoutubeAccountDto, YoutubePostSettings } from './youtube.js';
 import type { LinkedinAccountDto } from './linkedin.js';
 import type { PostizAccountDto } from './postiz.js';
-import { POST_KINDS, trendSoundSchema, trendUseBySchema } from './trends.js';
-import type { PostKind } from './trends.js';
 
 export {
   InvalidLocalTimeError,
@@ -54,7 +52,6 @@ export * from './youtube.js';
 export * from './linkedin.js';
 export * from './postiz.js';
 export * from './ventureColours.js';
-export * from './trends.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;
 export const WORKSPACE_ROLES = ['admin', 'editor', 'publisher', 'approver', 'viewer'] as const;
@@ -1279,16 +1276,6 @@ export const savePostRequestSchema = z
      * it out to keep the post's approval state as it is.
      */
     holdForApproval: z.boolean().optional(),
-    /**
-     * `trend` makes the post a trend: it is never approved, scheduled or published by the app,
-     * and is posted by hand from the Trends page (times and approval are ignored). Leave it out to
-     * keep the post's kind. See `trendSwitchProblem` for when a post cannot become a trend.
-     */
-    kind: z.enum(POST_KINDS).optional(),
-    /** The sound or trend to use, a name or a link. Leaving it out keeps it; null clears it. */
-    trendSound: trendSoundSchema.optional(),
-    /** The last day the trend is worth posting. Leaving it out keeps it; null clears it. */
-    trendUseBy: trendUseBySchema.optional(),
   })
   .superRefine((value, context) => {
     if (
@@ -1644,15 +1631,6 @@ export interface PostDto {
    * means new content has arrived since it was rejected.
    */
   readonly lastImportedAt?: string | null;
-  /**
-   * `trend` for a post that is posted by hand from the Trends page. Optional in the type only
-   * because older fixtures omit it; the API always sends it.
-   */
-  readonly kind?: PostKind;
-  /** The sound or trend to use, for a trend post. */
-  readonly trendSound?: string | null;
-  /** "YYYY-MM-DD": the last day the trend is worth posting. */
-  readonly trendUseBy?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

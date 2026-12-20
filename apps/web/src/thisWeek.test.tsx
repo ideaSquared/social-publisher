@@ -108,7 +108,6 @@ describe('Needs you', () => {
             accountsNeedingReconnection: 2,
             readyToPost: 8,
             awaitingApproval: 3,
-            openTrends: 3,
           },
           failed: [
             failedItem({ variantId: 'v1', title: 'Studio notes' }),
@@ -157,7 +156,6 @@ describe('Needs you', () => {
       '2 posts with an unknown result',
       '2 accounts need reconnection',
       '8 ready to post',
-      '3 trends to post',
     ]);
     // Failed: the first three are named, with the reason, then how many more.
     expect(within(section).getByRole('link', { name: 'Studio notes' })).toHaveAttribute(
@@ -197,7 +195,6 @@ describe('Needs you', () => {
       ['Show posts with an unknown result', '/posts?filter=unknown_result'],
       ['Show these accounts', '/accounts?status=needs_attention'],
       ['Open Ready to post', '/ready-to-post'],
-      ['Open Trends', '/trends'],
     ]);
   });
 
@@ -213,7 +210,6 @@ describe('Needs you', () => {
             accountsNeedingReconnection: 1,
             readyToPost: 1,
             awaitingApproval: 1,
-            openTrends: 1,
           },
           failed: [failedItem()],
           accountsNeedingReconnection: [
@@ -237,7 +233,6 @@ describe('Needs you', () => {
     expect(within(section).getByText(title('1 post with an unknown result'))).toBeInTheDocument();
     expect(within(section).getByText(title('1 account needs reconnection'))).toBeInTheDocument();
     expect(within(section).getByText(title('1 ready to post'))).toBeInTheDocument();
-    expect(within(section).getByText(title('1 trend to post'))).toBeInTheDocument();
     expect(
       within(section).getByText('Oldest was due 13 Dec 2026 (1 day overdue).'),
     ).toBeInTheDocument();
@@ -281,7 +276,6 @@ describe('Needs you', () => {
             accountsNeedingReconnection: 1,
             readyToPost: 1,
             awaitingApproval: 1,
-            openTrends: 1,
           },
           failed: [failedItem()],
         }),
@@ -293,7 +287,7 @@ describe('Needs you', () => {
     const markers = [...section.querySelectorAll('.needs-row')].map(
       (item) => item.querySelector('.status-chip')?.textContent ?? null,
     );
-    expect(markers).toEqual(['Failed', 'Unknown result', 'Reconnect', null, null]);
+    expect(markers).toEqual(['Failed', 'Unknown result', 'Reconnect', null]);
   });
 
   it('shows what needs the venture chosen, and asks the API for it', async () => {

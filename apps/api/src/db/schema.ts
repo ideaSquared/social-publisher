@@ -20,7 +20,6 @@ import {
   ACCOUNT_TEST_STATUSES,
   CONNECTION_STATUSES,
   CAMPAIGN_SUGGESTION_STATES,
-  DRAFT_BUILD_ON,
   DRAFT_FORMATS,
   EXTERNAL_POST_FORMATS,
   DRAFT_STATES,
@@ -31,7 +30,6 @@ import {
   ORGANISATION_ROLES,
   PLATFORMS,
   POST_FORMATS,
-  POST_KINDS,
   POST_SOURCES,
   VARIANT_STATUSES,
   WORKSPACE_ROLES,
@@ -858,16 +856,6 @@ export const posts = sqliteTable(
      * untouched, and still goes out at its time, until someone signed in decides.
      */
     deletionRequestedAt: time('deletion_requested_at'),
-    /**
-     * `trend` for a post that needs a platform's trending sound, which only the platform's own app
-     * can add. It is never approved, scheduled or published by the app: every variant is by hand
-     * (`variantModeOf` and its SQL twin), and it is posted from the Trends page. See trends/.
-     */
-    kind: text('kind', { enum: POST_KINDS }).notNull().default('standard'),
-    /** Trend posts: the sound or trend to use, a name or a link. */
-    trendSound: text('trend_sound'),
-    /** Trend posts: the last day worth posting it, "YYYY-MM-DD". */
-    trendUseBy: text('trend_use_by'),
     ...timestamps,
   },
   (table) => [
@@ -987,13 +975,6 @@ export const publicationVariants = sqliteTable(
      * the visibility read back from YouTube, or that it kept the video private. Null otherwise.
      */
     publishNote: text('publish_note'),
-    /**
-     * Trend posts on a TikTok account linked to Postiz: when the video was last sent to the
-     * account's TikTok inbox ("Send to TikTok"), and Postiz's ID for that post. The person then
-     * finishes the draft in the TikTok app and marks the account as posted. Null otherwise.
-     */
-    inboxSentAt: time('inbox_sent_at'),
-    inboxPostizPostId: text('inbox_postiz_post_id'),
     /**
      * TikTok only: the post is approved but this account's planned time is further ahead than
      * TikTok can be scheduled, so it stays a draft with its time kept. The scheduler schedules
@@ -1121,14 +1102,6 @@ export const drafts = sqliteTable(
       .$type<DraftSource[]>()
       .notNull()
       .default(sql`'[]'`),
-    /** `trend`: the built post is posted by hand from Trends (`posts.kind`). See drafts/. */
-    kind: text('kind', { enum: POST_KINDS }).notNull().default('standard'),
-    /** Trend drafts: the sound or trend to use, a name or a link. */
-    trendSound: text('trend_sound'),
-    /** Trend drafts: the last day the trend is worth posting, "YYYY-MM-DD". */
-    trendUseBy: text('trend_use_by'),
-    /** `local`: only the owner's PC can build it (it needs game footage); claimed only by a builder that asks for `local`. */
-    buildOn: text('build_on', { enum: DRAFT_BUILD_ON }).notNull().default('any'),
     state: text('state', { enum: DRAFT_STATES }).notNull().default('queued'),
     /** Starts at 1 and goes up by one each time the content changes. */
     revision: integer('revision').notNull().default(1),

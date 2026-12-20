@@ -50,19 +50,8 @@ export const linkPostizRequestSchema = z.object({
 });
 export type LinkPostizRequest = z.infer<typeof linkPostizRequestSchema>;
 
-/** The answer to "Send to TikTok" on the Trends page. */
-export interface SendToTiktokInboxResponse {
-  /** When the video was handed to Postiz. */
-  readonly sentAt: string;
-}
-
 export const POSTIZ_NOT_CONFIGURED_MESSAGE =
   'Postiz is not set up on the server: the Worker secret POSTIZ_API_KEY is not set. See docs/setup/postiz.md.';
-
-/** TikTok deletes a draft in the inbox that is not posted within this many hours. */
-export const TIKTOK_INBOX_HOURS = 24;
-/** TikTok keeps at most this many drafts waiting in one account's inbox in 24 hours. */
-export const TIKTOK_INBOX_DAILY_LIMIT = 5;
 
 /** What an account linked to Postiz says on its panel. */
 export const POSTIZ_LINK_EXPLANATION =

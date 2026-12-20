@@ -93,10 +93,7 @@ export function AttentionProvider({ children }: { readonly children: ReactNode }
     listDrafts({}, controller.signal).then(
       (list) => {
         if (controller.signal.aborted) return;
-        // Trend drafts are counted on Trends, not here.
-        const own = list.drafts.filter(
-          (d) => d.kind !== 'trend' && (ventureId === '' || d.workspaceId === ventureId),
-        );
+        const own = list.drafts.filter((d) => ventureId === '' || d.workspaceId === ventureId);
         setDraftAnswer({
           ventureId,
           counts: {
@@ -142,8 +139,6 @@ export function useReadyCount(): {
   readonly reconnectCount: number;
   /** Drafts that could not be built plus drafts waiting to be built. */
   readonly draftCount: number;
-  /** Trend posts not yet posted on every account. */
-  readonly trendCount: number;
   readonly refresh: () => void;
 } {
   const { attention, drafts, refresh } = useAttention();
@@ -153,7 +148,6 @@ export function useReadyCount(): {
     deletionCount: attention?.counts.deletionRequests ?? 0,
     reconnectCount: attention?.counts.accountsNeedingReconnection ?? 0,
     draftCount: drafts.failed + drafts.waiting,
-    trendCount: attention?.counts.openTrends ?? 0,
     refresh,
   };
 }

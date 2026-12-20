@@ -11,7 +11,6 @@ import {
   requestedMediaIds,
   postListFilterStatus,
   startOfZonedDay,
-  trendSwitchProblem,
   utcToZonedDate,
   variantRemoval,
 } from '@sp/contracts';
@@ -21,7 +20,6 @@ import type {
   PostDraftDto,
   ApprovalState,
   ErrorBody,
-  PostKind,
   Platform,
   PlanCalendar,
   PostDto,
@@ -170,7 +168,6 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
     calendarByWorkspace.set(workspaceId, loadPlanCalendar(db, workspaceId));
   }
   const formats = new Map(rows.map((post) => [post.id, post.format]));
-  const trendPosts = new Set(rows.filter((post) => post.kind === 'trend').map((post) => post.id));
   const draftByPost = new Map(
     db
       .select({
@@ -202,7 +199,6 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       variant.externalPostId,
       videoByPost.has(variant.postId),
       variant.handledOutside,
-      trendPosts.has(variant.postId),
     );
     list.push({
       id: variant.id,
@@ -265,9 +261,6 @@ export function toPostDtos(db: Database, storage: MediaStorage, rows: readonly P
       importRef: post.importRef,
       draft: draftSummary(draftByPost.get(post.id)),
       lastImportedAt: post.lastImportedAt?.toISOString() ?? null,
-      kind: post.kind,
-      trendSound: post.trendSound,
-      trendUseBy: post.trendUseBy,
       createdAt: post.createdAt.toISOString(),
       updatedAt: post.updatedAt.toISOString(),
     };
@@ -543,31 +536,16 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
     }
   }
 
-  // --- Kind: a trend is posted by hand from the Trends page, never approved or scheduled ---
-  const kindBefore: PostKind = existing?.kind ?? 'standard';
-  const kind: PostKind = body.kind ?? kindBefore;
-  const trend = kind === 'trend';
-  const becomesTrend = trend && existing !== undefined && kindBefore !== 'trend';
-  const leavesTrend = !trend && kindBefore === 'trend';
-  const trendDetails = {
-    trendSound: body.trendSound === undefined ? (existing?.trendSound ?? null) : body.trendSound,
-    trendUseBy: body.trendUseBy === undefined ? (existing?.trendUseBy ?? null) : body.trendUseBy,
-  };
-
   // --- Approval ---
   const before: ApprovalState = existing?.approvalState ?? 'not_needed';
-  // A trend needs no approval. A trend made a normal post again waits for approval.
-  const approvalState: ApprovalState = trend
-    ? 'not_needed'
-    : leavesTrend
+  const approvalState: ApprovalState =
+    body.holdForApproval === true
       ? 'awaiting_approval'
-      : body.holdForApproval === true
-        ? 'awaiting_approval'
-        : body.holdForApproval === false
-          ? isHeldForApproval(before)
-            ? 'not_needed'
-            : before
-          : before;
+      : body.holdForApproval === false
+        ? isHeldForApproval(before)
+          ? 'not_needed'
+          : before
+        : before;
   const held = isHeldForApproval(approvalState);
   const decisionKept = approvalState === before && (before === 'approved' || before === 'rejected');
 
@@ -679,26 +657,6 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
   const currentByAccount = new Map(current.map((variant) => [variant.socialAccountId, variant]));
   const requested = new Set(body.variants.map((variant) => variant.socialAccountId));
 
-  if (becomesTrend) {
-    const problem = trendSwitchProblem(
-      current.map((variant) => ({
-        status: variant.status,
-        externalPostId: variant.externalPostId,
-        failureKind: variant.failureKind,
-        processing: variant.processingStartedAt !== null,
-      })),
-    );
-    if (problem !== null) throw conflict(problem);
-  }
-  if (
-    leavesTrend &&
-    current.some((variant) => variant.status === 'published' && !variant.handledOutside)
-  ) {
-    throw conflict(
-      'Some accounts of this trend are marked as posted, so it cannot go back to approval. Undo them in Trends first, or keep it as a trend.',
-    );
-  }
-
   // An account recorded as handled outside the app does not stop the post's images changing or
   // the post being held for approval: nothing the app does can reach that account's post.
   // Nor, for an import, does one the owner posted by hand (decision 314).
@@ -781,11 +739,9 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
         : variant.youtube === undefined
           ? (previous?.youtubeSettings ?? null)
           : variant.youtube;
-    // A trend is never given a time: any time sent is ignored.
-    const scheduledAt =
-      trend || variant.scheduledAt === null ? null : new Date(variant.scheduledAt);
+    const scheduledAt = variant.scheduledAt === null ? null : new Date(variant.scheduledAt);
     const sameTime =
-      trend || (previous?.scheduledAt?.getTime() ?? null) === (scheduledAt?.getTime() ?? null);
+      (previous?.scheduledAt?.getTime() ?? null) === (scheduledAt?.getTime() ?? null);
 
     if (previous !== undefined && isLocked(previous)) {
       if (variant.caption !== previous.caption || !sameTime) {
@@ -804,8 +760,7 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
       return;
     }
 
-    const keepUncertain =
-      !trend && previous?.status === 'failed' && previous.failureKind === 'uncertain';
+    const keepUncertain = previous?.status === 'failed' && previous.failureKind === 'uncertain';
     if (keepUncertain) {
       writes.push({
         socialAccountId: variant.socialAccountId,
@@ -893,8 +848,6 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
   const postValues = {
     title: body.title,
     ...details,
-    kind,
-    ...trendDetails,
     approvalState,
     approvalDecidedBy: decisionKept ? (existing?.approvalDecidedBy ?? null) : null,
     approvalDecidedAt: decisionKept ? (existing?.approvalDecidedAt ?? null) : null,
@@ -1002,10 +955,6 @@ export function savePostIn(tx: Transaction, body: SavePostRequest, context: Save
 
 // ---------- Publishing actions ----------
 
-/** Why the app does not publish a trend post itself. */
-export const TREND_NOT_PUBLISHED =
-  'This is a trend post. The app does not publish it: someone posts it by hand from Trends.';
-
 export function findVariant(db: Database, variantId: string): PublicationVariant | undefined {
   return db.select().from(publicationVariants).where(eq(publicationVariants.id, variantId)).get();
 }
@@ -1044,7 +993,6 @@ export function publishNow(
         ...linkSelection,
         format: posts.format,
         approvalState: posts.approvalState,
-        kind: posts.kind,
       })
       .from(publicationVariants)
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
@@ -1052,7 +1000,6 @@ export function publishNow(
       .where(eq(publicationVariants.id, variantId))
       .get();
     if (row === undefined) throw new HttpError(404, 'not_found', 'Post not found.');
-    if (row.kind === 'trend') throw conflict(TREND_NOT_PUBLISHED);
     const { variant } = row;
     if (variant.processingStartedAt !== null) {
       throw conflict('The platform is still processing this video. Wait for it to finish.');
@@ -1128,7 +1075,6 @@ export function publishPostNow(
         ...linkSelection,
         format: posts.format,
         approvalState: posts.approvalState,
-        kind: posts.kind,
       })
       .from(publicationVariants)
       .innerJoin(socialAccounts, eq(socialAccounts.id, publicationVariants.socialAccountId))
@@ -1139,15 +1085,7 @@ export function publishPostNow(
     const content = loadPostContent(tx, [postId]).get(postId) ?? { images: [], video: null };
 
     return rows.map(
-      ({
-        variant,
-        platform,
-        handle,
-        format,
-        approvalState,
-        kind,
-        ...link
-      }): PublishPostNowAccountDto => {
+      ({ variant, platform, handle, format, approvalState, ...link }): PublishPostNowAccountDto => {
         const base = {
           variantId: variant.id,
           socialAccountId: variant.socialAccountId,
@@ -1160,7 +1098,6 @@ export function publishPostNow(
           reasons,
         });
 
-        if (kind === 'trend') return skip(TREND_NOT_PUBLISHED);
         const heldReason = heldReasonOf(approvalState);
         if (heldReason !== null) return skip(heldReason);
         switch (variant.status) {
@@ -1264,16 +1201,12 @@ export function cancelVariant(db: Database, variantId: string, now = new Date())
  * the variant is one the app publishes itself: an account on a platform that is never posted by
  * hand, and a post whose format is one the app can send.
  */
-function platformPostedByHand(
-  db: Database,
-  variantId: string,
-): { readonly platform: Platform; readonly trend: boolean } {
+function platformPostedByHand(db: Database, variantId: string): Platform {
   const row = db
     .select({
       platform: socialAccounts.platform,
       ...linkSelection,
       format: posts.format,
-      kind: posts.kind,
       postId: posts.id,
       externalPostId: publicationVariants.externalPostId,
       handledOutside: publicationVariants.handledOutside,
@@ -1289,27 +1222,18 @@ function platformPostedByHand(
   // Instagram is never posted by hand, except for a video format with no video stored, a
   // carousel with no images to send, or a post the platform's provider cannot send.
   // A Facebook account can be, even if it has been linked to a Page since the post became ready.
-  const trend = row.kind === 'trend';
   const byHand =
-    variantModeOf(
-      row,
-      row.format,
-      imageCount,
-      row.externalPostId,
-      hasVideo,
-      row.handledOutside,
-      trend,
-    ) === 'manual';
+    variantModeOf(row, row.format, imageCount, row.externalPostId, hasVideo, row.handledOutside) ===
+    'manual';
   if (!canPostByHand(row.platform) && !byHand) {
     throw conflict('This account is published to by the app, not by hand.');
   }
-  return { platform: row.platform, trend };
+  return row.platform;
 }
 
 /**
- * Records that a person has posted a ready-to-post variant on the platform by hand, or an
- * account of a trend post (which is a draft until then: it never has a time). The address of the
- * post is optional. One guarded update, so a second click changes nothing.
+ * Records that a person has posted a ready-to-post variant on the platform by hand.
+ * The address of the post is optional. One guarded update, so a second click changes nothing.
  */
 export function markPosted(
   db: Database,
@@ -1317,7 +1241,7 @@ export function markPosted(
   options: { readonly postUrl: string | null; readonly now?: Date },
 ): void {
   const now = options.now ?? new Date();
-  const { platform, trend } = platformPostedByHand(db, variantId);
+  const platform = platformPostedByHand(db, variantId);
   if (options.postUrl !== null) {
     const problem = platformUrlProblem(platform, options.postUrl);
     if (problem !== null) throw invalid([{ path: 'postUrl', message: problem }]);
@@ -1337,9 +1261,7 @@ export function markPosted(
     .where(
       and(
         eq(publicationVariants.id, variantId),
-        trend
-          ? inList(publicationVariants.status, ['draft', 'ready_to_post'])
-          : inList(publicationVariants.status, ['ready_to_post', 'scheduled']),
+        inList(publicationVariants.status, ['ready_to_post', 'scheduled']),
       ),
     )
     .returning({ id: publicationVariants.id })
@@ -1350,12 +1272,10 @@ export function markPosted(
 }
 
 /**
- * Puts a variant marked as posted by mistake back on the ready-to-post list. For a trend post it
- * goes back to waiting in Trends, as a draft with no time; that includes an account recorded as
- * handled outside the app, and the post stays a trend that needs no approval.
+ * Puts a variant marked as posted by mistake back on the ready-to-post list.
  */
 export function undoPosted(db: Database, variantId: string, now = new Date()): void {
-  const { trend } = platformPostedByHand(db, variantId);
+  platformPostedByHand(db, variantId);
   const handled = db
     .select({
       handledOutside: publicationVariants.handledOutside,
@@ -1364,7 +1284,7 @@ export function undoPosted(db: Database, variantId: string, now = new Date()): v
     .from(publicationVariants)
     .where(eq(publicationVariants.id, variantId))
     .get();
-  if (handled?.handledOutside === true && !trend) {
+  if (handled?.handledOutside === true) {
     undoHandledOutside(db, variantId, now);
     return;
   }
@@ -1373,8 +1293,7 @@ export function undoPosted(db: Database, variantId: string, now = new Date()): v
   const changed = db
     .update(publicationVariants)
     .set({
-      status: trend ? 'draft' : early ? 'scheduled' : 'ready_to_post',
-      ...(trend ? { handledOutside: false, scheduledAt: null, plannedAt: null } : {}),
+      status: early ? 'scheduled' : 'ready_to_post',
       publishedAt: null,
       externalUrl: null,
       externalPostId: null,
@@ -1548,8 +1467,6 @@ export function listReadyToPost(
             variantIsManual(db),
           ),
         ),
-        // A trend is posted from the Trends page.
-        ne(posts.kind, 'trend'),
         // An account on a platform that can be posted by hand, or a post that is by hand on any.
         or(inList(socialAccounts.platform, [...MANUAL_PLATFORMS]), variantIsManual(db)),
       ),

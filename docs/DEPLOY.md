@@ -85,7 +85,7 @@ LinkedIn connection page then says "LinkedIn cannot be connected yet: the Linked
 (LINKEDIN_CLIENT_ID) or client secret (LINKEDIN_CLIENT_SECRET) is not set on the server", and every
 LinkedIn account stays posted by hand. It also derives the key that encrypts the stored LinkedIn login,
 so changing it means connecting LinkedIn again (the page links stay). The Client ID is public: it goes in
-`apps/api/wrangler.jsonc` (`LINKEDIN_CLIENT_ID`, empty until the app exists). Both are needed before
+`apps/api/wrangler.jsonc` (`LINKEDIN_CLIENT_ID`). Both are needed before
 LinkedIn can be connected. See [Set up LinkedIn](setup/linkedin-app.md).
 
 `POSTIZ_API_KEY` is the API key from Postiz (**Settings > Public API**). With it, a TikTok account

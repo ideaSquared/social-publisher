@@ -548,6 +548,8 @@ function QueuePost({
 }) {
   const { post } = item;
   const title = titleOf(post);
+  // The import key first: the generator names its files and folders after it, even if the code was changed.
+  const code = post.importRef ?? post.postCode;
   const headingId = useId();
   const now = new Date();
   const handled = post.variants.filter((variant) => variant.handledOutside);
@@ -572,6 +574,7 @@ function QueuePost({
           Edit post
         </Link>
       </div>
+      {code !== null && <p className="meta">Code: {code}</p>}
       {!item.canManage && <p className="meta">You cannot approve this post.</p>}
 
       <QueueMedia post={post} title={title} />

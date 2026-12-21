@@ -121,6 +121,26 @@ describe('the one-at-a-time view', () => {
     expect(screen.queryByText(/A post waits here when/)).not.toBeInTheDocument();
   });
 
+  it('shows the code that matches the file names, and nothing when there is none', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...SESSION,
+      ...summary,
+      ...approvals([
+        item('a', { importRef: 'WBG-V57', postCode: 'Renamed' }),
+        item('b', { postCode: 'WBG-V58' }),
+        item('c'),
+      ]),
+    });
+    renderApp(QUEUE);
+    expect(await screen.findByText('Code: WBG-V57')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByText('Code: WBG-V58')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(postHeading()).toHaveTextContent('Post c');
+    expect(screen.queryByText(/^Code:/)).not.toBeInTheDocument();
+  });
+
   it('approves and shows the next post at once, with how many are left, then focuses its title', async () => {
     const user = userEvent.setup();
     let release: () => void = () => undefined;

@@ -1666,7 +1666,8 @@ venture switcher in the browser.
   all as a list" and a closed "Keys" disclosure (hidden under 40rem, where there is no keyboard).
   The venture filter is the top-bar switcher; the page has no second one.
 - **The post.** Title (an `h2` that takes focus when a new post is shown, so a screen reader reads
-  it), Edit post, the image or the carousel (one large image, Previous image and Next image, swipe,
+  it), Edit post, its code (`importRef`, else `postCode`: what the generator's files are named after,
+  so a post can be matched to the file uploaded by hand), the image or the carousel (one large image, Previous image and Next image, swipe,
   and every image as a thumbnail button) or the video (`<video controls preload="metadata">` with
   the cover as poster), the caption (once when every account has the same one, otherwise with a
   "Caption for" choice of account), the check notes and the link.

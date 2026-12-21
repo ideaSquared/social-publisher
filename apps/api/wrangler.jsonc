@@ -51,12 +51,11 @@
     // The client secret is the Worker secret YOUTUBE_CLIENT_SECRET, stored by the deploy workflow
     // from the GitHub repository secret of that name. See docs/setup/youtube-app.md.
     "YOUTUBE_CLIENT_ID": "298946239541-3hn2fsmuo7ag90rmdcngmtfklcd1huko.apps.googleusercontent.com",
-    // Public Client ID of the LinkedIn developer app (Community Management API). Empty until the
-    // owner creates the app and sends the ID: while it is empty, LinkedIn cannot be connected and
-    // every LinkedIn account stays posted by hand. Not a secret: it is in the login address. The
+    // Public Client ID of the LinkedIn developer app (Community Management API), approved by
+    // LinkedIn in December 2026. Not a secret: it is in the login address. The
     // client secret is the Worker secret LINKEDIN_CLIENT_SECRET, stored by the deploy workflow from
     // the GitHub repository secret of that name. See docs/setup/linkedin-app.md.
-    "LINKEDIN_CLIENT_ID": "",
+    "LINKEDIN_CLIENT_ID": "78ahsmcuu9tvn8",
     // Postiz's public API, which publishes to TikTok for a TikTok account linked to a Postiz
     // channel. Change it only for a self-hosted Postiz (https://<your-domain>/api/public/v1). The
     // API key is not here: it is the Worker secret POSTIZ_API_KEY, which the deploy workflow stores

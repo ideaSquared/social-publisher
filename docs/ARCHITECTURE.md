@@ -1662,6 +1662,10 @@ refresh, and focus moves to the next row's first button (or to the banner when n
 `pages/ApprovalQueue.tsx`, one post at a time. Both read `GET /approvals` once and filter by the
 venture switcher in the browser.
 
+- **Sort by.** Both views have "Sort by": Date (the default, the order of the API) or Venture
+  (`groupByVenture`: ventures by name, each one's posts in date order). By venture the list has one
+  section per venture, with no weeks or days and no "Approve all in this week". The choice is kept in
+  `localStorage` as `sp.approve.sort`. Changing it in the queue goes to the first post.
 - **Top.** "Post 3 of 112" and the venture (and the brand when its name differs), Previous, "See
   all as a list" and a closed "Keys" disclosure (hidden under 40rem, where there is no keyboard).
   The venture filter is the top-bar switcher; the page has no second one.

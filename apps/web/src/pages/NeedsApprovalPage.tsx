@@ -19,9 +19,11 @@ import {
   reopenPost,
   toApiError,
 } from '../api/client.js';
-import { accountProblems, groupByWeekAndDay, readTime } from '../approvals.js';
-import type { AccountChoice, WeekGroup } from '../approvals.js';
+import { accountProblems, groupByVenture, groupByWeekAndDay, readTime } from '../approvals.js';
+import type { AccountChoice, VentureGroup, WeekGroup } from '../approvals.js';
+import { useApprovalSort } from '../approvalSort.js';
 import { ApprovalChip } from '../components/ApprovalChip.js';
+import { ApprovalSortSelect } from '../components/ApprovalSortSelect.js';
 import { ConfirmAction } from '../components/ConfirmAction.js';
 import { TextAreaField, TextField } from '../components/fields.js';
 import { useReadyCount } from '../attention.js';
@@ -51,7 +53,7 @@ interface CardNotice {
 
 /**
  * The "Needs approval" page. By default one post at a time (`ApprovalQueue`); `?view=list` shows
- * every post by week and day, with "Approve all in this week", and `?state=rejected` the rejected
+ * every post by week and day, with "Approve all in this week", or by venture, and `?state=rejected` the rejected
  * posts. Deletions the generator asked for are listed first, when there are any.
  */
 export function NeedsApprovalPage() {
@@ -105,6 +107,7 @@ function ApprovalList({ filter }: { readonly filter: ApprovalFilter }) {
   const { state, update } = useResource(
     useCallback((signal: AbortSignal) => listApprovals(filter, signal), [filter]),
   );
+  const [sort, setSort] = useApprovalSort();
   const [choices, setChoices] = useState<Choices>({});
   const [notices, setNotices] = useState<Readonly<Record<string, CardNotice>>>({});
   const [busy, setBusy] = useState<string | undefined>(undefined);
@@ -167,34 +170,36 @@ function ApprovalList({ filter }: { readonly filter: ApprovalFilter }) {
       </>
     );
   }
-  const weeks = groupByWeekAndDay(items);
+  const cardProps: CardProps = {
+    filter,
+    choiceOf,
+    change,
+    notices,
+    setNotice,
+    busy,
+    setBusy,
+    onRemove: removePost,
+    onReport: (lines) => setReport((current) => [...(current ?? []), ...lines]),
+    update,
+    refresh,
+  };
 
   return (
     <>
       {done}
-      {weeks.map((week) => (
-        <WeekSection
-          key={week.monday ?? 'unplanned'}
-          week={week}
-          filter={filter}
-          choiceOf={choiceOf}
-          change={change}
-          notices={notices}
-          setNotice={setNotice}
-          busy={busy}
-          setBusy={setBusy}
-          onRemove={removePost}
-          onReport={(lines) => setReport((current) => [...(current ?? []), ...lines])}
-          update={update}
-          refresh={refresh}
-        />
-      ))}
+      <ApprovalSortSelect value={sort} onChange={setSort} />
+      {sort === 'venture'
+        ? groupByVenture(items).map((group) => (
+            <VentureSection key={group.id} group={group} {...cardProps} />
+          ))
+        : groupByWeekAndDay(items).map((week) => (
+            <WeekSection key={week.monday ?? 'unplanned'} week={week} {...cardProps} />
+          ))}
     </>
   );
 }
 
-interface SectionProps {
-  readonly week: WeekGroup;
+interface CardProps {
   readonly filter: ApprovalFilter;
   readonly choiceOf: (item: ApprovalItemDto, variant: VariantDto) => AccountChoice;
   readonly change: (
@@ -215,6 +220,10 @@ interface SectionProps {
     },
   ) => void;
   readonly refresh: () => void;
+}
+
+interface SectionProps extends CardProps {
+  readonly week: WeekGroup;
 }
 
 function weekHeading(week: WeekGroup): string {
@@ -239,6 +248,24 @@ function WeekSection(props: SectionProps) {
             <PostCard key={item.post.id} item={item} {...props} />
           ))}
         </div>
+      ))}
+    </section>
+  );
+}
+
+/** One venture's posts in date order, with no week or day headings. */
+function VentureSection({
+  group,
+  ...props
+}: CardProps & {
+  readonly group: VentureGroup;
+}) {
+  const headingId = useId();
+  return (
+    <section className="approval-week" aria-labelledby={headingId}>
+      <h2 id={headingId}>{group.name}</h2>
+      {group.items.map((item) => (
+        <PostCard key={item.post.id} item={item} heading="h3" {...props} />
       ))}
     </section>
   );
@@ -472,6 +499,7 @@ function ApproveWeek({
 
 function PostCard({
   item,
+  heading: Heading = 'h4',
   filter,
   choiceOf,
   change,
@@ -482,7 +510,11 @@ function PostCard({
   onRemove,
   onReport,
   refresh,
-}: SectionProps & { readonly item: ApprovalItemDto }) {
+}: CardProps & {
+  readonly item: ApprovalItemDto;
+  /** One level below the heading the card is under. */
+  readonly heading?: 'h3' | 'h4';
+}) {
   const { post } = item;
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
@@ -557,9 +589,9 @@ function PostCard({
           <VideoCover video={post.video} title={title} className="approval-cover" />
         )}
         <div>
-          <h4 id={headingId}>
+          <Heading id={headingId}>
             <Link to={composer}>{title}</Link>
-          </h4>
+          </Heading>
           <p className="meta">
             {item.workspaceName} · Brand: {post.brandName}
             {post.campaignName !== null && <> · Campaign: {post.campaignName}</>}

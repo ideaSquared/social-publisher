@@ -116,6 +116,35 @@ describe('the approval list', () => {
     expect(posts).toEqual(['Post a', 'Post b', 'Post c']);
   });
 
+  it('sorts by venture only, with no weeks or days', async () => {
+    const user = userEvent.setup();
+    const of = (id: string, workspaceId: string, workspaceName: string, plannedOn: string) => ({
+      ...item(id, { workspaceId, plannedOn }),
+      workspaceName,
+    });
+    mockApi({
+      ...session,
+      ...summary(3),
+      ...approvals([
+        of('a', 'w-z', 'Zebra', '2099-01-06'),
+        of('b', 'w-a', 'Apple', '2099-01-07'),
+        of('c', 'w-z', 'Zebra', '2099-01-14'),
+      ]),
+    });
+    renderApp();
+    await screen.findByRole('article', { name: 'Post a' });
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'venture');
+    const names = (level: number) =>
+      screen.getAllByRole('heading', { level }).map((heading) => heading.textContent);
+    expect(names(2)).toEqual(['Apple', 'Zebra']);
+    expect(names(3)).toEqual(['Post b', 'Post a', 'Post c']);
+    expect(
+      screen.queryByRole('button', { name: 'Approve all in this week' }),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'date');
+    expect(names(3)).toEqual(['Tue 6 Jan 2099', 'Wed 7 Jan 2099', 'Wed 14 Jan 2099']);
+  });
+
   it('shows everything needed to decide: details, notes, captions, counts, times and image', async () => {
     mockApi({
       ...session,

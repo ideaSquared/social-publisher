@@ -64,6 +64,26 @@ export function groupByWeekAndDay(items: readonly ApprovalItemDto[]): WeekGroup[
   });
 }
 
+export interface VentureGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly items: readonly ApprovalItemDto[];
+}
+
+/** Groups posts by venture, in name order. Each venture's posts keep the order they came in. */
+export function groupByVenture(items: readonly ApprovalItemDto[]): VentureGroup[] {
+  const groups = new Map<string, { id: string; name: string; items: ApprovalItemDto[] }>();
+  for (const item of items) {
+    const id = item.post.workspaceId;
+    const group = groups.get(id) ?? { id, name: item.workspaceName, items: [] };
+    group.items.push(item);
+    groups.set(id, group);
+  }
+  return [...groups.values()].sort(
+    (a, b) => a.name.localeCompare(b.name, 'en-GB') || (a.id < b.id ? -1 : 1),
+  );
+}
+
 /** What a person has done to one account of a post on the approval page, before approving. */
 export interface AccountChoice {
   /** Ticked accounts are scheduled when the post is approved. */

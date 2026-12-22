@@ -1,0 +1,34 @@
+# Version updates run monthly in grouped minor/patch PRs; majors come as their own PRs. Security updates are a separate repo setting and are not limited by this schedule.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+      time: '06:00'
+      timezone: Europe/London
+    commit-message:
+      prefix: chore(deps)
+    cooldown:
+      default-days: 3
+    ignore:
+      # Node.js majors are a deliberate change, not a routine PR (ideaSquared standard: 24 LTS).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: '06:00'
+      timezone: Europe/London
+    commit-message:
+      prefix: chore(deps)
+    cooldown:
+      default-days: 3
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]

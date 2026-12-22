@@ -127,6 +127,28 @@
 }
 
 /* The approval page. */
+.approval-sort {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  width: fit-content;
+  white-space: nowrap;
+}
+
+.approval-sort select {
+  width: auto;
+}
+
+/* In the list it stands alone under the view links. */
+.calendar-views ~ .approval-sort {
+  margin-top: var(--sp-4);
+}
+
+/* Sorted by venture, a card is an h3. It looks the same as under a day. */
+.approval-card-head h3 {
+  font-size: var(--fs-h4);
+}
+
 .approval-week > h2 {
   margin: var(--sp-8) 0 var(--sp-2);
 }

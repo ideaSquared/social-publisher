@@ -688,6 +688,41 @@ describe('the queue as a whole', () => {
     expect(texts(document, '.queue-progress span')).toEqual(['AdoptDontShop · Alpha']);
   });
 
+  it('sorts by venture, goes through one venture before the next, and remembers it', async () => {
+    const user = userEvent.setup();
+    const of = (id: string, workspaceId: string, workspaceName: string) =>
+      approvalItemDto({
+        post: postDto({ id, workspaceId, title: `Post ${id}`, variants: [linkedin(`${id}-li`)] }),
+        workspaceName,
+      });
+    mockApi({
+      ...TWO_VENTURES,
+      ...approvals([
+        of('1', ISQ, 'ideaSquared'),
+        of('2', ADS, 'AdoptDontShop'),
+        of('3', ISQ, 'ideaSquared'),
+        of('4', ADS, 'AdoptDontShop'),
+      ]),
+    });
+    const view = renderApp(QUEUE);
+    await screen.findByRole('heading', { level: 2, name: 'Post 1' });
+    const sort = screen.getByLabelText('Sort by');
+    expect(sort).toHaveValue('date');
+    await user.selectOptions(sort, 'venture');
+    expect(sort).toHaveFocus();
+    const seen = [postHeading().textContent];
+    for (let step = 0; step < 3; step += 1) {
+      await user.click(screen.getByRole('button', { name: 'Skip' }));
+      seen.push(postHeading().textContent);
+    }
+    expect(seen).toEqual(['Post 2', 'Post 4', 'Post 1', 'Post 3']);
+    view.unmount();
+    renderApp('/needs-approval?post=4');
+    await screen.findByRole('heading', { level: 2, name: 'Post 4' });
+    expect(screen.getByLabelText('Sort by')).toHaveValue('venture');
+    expect(progress()).toBe('Post 2 of 4');
+  });
+
   it('opens at the post named in the address, as after "Edit post"', async () => {
     mockApi({ ...SESSION, ...summary, ...approvals([item('a'), item('b'), item('c')]) });
     renderApp('/needs-approval?post=b');

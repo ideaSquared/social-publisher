@@ -18,11 +18,14 @@ import {
 } from '../api/client.js';
 import {
   accountsToApprove,
+  groupByVenture,
   nextInQueue,
   previousInQueue,
   queueProblems,
   readTime,
 } from '../approvals.js';
+import { useApprovalSort } from '../approvalSort.js';
+import { ApprovalSortSelect } from '../components/ApprovalSortSelect.js';
 import { useIncludeByHand } from '../byHand.js';
 import { useReadyCount } from '../attention.js';
 import { UNTITLED_POST } from '../format.js';
@@ -82,6 +85,7 @@ export function ApprovalQueue() {
   const [reason, setReason] = useState('');
   const [showProblems, setShowProblems] = useState(false);
   const [includeByHand, setIncludeByHand] = useIncludeByHand();
+  const [sort, setSort] = useApprovalSort();
   const heading = useRef<HTMLHeadingElement | null>(null);
   const reasonField = useRef<HTMLInputElement | null>(null);
   const rejectButton = useRef<HTMLButtonElement | null>(null);
@@ -109,8 +113,10 @@ export function ApprovalQueue() {
   }, [status]);
 
   const all = state.status === 'ready' ? state.data.items : [];
-  const items =
+  const chosen =
     venture === undefined ? all : all.filter((item) => item.post.workspaceId === venture.id);
+  const items =
+    sort === 'venture' ? groupByVenture(chosen).flatMap((group) => group.items) : chosen;
   const waiting = items.filter((item) => decided[item.post.id] === undefined);
   const ids = waiting.map((item) => item.post.id);
   const index = Math.max(0, currentId === undefined ? 0 : ids.indexOf(currentId));
@@ -323,6 +329,17 @@ export function ApprovalQueue() {
               Previous
             </button>
           )}
+          <ApprovalSortSelect
+            value={sort}
+            onChange={(next) => {
+              setSort(next);
+              // A new order starts at its first post. Focus stays on the control.
+              setCurrentId(undefined);
+              setRejecting(false);
+              setReason('');
+              setShowProblems(false);
+            }}
+          />
           <label className="check queue-byhand">
             <input
               type="checkbox"

@@ -382,7 +382,7 @@ function ApproveWeek({
             variantIds: entry.schedule.map((variant) => variant.id),
             ...postedBody(entry.posted),
             ...(nextSlot ? { useNextFreeSlot: true } : {}),
-            times: typedTimes(entry.item, entry.schedule, choiceOf),
+            times: typedTimes(entry.item, entry.ticked, choiceOf),
           })),
       });
       const lines: string[] = [];
@@ -596,7 +596,7 @@ function PostCard({
       const response = await approvePost(post.id, {
         variantIds,
         ...postedBody(decided.posted),
-        times: typedTimes(item, decided.schedule, choiceOf),
+        times: typedTimes(item, decided.ticked, choiceOf),
         ...(useNextFreeSlot ? { useNextFreeSlot: true } : {}),
       });
       return {
@@ -897,7 +897,7 @@ function AccountRow({
           </span>
         </label>
       )}
-      {waiting && posted ? null : waiting ? (
+      {waiting ? (
         <TextField
           label={`Time (${item.workspaceTimezone})`}
           {...('at' in time

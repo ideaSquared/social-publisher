@@ -75,7 +75,9 @@ function stateMessage(post: Post): string {
  *   not scheduled yet: it stays a draft with its time kept and `awaitingWindow` set, and the
  *   scheduler schedules it once the time is inside the window. The other accounts go ahead.
  * - `postedVariantIds` are by-hand accounts the person has already posted. They are marked as
- *   posted, exactly as from Ready to post, and need no time and no check of the platform's rules.
+ *   posted, as from Ready to post, and need no time and no check of the platform's rules. A time
+ *   still ahead is kept as the posted time: it was scheduled in the platform's own app, so the
+ *   calendar shows it on that day and no other post is given its slot.
  */
 export function approvePost(db: Database, postId: string, options: ApproveOptions): ApproveResult {
   const now = options.now ?? new Date();
@@ -307,13 +309,15 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
         .run();
     }
     for (const row of posted) {
+      const typedTime = options.times?.[row.variant.id];
+      const at = typedTime === undefined ? row.variant.plannedAt : new Date(typedTime);
       tx.update(publicationVariants)
         .set({
           status: 'published',
           // The planned time is kept, so "Undo" on the post puts it back to waiting for that time.
-          scheduledAt: row.variant.plannedAt ?? now,
-          // The same instant as the approval: `unapprovePost` knows it by that.
-          publishedAt: now,
+          scheduledAt: at ?? now,
+          publishedAt: at !== null && at.getTime() > now.getTime() ? at : now,
+          ...(typedTime === undefined ? {} : { plannedAt: at, plannedAtSource: 'manual' as const }),
           awaitingWindow: false,
           ...FRESH_ATTEMPT,
           updatedAt: now,
@@ -420,18 +424,18 @@ export function unapprovePost(db: Database, postId: string, now = new Date()): v
         status: publicationVariants.status,
         handledOutside: publicationVariants.handledOutside,
         externalPostId: publicationVariants.externalPostId,
-        publishedAt: publicationVariants.publishedAt,
+        updatedAt: publicationVariants.updatedAt,
       })
       .from(publicationVariants)
       .where(eq(publicationVariants.postId, post.id))
       .all();
+    // Last changed at the instant of the approval, so the approval is what marked it.
     const markedByApproval = variants.filter(
       (variant) =>
         variant.status === 'published' &&
         !variant.handledOutside &&
         variant.externalPostId === null &&
-        variant.publishedAt !== null &&
-        variant.publishedAt.getTime() === post.approvalDecidedAt?.getTime(),
+        variant.updatedAt.getTime() === post.approvalDecidedAt?.getTime(),
     );
     if (
       variants.some(

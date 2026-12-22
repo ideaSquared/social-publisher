@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -533,12 +533,15 @@ describe('what a post shows', () => {
     expect(ticks).toHaveLength(1);
     await user.click(ticks[0] as HTMLElement);
     expect(texts(document, '.queue-note')).toEqual([]);
-    expect(screen.getByLabelText('When, TikTok @alpha_tt')).toBeDisabled();
+    // The time it was scheduled for on TikTok can still be put right.
+    fireEvent.change(screen.getByLabelText('When, TikTok @alpha_tt'), {
+      target: { value: '2099-01-08T18:30' },
+    });
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() =>
       expect(calls.find((call) => call.path === '/posts/a/approve')?.body).toEqual({
         variantIds: ['a-li'],
-        times: {},
+        times: { 'a-tt': '2099-01-08T18:30:00.000Z' },
         useNextFreeSlot: true,
         postedVariantIds: ['a-tt'],
       }),

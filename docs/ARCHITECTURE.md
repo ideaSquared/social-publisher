@@ -1688,8 +1688,10 @@ venture switcher in the browser.
   ahead), with nothing to do on them.
 - **Already posted.** A by-hand row has "I've already posted or scheduled this" (also in the list).
   Approve then sends the account in `postedVariantIds`, and it becomes `published` as with
-  `mark-posted`, so it never reaches Ready to post. It needs no time and no platform check. Undo
-  returns it to a draft: `unapprove` knows it by a published time equal to the approval's.
+  `mark-posted`, so it never reaches Ready to post. It needs no time and no platform check. A time
+  still ahead ("When", the time set in the platform's own app) is its `publishedAt`, so the calendar
+  shows it that day and its slot stays taken; otherwise `publishedAt` is now. Undo returns it to a
+  draft: `unapprove` knows it by an `updatedAt` equal to the approval's time.
 - **Decisions.** A bar, sticky at the bottom of the screen (above the tab bar on a phone): Approve
   (the page's one signal-coloured button), Reject and Skip. Reject swaps the bar for "Reason
   (optional)", Reject post and Cancel (Escape). Approve first checks the account problems in the

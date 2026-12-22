@@ -188,7 +188,7 @@ export function ApprovalQueue() {
       return;
     }
     const typed: Record<string, string> = {};
-    for (const variant of drafts) {
+    for (const variant of [...drafts, ...done]) {
       const input = timeOf(item, variant);
       if (input === plannedInput(item, variant)) continue;
       const read = readTime(input, item.workspaceTimezone);
@@ -744,7 +744,7 @@ function QueueAccount({
         <input
           id={`${id}-when`}
           type="datetime-local"
-          disabled={!editable || leftOut || posted}
+          disabled={!editable || leftOut}
           value={time}
           aria-invalid={timeProblem && (showProblems || time === '') ? true : undefined}
           aria-describedby={problems.length > 0 ? `${id}-problems` : undefined}

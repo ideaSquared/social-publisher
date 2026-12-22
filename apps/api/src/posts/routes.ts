@@ -439,6 +439,9 @@ export function postRoutes({
           ...(item.variantIds === undefined ? {} : { variantIds: item.variantIds }),
           ...(item.times === undefined ? {} : { times: item.times }),
           ...(item.useNextFreeSlot === undefined ? {} : { useNextFreeSlot: item.useNextFreeSlot }),
+          ...(item.postedVariantIds === undefined
+            ? {}
+            : { postedVariantIds: item.postedVariantIds }),
         }),
       );
     });

@@ -90,7 +90,12 @@ export interface AccountChoice {
   readonly ticked: boolean;
   /** The time field, as "YYYY-MM-DDTHH:mm" in the workspace's zone. Empty means no time. */
   readonly time: string;
+  /** The person has already posted it by hand: approving marks it as posted instead of scheduling it. */
+  readonly posted?: boolean;
 }
+
+/** On a by-hand account of a post waiting for approval. Approving then marks it as posted. */
+export const ALREADY_POSTED_LABEL = "I've already posted or scheduled this";
 
 /** The instant a time field holds, or why it cannot. */
 export function readTime(

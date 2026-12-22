@@ -1078,6 +1078,62 @@ describe('TikTok can only be scheduled 30 days ahead', () => {
     });
   });
 
+  it('marks a by-hand account already posted, so it never comes back, and Undo returns it', async () => {
+    const post = await heldPost([
+      { account: 'x', at: '2099-03-21T12:30:00.000Z' },
+      { account: 'tiktok', at: '2099-03-21T17:00:00.000Z' },
+    ]);
+    const tiktokId = variantFor(post, 'tiktok').id;
+    const result = await approve(post.id, { postedVariantIds: [tiktokId] });
+    expect(result).toMatchObject({
+      scheduledAccounts: 1,
+      draftAccounts: 0,
+      waitingForTiktok: [],
+    });
+    const after = await reload(post.id);
+    expect(variantFor(after, 'x').status).toBe('scheduled');
+    expect(variantFor(after, 'tiktok')).toMatchObject({
+      status: 'published',
+      publishedAt: now.toISOString(),
+    });
+    await tick(new Date('2099-03-21T17:00:00.000Z'));
+    await run((deps) => runTick(deps), FAR_FUTURE);
+    expect(variantFor(await reload(post.id), 'tiktok').status).toBe('published');
+    await withDb((db) => unapprovePost(db, post.id));
+    const undone = await reload(post.id);
+    expect(undone.approvalState).toBe('awaiting_approval');
+    expect(variantFor(undone, 'tiktok')).toMatchObject({
+      status: 'draft',
+      publishedAt: null,
+      scheduledAt: null,
+      plannedAt: '2099-03-21T17:00:00.000Z',
+    });
+  });
+
+  it('approves a post whose only account is already posted, with no time and through the API', async () => {
+    const post = await heldPost([{ account: 'tiktok' }]);
+    const postedVariantIds = [variantFor(post, 'tiktok').id];
+    const response = await alice.post('/api/v1/approvals/approve-many', {
+      posts: [{ postId: post.id, variantIds: [], postedVariantIds }],
+    });
+    expect(response.body.results).toMatchObject([{ outcome: 'approved', scheduledAccounts: 0 }]);
+    const after = await reload(post.id);
+    expect(after.approvalState).toBe('approved');
+    expect(variantFor(after, 'tiktok').status).toBe('published');
+  });
+
+  it('refuses to mark an account the app posts to as already posted, and changes nothing', async () => {
+    const post = await heldPost([
+      { account: 'x', at: '2099-03-22T12:30:00.000Z' },
+      { account: 'instagram', at: '2099-03-22T12:30:00.000Z' },
+    ]);
+    const response = await alice.post(`/api/v1/posts/${post.id}/approve`, {
+      postedVariantIds: [variantFor(post, 'instagram').id],
+    });
+    expect(response.status).toBe(400);
+    expect((await reload(post.id)).approvalState).toBe('awaiting_approval');
+  });
+
   it('schedules the held TikTok account once its time is inside the window, and not before', async () => {
     const post = await heldPost([{ account: 'tiktok', at: '2099-03-20T17:00:00.000Z' }]);
     // Approving with only TikTok ticked and far ahead still works.

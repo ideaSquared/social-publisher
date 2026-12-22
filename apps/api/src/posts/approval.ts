@@ -74,6 +74,8 @@ function stateMessage(post: Post): string {
  *   (TikTok's limit on scheduling in its own app; accounts the app posts to have none) is approved but
  *   not scheduled yet: it stays a draft with its time kept and `awaitingWindow` set, and the
  *   scheduler schedules it once the time is inside the window. The other accounts go ahead.
+ * - `postedVariantIds` are by-hand accounts the person has already posted. They are marked as
+ *   posted, exactly as from Ready to post, and need no time and no check of the platform's rules.
  */
 export function approvePost(db: Database, postId: string, options: ApproveOptions): ApproveResult {
   const now = options.now ?? new Date();
@@ -103,8 +105,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
 
     // TikTok's 30 day limit is on scheduling by hand in TikTok. An account the app posts to
     // itself (through Postiz or its own login) is sent at its time, so it has no such limit.
-    const byHandTiktok = (row: (typeof rows)[number]): boolean =>
-      row.platform === 'tiktok' &&
+    const byHand = (row: (typeof rows)[number]): boolean =>
       variantModeOf(
         row,
         post.format,
@@ -113,8 +114,23 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
         content.video !== null,
         row.variant.handledOutside,
       ) === 'manual';
+    const byHandTiktok = (row: (typeof rows)[number]): boolean =>
+      row.platform === 'tiktok' && byHand(row);
 
     const eligible = rows.filter((row) => row.variant.status === 'draft');
+    const postedIds = new Set(options.postedVariantIds ?? []);
+    const posted = eligible.filter((row) => postedIds.has(row.variant.id));
+    const notPostable = [...postedIds].filter(
+      (variantId) => !posted.some((row) => row.variant.id === variantId && byHand(row)),
+    );
+    if (notPostable.length > 0) {
+      throw invalid(
+        notPostable.map((variantId) => ({
+          path: 'postedVariantIds',
+          message: `${variantId} is not an account of this post that is waiting to be posted by hand.`,
+        })),
+      );
+    }
     let ticked = eligible;
     if (options.variantIds !== undefined) {
       const wanted = new Set(options.variantIds);
@@ -131,7 +147,8 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
       }
       ticked = eligible.filter((row) => wanted.has(row.variant.id));
     }
-    if (ticked.length === 0) {
+    ticked = ticked.filter((row) => !postedIds.has(row.variant.id));
+    if (ticked.length === 0 && posted.length === 0) {
       throw invalid([
         {
           path: 'variantIds',
@@ -289,6 +306,23 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
         .where(and(eq(publicationVariants.id, item.id), eq(publicationVariants.status, 'draft')))
         .run();
     }
+    for (const row of posted) {
+      tx.update(publicationVariants)
+        .set({
+          status: 'published',
+          // The planned time is kept, so "Undo" on the post puts it back to waiting for that time.
+          scheduledAt: row.variant.plannedAt ?? now,
+          // The same instant as the approval: `unapprovePost` knows it by that.
+          publishedAt: now,
+          awaitingWindow: false,
+          ...FRESH_ATTEMPT,
+          updatedAt: now,
+        })
+        .where(
+          and(eq(publicationVariants.id, row.variant.id), eq(publicationVariants.status, 'draft')),
+        )
+        .run();
+    }
     tx.update(posts)
       .set({
         approvalState: 'approved',
@@ -302,7 +336,7 @@ export function approvePost(db: Database, postId: string, options: ApproveOption
     return {
       postId: post.id,
       scheduledAccounts: chosen.filter((item) => !item.awaiting).length,
-      draftAccounts: rows.length - chosen.length,
+      draftAccounts: rows.length - chosen.length - posted.length,
       waitingForTiktok,
     };
   });
@@ -369,7 +403,8 @@ const UNDOABLE_STATUSES = new Set(['draft', 'scheduled', 'ready_to_post', 'cance
  * Takes back an approval ("Undo" on the approval page): the post waits for approval again and
  * its scheduled accounts become drafts, with their times kept as plans. Refused unless the post
  * is approved and none of its accounts has been published, is publishing, or has been tried
- * (failed). Accounts handled outside the app are not touched. One transaction, so the engine
+ * (failed). By-hand accounts marked as posted by that same approval become drafts again too.
+ * Accounts handled outside the app are not touched. One transaction, so the engine
  * cannot claim an account half way through.
  */
 export function unapprovePost(db: Database, postId: string, now = new Date()): void {
@@ -381,14 +416,30 @@ export function unapprovePost(db: Database, postId: string, now = new Date()): v
     }
     const variants = tx
       .select({
+        id: publicationVariants.id,
         status: publicationVariants.status,
         handledOutside: publicationVariants.handledOutside,
+        externalPostId: publicationVariants.externalPostId,
+        publishedAt: publicationVariants.publishedAt,
       })
       .from(publicationVariants)
       .where(eq(publicationVariants.postId, post.id))
       .all();
+    const markedByApproval = variants.filter(
+      (variant) =>
+        variant.status === 'published' &&
+        !variant.handledOutside &&
+        variant.externalPostId === null &&
+        variant.publishedAt !== null &&
+        variant.publishedAt.getTime() === post.approvalDecidedAt?.getTime(),
+    );
     if (
-      variants.some((variant) => !variant.handledOutside && !UNDOABLE_STATUSES.has(variant.status))
+      variants.some(
+        (variant) =>
+          !variant.handledOutside &&
+          !UNDOABLE_STATUSES.has(variant.status) &&
+          !markedByApproval.includes(variant),
+      )
     ) {
       throw conflict('Part of this post has already gone out, so the approval cannot be undone.');
     }
@@ -396,6 +447,7 @@ export function unapprovePost(db: Database, postId: string, now = new Date()): v
       .set({
         status: 'draft',
         scheduledAt: null,
+        publishedAt: null,
         awaitingWindow: false,
         ...FRESH_ATTEMPT,
         updatedAt: now,
@@ -407,6 +459,10 @@ export function unapprovePost(db: Database, postId: string, now = new Date()): v
           or(
             eq(publicationVariants.status, 'scheduled'),
             eq(publicationVariants.status, 'ready_to_post'),
+            inList(
+              publicationVariants.id,
+              markedByApproval.map((variant) => variant.id),
+            ),
           ),
         ),
       )

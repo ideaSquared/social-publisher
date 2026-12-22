@@ -17,6 +17,7 @@ import {
   unapprovePost,
 } from '../api/client.js';
 import {
+  ALREADY_POSTED_LABEL,
   accountsToApprove,
   groupByVenture,
   nextInQueue,
@@ -80,6 +81,8 @@ export function ApprovalQueue() {
     () => searchParams.get('post') ?? undefined,
   );
   const [times, setTimes] = useState<Readonly<Record<string, string>>>({});
+  /** By-hand accounts ticked as already posted. */
+  const [posted, setPosted] = useState<ReadonlySet<string>>(new Set());
   const [status, setStatus] = useState<StatusLine | undefined>(undefined);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
@@ -159,20 +162,24 @@ export function ApprovalQueue() {
 
   function approve(item: ApprovalItemDto): void {
     const { post } = item;
-    const drafts = accountsToApprove(post, includeByHand).approve;
+    const done = post.variants.filter(
+      (variant) => variant.status === 'draft' && posted.has(variant.id),
+    );
+    const drafts = accountsToApprove(post, includeByHand).approve.filter(
+      (variant) => !posted.has(variant.id),
+    );
+    const none = drafts.length === 0 && done.length === 0;
     const now = new Date();
     const blocked = drafts.some((variant) =>
       queueProblems(post, variant, timeOf(item, variant), item.workspaceTimezone, now).some(
         (problem) => !problem.note,
       ),
     );
-    if (drafts.length === 0 || blocked) {
+    if (none || blocked) {
       setShowProblems(true);
       say(
         'error',
-        drafts.length === 0
-          ? 'Not approved. Add an account first.'
-          : 'Not approved. Fix the problems first.',
+        none ? 'Not approved. Add an account first.' : 'Not approved. Fix the problems first.',
       );
       const first = document.querySelector<HTMLInputElement>(
         '.queue-account input:invalid, .queue-account input[aria-invalid="true"]',
@@ -193,6 +200,7 @@ export function ApprovalQueue() {
       variantIds: drafts.map((variant) => variant.id),
       times: typed,
       useNextFreeSlot: true,
+      ...(done.length === 0 ? {} : { postedVariantIds: done.map((variant) => variant.id) }),
     }).then(
       () => {
         refresh();
@@ -404,6 +412,15 @@ export function ApprovalQueue() {
           onTime={(variant, value) =>
             setTimes((existing) => ({ ...existing, [variant.id]: value }))
           }
+          posted={posted}
+          onPosted={(variant, value) =>
+            setPosted((existing) => {
+              const next = new Set(existing);
+              if (value) next.add(variant.id);
+              else next.delete(variant.id);
+              return next;
+            })
+          }
           showProblems={showProblems}
           includeByHand={includeByHand}
           composer={composerOf(current)}
@@ -549,6 +566,8 @@ function QueuePost({
   heading,
   timeOf,
   onTime,
+  posted: alreadyPosted,
+  onPosted,
   showProblems,
   includeByHand,
   composer,
@@ -559,6 +578,8 @@ function QueuePost({
   readonly includeByHand: boolean;
   readonly timeOf: (variant: VariantDto) => string;
   readonly onTime: (variant: VariantDto, value: string) => void;
+  readonly posted: ReadonlySet<string>;
+  readonly onPosted: (variant: VariantDto, value: boolean) => void;
   readonly showProblems: boolean;
   readonly composer: string;
   readonly editState: { readonly returnTo: string };
@@ -652,7 +673,9 @@ function QueuePost({
               time={timeOf(variant)}
               onTime={(value) => onTime(variant, value)}
               showProblems={showProblems}
-              leftOut={leftOut.has(variant.id)}
+              posted={alreadyPosted.has(variant.id)}
+              onPosted={(value) => onPosted(variant, value)}
+              leftOut={leftOut.has(variant.id) && !alreadyPosted.has(variant.id)}
               now={now}
               composer={composer}
               editState={editState}
@@ -677,6 +700,8 @@ function QueueAccount({
   variant,
   time,
   onTime,
+  posted,
+  onPosted,
   showProblems,
   leftOut,
   now,
@@ -688,6 +713,8 @@ function QueueAccount({
   readonly leftOut: boolean;
   readonly time: string;
   readonly onTime: (value: string) => void;
+  readonly posted: boolean;
+  readonly onPosted: (value: boolean) => void;
   readonly showProblems: boolean;
   readonly now: Date;
   readonly composer: string;
@@ -698,7 +725,7 @@ function QueueAccount({
   const name = `${rules.label} ${formatAccountName(variant.platform, variant.handle)}`;
   const editable = variant.status === 'draft' && item.canManage;
   const problems =
-    variant.status === 'draft' && !leftOut
+    variant.status === 'draft' && !leftOut && !posted
       ? queueProblems(item.post, variant, time, item.workspaceTimezone, now)
       : [];
   const timeProblem = problems.some((problem) => problem.time && !problem.note);
@@ -717,13 +744,26 @@ function QueueAccount({
         <input
           id={`${id}-when`}
           type="datetime-local"
-          disabled={!editable || leftOut}
+          disabled={!editable || leftOut || posted}
           value={time}
           aria-invalid={timeProblem && (showProblems || time === '') ? true : undefined}
           aria-describedby={problems.length > 0 ? `${id}-problems` : undefined}
           onChange={(event) => onTime(event.target.value)}
         />
       </label>
+      {editable && variant.publishMode === 'manual' && (
+        <label className="check queue-posted">
+          <input
+            type="checkbox"
+            checked={posted}
+            onChange={(event) => onPosted(event.target.checked)}
+          />
+          <span>
+            {ALREADY_POSTED_LABEL}
+            <span className="visually-hidden">, {name}</span>
+          </span>
+        </label>
+      )}
       {leftOut && <p className="queue-note">Left out: you post this by hand. It stays a draft.</p>}
       {problems.length > 0 && (
         <div className="queue-problems" id={`${id}-problems`}>

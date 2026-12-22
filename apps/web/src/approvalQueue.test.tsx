@@ -503,6 +503,48 @@ describe('what a post shows', () => {
     window.localStorage.removeItem('sp.approve.includeByHand');
   });
 
+  it('approves and marks a by-hand account as already posted, even when by-hand ones are left out', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem('sp.approve.includeByHand', 'false');
+    const { calls } = mockApi({
+      ...SESSION,
+      ...summary,
+      ...approvals([
+        item('a', {
+          variants: [
+            linkedin('a-li', { publishMode: 'automatic' }),
+            variantDto({
+              id: 'a-tt',
+              platform: 'tiktok',
+              handle: 'alpha_tt',
+              status: 'draft',
+              publishMode: 'manual',
+              plannedAt: null,
+            }),
+          ],
+        }),
+      ]),
+      ...approved('a'),
+    });
+    renderApp(QUEUE);
+    await screen.findByRole('heading', { name: 'Post a' });
+    // Only the by-hand account can be ticked.
+    const ticks = screen.getAllByRole('checkbox', { name: /already posted or scheduled/ });
+    expect(ticks).toHaveLength(1);
+    await user.click(ticks[0] as HTMLElement);
+    expect(texts(document, '.queue-note')).toEqual([]);
+    expect(screen.getByLabelText('When, TikTok @alpha_tt')).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.path === '/posts/a/approve')?.body).toEqual({
+        variantIds: ['a-li'],
+        times: {},
+        useNextFreeSlot: true,
+        postedVariantIds: ['a-tt'],
+      }),
+    );
+  });
+
   it('flags a past time and a caption over the limit in one short line each, with the fix', async () => {
     mockApi({
       ...SESSION,

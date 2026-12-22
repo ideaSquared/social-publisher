@@ -19,7 +19,13 @@ import {
   reopenPost,
   toApiError,
 } from '../api/client.js';
-import { accountProblems, groupByVenture, groupByWeekAndDay, readTime } from '../approvals.js';
+import {
+  ALREADY_POSTED_LABEL,
+  accountProblems,
+  groupByVenture,
+  groupByWeekAndDay,
+  readTime,
+} from '../approvals.js';
 import type { AccountChoice, VentureGroup, WeekGroup } from '../approvals.js';
 import { useApprovalSort } from '../approvalSort.js';
 import { ApprovalChip } from '../components/ApprovalChip.js';
@@ -277,13 +283,22 @@ function plan(
   choiceOf: SectionProps['choiceOf'],
   now: Date,
 ): {
+  /** Every account that approving acts on: those to schedule and those already posted. */
   readonly ticked: readonly VariantDto[];
+  /** The ticked accounts to schedule. */
+  readonly schedule: readonly VariantDto[];
+  /** The ticked accounts to mark as posted. */
+  readonly posted: readonly VariantDto[];
   readonly blocked: readonly { readonly variant: VariantDto; readonly problems: string[] }[];
 } {
+  const isPosted = (variant: VariantDto) => choiceOf(item, variant).posted === true;
   const ticked = item.post.variants.filter(
-    (variant) => variant.status === 'draft' && choiceOf(item, variant).ticked,
+    (variant) =>
+      variant.status === 'draft' && (choiceOf(item, variant).ticked || isPosted(variant)),
   );
-  const blocked = ticked
+  const posted = ticked.filter(isPosted);
+  const schedule = ticked.filter((variant) => !isPosted(variant));
+  const blocked = schedule
     .map((variant) => ({
       variant,
       problems: accountProblems(
@@ -295,8 +310,12 @@ function plan(
       ),
     }))
     .filter((entry) => entry.problems.length > 0);
-  return { ticked, blocked };
+  return { ticked, schedule, posted, blocked };
 }
+
+/** The part of the request that marks accounts as posted, when there are any. */
+const postedBody = (posted: readonly VariantDto[]) =>
+  posted.length === 0 ? {} : { postedVariantIds: posted.map((variant) => variant.id) };
 
 /** Request times for the accounts whose field differs from the planned time. */
 function typedTimes(
@@ -360,7 +379,8 @@ function ApproveWeek({
           .filter((entry) => entry.ticked.length > 0)
           .map((entry) => ({
             postId: entry.item.post.id,
-            variantIds: entry.ticked.map((variant) => variant.id),
+            variantIds: entry.schedule.map((variant) => variant.id),
+            ...postedBody(entry.posted),
             ...(nextSlot ? { useNextFreeSlot: true } : {}),
             times: typedTimes(entry.item, entry.ticked, choiceOf),
           })),
@@ -373,12 +393,17 @@ function ApproveWeek({
         (sum, result) => sum + result.scheduledAccounts,
         0,
       );
+      const markedPosted = plans
+        .filter((entry) => approvedIds.has(entry.item.post.id))
+        .reduce((sum, entry) => sum + entry.posted.length, 0);
       const tiktokWaiting = response.results.reduce(
         (sum, result) => sum + result.waitingForTiktok,
         0,
       );
       lines.push(
-        `${approvedIds.size} ${approvedIds.size === 1 ? 'post' : 'posts'} approved, ${accountsDone} ${accountsDone === 1 ? 'account' : 'accounts'} scheduled.${
+        `${approvedIds.size} ${approvedIds.size === 1 ? 'post' : 'posts'} approved, ${accountsDone} ${accountsDone === 1 ? 'account' : 'accounts'} scheduled${
+          markedPosted > 0 ? `, ${markedPosted} marked as posted` : ''
+        }.${
           tiktokWaiting > 0
             ? ` ${tiktokWaiting} TikTok ${tiktokWaiting === 1 ? 'account is' : 'accounts are'} more than ${TIKTOK_SCHEDULE_WINDOW_DAYS} days away and will be scheduled automatically once they are inside that window.`
             : ''
@@ -436,8 +461,14 @@ function ApproveWeek({
               Posts: {willGo.length} to approve, {skipped} left alone.
             </li>
             <li>
-              Accounts to schedule: {willGo.reduce((sum, entry) => sum + entry.ticked.length, 0)}.
+              Accounts to schedule: {willGo.reduce((sum, entry) => sum + entry.schedule.length, 0)}.
             </li>
+            {willGo.some((entry) => entry.posted.length > 0) && (
+              <li>
+                Accounts to mark as posted:{' '}
+                {willGo.reduce((sum, entry) => sum + entry.posted.length, 0)}.
+              </li>
+            )}
           </ul>
           {withProblems.length > 0 && (
             <>
@@ -561,14 +592,17 @@ function PostCard({
 
   function approve(useNextFreeSlot: boolean): Promise<void> {
     return run(async () => {
-      const variantIds = decided.ticked.map((variant) => variant.id);
+      const variantIds = decided.schedule.map((variant) => variant.id);
       const response = await approvePost(post.id, {
         variantIds,
+        ...postedBody(decided.posted),
         times: typedTimes(item, decided.ticked, choiceOf),
         ...(useNextFreeSlot ? { useNextFreeSlot: true } : {}),
       });
       return {
         done: `Approved. ${response.scheduledAccounts} ${response.scheduledAccounts === 1 ? 'account is' : 'accounts are'} scheduled${
+          decided.posted.length > 0 ? `, ${decided.posted.length} marked as posted` : ''
+        }${
           response.draftAccounts > 0
             ? `, ${response.draftAccounts} left as ${response.draftAccounts === 1 ? 'a draft' : 'drafts'}`
             : ''
@@ -814,6 +848,7 @@ function AccountRow({
   const name = formatAccountWithPlatform(variant.platform, variant.handle);
   const waiting = filter === 'awaiting_approval' && variant.status === 'draft';
   const time = readTime(choice.time, item.workspaceTimezone);
+  const posted = choice.posted === true;
   return (
     <div className="approval-account">
       <div className="approval-account-head">
@@ -822,8 +857,8 @@ function AccountRow({
             <input
               id={`${id}-tick`}
               type="checkbox"
-              checked={choice.ticked}
-              disabled={disabled}
+              checked={choice.ticked || posted}
+              disabled={disabled || posted}
               onChange={(event) => onChange({ ticked: event.target.checked })}
             />
             <span>
@@ -848,6 +883,20 @@ function AccountRow({
         {NUMBER.format(length)} of {NUMBER.format(rules.captionMaxLength)} characters
         {length > rules.captionMaxLength ? ' (over the limit)' : ''}
       </p>
+      {waiting && variant.publishMode === 'manual' && (
+        <label className="check queue-posted">
+          <input
+            type="checkbox"
+            checked={posted}
+            disabled={disabled}
+            onChange={(event) => onChange({ posted: event.target.checked })}
+          />
+          <span>
+            {ALREADY_POSTED_LABEL}
+            <span className="visually-hidden">, {name}</span>
+          </span>
+        </label>
+      )}
       {waiting ? (
         <TextField
           label={`Time (${item.workspaceTimezone})`}
@@ -869,7 +918,7 @@ function AccountRow({
             : `Planned: ${formatInZone(variant.plannedAt, item.workspaceTimezone)}`}
         </p>
       )}
-      {waiting && choice.ticked && problems.length > 0 && (
+      {waiting && choice.ticked && !posted && problems.length > 0 && (
         <div className="field-error">
           <ul className="approval-problems">
             {problems.map((problem) => (

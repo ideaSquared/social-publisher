@@ -12,11 +12,15 @@ export const REJECT_REASON_MAX_LENGTH = 500;
  * - `times`: a time to use instead of an account's planned one, by variant ID (UTC, ISO 8601).
  * - `useNextFreeSlot`: an account whose time is in the past moves to the next free slot of its
  *   platform instead of refusing the whole post.
+ * - `postedVariantIds`: by-hand accounts the person has already posted (or scheduled in the
+ *   platform's own app). They are marked as posted, so they never come up on Ready to post. The
+ *   posted time is the one in `times`, or the planned one, while that is ahead; otherwise now.
  */
 export const approvePostRequestSchema = z.object({
   variantIds: z.array(z.uuid()).max(20).optional(),
   times: z.record(z.uuid(), z.iso.datetime()).optional(),
   useNextFreeSlot: z.boolean().optional(),
+  postedVariantIds: z.array(z.uuid()).max(20).optional(),
 });
 export type ApprovePostRequest = z.infer<typeof approvePostRequestSchema>;
 
@@ -34,6 +38,7 @@ export const approveManyRequestSchema = z.object({
         variantIds: z.array(z.uuid()).max(20).optional(),
         times: z.record(z.uuid(), z.iso.datetime()).optional(),
         useNextFreeSlot: z.boolean().optional(),
+        postedVariantIds: z.array(z.uuid()).max(20).optional(),
       }),
     )
     .min(1)

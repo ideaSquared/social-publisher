@@ -145,6 +145,45 @@ describe('the approval list', () => {
     expect(names(3)).toEqual(['Tue 6 Jan 2099', 'Wed 7 Jan 2099', 'Wed 14 Jan 2099']);
   });
 
+  it('marks a by-hand account as already posted when approving', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary(1),
+      ...approvals([
+        item('a', {
+          variants: [
+            linkedin({ id: 'a-li', publishMode: 'automatic' }),
+            xAccount({ id: 'a-x', publishMode: 'manual', plannedAt: '2020-01-06T12:30:00.000Z' }),
+          ],
+        }),
+      ]),
+      'POST /posts/a/approve': {
+        status: 200,
+        body: {
+          post: postDto({ id: 'a' }),
+          scheduledAccounts: 1,
+          draftAccounts: 0,
+          waitingForTiktok: [],
+        },
+      },
+    });
+    renderApp();
+    const card = await screen.findByRole('article', { name: 'Post a' });
+    expect(within(card).getByText('This time has passed.')).toBeInTheDocument();
+    await user.click(within(card).getByRole('checkbox', { name: /already posted or scheduled/ }));
+    expect(within(card).queryByText('This time has passed.')).not.toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Approve' }));
+    expect(
+      await screen.findByText(/1 account is scheduled, 1 marked as posted\./),
+    ).toBeInTheDocument();
+    expect(calls.find((call) => call.path === '/posts/a/approve')?.body).toEqual({
+      variantIds: ['a-li'],
+      postedVariantIds: ['a-x'],
+      times: {},
+    });
+  });
+
   it('shows everything needed to decide: details, notes, captions, counts, times and image', async () => {
     mockApi({
       ...session,
@@ -218,7 +257,9 @@ describe('the approval list', () => {
     });
     renderApp();
     const card = await screen.findByRole('article', { name: 'Post a' });
-    await user.click(within(card).getByRole('checkbox', { name: /alpha_x/ }));
+    await user.click(
+      within(card).getByRole('checkbox', { name: /alpha_x.*: schedule this account/ }),
+    );
     await user.click(within(card).getByRole('button', { name: 'Approve' }));
     await waitFor(() =>
       expect(screen.queryByRole('article', { name: 'Post a' })).not.toBeInTheDocument(),

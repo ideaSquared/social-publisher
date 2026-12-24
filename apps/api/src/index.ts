@@ -19,6 +19,10 @@ import { createGraphClient } from './meta/graph.js';
 import type { FetchLike } from './meta/graph.js';
 import { advanceAccountTests, nextAccountTestWake } from './account-tests/service.js';
 import type { AccountTestDeps } from './account-tests/service.js';
+import { configuredAnnouncements } from './announcements/config.js';
+import type { AnnouncementConfig } from './announcements/config.js';
+import { createAnnouncer } from './announcements/service.js';
+import type { Announcer } from './announcements/service.js';
 import { createDiscordClient } from './discord/client.js';
 import { webhookSecret } from './discord/webhook-crypto.js';
 import { createDiscordProvider } from './publishing/discord-provider.js';
@@ -128,6 +132,13 @@ export interface Env {
   POSTIZ_API_KEY?: string;
   /** Public, optional. Postiz's API address, for a self-hosted Postiz. Postiz's cloud by default. */
   POSTIZ_API_URL?: string;
+  /** Public, optional. Where the ideaSquared bot takes copies of published posts for Discord. */
+  MEDIA_ANNOUNCE_URL?: string;
+  /**
+   * Secret, optional. Shared with the ideaSquared bot (the same name there). Without it no copy of
+   * a post is sent to Discord. Never logged. See "Copies in Discord" in docs/ARCHITECTURE.md.
+   */
+  MEDIA_ANNOUNCE_SECRET?: string;
 }
 
 /** The one Durable Object every request goes to. Its name never changes. */
@@ -172,6 +183,13 @@ export class AppObject extends DurableObject<Env> {
    * without a new Durable Object.
    */
   postizConfig: PostizConfig;
+
+  /** What calls the ideaSquared bot. Public so tests can put a fake in its place. */
+  announceFetch: FetchLike = (input, init) => fetch(input, init);
+  /** The bot's address and secret, read at each use. Public so tests can switch copies on. */
+  announcementConfig: AnnouncementConfig;
+  /** Copies published posts to Discord. Public so tests can run it. */
+  readonly announcer: Announcer;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -341,6 +359,20 @@ export class AppObject extends DurableObject<Env> {
         }),
       );
     }
+    // Images are served by this app itself, at /media/<key>. A platform fetches them from
+    // outside, so it is given the whole address, built from PUBLIC_ORIGIN.
+    const media = publicMedia(env.PUBLIC_ORIGIN, (key) => storage.publicUrl(key));
+    // Posts to the stand-in platform are not real, so they are never copied to the real Discord.
+    this.announcementConfig = mocking
+      ? { url: undefined, secret: undefined }
+      : { url: env.MEDIA_ANNOUNCE_URL, secret: env.MEDIA_ANNOUNCE_SECRET };
+    this.announcer = createAnnouncer({
+      db: this.db,
+      config: () => configuredAnnouncements(this.announcementConfig),
+      fetch: (input, init) => this.announceFetch(input, init),
+      media,
+      logger,
+    });
     const testDeps: AccountTestDeps = {
       db: this.db,
       storage,
@@ -359,6 +391,7 @@ export class AppObject extends DurableObject<Env> {
         advance: () => advanceAccountTests(testDeps),
         nextWake: (now) => nextAccountTestWake(this.db, now),
       },
+      announcements: this.announcer,
       alarms: ctx.storage,
       housekeeping: async () => {
         const removed = await cleanUpMedia(this.db, storage);
@@ -382,9 +415,7 @@ export class AppObject extends DurableObject<Env> {
         db: this.db,
         providers,
         logger,
-        // Images are served by this app itself, at /media/<key>. A platform fetches them from
-        // outside, so it is given the whole address, built from PUBLIC_ORIGIN.
-        media: publicMedia(env.PUBLIC_ORIGIN, (key) => storage.publicUrl(key)),
+        media,
       },
     });
     // Make sure a wake-up is always pending, including the first time the app runs.

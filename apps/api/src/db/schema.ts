@@ -991,6 +991,26 @@ export const publicationVariants = sqliteTable(
   ],
 );
 
+/**
+ * The copy of a published post that the ideaSquared bot puts in Discord: one row per post, however
+ * many accounts it went to, so it is copied once. Rows exist only for posts that went live while
+ * copying was switched on. See announcements/service.ts.
+ */
+export const postAnnouncements = sqliteTable(
+  'post_announcements',
+  {
+    postId: text('post_id')
+      .primaryKey()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    /** When to try (again). Null once it was sent or given up. */
+    nextAttemptAt: time('next_attempt_at'),
+    sentAt: time('sent_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [index('post_announcements_next_attempt_idx').on(table.nextAttemptAt)],
+);
+
 /** One step of a connection test, as stored. */
 export interface StoredTestStep {
   status: AccountTestStepStatus;

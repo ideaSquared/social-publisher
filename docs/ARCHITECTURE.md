@@ -439,6 +439,30 @@ that starts the variant afresh (`FRESH_ATTEMPT`), which a processing variant can
 
 **If a wake-up itself fails,** the error is logged and the alarm is set for one minute later.
 
+### Copies in Discord
+
+When a post goes live, a copy (caption, links, first image or video cover) goes to
+`#media-announcements` in the venture's Discord server. The app calls the ideaSquared bot
+(`MEDIA_ANNOUNCE_URL`, `MEDIA_ANNOUNCE_SECRET`), and the bot posts it without a ping. The code is in
+`apps/api/src/announcements`. It is off until the secret is set, and always off with `MOCK_PUBLISHING`.
+
+- **After publishing, never during it.** The scheduler starts it after a run and does not wait for it.
+  It finds posts by looking in the database for accounts published in the last 2 hours.
+- **Once per post.** `post_announcements` has one row per post. A row is claimed before the call, and the
+  bot ignores a post ID it has already posted, so a repeated try does not post twice.
+- **One message for all accounts.** It is sent when the first account is live. If other accounts of the
+  post are being published at that moment, it waits for them up to 10 minutes, to list their links too.
+  An account scheduled for later is not added to the message.
+- **Only what everyone can see.** An account counts when it is published and has a public address. Left
+  out: YouTube videos YouTube does not report as public, direct TikTok posts not set to "Everyone", and
+  posts to Discord accounts. An account marked as posted by hand counts only when the address of the post
+  was given; "I've already posted or scheduled this" and posts handled outside the app have none.
+- **Only listed brands:** ideaSquared, AdoptDontShop, CreatrGrid and every brand of the Wellyboot Games
+  workspace (`announcements/config.ts`). Any other brand, such as a personal one, is never sent.
+- **If the bot fails,** it is tried again after 5 and 15 minutes, then hourly, for 24 hours.
+- Deleting a post in the app does not remove the copy. The picture in the copy is the app's own file,
+  which the clean-up removes 30 days after publishing.
+
 ### Save and post now
 
 The composer's "Save and post now" button asks for confirmation, saves the post as "Save" does,

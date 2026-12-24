@@ -34,3 +34,8 @@ META_APP_SECRET=replace-with-the-meta-app-secret
 # Postiz. Without it nothing about Postiz is shown and TikTok works as before. POSTIZ_API_URL is in
 # wrangler.jsonc. With MOCK_PUBLISHING=true a stand-in Postiz is used and this is not needed.
 # POSTIZ_API_KEY=replace-with-the-postiz-api-key
+
+# Shared with the ideaSquared bot, which copies published posts to #media-announcements in Discord.
+# MEDIA_ANNOUNCE_URL is in wrangler.jsonc. Leave this unset locally: without it nothing is sent, and
+# with MOCK_PUBLISHING=true nothing is sent either way.
+# MEDIA_ANNOUNCE_SECRET=replace-with-the-bots-media-announce-secret

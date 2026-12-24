@@ -62,6 +62,10 @@
     // from the GitHub repository secret of that name. Without the key Postiz is not used at all.
     // See docs/setup/postiz.md.
     "POSTIZ_API_URL": "https://api.postiz.com/public/v1",
+    // The ideaSquared bot, which puts a copy of each published post in #media-announcements in the
+    // venture's Discord server. Off until the Worker secret MEDIA_ANNOUNCE_SECRET is set, which the
+    // deploy workflow stores from the GitHub repository secret of that name. See docs/DEPLOY.md.
+    "MEDIA_ANNOUNCE_URL": "https://ideasquared-bot.idea-squared.workers.dev/media",
   },
 
   "observability": { "enabled": true },

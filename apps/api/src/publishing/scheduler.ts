@@ -17,6 +17,9 @@ export const RETRY_WAKE_MS = 60_000;
  */
 export const MAX_SLEEP_MS = 60 * 60 * 1000;
 
+/** The shortest wait before a wake-up that is only for copying posts to Discord. */
+export const MIN_ANNOUNCEMENT_WAIT_MS = 10_000;
+
 export interface Scheduler {
   /** Sets the alarm for the next thing due. Call after anything that changes a variant's time or status. */
   plan(): Promise<void>;
@@ -42,16 +45,37 @@ export function createScheduler(options: {
     readonly advance: () => Promise<number>;
     readonly nextWake: (now: Date) => Date | null;
   };
+  /**
+   * Copies of published posts in Discord. `run` is started after publishing and not waited for, so
+   * a slow or broken bot never holds up a post. Failures are logged.
+   */
+  readonly announcements?: {
+    readonly run: () => Promise<void>;
+    readonly nextWake: () => Date | null;
+  };
   /** Extra work to do on each wake-up, such as removing old images. Failures are logged. */
   readonly housekeeping?: () => Promise<void>;
 }): Scheduler {
   const { engine, alarms, logger } = options;
   const now = (): number => (engine.now?.() ?? new Date()).getTime();
 
+  const nextAnnouncement = (): Date | null => {
+    try {
+      const next = options.announcements?.nextWake() ?? null;
+      // Never at once, so a copy that cannot be claimed never keeps waking the object.
+      return next === null
+        ? null
+        : new Date(Math.max(next.getTime(), now() + MIN_ANNOUNCEMENT_WAIT_MS));
+    } catch (error) {
+      logger.error('Could not plan copies of posts in Discord', { error });
+      return null;
+    }
+  };
+
   const plan = async (): Promise<void> => {
     const publishing = nextWakeTime(engine.db);
     const testing = options.accountTests?.nextWake(new Date(now())) ?? null;
-    const next = [publishing, testing]
+    const next = [publishing, testing, nextAnnouncement()]
       .filter((time): time is Date => time !== null)
       .sort((a, b) => a.getTime() - b.getTime())[0];
     const latest = now() + MAX_SLEEP_MS;
@@ -86,6 +110,11 @@ export function createScheduler(options: {
             retrying: result.results.filter((r) => r.kind === 'retry_scheduled').length,
           });
         }
+        // Not awaited. What it sends is claimed before `run` first waits, so `plan` below already
+        // sees the time of the next try.
+        void options.announcements
+          ?.run()
+          .catch((error: unknown) => logger.error('Copying posts to Discord failed', { error }));
         if (options.housekeeping !== undefined) {
           await options
             .housekeeping()

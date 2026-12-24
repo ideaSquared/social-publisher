@@ -51,6 +51,7 @@ In GitHub, open the repository's **Settings > Secrets and variables > Actions** 
 | `YOUTUBE_CLIENT_SECRET`  | Optional until you connect YouTube. The Google OAuth client's secret: see below.               |
 | `LINKEDIN_CLIENT_SECRET` | Optional until LinkedIn approves the app. The LinkedIn app's Primary Client Secret: see below. |
 | `POSTIZ_API_KEY`         | Optional. The Postiz API key, to publish to TikTok through Postiz: see below.                  |
+| `MEDIA_ANNOUNCE_SECRET`  | Optional. Shared with the ideaSquared bot, to copy published posts to Discord: see below.      |
 
 `META_APP_SECRET` is the app secret from the Meta app's **App settings > Basic**, not the
 "Instagram app secret". If the secret is set, the deploy stores it as a Worker secret, the same way
@@ -95,6 +96,14 @@ set; nothing about Postiz is then shown, and TikTok works as before. The app nev
 address is public, in `apps/api/wrangler.jsonc` (`POSTIZ_API_URL`, Postiz's cloud by default). Changing
 the key changes nothing stored. See [Set up Postiz](setup/postiz.md).
 
+`MEDIA_ANNOUNCE_SECRET` is a random value (`openssl rand -hex 32`) shared with the ideaSquared bot, which
+must have the same value under the same name (`wrangler secret put MEDIA_ANNOUNCE_SECRET` in the
+ideasquared-bot repository). With it, each post that goes live is copied to `#media-announcements` in the
+venture's Discord server. It is stored as a Worker secret the same way, and skipped without an error when
+it is not set; nothing is then sent. To switch copies off again, delete the Worker secret **and** the
+repository secret. The bot's address is public, in `apps/api/wrangler.jsonc` (`MEDIA_ANNOUNCE_URL`). See
+"Copies in Discord" in [Architecture](ARCHITECTURE.md).
+
 ## 3. Deploy
 
 Merge a pull request into `main`, or re-run the latest CI run on `main`. After the checks pass, CI:
@@ -103,7 +112,7 @@ Merge a pull request into `main`, or re-run the latest CI run on `main`. After t
 2. deploys through shipper (`deploy` job): checks the commit, builds the web app, uploads the Worker,
    checks `/api/v1/health` answers and rolls the Worker back if it does not, and posts the result to
    Discord;
-3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET`, `TIKTOK_CLIENT_SECRET`, `YOUTUBE_CLIENT_SECRET`, `LINKEDIN_CLIENT_SECRET` and `POSTIZ_API_KEY` as secrets of the Worker (`worker-secrets` job).
+3. stores `SETUP_TOKEN` and, if set, `META_APP_SECRET`, `TIKTOK_CLIENT_SECRET`, `YOUTUBE_CLIENT_SECRET`, `LINKEDIN_CLIENT_SECRET`, `POSTIZ_API_KEY` and `MEDIA_ANNOUNCE_SECRET` as secrets of the Worker (`worker-secrets` job).
 
 You can also deploy `main` with `ship deploy social-publisher production`, roll back with
 `ship rollback social-publisher production`, and see what is live with `ship status social-publisher`.

@@ -35,6 +35,10 @@ refuses, you delete the post on Instagram and mark it as deleted here. Accounts 
 deleted on your word. "Delete from all accounts" does this for every account of a post in one step and keeps the post; "Delete post" removes the post from the app. A deleted post shows as "Deleted". See "Deleting published posts" in
 [Architecture](docs/ARCHITECTURE.md).
 
+Each post that goes live can also be copied to `#media-announcements` in the venture's Discord server by the
+ideaSquared bot, once per post and without a ping. It is off until `MEDIA_ANNOUNCE_SECRET` is set. See
+"Copies in Discord" in [Architecture](docs/ARCHITECTURE.md).
+
 **Test this account.** On the Accounts page, an organisation owner or admin (or a venture admin) can
 test any account the app posts to, or all of them one after another. The app posts a clearly
 labelled test post (a plain "Connection test" image and a caption you can change), checks that it

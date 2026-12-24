@@ -110,6 +110,7 @@ jobs:
       YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
       LINKEDIN_CLIENT_SECRET: ${{ secrets.LINKEDIN_CLIENT_SECRET }}
       POSTIZ_API_KEY: ${{ secrets.POSTIZ_API_KEY }}
+      MEDIA_ANNOUNCE_SECRET: ${{ secrets.MEDIA_ANNOUNCE_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -136,3 +137,6 @@ jobs:
       - name: Store the Postiz API key, if one is given
         if: env.POSTIZ_API_KEY != ''
         run: printf '%s' "$POSTIZ_API_KEY" | pnpm --filter @sp/api exec wrangler secret put POSTIZ_API_KEY
+      - name: Store the secret for copies of posts in Discord, if one is given
+        if: env.MEDIA_ANNOUNCE_SECRET != ''
+        run: printf '%s' "$MEDIA_ANNOUNCE_SECRET" | pnpm --filter @sp/api exec wrangler secret put MEDIA_ANNOUNCE_SECRET

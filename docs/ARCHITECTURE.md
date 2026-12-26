@@ -1690,6 +1690,8 @@ venture switcher in the browser.
   (`groupByVenture`: ventures by name, each one's posts in date order). By venture the list has one
   section per venture, with no weeks or days and no "Approve all in this week". The choice is kept in
   `localStorage` as `sp.approve.sort`. Changing it in the queue goes to the first post.
+- **Downloads.** A video with an account posted by hand (such as TikTok) has "Download video" and
+  "Download cover image" in both views, so it can be uploaded before its time comes.
 - **Top.** "Post 3 of 112" and the venture (and the brand when its name differs), Previous, "See
   all as a list" and a closed "Keys" disclosure (hidden under 40rem, where there is no keyboard).
   The venture filter is the top-bar switcher; the page has no second one.

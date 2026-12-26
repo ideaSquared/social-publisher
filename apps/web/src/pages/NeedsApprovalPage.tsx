@@ -35,6 +35,7 @@ import { TextAreaField, TextField } from '../components/fields.js';
 import { useReadyCount } from '../attention.js';
 import { RecommendedSlots } from '../components/RecommendedSlots.js';
 import { VentureNote } from '../components/VentureNote.js';
+import { VideoDownloads } from '../components/VideoDownloads.js';
 import { VideoCover, videoMarkerText } from '../components/VideoMarker.js';
 import { UNTITLED_POST, formatDay, formatInZone, handledOutsideLabel } from '../format.js';
 import { useDocumentTitle, useResource } from '../hooks.js';
@@ -670,6 +671,12 @@ function PostCard({
           <summary>Writer's notes</summary>
           <p>{post.checkNotes}</p>
         </details>
+      )}
+
+      {post.video !== null && post.variants.some((variant) => variant.publishMode === 'manual') && (
+        <div className="actions">
+          <VideoDownloads video={post.video} />
+        </div>
       )}
 
       {post.variants.length === 0 ? (

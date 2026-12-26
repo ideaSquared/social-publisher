@@ -27,6 +27,7 @@ import {
 } from '../approvals.js';
 import { useApprovalSort } from '../approvalSort.js';
 import { ApprovalSortSelect } from '../components/ApprovalSortSelect.js';
+import { VideoDownloads } from '../components/VideoDownloads.js';
 import { useIncludeByHand } from '../byHand.js';
 import { useReadyCount } from '../attention.js';
 import { UNTITLED_POST } from '../format.js';
@@ -801,6 +802,11 @@ function QueueMedia({ post, title }: { readonly post: PostDto; readonly title: s
           {...(post.video.cover === null ? {} : { poster: post.video.cover.url })}
           aria-label={`Video for ${title}`}
         />
+        {post.variants.some((variant) => variant.publishMode === 'manual') && (
+          <div className="actions">
+            <VideoDownloads video={post.video} />
+          </div>
+        )}
       </div>
     );
   }

@@ -654,6 +654,7 @@ describe('what a post shows', () => {
       ...approvals([
         item('a', {
           effectiveFormat: 'video',
+          variants: [linkedin('a-li', { publishMode: 'automatic' })],
           video: videoDto({
             url: '/media/ws/clip.mp4',
             cover: { id: 'cover-1', url: '/media/ws/cover.jpg', width: 1080, height: 1920 },
@@ -668,7 +669,38 @@ describe('what a post shows', () => {
     expect(video).toHaveAttribute('src', '/media/ws/clip.mp4');
     expect(video).toHaveAttribute('poster', '/media/ws/cover.jpg');
     expect(video).toHaveAttribute('controls');
+    // The app posts to this account itself, so there is nothing to download.
+    expect(screen.queryByRole('link', { name: 'Download video' })).not.toBeInTheDocument();
   });
+
+  it.each(['', '?view=list'])(
+    'offers the video and cover to download when an account is posted by hand %s',
+    async (view) => {
+      mockApi({
+        ...SESSION,
+        ...summary,
+        ...approvals([
+          item('a', {
+            effectiveFormat: 'video',
+            variants: [linkedin('a-tt', { platform: 'tiktok', publishMode: 'manual' })],
+            video: videoDto({
+              url: '/media/ws/clip.mp4',
+              filename: 'clip.mp4',
+              cover: { id: 'cover-1', url: '/media/ws/cover.jpg', width: 1080, height: 1920 },
+            }),
+          }),
+        ]),
+      });
+      renderApp(`${QUEUE}${view}`);
+      const download = await screen.findByRole('link', { name: 'Download video' });
+      expect(download).toHaveAttribute('href', '/media/ws/clip.mp4');
+      expect(download).toHaveAttribute('download', 'clip.mp4');
+      expect(screen.getByRole('link', { name: 'Download cover image' })).toHaveAttribute(
+        'href',
+        '/media/ws/cover.jpg',
+      );
+    },
+  );
 
   it('does not offer Approve or Reject to someone who cannot manage the venture', async () => {
     mockApi({

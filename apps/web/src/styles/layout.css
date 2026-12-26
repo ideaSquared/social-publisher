@@ -404,6 +404,10 @@ main:has(.composer) {
   max-width: 76rem;
 }
 
+main:has(.ready-desk) {
+  max-width: 90rem;
+}
+
 .app-body:not(.with-sidebar) > main {
   padding: var(--sp-6) var(--sp-4)
     calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--sp-8));

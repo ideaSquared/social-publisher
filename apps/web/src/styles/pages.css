@@ -296,96 +296,218 @@ code {
 
 /* ---------- Ready to post ---------- */
 
-.ready-list {
-  margin: 0 0 var(--sp-6);
+/* A sheet of covers on the left, the open post on the right. */
+.ready-desk {
+  display: grid;
+  grid-template-columns: minmax(15rem, 2fr) minmax(0, 5fr);
+  gap: var(--sp-8);
+  align-items: start;
+  margin-top: var(--sp-4);
+}
+
+.ready-sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: var(--sp-5) var(--sp-3);
+  margin: 0;
   padding: 0;
 }
 
-.ready-row {
-  margin: 0 0 var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+.ready-frame,
+.ready-frame:hover {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  color: var(--fg);
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
 }
 
-.ready-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-1) var(--sp-4);
+.ready-frame-picture {
+  display: block;
+  aspect-ratio: 9 / 16;
   margin-bottom: var(--sp-2);
+  overflow: hidden;
+  color: var(--i2-ink-50);
+  font-size: var(--fs-caption);
+  background: var(--i2-navy-900);
+  border: 4px solid var(--i2-navy-900);
+  border-radius: var(--radius-xs);
 }
 
-.ready-head p {
-  margin: 0;
+.ready-frame-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.ready-title {
-  min-width: 0;
+.ready-frame-picture > span {
+  display: block;
+  padding: var(--sp-2);
   overflow-wrap: anywhere;
 }
 
-.overdue {
+.ready-frame[aria-pressed='true'] .ready-frame-picture {
+  outline: 3px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+.ready-frame-name,
+.ready-frame-tag {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.ready-frame[aria-pressed='true'] .ready-frame-name {
+  font-weight: 700;
+}
+
+.ready-frame-tag {
+  color: var(--fg-muted);
+  font-size: var(--fs-caption);
+}
+
+.overdue,
+.ready-frame-tag.overdue {
   color: var(--danger);
 }
 
-.open-hints {
-  margin: 0 0 var(--sp-3);
+.ready-post {
+  position: sticky;
+  top: calc(var(--bar-height) + var(--sp-4));
+  display: flex;
+  gap: var(--sp-8);
+  align-items: flex-start;
+  max-height: calc(100dvh - var(--bar-height) - var(--sp-8));
+  overflow: auto;
 }
 
-.open-hints > summary,
-.ready-details > summary {
-  cursor: pointer;
-  font-weight: 600;
+.ready-media {
+  position: sticky;
+  top: 0;
+  flex: 0 1 21rem;
+  max-height: calc(100dvh - var(--bar-height) - var(--sp-8));
+  overflow: auto;
 }
 
-.ready-details {
-  margin-top: var(--sp-2);
-}
-
-.ready-details-body {
-  margin: var(--sp-2) 0;
-}
-
-.ready-image {
+.ready-media video,
+.ready-media img {
   display: block;
-  max-width: 100%;
-  max-height: 14rem;
+  width: 100%;
+  height: auto;
+  max-height: calc(100dvh - var(--bar-height) - var(--sp-20));
+  margin-bottom: var(--sp-2);
   object-fit: contain;
-  background: var(--bg-sunken);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  background: var(--i2-navy-900);
+  border-radius: var(--radius-xs);
 }
 
-.ready-caption {
+.ready-words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ready-words > h2 {
+  margin: 0 0 var(--sp-1);
+  overflow-wrap: anywhere;
+}
+
+.ready-part {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+.ready-part h3 {
+  margin: 0;
+}
+
+.ready-part > .actions {
+  margin-top: 0;
+}
+
+.ready-part > .hint {
   margin: var(--sp-2) 0;
+}
+
+.ready-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ready-caption,
+.ready-notes {
+  margin: var(--sp-2) 0;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.ready-row .actions {
-  margin-bottom: var(--sp-1);
-}
-
-.ready-video {
-  display: block;
-  max-width: 100%;
-  max-height: 20rem;
-  background: var(--bg-sunken);
+.ready-caption {
+  padding: var(--sp-3);
+  background: var(--bg-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
 }
 
-.video-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
+.open-hints > summary {
+  cursor: pointer;
 }
 
-.video-line .thumbnail {
-  width: 2.5rem;
-  height: 2.5rem;
+@media (max-width: 80rem) {
+  .ready-post {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .ready-media {
+    flex-basis: 16rem;
+  }
+}
+
+/* On a phone the sheet is one row to swipe, so the open post stays close to the top. */
+@media (max-width: 48rem) {
+  .ready-desk {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-5);
+  }
+
+  .ready-sheet {
+    display: flex;
+    padding: var(--sp-2);
+    overflow-x: auto;
+  }
+
+  .ready-sheet > li {
+    flex: 0 0 6rem;
+  }
+
+  .ready-post {
+    flex-direction: column;
+    gap: var(--sp-4);
+  }
+
+  .ready-media,
+  .ready-words {
+    position: static;
+    flex: none;
+    width: 100%;
+    max-height: none;
+  }
+
+  .ready-media video,
+  .ready-media img {
+    max-height: 60dvh;
+  }
 }
 
 .draft-more > summary {

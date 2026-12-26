@@ -568,14 +568,14 @@ With several images the shape rule is applied to each image and the message name
 is 20 for Instagram and LinkedIn, 10 for Facebook and Discord, 35 for TikTok, 4 for X and unknown
 for YouTube; it is checked only for a post with two or more images. A post holds at most 10.
 A Facebook Page post with no image is a text post.
-Where a post has no video, TikTok and YouTube cards on the Ready to post page say that the app stores
+Where a post has no video, TikTok and YouTube posts on the Ready to post page say that the app stores
 images only and the video is added on the platform by hand. Where a video is stored, that line is
 replaced by "Download video" and the cover (see "Ready to post").
 
-"Open <platform>" on a Ready to post card goes where `platformOpenUrl` says: X opens its composer
+"Open <platform>" on the Ready to post page goes where `platformOpenUrl` says: X opens its composer
 with the caption filled in (`captionUrl` in the rule data). Every other platform opens the account's
-profile address if it has one, and otherwise the platform's `homeUrl`. The page is grouped by a
-platform filter (shown when more than one platform is waiting), and every card names its platform.
+profile address if it has one, and otherwise the platform's `homeUrl`. The page has a
+platform filter (shown when more than one platform is waiting), and every post names its platform.
 
 ### Why a variant failed
 
@@ -1670,14 +1670,20 @@ Their requests and confirmations are the ones in "Deleting published posts".
 
 ### Ready to post
 
-One row for each account of a post, oldest first, with the platform filter. Each row has Copy
-caption, Open <platform>, Download image (or, for a video, Download video and Download cover image) and
-Mark as posted, and a Details disclosure with the full caption, the image or the video (a player with
-controls that loads nothing until it is used), the post address field and, read with `GET /posts/:id` when Details is first
-opened, the check notes and the link. An overdue row says "Overdue by N days" or hours
-(`overdueText`). After Mark as posted the row leaves the list, a banner says what was marked and
-lists everything marked in the visit with Undo (`POST /variants/:id/undo-posted`), the counts
-refresh, and focus moves to the next row's first button (or to the banner when none is left).
+Laid out like Studio in social-generator: a sheet of covers on the left, one for each account of a post,
+oldest first, and the open post beside it. With more than one platform waiting, buttons above the sheet
+show one platform only. A post with no picture shows the start of its caption instead. Under 48rem the
+sheet is one row to swipe, above the open post.
+
+The open post has the image or the video large (a player with controls that loads nothing until it is
+used, or only its first details when it has no cover), Download image (or, for a video, Download video and
+Download cover image), Open <platform>, the caption with Copy caption, "Check first" (the check notes and
+the link, read with `GET /posts/:id` for the open post only), the post address field and Mark as posted.
+An overdue post says "Overdue by N days" or hours (`overdueText`).
+
+After Mark as posted the post leaves the sheet, a banner says what was marked and lists everything marked
+in the visit with Undo (`POST /variants/:id/undo-posted`), the counts refresh, and the next post opens with
+focus on its title (or on the banner when none is left).
 
 ### Needs approval
 

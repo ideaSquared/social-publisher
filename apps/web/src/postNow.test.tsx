@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { PublishPostNowAccountDto } from '@sp/contracts';
@@ -117,7 +117,7 @@ describe('Save and post now', () => {
     ).toBeVisible();
     expect(screen.queryByRole('group', { name: 'Confirm save and post now' })).toBeNull();
     // The result banner takes focus, so the person is told what happened.
-    expect(result).toHaveFocus();
+    await waitFor(() => expect(result).toHaveFocus());
 
     const order = calls
       .filter((call) => call.method !== 'GET')
@@ -291,7 +291,7 @@ describe('Save and post now', () => {
     expect(
       within(result).getByRole('row', { name: /@alpha_x.*Ready to post by hand/ }),
     ).toBeVisible();
-    expect(result).toHaveFocus();
+    await waitFor(() => expect(result).toHaveFocus());
     expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
       '/workspaces/w1/posts',
       '/posts/p1/publish-now',

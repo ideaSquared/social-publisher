@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -195,8 +195,7 @@ describe('Ready to post with a video', () => {
     const image = screen.getByRole('link', { name: 'Download cover image' });
     expect(image).toHaveAttribute('href', '/media/w1/launch.jpg');
     expect(image).toHaveAttribute('download', 'Launch reel-cover.jpg');
-    // The row carries the marker, and no old line says that only images are stored.
-    expect(screen.getByText('Video, 0:32')).toBeInTheDocument();
+    // No old line says that only images are stored.
     expect(screen.queryByText(/This post has no video\./)).not.toBeInTheDocument();
     expect(screen.queryByText(/no video is stored here/)).not.toBeInTheDocument();
     expect(
@@ -206,11 +205,8 @@ describe('Ready to post with a video', () => {
     ).toBeInTheDocument();
   });
 
-  it('plays the video only when asked, in the details, with controls and nothing loaded first', async () => {
-    const user = userEvent.setup();
+  it('plays the video only when asked, with controls and nothing loaded first', async () => {
     renderReady([ready()]);
-    await screen.findByRole('link', { name: 'Download video' });
-    await user.click(screen.getByText('Details'));
     const player = await screen.findByLabelText('Video for Launch reel');
     expect(player.tagName).toBe('VIDEO');
     expect(player).toHaveAttribute('controls');
@@ -223,6 +219,7 @@ describe('Ready to post with a video', () => {
   });
 
   it('offers only the video when it has no cover, and keeps the old line for a video format with nothing stored', async () => {
+    const user = userEvent.setup();
     renderReady([
       ready({
         video: {
@@ -248,8 +245,10 @@ describe('Ready to post with a video', () => {
     ]);
     await screen.findByRole('link', { name: 'Download video' });
     expect(screen.queryByRole('link', { name: 'Download cover image' })).not.toBeInTheDocument();
-    // Where no video is stored the line stays, once, for the YouTube row only.
-    await waitFor(() => expect(screen.getAllByText(/This post has no video\./)).toHaveLength(1));
+    expect(screen.queryByText(/This post has no video\./)).not.toBeInTheDocument();
+    // Where no video is stored the line stays.
+    await user.click(screen.getByRole('button', { name: /^No video/ }));
+    expect(screen.getByText(/This post has no video\./)).toBeInTheDocument();
   });
 
   it('names a download after the video, with the right extension', () => {

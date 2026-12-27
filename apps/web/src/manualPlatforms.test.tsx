@@ -256,13 +256,15 @@ describe('adding accounts on platforms posted by hand', () => {
 describe('Ready to post for platforms posted by hand', () => {
   const item = (overrides: Parameters<typeof readyItemDto>[0]) =>
     readyItemDto({ caption: 'Hello there', image: null, ...overrides });
-  const cardFor = (name: string): HTMLElement => {
-    const card = screen.getByText(name).closest('li');
-    if (card === null) throw new Error(`No card for ${name}`);
-    return card;
+  /** Picks the account's post in the sheet and gives the panel it opens in. */
+  const openFor = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    const sheet = await screen.findByRole('list', { name: 'Posts waiting to be posted' });
+    await user.click(within(sheet).getByRole('button', { name: new RegExp(name) }));
+    return within(screen.getByRole('region', { name: 'Launch post' }));
   };
 
-  it('names the platform on each card and opens the right place', async () => {
+  it('names the platform of each post and opens the right place', async () => {
+    const user = userEvent.setup();
     mockApi({
       ...session,
       ...summary,
@@ -279,9 +281,7 @@ describe('Ready to post for platforms posted by hand', () => {
       ]),
     });
     renderApp('/ready-to-post');
-    await screen.findByRole('list', { name: 'Posts waiting to be posted' });
-
-    const facebookLink = within(cardFor('Facebook Adopt Dont Shop')).getByRole('link', {
+    const facebookLink = (await openFor(user, 'Facebook Adopt Dont Shop')).getByRole('link', {
       name: 'Open Facebook',
     });
     expect(facebookLink).toHaveAttribute(
@@ -292,18 +292,21 @@ describe('Ready to post for platforms posted by hand', () => {
     expect(facebookLink).toHaveAttribute('rel', 'noreferrer noopener');
 
     expect(
-      within(cardFor('LinkedIn @wellybootgames')).getByRole('link', { name: 'Open LinkedIn' }),
+      (await openFor(user, 'LinkedIn @wellybootgames')).getByRole('link', {
+        name: 'Open LinkedIn',
+      }),
     ).toHaveAttribute('href', 'https://www.linkedin.com/feed/');
     expect(
-      within(cardFor('Discord Wellyboot Games')).getByRole('link', { name: 'Open Discord' }),
+      (await openFor(user, 'Discord Wellyboot Games')).getByRole('link', { name: 'Open Discord' }),
     ).toHaveAttribute('href', 'https://discord.com/channels/@me');
     expect(
-      within(cardFor('X @wellybootgames')).getByRole('link', { name: 'Open X' }),
+      (await openFor(user, 'X @wellybootgames')).getByRole('link', { name: 'Open X' }),
     ).toHaveAttribute('href', 'https://x.com/intent/post?text=A%20%26%20B');
     expect(screen.queryByText('Discord @Wellyboot Games')).not.toBeInTheDocument();
   });
 
-  it('says a TikTok or YouTube card without a video needs one, and nowhere else', async () => {
+  it('says a TikTok or YouTube post without a video needs one, and nowhere else', async () => {
+    const user = userEvent.setup();
     mockApi({
       ...session,
       ...summary,
@@ -314,18 +317,18 @@ describe('Ready to post for platforms posted by hand', () => {
       ]),
     });
     renderApp('/ready-to-post');
-    await screen.findByRole('list', { name: 'Posts waiting to be posted' });
     expect(
-      within(cardFor('TikTok @creatrgrid')).getByText(
+      (await openFor(user, 'TikTok @creatrgrid')).getByText(
         'This post has no video. TikTok needs one: add a video to the post first.',
       ),
     ).toBeInTheDocument();
     expect(
-      within(cardFor('YouTube @wellybootgames')).getByText(
+      (await openFor(user, 'YouTube @wellybootgames')).getByText(
         'This post has no video. YouTube needs one: add a video to the post first.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getAllByText(/This post has no video\./)).toHaveLength(2);
+    const page = await openFor(user, 'Facebook Page');
+    expect(page.queryByText(/This post has no video\./)).not.toBeInTheDocument();
   });
 
   it('filters by platform, and counts the characters against the platform limit', async () => {
@@ -340,23 +343,19 @@ describe('Ready to post for platforms posted by hand', () => {
       ]),
     });
     renderApp('/ready-to-post');
-    const filter = await screen.findByLabelText('Show');
-    expect(
-      within(filter)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual(['All platforms (3)', 'LinkedIn (1)', 'TikTok (2)']);
-    expect(screen.getByRole('list', { name: 'Posts waiting to be posted' }).children).toHaveLength(
-      3,
-    );
-    await user.selectOptions(filter, 'tiktok');
-    const shown = screen.getByRole('list', { name: 'Posts waiting to be posted' }).children;
-    expect(shown).toHaveLength(2);
-    expect(
-      within(shown[0] as HTMLElement).getByText(/^11 of 2,200 characters\./),
-    ).toBeInTheDocument();
-    await user.selectOptions(filter, 'linkedin');
-    expect(screen.getByText(/^11 of 3,000 characters\./)).toBeInTheDocument();
+    const filter = within(await screen.findByRole('group', { name: 'Platform' }));
+    expect(filter.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'All (3)',
+      'LinkedIn (1)',
+      'TikTok (2)',
+    ]);
+    const sheet = screen.getByRole('list', { name: 'Posts waiting to be posted' });
+    expect(sheet.children).toHaveLength(3);
+    await user.click(filter.getByRole('button', { name: 'TikTok (2)' }));
+    expect(sheet.children).toHaveLength(2);
+    expect(screen.getByText(/^11 of 2,200 characters/)).toBeInTheDocument();
+    await user.click(filter.getByRole('button', { name: 'LinkedIn (1)' }));
+    expect(screen.getByText(/^11 of 3,000 characters/)).toBeInTheDocument();
   });
 
   it('checks the post address against the platform and names the allowed sites', async () => {

@@ -107,7 +107,7 @@ describe('the venture switcher', () => {
     expect(await screen.findByText('Theirs')).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Venture'), ISQ);
     await waitFor(() => expect(screen.queryByText('Theirs')).not.toBeInTheDocument());
-    expect(screen.getByText('Only mine')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Only mine' })).toBeInTheDocument();
     expect(requests(calls, '/ready-to-post')).toContain(`/ready-to-post?workspaceId=${ISQ}`);
   });
 

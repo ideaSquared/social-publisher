@@ -9,7 +9,7 @@ import {
   platformOpenUrl,
   platformUrlProblem,
 } from '@sp/contracts';
-import type { Platform, PostDto, ReadyToPostItemDto } from '@sp/contracts';
+import type { Platform, ReadyToPostItemDto } from '@sp/contracts';
 import {
   getPost,
   getReadyToPost,
@@ -17,10 +17,10 @@ import {
   toApiError,
   undoVariantPosted,
 } from '../api/client.js';
-import { SelectField, TextField } from '../components/fields.js';
+import { TextField } from '../components/fields.js';
 import { ImageDownloads } from '../components/ImageDownloads.js';
 import { VideoDownloads } from '../components/VideoDownloads.js';
-import { VideoCover, videoDescription, videoMarkerText } from '../components/VideoMarker.js';
+import { videoDescription, videoMarkerText } from '../components/VideoMarker.js';
 import { ResultBanner } from '../components/ResultBanner.js';
 import type { Banner } from '../components/ResultBanner.js';
 import { UNTITLED_POST, formatWhen } from '../format.js';
@@ -85,19 +85,24 @@ function ReadyToPost({
   const [bannerTakesFocus, setBannerTakesFocus] = useState(true);
   const [undoing, setUndoing] = useState<string | undefined>(undefined);
   const [platformFilter, setPlatformFilter] = useState('all');
-  const focusRow = useRef<string | undefined>(undefined);
-  const list = useRef<HTMLUListElement | null>(null);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const focusPost = useRef(false);
+  const postHeading = useRef<HTMLHeadingElement | null>(null);
   const h1 = useRef<HTMLHeadingElement | null>(null);
 
-  // Moves focus to the first action of the row chosen after marking one as posted.
+  // Moves focus to the open post when it was changed by picking one or marking one as posted.
   useEffect(() => {
-    const row = focusRow.current;
-    if (row === undefined) return;
-    focusRow.current = undefined;
-    list.current?.querySelector<HTMLElement>(`[data-row="${row}"] [data-first-action]`)?.focus();
+    if (!focusPost.current) return;
+    focusPost.current = false;
+    postHeading.current?.focus();
   });
 
-  /** The rows shown now, in the order shown, so the next one can be found. */
+  function pick(variantId: string) {
+    focusPost.current = true;
+    setPicked(variantId);
+  }
+
+  /** The posts shown now, in the order shown, so the next one can be found. */
   function shownItems(items: readonly ReadyToPostItemDto[]): readonly ReadyToPostItemDto[] {
     const platforms = new Set(items.map((item) => item.platform));
     return platformFilter !== 'all' && platforms.has(platformFilter as Platform)
@@ -114,9 +119,9 @@ function ReadyToPost({
       count: Math.max(0, data.count - 1),
     }));
     setPosted((entries) => [item, ...entries]);
-    // Focus goes to the next row. With none left, the banner takes it.
+    // The next post opens and takes focus. With none left, the banner takes it.
     setBannerTakesFocus(next === undefined);
-    focusRow.current = next?.variantId;
+    if (next !== undefined) pick(next.variantId);
     setBanner({
       id: ++bannerCounter,
       kind: 'success',
@@ -134,6 +139,7 @@ function ReadyToPost({
         items: sortOldestFirst([...data.items, item]),
         count: data.count + 1,
       }));
+      setPicked(item.variantId);
       setBannerTakesFocus(true);
       setBanner({
         id: ++bannerCounter,
@@ -182,7 +188,7 @@ function ReadyToPost({
       <VentureNote />
       <p>
         Everything in the next 14 days that you need to post by hand. Post each one on its own
-        platform, then mark it as posted here. The oldest is first.
+        platform, then mark it as posted here and the next one opens. The oldest is first.
       </p>
       <ResultBanner
         banner={banner === undefined ? undefined : { ...banner, children: bannerUndo }}
@@ -207,12 +213,14 @@ function ReadyToPost({
             posted by hand appears here up to 14 days before its scheduled time.
           </p>
         ) : (
-          <ReadyList
+          <ReadyDesk
             items={state.data.items}
             filter={platformFilter}
             onFilter={setPlatformFilter}
+            picked={picked}
+            onPick={pick}
             onPosted={handlePosted}
-            listRef={list}
+            headingRef={postHeading}
           />
         ))}
     </>
@@ -228,19 +236,23 @@ function openHint(platform: Platform): string {
   return `Open ${rules.label} opens the account's page if it has a profile address, otherwise the ${rules.label} site. Copy the caption and download the image, then add them there yourself.`;
 }
 
-/** The waiting posts, with a platform filter when more than one platform is waiting. */
-function ReadyList({
+/** The waiting posts as a sheet of covers, and the open one beside it with everything needed to post it. */
+function ReadyDesk({
   items,
   filter,
   onFilter,
+  picked,
+  onPick,
   onPosted,
-  listRef,
+  headingRef,
 }: {
   readonly items: readonly ReadyToPostItemDto[];
   readonly filter: string;
   readonly onFilter: (value: string) => void;
+  readonly picked: string | undefined;
+  readonly onPick: (variantId: string) => void;
   readonly onPosted: (item: ReadyToPostItemDto) => void;
-  readonly listRef: React.RefObject<HTMLUListElement | null>;
+  readonly headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const counts = new Map<Platform, number>();
   for (const item of items) counts.set(item.platform, (counts.get(item.platform) ?? 0) + 1);
@@ -250,81 +262,123 @@ function ReadyList({
   // A filter whose platform has nothing left shows everything again.
   const active = platforms.find((platform) => platform === filter);
   const shown = active === undefined ? items : items.filter((item) => item.platform === active);
+  const open = shown.find((item) => item.variantId === picked) ?? shown[0];
   const zones = new Set(items.map((item) => item.workspaceTimezone));
   const ventures = new Set(items.map((item) => item.workspaceId));
   const [now] = useState(() => Date.now());
   return (
     <>
       {platforms.length > 1 && (
-        <SelectField
-          label="Show"
-          value={active ?? 'all'}
-          onChange={onFilter}
-          options={[
-            { value: 'all', label: `All platforms (${NUMBER.format(items.length)})` },
-            ...platforms.map((platform) => ({
-              value: platform,
-              label: `${PLATFORM_RULES[platform].label} (${NUMBER.format(counts.get(platform) ?? 0)})`,
-            })),
-          ]}
-        />
+        <div className="filter-buttons" role="group" aria-label="Platform">
+          {[undefined, ...platforms].map((platform) => (
+            <button
+              key={platform ?? 'all'}
+              type="button"
+              className="filter-button"
+              aria-pressed={platform === active}
+              onClick={() => onFilter(platform ?? 'all')}
+            >
+              {platform === undefined ? 'All' : PLATFORM_RULES[platform].label} (
+              {NUMBER.format(platform === undefined ? items.length : (counts.get(platform) ?? 0))})
+            </button>
+          ))}
+        </div>
       )}
-      <details className="open-hints">
-        <summary>What the Open buttons do</summary>
-        <ul>
-          {platforms.map((platform) => (
-            <li key={platform}>{openHint(platform)}</li>
+      {zones.size === 1 && <p className="meta">All times are {[...zones][0]} time.</p>}
+      <div className="ready-desk">
+        <ul className="ready-sheet plain-list" aria-label="Posts waiting to be posted">
+          {shown.map((item) => (
+            <li key={item.variantId}>
+              <ReadyFrame
+                item={item}
+                now={now}
+                pressed={item === open}
+                onPick={() => onPick(item.variantId)}
+              />
+            </li>
           ))}
         </ul>
-      </details>
-      {zones.size === 1 && <p className="meta">All times are {[...zones][0]} time.</p>}
-      <ul className="ready-list plain-list" aria-label="Posts waiting to be posted" ref={listRef}>
-        {shown.map((item) => (
-          <ReadyRow
-            key={item.variantId}
-            item={item}
+        {open !== undefined && (
+          <ReadyPost
+            key={open.variantId}
+            item={open}
             now={now}
             showVenture={ventures.size > 1}
             showZone={zones.size > 1}
-            onPosted={() => onPosted(item)}
+            onPosted={() => onPosted(open)}
+            headingRef={headingRef}
           />
-        ))}
-      </ul>
+        )}
+      </div>
     </>
   );
 }
 
-function ReadyRow({
+/** One post in the sheet: its cover, or the start of its caption when it has no picture. */
+function ReadyFrame({
+  item,
+  now,
+  pressed,
+  onPick,
+}: {
+  readonly item: ReadyToPostItemDto;
+  readonly now: number;
+  readonly pressed: boolean;
+  readonly onPick: () => void;
+}) {
+  const cover = item.video === null ? item.image : item.video.cover;
+  const late = overdueText(item.scheduledAt, now);
+  return (
+    <button type="button" className="ready-frame" aria-pressed={pressed} onClick={onPick}>
+      <span className="ready-frame-picture" aria-hidden="true">
+        {cover !== null ? (
+          <img src={cover.url} alt="" loading="lazy" />
+        ) : (
+          <span>{item.video !== null ? videoMarkerText(item.video) : item.caption}</span>
+        )}
+      </span>
+      <span className="ready-frame-name">{item.title === '' ? UNTITLED_POST : item.title}</span>{' '}
+      <span className="ready-frame-tag">{formatPlatformAccount(item.platform, item.handle)}</span>{' '}
+      <span className={late === null ? 'ready-frame-tag' : 'ready-frame-tag overdue'}>
+        {late ?? formatWhen(item.scheduledAt, item.workspaceTimezone)}
+      </span>
+    </button>
+  );
+}
+
+/** The open post: the video or images large, then what to download, copy, check and tick off. */
+function ReadyPost({
   item,
   now,
   showVenture,
   showZone,
   onPosted,
+  headingRef,
 }: {
   readonly item: ReadyToPostItemDto;
   readonly now: number;
   readonly showVenture: boolean;
   readonly showZone: boolean;
   readonly onPosted: () => void;
+  readonly headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const [copyMessage, setCopyMessage] = useState<string | undefined>(undefined);
-  const [imageFailed, setImageFailed] = useState(false);
   const [postUrl, setPostUrl] = useState('');
   const [urlError, setUrlError] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
-  const [open, setOpen] = useState(false);
   const rules = PLATFORM_RULES[item.platform];
   const length = [...item.caption].length;
   const title = item.title === '' ? UNTITLED_POST : item.title;
   const late = overdueText(item.scheduledAt, now);
+  const several = item.images.length >= CAROUSEL_MIN_IMAGES;
 
   async function copyCaption() {
     try {
       await navigator.clipboard.writeText(item.caption);
       setCopyMessage('Caption copied.');
     } catch {
-      setCopyMessage('The caption could not be copied. Open Details and copy it by hand.');
+      setCopyMessage('The caption could not be copied. Select it below and copy it by hand.');
     }
   }
 
@@ -333,7 +387,6 @@ function ReadyRow({
     const problem = platformUrlProblem(item.platform, address);
     if (problem !== null) {
       setUrlError(problem);
-      setOpen(true);
       return;
     }
     setUrlError(undefined);
@@ -345,29 +398,21 @@ function ReadyRow({
     } catch (caught) {
       const failure = toApiError(caught);
       const field = failure.fields.find((entry) => entry.path === 'postUrl');
-      if (field !== undefined) {
-        setUrlError(field.message);
-        setOpen(true);
-      } else setError(failure.message);
+      if (field !== undefined) setUrlError(field.message);
+      else setError(failure.message);
       setPending(false);
     }
   }
 
   return (
-    <li className="ready-row" data-row={item.variantId}>
-      <div className="ready-head">
+    <section className="ready-post" aria-labelledby="ready-post-title">
+      <ReadyMedia item={item} title={title} />
+      <div className="ready-words">
+        <h2 id="ready-post-title" ref={headingRef} tabIndex={-1}>
+          {title}
+        </h2>
         <p className="item-name">{formatPlatformAccount(item.platform, item.handle)}</p>
-        <p className="ready-title">
-          <Link to={`/posts/${encodeURIComponent(item.postId)}`}>{title}</Link>
-          {showVenture && <span className="meta"> · {item.workspaceName}</span>}
-        </p>
-        {item.video !== null && (
-          <p className="meta video-line">
-            <VideoCover video={item.video} title={title} />{' '}
-            <span className="video-marker">{videoMarkerText(item.video)}</span>
-          </p>
-        )}
-        <p className="meta ready-due">
+        <p className="meta">
           Due {formatWhen(item.scheduledAt, item.workspaceTimezone)}
           {showZone ? ` (${item.workspaceTimezone})` : ''}
           {late !== null && (
@@ -377,140 +422,121 @@ function ReadyRow({
             </>
           )}
         </p>
-      </div>
-      <div className="actions">
-        <button
-          type="button"
-          data-first-action
-          onClick={() => void copyCaption()}
-          disabled={item.caption === ''}
-        >
-          Copy caption
-        </button>
-        <a
-          className="button"
-          href={platformOpenUrl(item.platform, item.caption, item.profileUrl)}
-          target="_blank"
-          rel="noreferrer noopener"
-        >
-          Open {rules.label}
-        </a>
-        {item.images.length === 1 && item.image !== null && (
-          <a className="button" href={item.image.url} download={downloadName(item.image.filename)}>
-            Download image
-          </a>
-        )}
-        {item.video !== null && <VideoDownloads video={item.video} />}
-        <button
-          type="button"
-          className="secondary"
-          disabled={pending}
-          onClick={() => void markPosted()}
-        >
-          Mark as posted
-        </button>
-      </div>
-      {item.images.length >= CAROUSEL_MIN_IMAGES && (
-        <ImageDownloads images={item.images} title={title} />
-      )}
-      {item.platform === 'linkedin' && item.images.length >= CAROUSEL_MIN_IMAGES && (
-        <p className="hint">{LINKEDIN_PDF_LINE}</p>
-      )}
-      {copyMessage !== undefined && <p role="status">{copyMessage}</p>}
-      {error !== undefined && (
-        <p className="form-error" role="alert">
-          <span className="error-prefix">Error: </span>
-          {error}
+        <p className="meta">
+          {showVenture && <>{item.workspaceName}. </>}Brand: {item.brandName}.
+          {item.postCode !== null && <> Code: {item.postCode}.</>}{' '}
+          <Link to={`/posts/${encodeURIComponent(item.postId)}`}>Open the post</Link>
         </p>
-      )}
-      <details
-        className="ready-details"
-        open={open}
-        onToggle={(event) => setOpen(event.currentTarget.open)}
-      >
-        <summary>Details</summary>
-        <ReadyDetails
-          item={item}
-          title={title}
-          length={length}
-          imageFailed={imageFailed}
-          onImageFailed={() => setImageFailed(true)}
-          open={open}
-        />
-        <TextField
-          label="Post address (optional)"
-          hint={`The address of the post on ${rules.label}, if you want to keep it.`}
-          value={postUrl}
-          onChange={setPostUrl}
-          error={urlError}
-        />
-      </details>
-    </li>
+
+        <div className="ready-part">
+          <div className="actions">
+            {item.video !== null && <VideoDownloads video={item.video} />}
+            {item.images.length === 1 && item.image !== null && (
+              <a
+                className="button"
+                href={item.image.url}
+                download={downloadName(item.image.filename)}
+              >
+                Download image
+              </a>
+            )}
+            <a
+              className="button"
+              href={platformOpenUrl(item.platform, item.caption, item.profileUrl)}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Open {rules.label}
+            </a>
+          </div>
+          {several && <ImageDownloads images={item.images} title={title} />}
+          {item.platform === 'linkedin' && several && <p className="hint">{LINKEDIN_PDF_LINE}</p>}
+          <MediaHint item={item} />
+          <details className="open-hints">
+            <summary>What the Open button does</summary>
+            <p>{openHint(item.platform)}</p>
+          </details>
+        </div>
+
+        <div className="ready-part">
+          <div className="ready-part-head">
+            <h3>Caption</h3>
+            <button type="button" onClick={() => void copyCaption()} disabled={item.caption === ''}>
+              Copy caption
+            </button>
+          </div>
+          <p role="status">{copyMessage}</p>
+          <p className="ready-caption caption-text">
+            {item.caption === '' ? 'No caption.' : item.caption}
+          </p>
+          <p className="meta">
+            {NUMBER.format(length)} of {NUMBER.format(rules.captionMaxLength)} characters
+            {length > rules.captionMaxLength ? ' (over the limit)' : ''}
+          </p>
+        </div>
+
+        <PostNotes postId={item.postId} />
+
+        <div className="ready-part">
+          <TextField
+            label="Post address (optional)"
+            hint={`The address of the post on ${rules.label}, if you want to keep it.`}
+            value={postUrl}
+            onChange={setPostUrl}
+            error={urlError}
+          />
+          {error !== undefined && (
+            <p className="form-error" role="alert">
+              <span className="error-prefix">Error: </span>
+              {error}
+            </p>
+          )}
+          <button
+            type="button"
+            className="secondary"
+            disabled={pending}
+            onClick={() => void markPosted()}
+          >
+            Mark as posted
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 
-/** The full caption, the image and what to check before posting. The post is read once, when Details opens. */
-function ReadyDetails({
+function ReadyMedia({
   item,
   title,
-  length,
-  imageFailed,
-  onImageFailed,
-  open,
 }: {
   readonly item: ReadyToPostItemDto;
   readonly title: string;
-  readonly length: number;
-  readonly imageFailed: boolean;
-  readonly onImageFailed: () => void;
-  readonly open: boolean;
 }) {
-  const rules = PLATFORM_RULES[item.platform];
-  const [post, setPost] = useState<PostDto | undefined>(undefined);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!open || post !== undefined) return undefined;
-    const controller = new AbortController();
-    getPost(item.postId, controller.signal).then(
-      (data) => {
-        if (!controller.signal.aborted) setPost(data);
-      },
-      () => {
-        if (!controller.signal.aborted) setFailed(true);
-      },
+  const [imageFailed, setImageFailed] = useState(false);
+  if (item.video !== null) {
+    return (
+      <div className="ready-media">
+        <video
+          controls
+          preload={item.video.cover === null ? 'metadata' : 'none'}
+          playsInline
+          src={item.video.url}
+          {...(item.video.cover === null ? {} : { poster: item.video.cover.url })}
+          aria-label={`Video for ${title}`}
+        />
+        <p className="meta">{videoDescription(item.video)}.</p>
+      </div>
     );
-    return () => controller.abort();
-  }, [open, post, item.postId]);
+  }
+  if (item.images.length === 0) return null;
   return (
-    <div className="ready-details-body">
-      {item.video !== null && (
-        <>
-          <video
-            className="ready-video"
-            controls
-            preload="none"
-            playsInline
-            src={item.video.url}
-            {...(item.video.cover === null ? {} : { poster: item.video.cover.url })}
-            aria-label={`Video for ${title}`}
-          />
-          <p className="meta">{videoDescription(item.video)}.</p>
-        </>
-      )}
-      {item.images.length >= CAROUSEL_MIN_IMAGES && (
-        <p className="meta">{item.images.length} images, in the order they are posted.</p>
-      )}
-      {item.images.map((image, index) =>
-        imageFailed ? (
-          index === 0 && (
-            <p key="failed" className="meta">
-              The image could not be loaded.
-            </p>
-          )
-        ) : (
+    <div className="ready-media">
+      {imageFailed ? (
+        <p className="meta">The image could not be loaded.</p>
+      ) : (
+        item.images.map((image, index) => (
           <img
             key={`${image.url}-${index}`}
-            className="ready-image"
             src={image.url}
             alt={
               item.images.length === 1
@@ -519,49 +545,65 @@ function ReadyDetails({
             }
             width={image.width}
             height={image.height}
-            onError={onImageFailed}
+            onError={() => setImageFailed(true)}
           />
-        ),
+        ))
       )}
-      <p className="ready-caption caption-text">
-        {item.caption === '' ? 'No caption.' : item.caption}
+    </div>
+  );
+}
+
+/** What to do with the files, or what is missing. */
+function MediaHint({ item }: { readonly item: ReadyToPostItemDto }) {
+  const rules = PLATFORM_RULES[item.platform];
+  if (item.video !== null) {
+    return (
+      <p className="hint">
+        Download the video{item.video.cover === null ? '' : ' and its cover image'}, then upload
+        {item.video.cover === null ? ' it' : ' them'} on {rules.label} yourself.
       </p>
-      <p className="meta">
-        {NUMBER.format(length)} of {NUMBER.format(rules.captionMaxLength)} characters
-        {length > rules.captionMaxLength ? ' (over the limit)' : ''}. Brand: {item.brandName}.
-        {item.postCode !== null && <> Code: {item.postCode}.</>}
+    );
+  }
+  if (formatIsByHand(item.postFormat, item.images.length)) {
+    return <p className="hint">{byHandFormatNotice(item.postFormat)}</p>;
+  }
+  if (rules.videoFirst) {
+    return (
+      <p className="hint">
+        This post has no video. {rules.label} needs one: add a video to the post first.
       </p>
-      {item.video === null && formatIsByHand(item.postFormat, item.images.length) && (
-        <p className="hint">{byHandFormatNotice(item.postFormat)}</p>
+    );
+  }
+  return null;
+}
+
+/** The writer's notes and the link, which are only in the whole post. */
+function PostNotes({ postId }: { readonly postId: string }) {
+  const { state } = useResource(
+    useCallback((signal: AbortSignal) => getPost(postId, signal), [postId]),
+  );
+  if (state.status === 'loading') return null;
+  if (state.status === 'error') {
+    return <p className="meta">The notes and link of the post could not be loaded.</p>;
+  }
+  const { checkNotes, link } = state.data;
+  if (checkNotes === '' && link === null) return null;
+  return (
+    <div className="ready-part">
+      {checkNotes !== '' && (
+        <>
+          <h3>Check first</h3>
+          <p className="ready-notes">{checkNotes}</p>
+        </>
       )}
-      {item.video !== null && (
-        <p className="hint">
-          Download the video{item.video.cover === null ? '' : ' and its cover image'}, then upload
-          {item.video.cover === null ? ' it' : ' them'} on {rules.label} yourself.
-        </p>
-      )}
-      {item.video === null &&
-        rules.videoFirst &&
-        !formatIsByHand(item.postFormat, item.images.length) && (
-          <p className="hint">
-            This post has no video. {rules.label} needs one: add a video to the post first.
-          </p>
-        )}
-      {post !== undefined && post.checkNotes !== '' && (
-        <details className="approval-notes">
-          <summary>Writer's notes</summary>
-          <p>{post.checkNotes}</p>
-        </details>
-      )}
-      {post !== undefined && post.link !== null && (
+      {link !== null && (
         <p>
           Link:{' '}
-          <a href={post.link} target="_blank" rel="noreferrer noopener">
-            {post.link}
+          <a href={link} target="_blank" rel="noreferrer noopener">
+            {link}
           </a>
         </p>
       )}
-      {failed && <p className="meta">The notes and link of the post could not be loaded.</p>}
     </div>
   );
 }

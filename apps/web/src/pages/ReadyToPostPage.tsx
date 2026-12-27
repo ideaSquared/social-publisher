@@ -86,6 +86,8 @@ function ReadyToPost({
   const [undoing, setUndoing] = useState<string | undefined>(undefined);
   const [platformFilter, setPlatformFilter] = useState('all');
   const [picked, setPicked] = useState<string | undefined>(undefined);
+  /** Post addresses typed but not yet sent, by variant id, so opening another post keeps them. */
+  const [addresses, setAddresses] = useState<Readonly<Record<string, string>>>({});
   const focusPost = useRef(false);
   const postHeading = useRef<HTMLHeadingElement | null>(null);
   const h1 = useRef<HTMLHeadingElement | null>(null);
@@ -97,8 +99,9 @@ function ReadyToPost({
     postHeading.current?.focus();
   });
 
-  function pick(variantId: string) {
-    focusPost.current = true;
+  function pick(variantId: string, alreadyOpen = false) {
+    // Picking the open post changes nothing on screen, so a focus flag set here would linger.
+    focusPost.current = !alreadyOpen;
     setPicked(variantId);
   }
 
@@ -219,6 +222,10 @@ function ReadyToPost({
             onFilter={setPlatformFilter}
             picked={picked}
             onPick={pick}
+            addresses={addresses}
+            onAddress={(variantId, address) =>
+              setAddresses((typed) => ({ ...typed, [variantId]: address }))
+            }
             onPosted={handlePosted}
             headingRef={postHeading}
           />
@@ -243,6 +250,8 @@ function ReadyDesk({
   onFilter,
   picked,
   onPick,
+  addresses,
+  onAddress,
   onPosted,
   headingRef,
 }: {
@@ -250,7 +259,9 @@ function ReadyDesk({
   readonly filter: string;
   readonly onFilter: (value: string) => void;
   readonly picked: string | undefined;
-  readonly onPick: (variantId: string) => void;
+  readonly onPick: (variantId: string, alreadyOpen: boolean) => void;
+  readonly addresses: Readonly<Record<string, string>>;
+  readonly onAddress: (variantId: string, address: string) => void;
   readonly onPosted: (item: ReadyToPostItemDto) => void;
   readonly headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
@@ -293,7 +304,7 @@ function ReadyDesk({
                 item={item}
                 now={now}
                 pressed={item === open}
-                onPick={() => onPick(item.variantId)}
+                onPick={() => onPick(item.variantId, item === open)}
               />
             </li>
           ))}
@@ -305,6 +316,8 @@ function ReadyDesk({
             now={now}
             showVenture={ventures.size > 1}
             showZone={zones.size > 1}
+            postUrl={addresses[open.variantId] ?? ''}
+            onPostUrl={(address) => onAddress(open.variantId, address)}
             onPosted={() => onPosted(open)}
             headingRef={headingRef}
           />
@@ -352,6 +365,8 @@ function ReadyPost({
   now,
   showVenture,
   showZone,
+  postUrl,
+  onPostUrl,
   onPosted,
   headingRef,
 }: {
@@ -359,11 +374,12 @@ function ReadyPost({
   readonly now: number;
   readonly showVenture: boolean;
   readonly showZone: boolean;
+  readonly postUrl: string;
+  readonly onPostUrl: (address: string) => void;
   readonly onPosted: () => void;
   readonly headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const [copyMessage, setCopyMessage] = useState<string | undefined>(undefined);
-  const [postUrl, setPostUrl] = useState('');
   const [urlError, setUrlError] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
@@ -482,7 +498,7 @@ function ReadyPost({
             label="Post address (optional)"
             hint={`The address of the post on ${rules.label}, if you want to keep it.`}
             value={postUrl}
-            onChange={setPostUrl}
+            onChange={onPostUrl}
             error={urlError}
           />
           {error !== undefined && (

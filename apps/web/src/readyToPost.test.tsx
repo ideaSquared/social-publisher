@@ -146,6 +146,29 @@ describe('the Ready to post page', () => {
     expect((await frames())[1]).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('keeps a typed post address while another post is open', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      ...summary(2),
+      ...list([older, newer]),
+      'POST /variants/v-old/mark-posted': { status: 200, body: { post: postDto() } },
+    });
+    renderApp('/ready-to-post');
+    const [first, second] = await frames();
+    const address = () => screen.getByLabelText('Post address (optional)');
+    await user.type(address(), 'https://x.com/a/status/1');
+    await user.click(second as HTMLElement);
+    expect(address()).toHaveValue('');
+    await user.click(first as HTMLElement);
+    expect(address()).toHaveValue('https://x.com/a/status/1');
+    await user.click(screen.getByRole('button', { name: 'Mark as posted' }));
+    await waitFor(async () => expect(await frames()).toHaveLength(1));
+    expect(calls.find((call) => call.path === '/variants/v-old/mark-posted')?.body).toEqual({
+      postUrl: 'https://x.com/a/status/1',
+    });
+  });
+
   it('links to X with the caption encoded, opening in a new tab', async () => {
     mockApi({ ...session, ...summary(1), ...list([older]) });
     renderApp('/ready-to-post');
@@ -349,6 +372,18 @@ describe('one post after another', () => {
     await user.click(within(banner as HTMLElement).getByRole('button', { name: /^Undo/ }));
     expect(await screen.findByText(/^Put back on the list: X @alpha_x/)).toBeInTheDocument();
     expect(screen.getByText('X @alpha_x', { selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('leaves focus on the filter after the open post’s cover was clicked', async () => {
+    const user = userEvent.setup();
+    const linkedin = readyItemDto({ variantId: 'v-li', platform: 'linkedin', handle: 'Alpha Co' });
+    mockApi({ ...session, ...summary(2), ...list([older, linkedin]) });
+    renderApp('/ready-to-post');
+    // The first click picks the post. The second is on a post that is already open and picked.
+    await user.dblClick((await frames())[0] as HTMLElement);
+    const filter = screen.getByRole('button', { name: 'LinkedIn (1)' });
+    await user.click(filter);
+    expect(filter).toHaveFocus();
   });
 
   it('filters by platform', async () => {

@@ -75,7 +75,7 @@ import type {
   PostListItemDto,
   PostListQuery,
   PostResultDto,
-  ResultItemDto,
+  ResultsDto,
   SaveResultRequest,
   PublishNowRequest,
   PublishPostNowRequest,
@@ -951,9 +951,9 @@ export async function deleteDraft(draftId: string): Promise<void> {
 
 // ---------- Across workspaces: attention, search, lists ----------
 
-/** Every published post of the last months, with the newest numbers typed in for it. */
-export async function listResults(signal?: AbortSignal): Promise<readonly ResultItemDto[]> {
-  return pick(await request('GET', '/results', { signal }), 'items');
+/** Every published post of the last months, with its newest numbers. */
+export async function listResults(signal?: AbortSignal): Promise<ResultsDto> {
+  return (await request('GET', '/results', { signal })) as ResultsDto;
 }
 
 export async function saveResult(

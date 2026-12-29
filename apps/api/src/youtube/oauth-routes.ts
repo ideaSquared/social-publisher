@@ -50,7 +50,7 @@ const hashState = (state: string): string => createHash('sha256').update(state).
  * The authorisation address asks for `access_type=offline` (a refresh token) and
  * `prompt=consent select_account`: consent so a refresh token is sent every time, and the account
  * chooser so the person picks the Google account or Brand Account that owns the channel.
- * `include_granted_scopes` is left out: the app needs exactly one scope and no earlier grant.
+ * `include_granted_scopes` is left out: the app asks for all it needs each time.
  */
 export function youtubeOAuthRoutes(deps: YoutubeOAuthDeps): Hono<AppEnv> {
   const { db, logger } = deps;

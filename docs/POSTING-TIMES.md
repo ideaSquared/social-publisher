@@ -400,7 +400,7 @@ No credible study exists. The rows below are a convention chosen for this app, n
 
 ## Learning from the owner's own results (design)
 
-Only the first part of step 1 is built: the Results page takes views, and the share watched to the end, typed in by hand. Nothing uses them yet. This is how the defaults could later give way to the owner's own results.
+Only the first part of step 1 is built: the Results page has views and the average share watched, read from YouTube about once a week and typed in by hand for the other platforms. Nothing uses them yet. This is how the defaults could later give way to the owner's own results.
 
 1. **Collect.** For each published post on a platform whose API allows it, read the post's metrics at fixed ages (for example 24 hours and 7 days after publishing) and store them per variant: impressions or reach, and engagements (reactions, comments, shares, clicks). Platforms differ in what they return, and some accounts are posted by hand and return nothing. Those need figures typed in, or stay out.
 2. **Compare like with like.** Raw numbers mostly measure the size of the account and the content. Score each post against the same account's recent median (for example the last 20 posts on that account), which is the method Iconosquare and vidIQ describe [12][13][16]. Compare only within one account, or within one platform of one brand.

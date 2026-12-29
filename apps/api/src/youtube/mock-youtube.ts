@@ -11,6 +11,7 @@
  *   mock-code+shorttoken       an access token that lasts 60 seconds, so every use refreshes it
  *   mock-code+refreshfails     a refresh token Google will refuse (`invalid_grant`)
  *   mock-code+noscope          a login that did not grant the YouTube permission
+ *   mock-code+noresults        a login that may post but not read results
  *   mock-code+norefresh        a login Google sends no refresh token for
  *   mock-code+nochannel        a Google account with no YouTube channel
  *   mock-code+twochannels      a login with two channels (@mockchannel and @mockother)
@@ -27,8 +28,14 @@
  *   [yt-quota]                 the upload is refused with quotaExceeded
  *   [yt-nothumb]               thumbnails.set is refused (forbidden)
  */
+import { YOUTUBE_SCOPE, YOUTUBE_SCOPES } from '@sp/contracts';
 import type { FetchLike } from '../meta/graph.js';
-import { GOOGLE_REVOKE_URL, GOOGLE_TOKEN_URL, YOUTUBE_UPLOAD_URL } from './client.js';
+import {
+  GOOGLE_REVOKE_URL,
+  GOOGLE_TOKEN_URL,
+  YOUTUBE_ANALYTICS_URL,
+  YOUTUBE_UPLOAD_URL,
+} from './client.js';
 
 const SESSION_ORIGIN = 'https://mock-upload.youtube.invalid/session/';
 const CHUNK_UNIT = 256 * 1024;
@@ -151,6 +158,11 @@ function parseLogin(code: string): Login | undefined {
   return { user: match[2] ?? 'u1', flags };
 }
 
+function scopeOf(login: Login): string {
+  if (login.flags.has('noscope')) return 'openid';
+  return login.flags.has('noresults') ? YOUTUBE_SCOPE : YOUTUBE_SCOPES.join(' ');
+}
+
 const channelIdOf = (user: string, index = 0): string =>
   `UCmock${user}${index === 0 ? '' : String(index)}`;
 
@@ -235,9 +247,7 @@ export function createMockYoutube(options: { readonly now?: () => number } = {})
         return oauthError('invalid_grant', 'Bad Request');
       }
       const { access, expiresIn } = newToken(login);
-      const scope = login.flags.has('noscope')
-        ? 'openid'
-        : 'https://www.googleapis.com/auth/youtube.force-ssl';
+      const scope = scopeOf(login);
       const body: Record<string, unknown> = {
         access_token: access,
         expires_in: expiresIn,
@@ -262,7 +272,7 @@ export function createMockYoutube(options: { readonly now?: () => number } = {})
       return json(200, {
         access_token: access,
         expires_in: expiresIn,
-        scope: 'https://www.googleapis.com/auth/youtube.force-ssl',
+        scope: scopeOf(login),
         token_type: 'Bearer',
       });
     }
@@ -478,6 +488,21 @@ export function createMockYoutube(options: { readonly now?: () => number } = {})
       }
       video.thumbnailBytes = Number(headerOf(init, 'Content-Length') ?? '0');
       return json(200, { items: [] });
+    }
+    if (url.href.startsWith(YOUTUBE_ANALYTICS_URL)) {
+      const login = authenticate(init);
+      if (login instanceof Response) return login;
+      if (login.flags.has('noresults')) {
+        return apiError(403, 'insufficientPermissions', 'Insufficient Permission');
+      }
+      if (quotaExceeded) return apiError(403, 'quotaExceeded', 'Quota');
+      const ids = (url.searchParams.get('filters') ?? '').replace('video==', '').split(',');
+      const rows = visible(login)
+        .filter((video) => ids.includes(video.id))
+        .map((video) => [video.id, 1200, 61.24]);
+      const columnHeaders = ['video', 'views', 'averageViewPercentage'].map((name) => ({ name }));
+      // Like YouTube, no `rows` at all when there is nothing to tell.
+      return json(200, { columnHeaders, ...(rows.length === 0 ? {} : { rows }) });
     }
     if (path === '/youtube/v3/channels') {
       const login = authenticate(init);

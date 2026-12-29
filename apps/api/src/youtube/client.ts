@@ -27,6 +27,11 @@ export const YOUTUBE_UPLOAD_URL = 'https://www.googleapis.com/upload/youtube/v3/
 /** https://developers.google.com/youtube/v3/docs/thumbnails/set */
 export const YOUTUBE_THUMBNAIL_URL = 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set';
 
+/** https://developers.google.com/youtube/analytics/reference/reports/query (read 2026-12-29) */
+export const YOUTUBE_ANALYTICS_URL = 'https://youtubeanalytics.googleapis.com/v2/reports';
+/** The most rows a report per video gives, so the most videos to ask for at once. */
+export const MAX_ANALYTICS_VIDEOS = 200;
+
 export const DEFAULT_TIMEOUT_MS = 15_000;
 /** Sending one chunk of 8 MiB takes longer than a JSON call. */
 export const CHUNK_TIMEOUT_MS = 120_000;
@@ -96,6 +101,14 @@ export interface RecentUpload {
   readonly publishedAt: Date | null;
 }
 
+/** What YouTube Analytics says about one video. */
+export interface VideoResults {
+  readonly videoId: string;
+  readonly views: number;
+  /** "The average percentage of a video watched during a video playback." */
+  readonly averageViewPercentage: number;
+}
+
 /** What YouTube said to one upload request. */
 export type UploadReply =
   /** More is wanted. `received` is how many bytes YouTube has, from the start. */
@@ -147,6 +160,17 @@ export interface YoutubeClient {
   ): Promise<YoutubeReply<null>>;
   /** The most recent uploads of the channel (uploads playlist), newest first. Two calls of 1 unit. */
   recentUploads(accessToken: string): Promise<YoutubeReply<readonly RecentUpload[]>>;
+  /** Views and average share watched, in all between two dates. Videos with no data are left out. */
+  videoResults(
+    accessToken: string,
+    query: {
+      /** At most `MAX_ANALYTICS_VIDEOS`. */
+      readonly videoIds: readonly string[];
+      /** `YYYY-MM-DD`. */
+      readonly startDate: string;
+      readonly endDate: string;
+    },
+  ): Promise<YoutubeReply<readonly VideoResults[]>>;
 }
 
 export interface YoutubeClientOptions {
@@ -211,6 +235,12 @@ const playlistBodySchema = z.object({
       }),
     )
     .default([]),
+});
+
+/** `rows` is left out when there is no data. The headers say which column is which. */
+const reportBodySchema = z.object({
+  columnHeaders: z.array(z.object({ name: z.string() })).default([]),
+  rows: z.array(z.array(z.union([z.string(), z.number(), z.null()]))).default([]),
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -540,6 +570,45 @@ export function createYoutubeClient(options: YoutubeClientOptions): YoutubeClien
         return { ok: true, data: 'not_found' };
       }
       return { ok: false, failure };
+    },
+
+    async videoResults(accessToken, query) {
+      const parameters = new URLSearchParams({
+        ids: 'channel==MINE',
+        startDate: query.startDate,
+        endDate: query.endDate,
+        dimensions: 'video',
+        metrics: 'views,averageViewPercentage',
+        filters: `video==${query.videoIds.join(',')}`,
+        sort: '-views',
+        maxResults: String(MAX_ANALYTICS_VIDEOS),
+      });
+      const { raw, parsed } = await call(
+        'GET',
+        `${YOUTUBE_ANALYTICS_URL}?${parameters.toString()}`,
+        accessToken,
+      );
+      if (raw === undefined || raw.status >= 400) return failed(raw, parsed);
+      const body = reportBodySchema.safeParse(parsed);
+      if (!body.success) return { ok: false, failure: unexpected(raw.status) };
+      const column = (name: string): number =>
+        body.data.columnHeaders.findIndex((header) => header.name === name);
+      const [video, views, watched] = [
+        column('video'),
+        column('views'),
+        column('averageViewPercentage'),
+      ];
+      return {
+        ok: true,
+        data: body.data.rows.flatMap((row) => {
+          const [videoId, count, share] = [row[video], row[views], row[watched]];
+          return typeof videoId === 'string' &&
+            typeof count === 'number' &&
+            typeof share === 'number'
+            ? [{ videoId, views: count, averageViewPercentage: share }]
+            : [];
+        }),
+      };
     },
 
     async setThumbnail(accessToken, videoId, image) {

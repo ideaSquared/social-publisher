@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -61,7 +61,7 @@ jobs:
           fi
       - uses: actions/checkout@v4
         if: steps.secrets.outputs.ready == 'true'
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: steps.secrets.outputs.ready == 'true'
       - uses: actions/setup-node@v4
         if: steps.secrets.outputs.ready == 'true'
@@ -113,7 +113,7 @@ jobs:
       MEDIA_ANNOUNCE_SECRET: ${{ secrets.MEDIA_ANNOUNCE_SECRET }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -45,6 +45,12 @@ const PATHS = {
       <path d="M18 9a4 4 0 0 1 0 6" />
     </>
   ),
+  results: (
+    <>
+      <path d="M4 20V4M4 20h17" />
+      <path d="M9 16v-4M14 16V8M19 16v-6" />
+    </>
+  ),
   accounts: (
     <>
       <circle cx="9" cy="7" r="4" />

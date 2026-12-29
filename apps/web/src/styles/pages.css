@@ -527,3 +527,16 @@ code {
 .draft-section-fold > summary > h2 {
   display: inline;
 }
+
+/* Results: two short fields and Save in a row, or stacked where there is no room. */
+.result-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3);
+}
+
+.result-form .field {
+  flex: 0 1 14rem;
+  margin: 0;
+}

@@ -400,7 +400,7 @@ No credible study exists. The rows below are a convention chosen for this app, n
 
 ## Learning from the owner's own results (design)
 
-Not built. The app does not collect engagement data yet. This is how the defaults could later give way to the owner's own results.
+Only the first part of step 1 is built: the Results page takes views, and the share watched to the end, typed in by hand. Nothing uses them yet. This is how the defaults could later give way to the owner's own results.
 
 1. **Collect.** For each published post on a platform whose API allows it, read the post's metrics at fixed ages (for example 24 hours and 7 days after publishing) and store them per variant: impressions or reach, and engagements (reactions, comments, shares, clicks). Platforms differ in what they return, and some accounts are posted by hand and return nothing. Those need figures typed in, or stay out.
 2. **Compare like with like.** Raw numbers mostly measure the size of the account and the content. Score each post against the same account's recent median (for example the last 20 posts on that account), which is the method Iconosquare and vidIQ describe [12][13][16]. Compare only within one account, or within one platform of one brand.
@@ -409,4 +409,4 @@ Not built. The app does not collect engagement data yet. This is how the default
 5. **Propose, never apply.** When a block is clearly above or below the account's median, the Schedule tab proposes a change to that platform's windows ("Tuesday 17:00 to 19:00 has done better than your usual post on Instagram, from 14 posts: add it as a window with preference 3?"). The owner accepts or dismisses it. This matches the rule that no time changes without the owner seeing it first.
 6. **Limits to state in the interface.** The app only posts in the windows it already has, so it learns little about times it never uses. A proposal to try a new time is an experiment, and should be labelled as one. Results also depend on the content and on platform changes; a pattern from last quarter may not hold.
 
-The storage this needs: a table of metric readings per variant (variant, age at reading, metric name, value), and nothing else. The recommendation function would not change: learning only changes the windows and preferences it is given.
+The storage this needs exists: `post_results`, one row per reading of a variant. Another metric is another column. The recommendation function would not change: learning only changes the windows and preferences it is given.

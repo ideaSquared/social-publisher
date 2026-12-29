@@ -29,6 +29,7 @@ import m0026 from './0026_add_awaiting_window.sql';
 import m0027 from './0027_add_deletion_request.sql';
 import m0028 from './0028_remove_trends.sql';
 import m0029 from './0029_add_post_announcements.sql';
+import m0030 from './0030_add_post_results.sql';
 
   export default {
     journal,
@@ -62,7 +63,8 @@ m0025,
 m0026,
 m0027,
 m0028,
-m0029
+m0029,
+m0030
     }
   }
   

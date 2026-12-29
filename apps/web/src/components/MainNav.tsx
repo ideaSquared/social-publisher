@@ -15,7 +15,7 @@ interface Section {
   readonly count?: CountKey;
 }
 
-/** The nine sections, in the order they are listed everywhere: the daily work first. */
+/** The ten sections, in the order they are listed everywhere: the daily work first. */
 export const SECTIONS: readonly Section[] = [
   { to: '/', label: 'Inbox', icon: 'home', end: true },
   { to: '/needs-approval', label: 'Needs approval', icon: 'approval', count: 'approval' },
@@ -24,6 +24,7 @@ export const SECTIONS: readonly Section[] = [
   { to: '/campaigns', label: 'Campaigns', icon: 'campaigns' },
   { to: '/drafts', label: 'Drafts', icon: 'drafts', count: 'drafts' },
   { to: '/posts', label: 'Posts', icon: 'posts' },
+  { to: '/results', label: 'Results', icon: 'results' },
   { to: '/accounts', label: 'Accounts', icon: 'accounts', count: 'reconnect' },
   { to: '/ventures', label: 'Ventures', icon: 'ventures' },
 ];

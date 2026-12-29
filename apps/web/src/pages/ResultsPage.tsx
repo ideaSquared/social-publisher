@@ -1,7 +1,12 @@
 import { useCallback, useId, useState } from 'react';
 import { Link } from 'react-router';
-import { RESULTS_DUE_DAYS, RESULTS_WINDOW_DAYS, formatAccountWithPlatform } from '@sp/contracts';
-import type { PostResultDto, ResultItemDto } from '@sp/contracts';
+import {
+  RESULTS_DUE_DAYS,
+  RESULTS_WINDOW_DAYS,
+  formatAccountName,
+  formatAccountWithPlatform,
+} from '@sp/contracts';
+import type { Platform, PostResultDto, ResultItemDto } from '@sp/contracts';
 import { listResults, saveResult, toApiError } from '../api/client.js';
 import { VentureNote } from '../components/VentureNote.js';
 import { TextField } from '../components/fields.js';
@@ -11,7 +16,7 @@ import { useVenture } from '../venture.js';
 
 const DUE_MS = RESULTS_DUE_DAYS * 24 * 60 * 60 * 1000;
 
-/** The "Results" page: how published posts did, typed in from each platform's own app. */
+/** The "Results" page: how published posts did, read from YouTube or typed in. */
 export function ResultsPage() {
   useDocumentTitle('Results');
   const { venture } = useVenture();
@@ -21,14 +26,15 @@ export function ResultsPage() {
   const [now] = useState(() => Date.now());
 
   const saved = (variantId: string, result: PostResultDto): void =>
-    update((items) =>
-      items.map((item) => (item.variantId === variantId ? { ...item, result } : item)),
-    );
+    update((data) => ({
+      ...data,
+      items: data.items.map((item) => (item.variantId === variantId ? { ...item, result } : item)),
+    }));
 
-  const items =
-    state.status === 'ready'
-      ? state.data.filter((item) => venture === undefined || item.workspaceId === venture.id)
-      : [];
+  const inVenture = (entry: { readonly workspaceId: string }): boolean =>
+    venture === undefined || entry.workspaceId === venture.id;
+  const items = state.status === 'ready' ? state.data.items.filter(inVenture) : [];
+  const reconnect = state.status === 'ready' ? state.data.reconnect.filter(inVenture) : [];
   const live = (item: ResultItemDto): number => now - new Date(item.publishedAt).getTime();
   const due = items.filter((item) => item.result === null && live(item) >= DUE_MS);
   const fresh = items.filter((item) => item.result === null && live(item) < DUE_MS);
@@ -39,9 +45,26 @@ export function ResultsPage() {
       <h1>Results</h1>
       <VentureNote />
       <p>
-        Type in how each post did, from the platform&apos;s own app. Posts from the last{' '}
-        {RESULTS_WINDOW_DAYS} days are here.
+        Connected YouTube channels fill in by themselves, about once a week. Type in the others from
+        the platform&apos;s own app. Posts from the last {RESULTS_WINDOW_DAYS} days are here.
       </p>
+      {reconnect.length > 0 && (
+        <div className="notice" role="note">
+          <p>
+            Reconnect these YouTube channels once, so that the app may read their results. Until
+            then, type them in.
+          </p>
+          <ul>
+            {reconnect.map((account) => (
+              <li key={account.accountId}>
+                <Link to={`/accounts?account=${encodeURIComponent(account.accountId)}`}>
+                  {formatAccountName('youtube', account.handle)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {state.status === 'loading' && <p role="status">Loading results.</p>}
       {state.status === 'error' && (
         <p className="form-error" role="alert">
@@ -96,6 +119,11 @@ function ResultList({
   );
 }
 
+/** These show an average watch time, not a share, so that is what the person types. */
+const SHOWS_SECONDS: readonly Platform[] = ['tiktok', 'instagram', 'facebook'];
+
+const oneDecimal = (value: number): number => Math.round(value * 10) / 10;
+
 /** "12,345" and "12 345" are how the platforms write 12345. */
 const toNumber = (text: string): number => Number(text.replace(/[,\s]/g, ''));
 
@@ -115,20 +143,27 @@ function ResultRow({
   const [watchedError, setWatchedError] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const { result } = item;
+  /** The video's length when the person types seconds, or null when they type a share. */
+  const seconds = SHOWS_SECONDS.includes(item.platform) ? item.videoSeconds : null;
 
   function edit(): void {
     setViews(result === null ? '' : String(result.views));
-    setWatched(result?.watchedPercent == null ? '' : String(result.watchedPercent));
+    const share = result?.watchedPercent ?? null;
+    setWatched(
+      share === null ? '' : String(seconds === null ? share : oneDecimal((share / 100) * seconds)),
+    );
     setEditing(true);
   }
 
   async function save(): Promise<void> {
     const viewCount = toNumber(views);
-    const percent = watched.trim() === '' ? null : toNumber(watched.replace('%', ''));
+    const typed = watched.trim() === '' ? null : toNumber(watched.replace(/[%s]\s*$/, ''));
+    const percent =
+      typed === null || seconds === null ? typed : oneDecimal((typed / seconds) * 100);
     const viewsOk = views.trim() !== '' && Number.isInteger(viewCount) && viewCount >= 0;
-    const watchedOk = percent === null || (percent >= 0 && percent <= 100);
+    const watchedOk = percent === null || (percent >= 0 && percent <= 1000);
     setViewsError(viewsOk ? undefined : 'Type the full number, such as 1200.');
-    setWatchedError(watchedOk ? undefined : 'Type a number from 0 to 100, or leave it empty.');
+    setWatchedError(watchedOk ? undefined : 'Type a number, such as 8.5, or leave it empty.');
     setProblem(undefined);
     if (!viewsOk || !watchedOk) return;
     setPending(true);
@@ -166,8 +201,8 @@ function ResultRow({
       {result !== null && !editing && (
         <p>
           {result.views.toLocaleString('en-GB')} views
-          {result.watchedPercent !== null && `, ${result.watchedPercent}% watched to the end`}, read{' '}
-          {formatUtcDate(result.readAt)}
+          {result.watchedPercent !== null && `, ${result.watchedPercent}% watched on average`},{' '}
+          {result.automatic ? 'from YouTube' : 'typed in'} {formatUtcDate(result.readAt)}
         </p>
       )}
       {item.canManage && result !== null && !editing && (
@@ -186,7 +221,12 @@ function ResultRow({
         >
           <TextField label="Views" value={views} onChange={setViews} error={viewsError} />
           <TextField
-            label="Watched to the end, % (optional)"
+            label={seconds === null ? 'Average % watched' : 'Average watch time, seconds'}
+            hint={
+              seconds === null
+                ? 'Optional'
+                : `Optional. The video is ${oneDecimal(seconds)} seconds.`
+            }
             value={watched}
             onChange={setWatched}
             error={watchedError}

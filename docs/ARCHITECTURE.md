@@ -1180,9 +1180,10 @@ and `apps/api/src/publishing/youtube-provider.ts`. The owner's steps are in
   and `youtube_oauth_states` (hashed state, user, account, expiry). `publication_variants` gains
   `youtube_settings` (JSON) and `publish_note` (what YouTube reported, shown on the post).
 - **Login.** `GET /api/v1/oauth/youtube/start?accountId=` redirects to Google with
-  `access_type=offline`, `prompt=consent select_account`, the one scope `youtube.force-ssl`, and a
+  `access_type=offline`, `prompt=consent select_account`, the scope `youtube.force-ssl` it needs to
+  post, the two read-only ones for results (`YOUTUBE_RESULTS_SCOPES`; a login without them still posts), and a
   state of 32 random bytes whose SHA-256 is stored (single use, ten minutes, bound to the user and the
-  account). `/callback` exchanges the code, refuses a login without the scope or a refresh token, reads
+  account). `/callback` exchanges the code, refuses a login without the posting scope or a refresh token, reads
   `channels.list?mine=true`, refuses no channel, refuses a channel connected to another account, encrypts
   the tokens (`youtube/token-crypto.ts`, HKDF from `YOUTUBE_CLIENT_SECRET`, row and kind bound) and links
   the account. It answers only with a redirect to `/accounts?youtube=<fixed word>`. A refused login is
@@ -1219,10 +1220,14 @@ and `apps/api/src/publishing/youtube-provider.ts`. The owner's steps are in
 - **Tests.** "Test this account" uploads the bundled 4 second test video as private (not made for
   kids, subscribers not told), checks it with `videos.list`, deletes it and checks it is gone. Steps:
   Posting, On YouTube, Deleting, Gone. Ticked by default in "Test all".
+- **Results** (`results/youtube.ts`). Housekeeping asks YouTube Analytics for the views and average
+  share watched of every post live for 7 to 90 days with no reading from the last 7, at most about once
+  an hour, and saves them in `post_results` with `automatic` set. A post made by hand is found by its
+  address. A failure is logged, changes nothing on the account, and is tried again later.
 - **Mock.** With `MOCK_PUBLISHING` the real client, access and provider run against
   `youtube/mock-youtube.ts`, which answers Google's and YouTube's addresses. Login codes
-  (`mock-code+shorttoken`, `+refreshfails`, `+noscope`, `+norefresh`, `+nochannel`, `+twochannels`,
-  `+badcode`, `@<channel>`; `/oauth/youtube/start?mockCode=`) and caption marks (`[yt-private]`,
+  (`mock-code+shorttoken`, `+refreshfails`, `+noscope`, `+noresults`, `+norefresh`, `+nochannel`,
+  `+twochannels`, `+badcode`, `@<channel>`; `/oauth/youtube/start?mockCode=`) and caption marks (`[yt-private]`,
   `[yt-processing]`, `[yt-stall]`, `[yt-fail:<reason>]`, `[yt-reject:<reason>]`, `[yt-quota]`,
   `[yt-nothumb]`) steer it; uploads can be interrupted and resumed.
 
@@ -1477,7 +1482,7 @@ The web app is React with react-router. Everything below is in `apps/web/src`.
 | `/calendar`, `?ventures=<id>,<id>`                                                         | Calendar of all ventures, some of them, or one with a brand filter; full width and window height                                     |
 | `/posts`, `?filter=`                                                                       | Posts list (`GET /posts`)                                                                                                            |
 | `/posts/new`, `/posts/:postId`                                                             | Composer. The venture is the chosen one, the only one, one picked first, or the post's own                                           |
-| `/results`                                                                                 | How published posts of the last 90 days did, typed in by hand (`GET /results`)                                                       |
+| `/results`                                                                                 | How published posts of the last 90 days did, from YouTube or typed in (`GET /results`)                                               |
 | `/drafts`                                                                                  | Drafts the weekly task wrote, by state (`GET /drafts`), with Edit, Reject, Reopen, Build again and Delete                            |
 | `/needs-approval`, `?post=`, `?view=list`, `?state=rejected`                               | One post at a time (opening at `post`), or the list by week and day, or the rejected posts. See "Needs approval"                     |
 | `/ready-to-post`                                                                           | As before, filtered by the chosen venture                                                                                            |
@@ -2070,8 +2075,8 @@ Every error has the shape `{ "error": { "code", "message", "fields"? } }`.
 | `POST /api/v1/posts/:id/unapprove`                                                                                                                  | Takes back an approval ("Undo"). 409 unless approved and nothing has gone out.                                                                                                                                                                                                                                                 |
 | `POST /api/v1/approvals/approve-many`                                                                                                               | Approves several posts, each on its own.                                                                                                                                                                                                                                                                                       |
 | `GET /api/v1/ready-to-post`                                                                                                                         | Posts waiting to be made by hand, oldest first. `?workspaceId=` narrows it.                                                                                                                                                                                                                                                    |
-| `GET /api/v1/results`                                                                                                                               | Published accounts of the last 90 days, each with its newest typed-in numbers. `?workspaceId=` narrows it.                                                                                                                                                                                                                     |
-| `PUT /api/v1/variants/:id/result`                                                                                                                   | Saves views and the share watched to the end. Managers only. Within 24 hours it corrects the last reading; later it adds one. 409 while the post is not live.                                                                                                                                                                  |
+| `GET /api/v1/results`                                                                                                                               | Published accounts of the last 90 days, each with its newest numbers, and the YouTube accounts to reconnect (`reconnect`). `?workspaceId=` narrows it.                                                                                                                                                                         |
+| `PUT /api/v1/variants/:id/result`                                                                                                                   | Saves views and the average share watched. Managers only. Within 24 hours it corrects the last reading; later it adds one. 409 while the post is not live.                                                                                                                                                                     |
 | `GET /api/v1/publishing/summary`                                                                                                                    | Counts of accounts by status. `?workspaceId=` narrows it.                                                                                                                                                                                                                                                                      |
 | `GET /api/v1/attention`                                                                                                                             | What needs the person: counts and newest items. `?workspaceId=` narrows it.                                                                                                                                                                                                                                                    |
 | `GET /api/v1/search`                                                                                                                                | Posts, campaigns and accounts containing `?q=`. `?workspaceId=` narrows it.                                                                                                                                                                                                                                                    |
@@ -2101,7 +2106,8 @@ Refreshing Instagram connections automatically: when one expires, the account sh
 Showing "Imported" and the last import time on the approval page and the post page. The API already
 sends `source`, `importRef` and `lastImportedAt` with every post.
 
-Learning recommended windows from the owner's own results. The app collects no engagement data yet.
+Learning recommended windows from the owner's own results. The app collects views and the
+average share watched, from YouTube or typed in, and does not use them yet.
 The design is in `docs/POSTING-TIMES.md`.
 
 A storage total for videos on the settings page. Videos are large, and nothing shows how much is

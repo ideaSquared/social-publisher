@@ -1,12 +1,13 @@
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, lte } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
   RESULTS_CORRECTION_HOURS,
   RESULTS_WINDOW_DAYS,
+  canReadYoutubeResults,
   saveResultRequestSchema,
   workspaceScopeQuerySchema,
 } from '@sp/contracts';
-import type { PostResultDto, ResultItemDto } from '@sp/contracts';
+import type { PostResultDto, ResultItemDto, ResultsDto } from '@sp/contracts';
 import { currentUser } from '../auth/middleware.js';
 import type { AppEnv } from '../auth/middleware.js';
 import { inList } from '../db/in-list.js';
@@ -16,7 +17,16 @@ import { conflict, forbidden, notFound, parse, parseBody, uuidParam } from '../h
 import { resolveScope } from '../overview/scope.js';
 import { getWorkspaceAccess, listAccessibleWorkspaces } from '../workspaces/access.js';
 
-const { brands, postResults, posts, publicationVariants, socialAccounts } = schema;
+const {
+  brands,
+  mediaAssets,
+  postMedia,
+  postResults,
+  posts,
+  publicationVariants,
+  socialAccounts,
+  youtubeConnections,
+} = schema;
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -25,10 +35,11 @@ function toDto(row: typeof postResults.$inferSelect): PostResultDto {
     views: row.views,
     watchedPercent: row.watchedPercent,
     readAt: row.readAt.toISOString(),
+    automatic: row.automatic,
   };
 }
 
-/** The numbers a person typed in for published posts. Mounted behind `requireUser`. */
+/** How published posts did, and the numbers a person types in. Mounted behind `requireUser`. */
 export function resultRoutes(db: Database): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
 
@@ -61,6 +72,17 @@ export function resultRoutes(db: Database): Hono<AppEnv> {
       newest.set(result.variantId, toDto(result));
     }
 
+    const videoSeconds = new Map(
+      db
+        .select({ postId: postMedia.postId, durationMs: mediaAssets.durationMs })
+        .from(postMedia)
+        .innerJoin(mediaAssets, eq(mediaAssets.id, postMedia.mediaAssetId))
+        .innerJoin(publicationVariants, eq(publicationVariants.postId, postMedia.postId))
+        .where(and(shown, eq(postMedia.role, 'video'), isNotNull(mediaAssets.durationMs)))
+        .all()
+        .map((row) => [row.postId, (row.durationMs ?? 0) / 1000]),
+    );
+
     const items: ResultItemDto[] = db
       .select({
         variantId: publicationVariants.id,
@@ -83,11 +105,33 @@ export function resultRoutes(db: Database): Hono<AppEnv> {
       .map((row) => ({
         ...row,
         publishedAt: (row.publishedAt ?? new Date(now)).toISOString(),
+        videoSeconds: videoSeconds.get(row.postId) || null,
         canManage: manageable.has(row.workspaceId),
         result: newest.get(row.variantId) ?? null,
       }));
+    const reconnect = db
+      .select({
+        accountId: socialAccounts.id,
+        workspaceId: socialAccounts.workspaceId,
+        handle: socialAccounts.handle,
+        scopes: youtubeConnections.scopes,
+      })
+      .from(youtubeConnections)
+      .innerJoin(socialAccounts, eq(socialAccounts.id, youtubeConnections.socialAccountId))
+      .where(
+        and(
+          inList(socialAccounts.workspaceId, [...scope.ids]),
+          eq(youtubeConnections.status, 'connected'),
+        ),
+      )
+      .orderBy(socialAccounts.handle)
+      .all()
+      .flatMap(({ scopes, ...account }) =>
+        manageable.has(account.workspaceId) && !canReadYoutubeResults(scopes) ? [account] : [],
+      );
+    const body: ResultsDto = { items, reconnect };
     c.header('Cache-Control', 'no-store');
-    return c.json({ items });
+    return c.json(body);
   });
 
   router.put('/variants/:variantId/result', async (c) => {

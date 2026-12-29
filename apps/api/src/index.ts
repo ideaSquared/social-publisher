@@ -36,6 +36,7 @@ import { createYoutubeClient } from './youtube/client.js';
 import { MOCK_YOUTUBE_CLIENT_SECRET, configuredYoutube } from './youtube/config.js';
 import { createMockYoutube } from './youtube/mock-youtube.js';
 import type { MockYoutube } from './youtube/mock-youtube.js';
+import { createYoutubeResults } from './results/youtube.js';
 import { createYoutubeProvider } from './publishing/youtube-provider.js';
 import { createLinkedinAccess } from './linkedin/access.js';
 import { createLinkedInClient } from './linkedin/client.js';
@@ -263,6 +264,12 @@ export class AppObject extends DurableObject<Env> {
       youtube: () => configuredYoutube(youtubeConfig),
       logger,
     });
+    const youtubeResults = createYoutubeResults({
+      db: this.db,
+      client: youtubeClient,
+      access: youtubeAccess,
+      logger,
+    });
     const tiktokConfig = {
       clientKey: env.TIKTOK_CLIENT_KEY ?? (mocking ? 'mock-client-key' : undefined),
       clientSecret: env.TIKTOK_CLIENT_SECRET ?? (mocking ? MOCK_TIKTOK_CLIENT_SECRET : undefined),
@@ -410,6 +417,8 @@ export class AppObject extends DurableObject<Env> {
         const videos = await cleanUpVideoUploads({ db: this.db, storage: videoStorage });
         if (videos.aborted + videos.forgotten > 0)
           logger.info('Cleaned up video uploads', { ...videos });
+        const results = await youtubeResults.collect();
+        if (results > 0) logger.info('Read results from YouTube', { results });
       },
       engine: {
         db: this.db,

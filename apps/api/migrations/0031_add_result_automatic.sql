@@ -1,0 +1,1 @@
+ALTER TABLE `post_results` ADD `automatic` integer DEFAULT false NOT NULL;

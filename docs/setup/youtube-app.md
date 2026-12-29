@@ -29,11 +29,14 @@ Google's pages were read on 15 December 2026. Where a page did not say something
 
 1. **Turn on the API.** In the Google Cloud console, open the project, then **APIs & Services >
    Library**, search for **YouTube Data API v3** and press **Enable**. Without it every call fails and
-   the Accounts page says Google did not complete the login.
-2. **Check the scope.** In **Google Auth Platform > Data access**, add the scope
+   the Accounts page says Google did not complete the login. Do the same for **YouTube Analytics API**,
+   which the Results page needs. Without that one posting still works, but no results arrive.
+2. **Check the scopes.** In **Google Auth Platform > Data access**, add the scope
    `https://www.googleapis.com/auth/youtube.force-ssl` ("See, edit, and permanently delete your YouTube
-   videos, ratings, comments and captions"). It is the only scope the app asks for. An Internal app
-   does not need Google's verification for it
+   videos, ratings, comments and captions"). For results, also add
+   `https://www.googleapis.com/auth/yt-analytics.readonly` and
+   `https://www.googleapis.com/auth/youtube.readonly`, which only read. An Internal app
+   does not need Google's verification for them
    ([Unverified apps](https://support.google.com/cloud/answer/7454865): "Internal apps ... you don't
    need to go through verification").
 3. **Deploy.** Merge to `main`. Check that the deploy's `worker-secrets` job ran the step "Store the
@@ -47,7 +50,8 @@ Google's pages were read on 15 December 2026. Where a page did not say something
    2. Google asks which account or channel to use. **Choose the channel's Brand Account** (for
       example "Wellyboot Games"), not the Workspace account itself. The Workspace account has no
       channel, so choosing it ends with "That Google account has no YouTube channel".
-   3. Allow the permission and tick the YouTube box if Google shows one.
+   3. Allow the permissions and tick every YouTube box if Google shows them. A channel connected
+      before results were added needs **Reconnect YouTube** once.
 
    The app reads the channel with `channels.list?mine=true`, stores its ID, name and @handle, and
    shows "connected to the channel ...". One channel can be connected to one account only.

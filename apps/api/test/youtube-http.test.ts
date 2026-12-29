@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PLATFORM_RULES, variantRemoval } from '@sp/contracts';
+import { PLATFORM_RULES, YOUTUBE_SCOPES, variantRemoval } from '@sp/contracts';
 import type { PostDto, SocialAccountDto, YoutubePostSettings } from '@sp/contracts';
 import {
   variantIsAutomatic,
@@ -173,7 +173,7 @@ describe('connecting a YouTube account', () => {
     expect(stored?.accessTokenCiphertext).toMatch(/^v1\./);
     expect(stored?.accessTokenCiphertext).not.toContain('mock-access');
     expect(stored?.refreshTokenCiphertext).not.toContain('mock-refresh');
-    expect(stored?.scopes).toBe('https://www.googleapis.com/auth/youtube.force-ssl');
+    expect(stored?.scopes).toBe(YOUTUBE_SCOPES.join(' '));
     const plain = await decryptYoutubeToken(
       must(stored).refreshTokenCiphertext,
       MOCK_YOUTUBE_CLIENT_SECRET,
@@ -191,14 +191,14 @@ describe('connecting a YouTube account', () => {
     ).rejects.toThrow();
   });
 
-  it('builds the address Google documents: offline access, consent, the one scope, the exact callback', async () => {
+  it('builds the address Google documents: offline access, consent, the scopes, the exact callback', async () => {
     const accountId = await newAccount();
     const location = await realStart(accountId, { clientId: 'the-id', clientSecret: 'secret' });
     const url = new URL(location ?? '');
     expect(`${url.origin}${url.pathname}`).toBe('https://accounts.google.com/o/oauth2/v2/auth');
     expect(url.searchParams.get('client_id')).toBe('the-id');
     expect(url.searchParams.get('response_type')).toBe('code');
-    expect(url.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/youtube.force-ssl');
+    expect(url.searchParams.get('scope')).toBe(YOUTUBE_SCOPES.join(' '));
     expect(url.searchParams.get('access_type')).toBe('offline');
     expect(url.searchParams.get('prompt')).toBe('consent select_account');
     expect(url.searchParams.get('redirect_uri')).toBe(`${ORIGIN}/api/v1/oauth/youtube/callback`);

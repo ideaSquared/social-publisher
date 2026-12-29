@@ -305,7 +305,7 @@ export function isYoutubeResult(value: string | null | undefined): value is Yout
 }
 
 /**
- * The one scope the app asks for. `youtube.upload` cannot delete a video, and the app deletes test
+ * The scope the app cannot work without. `youtube.upload` cannot delete a video, and the app deletes test
  * videos and deleted posts; `youtube.force-ssl` ("See, edit, and permanently delete your YouTube
  * videos, ratings, comments and captions") covers upload, read, delete and the channel name, and
  * is narrower than `youtube` ("Manage your YouTube account"). Scope list:
@@ -313,7 +313,23 @@ export function isYoutubeResult(value: string | null | undefined): value is Yout
  * videos.insert, videos.delete, videos.list, thumbnails.set, channels.list on their reference pages).
  */
 export const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
-export const YOUTUBE_SCOPES = [YOUTUBE_SCOPE] as const;
+/**
+ * What reading results needs. The page says that `reports.query` "now require[s] access to" the
+ * second, and lists the first; it does not say that either is enough, so both are asked for:
+ * https://developers.google.com/youtube/analytics/reference/reports/query (read 29 December 2026).
+ * Both only read. A login without them can still post.
+ */
+export const YOUTUBE_RESULTS_SCOPES = [
+  'https://www.googleapis.com/auth/yt-analytics.readonly',
+  'https://www.googleapis.com/auth/youtube.readonly',
+] as const;
+export const YOUTUBE_SCOPES = [YOUTUBE_SCOPE, ...YOUTUBE_RESULTS_SCOPES] as const;
+
+/** Whether a login's scopes, space separated as Google sends them, let the app read results. */
+export function canReadYoutubeResults(scopes: string): boolean {
+  const granted = scopes.split(' ');
+  return YOUTUBE_RESULTS_SCOPES.every((scope) => granted.includes(scope));
+}
 
 /** Where one YouTube account's connection stands. */
 export interface YoutubeAccountDto {

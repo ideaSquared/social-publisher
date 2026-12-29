@@ -110,7 +110,7 @@ describe('results', () => {
     await save(owner, 'week-old', { views: 250, watchedPercent: 38.5 });
     expect(await readings()).toEqual([100, 250]);
     const item = (await list(owner)).find((entry) => entry.title === 'week-old');
-    expect(item?.result).toMatchObject({ views: 250, watchedPercent: 38.5 });
+    expect(item?.result).toMatchObject({ views: 250, watchedPercent: 38.5, automatic: false });
   });
 
   it('refuses posts that are not live, and numbers that make no sense', async () => {
@@ -118,7 +118,7 @@ describe('results', () => {
     expect((await save(owner, 'scheduled', good)).status).toBe(409);
     expect((await save(owner, 'planned-outside', good)).status).toBe(409);
     expect((await save(owner, 'yesterday', { views: -1, watchedPercent: null })).status).toBe(400);
-    expect((await save(owner, 'yesterday', { views: 1, watchedPercent: 101 })).status).toBe(400);
+    expect((await save(owner, 'yesterday', { views: 1, watchedPercent: -1 })).status).toBe(400);
   });
 
   it('lets a viewer look but not save, and hides the post from anybody else', async () => {

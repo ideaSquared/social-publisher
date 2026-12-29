@@ -218,6 +218,13 @@
       "when": 1798542407786,
       "tag": "0030_add_post_results",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798545545909,
+      "tag": "0031_add_result_automatic",
+      "breakpoints": true
     }
   ]
 }

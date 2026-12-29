@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import type { ResultItemDto } from '@sp/contracts';
+import type { ResultItemDto, ResultsDto } from '@sp/contracts';
 import { errorReply, mockApi } from './test/mockApi.js';
 import { ADS, ISQ, TWO_VENTURES, renderApp } from './test/helpers.js';
 
@@ -17,6 +17,7 @@ const item = (overrides: Partial<ResultItemDto>): ResultItemDto => ({
   title: 'The hens',
   publishedAt: daysAgo(10),
   externalUrl: null,
+  videoSeconds: null,
   canManage: true,
   result: null,
   ...overrides,
@@ -24,7 +25,7 @@ const item = (overrides: Partial<ResultItemDto>): ResultItemDto => ({
 
 const results = (...items: ResultItemDto[]) => ({
   ...TWO_VENTURES,
-  'GET /results': { status: 200, body: { items } },
+  'GET /results': { status: 200, body: { items, reconnect: [] } satisfies ResultsDto },
 });
 
 const row = async (title: string) =>
@@ -46,16 +47,20 @@ describe('the Results page', () => {
       ...results(item({})),
       'PUT /variants/v1/result': {
         status: 200,
-        body: { result: { views: 12345, watchedPercent: 41.5, readAt: daysAgo(0) } },
+        body: {
+          result: { views: 12345, watchedPercent: 41.5, readAt: daysAgo(0), automatic: false },
+        },
       },
     });
     renderApp('/results');
     const hens = await row('The hens');
     await user.type(hens.getByLabelText('Views'), '12,345');
-    await user.type(hens.getByLabelText(/Watched to the end/), '41.5%');
+    await user.type(hens.getByLabelText(/Average % watched/), '41.5%');
     await user.click(hens.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('heading', { name: 'Filled in (1)' })).toBeInTheDocument();
-    expect(screen.getByText(/12,345 views, 41.5% watched to the end/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/12,345 views, 41.5% watched on average, typed in/),
+    ).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
       views: 12345,
       watchedPercent: 41.5,
@@ -68,10 +73,59 @@ describe('the Results page', () => {
     renderApp('/results');
     const hens = await row('The hens');
     await user.type(hens.getByLabelText('Views'), '1.2K');
-    await user.type(hens.getByLabelText(/Watched to the end/), '140');
+    await user.type(hens.getByLabelText(/Average % watched/), 'half');
     await user.click(hens.getByRole('button', { name: 'Save' }));
     expect(hens.getAllByRole('alert')).toHaveLength(2);
     expect(calls.some((call) => call.method === 'PUT')).toBe(false);
+  });
+
+  it('takes the average watch time on TikTok and sends it as a share of the video', async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...results(item({ videoSeconds: 20 })),
+      'PUT /variants/v1/result': {
+        status: 200,
+        body: {
+          result: { views: 900, watchedPercent: 42.5, readAt: daysAgo(0), automatic: false },
+        },
+      },
+    });
+    renderApp('/results');
+    const hens = await row('The hens');
+    await user.type(hens.getByLabelText('Views'), '900');
+    await user.type(hens.getByLabelText(/Average watch time, seconds/), '8.5s');
+    await user.click(hens.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('heading', { name: 'Filled in (1)' });
+    expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
+      views: 900,
+      watchedPercent: 42.5,
+    });
+    await user.click(screen.getByRole('button', { name: /Change/ }));
+    expect(screen.getByLabelText(/Average watch time, seconds/)).toHaveValue('8.5');
+  });
+
+  it('says what came from YouTube, and which channels to reconnect', async () => {
+    mockApi({
+      ...TWO_VENTURES,
+      'GET /results': {
+        status: 200,
+        body: {
+          items: [
+            item({
+              platform: 'youtube',
+              result: { views: 5, watchedPercent: 104.3, readAt: daysAgo(1), automatic: true },
+            }),
+          ],
+          reconnect: [{ accountId: 'a1', workspaceId: ISQ, handle: 'oldlogin' }],
+        } satisfies ResultsDto,
+      },
+    });
+    renderApp('/results');
+    expect(await screen.findByText(/104.3% watched on average, from YouTube/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /oldlogin/ })).toHaveAttribute(
+      'href',
+      '/accounts?account=a1',
+    );
   });
 
   it('keeps what was typed when saving fails', async () => {

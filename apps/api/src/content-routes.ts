@@ -15,6 +15,7 @@ import type { ProviderRegistry } from './publishing/provider.js';
 import { overviewRoutes } from './overview/routes.js';
 import { planRoutes } from './plans/routes.js';
 import { postRoutes } from './posts/routes.js';
+import { resultRoutes } from './results/routes.js';
 import { scheduleRoutes } from './schedule/routes.js';
 
 export interface ContentDeps {
@@ -31,7 +32,7 @@ export interface ContentDeps {
 
 /**
  * Social accounts, image upload, posts, campaigns, plans, schedule settings, the calendar, the
- * publishing summary, and attention and search across workspaces.
+ * publishing summary, results, and attention and search across workspaces.
  * Mount it behind `requireUser`: every handler assumes a signed-in user.
  */
 export function contentRoutes(deps: ContentDeps): Hono<AppEnv> {
@@ -48,5 +49,6 @@ export function contentRoutes(deps: ContentDeps): Hono<AppEnv> {
   router.route('/', campaignSuggestionRoutes(deps));
   router.route('/', scheduleRoutes(deps.db));
   router.route('/', planRoutes(deps));
+  router.route('/', resultRoutes(deps.db));
   return router;
 }

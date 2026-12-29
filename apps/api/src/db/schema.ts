@@ -992,6 +992,25 @@ export const publicationVariants = sqliteTable(
 );
 
 /**
+ * How a published post did on one account, as a person read it in the platform's own app. One row
+ * per reading, so that later readings can be compared with earlier ones. See results/routes.ts.
+ */
+export const postResults = sqliteTable(
+  'post_results',
+  {
+    id: id(),
+    variantId: text('variant_id')
+      .notNull()
+      .references(() => publicationVariants.id, { onDelete: 'cascade' }),
+    readAt: time('read_at').notNull(),
+    views: integer('views').notNull(),
+    /** The share of viewers who watched to the end, 0 to 100. Null when the platform hides it. */
+    watchedPercent: real('watched_percent'),
+  },
+  (table) => [index('post_results_variant_read_idx').on(table.variantId, table.readAt)],
+);
+
+/**
  * The copy of a published post that the ideaSquared bot puts in Discord: one row per post, however
  * many accounts it went to, so it is copied once. Rows exist only for posts that went live while
  * copying was switched on. See announcements/service.ts.

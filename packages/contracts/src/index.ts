@@ -51,6 +51,7 @@ export * from './tiktok.js';
 export * from './youtube.js';
 export * from './linkedin.js';
 export * from './postiz.js';
+export * from './results.js';
 export * from './ventureColours.js';
 
 export const ORGANISATION_ROLES = ['owner', 'admin', 'member'] as const;

@@ -15,6 +15,7 @@ import { DraftsPage } from './pages/DraftsPage.js';
 import { NeedsApprovalPage } from './pages/NeedsApprovalPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
 import { NewPostRoute, PostRoute } from './pages/PostComposerPage.js';
+import { ResultsPage } from './pages/ResultsPage.js';
 import { PostsPage } from './pages/PostsPage.js';
 import { ReadyToPostPage } from './pages/ReadyToPostPage.js';
 import { ScheduleSettingsPage } from './pages/ScheduleSettingsPage.js';
@@ -76,6 +77,7 @@ export function App() {
             <Route path="posts" element={<PostsPage />} />
             <Route path="posts/new" element={<NewPostRoute />} />
             <Route path="posts/:postId" element={<PostRoute />} />
+            <Route path="results" element={<ResultsPage />} />
             <Route path="drafts" element={<DraftsPage />} />
             <Route path="needs-approval" element={<NeedsApprovalPage />} />
             <Route path="ready-to-post" element={<ReadyToPostPage />} />

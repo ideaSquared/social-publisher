@@ -13,6 +13,7 @@ const SECTIONS: ReadonlyArray<readonly [string, string]> = [
   ['Campaigns', '/campaigns'],
   ['Drafts', '/drafts'],
   ['Posts', '/posts'],
+  ['Results', '/results'],
   ['Accounts', '/accounts'],
   ['Ventures', '/ventures'],
 ];
@@ -246,7 +247,7 @@ describe('the shell on a narrow screen', () => {
     const labels = within(sheet)
       .getAllByRole('link')
       .map((link) => link.textContent);
-    expect(labels.slice(0, 9)).toEqual(
+    expect(labels.slice(0, SECTIONS.length)).toEqual(
       SECTIONS.map(([label]) => label).map((label) => expect.stringContaining(label)),
     );
     expect(within(sheet).getByRole('link', { name: 'System' })).toHaveAttribute('href', '/system');

@@ -74,6 +74,9 @@ import type {
   PostDto,
   PostListItemDto,
   PostListQuery,
+  PostResultDto,
+  ResultItemDto,
+  SaveResultRequest,
   PublishNowRequest,
   PublishPostNowRequest,
   PublishPostNowResponse,
@@ -947,6 +950,18 @@ export async function deleteDraft(draftId: string): Promise<void> {
 }
 
 // ---------- Across workspaces: attention, search, lists ----------
+
+/** Every published post of the last months, with the newest numbers typed in for it. */
+export async function listResults(signal?: AbortSignal): Promise<readonly ResultItemDto[]> {
+  return pick(await request('GET', '/results', { signal }), 'items');
+}
+
+export async function saveResult(
+  variantId: string,
+  body: SaveResultRequest,
+): Promise<PostResultDto> {
+  return pick(await request('PUT', `/variants/${id(variantId)}/result`, { body }), 'result');
+}
 
 /** What needs the person, in every workspace they can see or in one. */
 export async function getAttention(

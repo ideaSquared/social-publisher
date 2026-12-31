@@ -19,6 +19,8 @@ updates:
       npm-minor-patch:
         update-types: [minor, patch]
 
+  # shipper's reusable workflow is pinned by SHA in `uses:`. A Dependabot bump of that line is the whole change:
+  # shipper runs the scripts of the same commit.
   - package-ecosystem: github-actions
     directory: /
     schedule:

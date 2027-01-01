@@ -43,7 +43,7 @@ export function turnOffRealAlarm(): void {
 export interface TestResponse {
   readonly status: number;
   // The shape depends on the route, and tests assert on it, so it is left open here.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // oxlint-disable-next-line @typescript-eslint/no-explicit-any
   readonly body: any;
   readonly headers: Headers;
 }

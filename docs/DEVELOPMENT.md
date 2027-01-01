@@ -33,7 +33,7 @@ Local data is kept in `apps/api/.wrangler`. Delete that folder to start again fr
 
 | Command             | Does                                                                                                 |
 | ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `pnpm lint`         | ESLint, strict rules, no `any`.                                                                      |
+| `pnpm lint`         | Oxlint, strict rules, no `any`.                                                                      |
 | `pnpm format:check` | Prettier.                                                                                            |
 | `pnpm typecheck`    | TypeScript in every package.                                                                         |
 | `pnpm test`         | All tests. The API tests run in the Workers runtime with a real Durable Object, SQLite and local R2. |

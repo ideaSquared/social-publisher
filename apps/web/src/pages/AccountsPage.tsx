@@ -75,7 +75,7 @@ function AccountsBody() {
   const { state, update } = useResource(
     useCallback(
       (signal: AbortSignal) => listAllAccounts(workspaceId, signal),
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+      // oxlint-disable-next-line react-hooks/exhaustive-deps
       [workspaceId, reload],
     ),
   );

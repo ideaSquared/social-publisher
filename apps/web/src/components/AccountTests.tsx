@@ -122,7 +122,7 @@ function TiktokTestRow({
   useEffect(() => {
     onUsable(usable);
     // The parent keeps a map keyed by account: report again only when the answer changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [usable]);
   return (
     <div className="test-tiktok">
@@ -667,7 +667,7 @@ export function AccountTests({
       clearTimeout(timer);
     };
     // `tick` is what makes this run again; onChanged is read from the latest render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, tick]);
 
   const started = useCallback(

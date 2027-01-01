@@ -26,8 +26,11 @@ import {
   createUser,
   createWorkspace,
   inApp,
+  turnOffRealAlarm,
   withDb,
 } from './helpers.js';
+
+turnOffRealAlarm();
 
 /**
  * "Test this account" for a TikTok account: the real engine, TikTok provider, access code and

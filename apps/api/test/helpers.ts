@@ -1,12 +1,12 @@
 import { env, exports } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
 import { eq } from 'drizzle-orm';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import type { OrganisationRole, WorkspaceRole } from '@sp/contracts';
 import { hashPassword } from '../src/auth/passwords.js';
 import { schema } from '../src/db/index.js';
 import type { Database } from '../src/db/index.js';
-import type { AppObject } from '../src/index.js';
+import { AppObject } from '../src/index.js';
 
 export const ORIGIN = 'https://app.test';
 export const SETUP_TOKEN = 'test-setup-token-0123456789abcdef';
@@ -28,6 +28,16 @@ export function inApp<T>(
   run: (app: AppObject, state: DurableObjectState) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(appStub(), run);
+}
+
+/**
+ * Makes the app's real alarm do nothing for the rest of this test file. Call it at the top of a
+ * file that wakes the scheduler itself. Otherwise a request that changes the schedule also sets the
+ * alarm for now, and it runs at the same time as the test's own wake-up. In production only the
+ * alarm wakes the scheduler, so two never run together. `runDurableObjectAlarm` does nothing too.
+ */
+export function turnOffRealAlarm(): void {
+  vi.spyOn(AppObject.prototype, 'alarm').mockResolvedValue(undefined);
 }
 
 export interface TestResponse {

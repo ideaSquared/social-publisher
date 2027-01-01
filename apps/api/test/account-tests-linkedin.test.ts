@@ -10,8 +10,11 @@ import {
   createUser,
   createWorkspace,
   inApp,
+  turnOffRealAlarm,
   withDb,
 } from './helpers.js';
+
+turnOffRealAlarm();
 
 /**
  * "Test this account" for a LinkedIn page: the real engine, provider, access code and database

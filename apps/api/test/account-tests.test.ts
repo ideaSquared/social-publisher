@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { runDurableObjectAlarm } from 'cloudflare:test';
 import { eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -17,13 +18,17 @@ import { createR2Storage } from '../src/media/storage.js';
 import {
   Client,
   addWorkspaceMember,
+  appStub,
   createBrand,
   createOrganisation,
   createUser,
   createWorkspace,
   inApp,
+  turnOffRealAlarm,
   withDb,
 } from './helpers.js';
+
+turnOffRealAlarm();
 
 /**
  * "Test this account" end to end: the real scheduler, engine, database and R2, with the mock
@@ -190,6 +195,18 @@ async function r2Keys(): Promise<number> {
   const listed = await env.MEDIA.list({ prefix: '' });
   return listed.objects.length;
 }
+
+describe('the real alarm in these tests', () => {
+  it('leaves a started test alone, so only the wake-ups written here move it on', async () => {
+    const accountId = await makeAccount('instagram');
+    const started = await alice.post('/api/v1/account-tests', { accountIds: [accountId] });
+    const id = (started.body as StartAccountTestsResponse).tests[0]?.id ?? '';
+    await runDurableObjectAlarm(appStub());
+    expect((await read(id)).status).toBe('queued');
+    await settle();
+    expect((await read(id)).status).toBe('passed');
+  });
+});
 
 describe('a test that works', () => {
   it('posts, checks, deletes and checks again, through the engine, and cleans up', async () => {

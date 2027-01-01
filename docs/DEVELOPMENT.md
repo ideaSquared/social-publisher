@@ -52,6 +52,10 @@ Tests are in `apps/api/test` and use the helpers in `test/helpers.ts`.
   be `async`. Do anything slow, such as hashing or an R2 call, before or after it.
 - Time: pass `now` into the engine. Fake timers do not move the Durable Object's alarm; use
   `runDurableObjectAlarm`.
+- The Durable Object's alarm is real in tests. A request that changes the schedule can set it for
+  now, and it then runs at the same time as a `scheduler.wake()` or `advanceAccountTests()` in the
+  test. That never happens in production, and it makes tests fail at random. In a file that wakes
+  the scheduler itself, call `turnOffRealAlarm()` after the imports.
 
 ## Change the database
 

@@ -551,10 +551,12 @@ describe('approving a whole week', () => {
     expect(await screen.findByText('1 post approved, 1 account scheduled.')).toBeInTheDocument();
     expect(
       (
-        calls.find((call) => call.path === '/approvals/approve-many')?.body as {
-          posts: Array<{ useNextFreeSlot?: boolean }>;
-        }
-      ).posts[0]?.useNextFreeSlot,
+        calls.find((call) => call.path === '/approvals/approve-many')?.body as
+          | {
+              posts: Array<{ useNextFreeSlot?: boolean }>;
+            }
+          | undefined
+      )?.posts[0]?.useNextFreeSlot,
     ).toBe(true);
   });
 });

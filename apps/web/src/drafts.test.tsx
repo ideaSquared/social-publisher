@@ -661,7 +661,8 @@ describe('editing', () => {
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
     // The second, removed row is not sent.
     expect(
-      (calls.find((call) => call.method === 'PATCH')?.body as { sources: unknown }).sources,
+      (calls.find((call) => call.method === 'PATCH')?.body as { sources: unknown } | undefined)
+        ?.sources,
     ).toEqual([{ claim: 'A claim', source: 'A source' }]);
   });
 

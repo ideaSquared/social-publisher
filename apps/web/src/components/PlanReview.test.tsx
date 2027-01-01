@@ -212,7 +212,7 @@ describe('the plan review', () => {
     await user.click(screen.getByRole('button', { name: 'Accept 1 time' }));
     await screen.findByRole('status');
     expect(
-      (calls.find((call) => call.method === 'POST')?.body as { rows: unknown[] }).rows,
+      (calls.find((call) => call.method === 'POST')?.body as { rows: unknown[] } | undefined)?.rows,
     ).toEqual([{ variantId: 'v2', at: '2099-03-05T10:00:00.000Z', edited: false }]);
   });
 
@@ -329,7 +329,7 @@ describe('the plan review', () => {
     await user.click(screen.getByRole('button', { name: 'Accept 1 time' }));
     await screen.findByRole('status');
     expect(
-      (calls.find((call) => call.method === 'POST')?.body as { rows: unknown[] }).rows,
+      (calls.find((call) => call.method === 'POST')?.body as { rows: unknown[] } | undefined)?.rows,
     ).toHaveLength(1);
   });
 

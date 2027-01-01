@@ -115,7 +115,7 @@ export function RecommendedSlots({
       controller.abort();
     };
     // The body is rebuilt on every render; its text says whether it changed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [bodyKey, workspaceId, debounceMs]);
 
   // An answer to an earlier request is not shown for a later one.

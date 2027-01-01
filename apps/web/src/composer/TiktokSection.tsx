@@ -62,7 +62,7 @@ export function TiktokSection({
   useEffect(() => {
     onCreator(accountId, creator);
     // The parent keeps a map keyed by account: report again only when the answer changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, creator]);
 
   const name = formatAccountName('tiktok', handle);

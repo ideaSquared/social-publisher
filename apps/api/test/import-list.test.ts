@@ -23,7 +23,7 @@ const keys = {} as Record<'full' | 'build' | 'drafts', string>;
 let revokedKey = '';
 let owner: Client;
 
-type Item = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Item = Record<string, any>; // oxlint-disable-line @typescript-eslint/no-explicit-any
 
 const push = (brand: string, title: string, accounts: string[] = ['X']) =>
   importCall('PUT', '/posts/' + title.replace(/\s/g, '-'), {

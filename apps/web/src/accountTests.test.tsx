@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_TEST_CAPTION,
   DEFAULT_TIKTOK_TEST_CAPTION,
@@ -17,6 +17,15 @@ import {
   sessionDto,
 } from './test/mockApi.js';
 import { ADS, ISQ, TWO_VENTURES, renderApp } from './test/helpers.js';
+
+// A date from another year is shown with its year, so the day is fixed.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-14T12:00:00.000Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const instagram = accountListItemDto({
   id: 'a1',

@@ -22,7 +22,7 @@
     "oxlint": "^1.100.0",
     "prettier": "^3.10.3",
     "turbo": "^2.11.17",
-    "typescript": "~6.0.3",
+    "typescript": "~7.1.2",
     "vitest": "^5.1.2"
   }
 }
